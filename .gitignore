@@ -1,0 +1,7 @@
+node_modules/
+.project-brain/
+dist/
+coverage/
+*.log
+.env
+.env.*

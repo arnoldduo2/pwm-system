@@ -1,0 +1,267 @@
+{
+  "version": 1,
+  "note": "Real, owner-stated knowledge for this machine and for Project Brain itself, taken from the owner's global instructions and the decisions made on 2026-11-18. Sibling projects are registered as directory cards only: nothing about how they work is recorded here, because that was read from their files, not stated by the owner.",
+  "domains": ["node-typescript", "claude-code-plugin", "python-agents", "nextjs"],
+  "projects": [
+    {
+      "id": "pwm-system",
+      "name": "Project Brain",
+      "aliases": ["project brain", "pwm", "pwm system", "memory layer", "the brain"],
+      "root": "D:/APPDEV/Agents/pwm-system",
+      "domains": ["node-typescript", "claude-code-plugin"],
+      "purpose": "Local memory layer that gives agents bounded, task-relevant context across sessions and projects."
+    },
+    {
+      "id": "vision-os-desktop",
+      "name": "VISION OS Desktop",
+      "aliases": [
+        "vision desktop",
+        "vision desktop app",
+        "vision desktop application",
+        "mission control app"
+      ],
+      "root": "D:/APPDEV/Agents/vision-os-desktop",
+      "domains": ["node-typescript", "nextjs"],
+      "purpose": "Electron desktop app that runs a crew of agents with a policy gate."
+    },
+    {
+      "id": "ai-os",
+      "name": "VISION OS (ai-os)",
+      "aliases": ["ai os", "vision os", "hermes crew"],
+      "root": "D:/APPDEV/Agents/ai-os",
+      "domains": ["python-agents"],
+      "purpose": "Python crew of Hermes agents deployed to a VPS, with the PC as executor."
+    },
+    {
+      "id": "bi",
+      "name": "Business AI OS",
+      "aliases": ["business os", "business ai os", "bizos"],
+      "root": "D:/APPDEV/Agents/bi",
+      "domains": ["python-agents", "nextjs"],
+      "purpose": "FastAPI server and Next.js app for a business operating system."
+    },
+    {
+      "id": "forex-intel-agent",
+      "name": "FRIDAY forex agent",
+      "aliases": ["friday", "forex agent", "forex intel agent", "mt5 bridge"],
+      "root": "D:/APPDEV/Agents/agents/forex-intel-agent",
+      "domains": ["python-agents"],
+      "purpose": "Forex research agent with an MT5 bridge."
+    },
+    {
+      "id": "claude-model-bridge",
+      "name": "Claude Model Bridge",
+      "aliases": ["model bridge", "claude model bridge"],
+      "root": "D:/APPDEV/claude-model-bridge",
+      "domains": ["node-typescript", "claude-code-plugin"],
+      "purpose": "Claude Code plugin with an MCP server that hands questions to free models."
+    }
+  ],
+  "entries": [
+    {
+      "id": "inst-shell-bash",
+      "scope": "instance",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["terminal", "shell command", "powershell", "run a command"],
+      "fact": "Use the Bash tool for terminal work on this machine, not PowerShell, unless something cannot be done through Bash."
+    },
+    {
+      "id": "inst-read-agents-md",
+      "scope": "instance",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["start work in a project", "new project", "onboarding", "agents.md"],
+      "fact": "Before editing in a project, read its AGENTS.md (at the root or under .agents/) in full and treat it as binding for that project."
+    },
+    {
+      "id": "inst-confirm-destructive",
+      "scope": "instance",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["delete", "overwrite", "remove files", "rename files", "move directories"],
+      "fact": "Confirm destructive operations (deletes, overwrites) with the owner before doing them, and never rename files or move directories unless explicitly asked."
+    },
+    {
+      "id": "inst-no-secrets",
+      "scope": "instance",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["api key", "credentials", "secret", "token", "password", "config file"],
+      "fact": "Never commit secrets, API keys or credentials to files, and check .gitignore before creating a new config file."
+    },
+    {
+      "id": "inst-questions-dialog",
+      "scope": "instance",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": [
+        "ask the owner",
+        "decision needed",
+        "choose between options",
+        "question for the owner"
+      ],
+      "fact": "Put decisions to the owner as a question dialog with two to four options, the recommended one first; ask only when the code, docs or an obvious default do not already answer it."
+    },
+    {
+      "id": "inst-small-edits",
+      "scope": "instance",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["edit code", "refactor", "rewrite"],
+      "fact": "Read existing code before editing and match its pattern; prefer small, focused edits over large rewrites; leave unrelated comments and docs intact."
+    },
+    {
+      "id": "inst-context7",
+      "scope": "instance",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["library documentation", "framework docs", "sdk docs", "api syntax"],
+      "fact": "Fetch current library, framework, SDK or CLI documentation through the Context7 tools rather than relying on memory or web search."
+    },
+    {
+      "id": "inst-antigravity",
+      "scope": "instance",
+      "type": "fact",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["workflow.md", "antigravity", "gemini plan", "another agent's plan"],
+      "fact": "Claude Code works alongside Google Antigravity: if a WORKFLOW.md or plan file exists in a workspace root, read it first and do not redo work it already planned."
+    },
+
+    {
+      "id": "pwm-store-location",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": true,
+      "triggers": [
+        "store location",
+        "where is the database",
+        "project brain folder",
+        "brain.db",
+        "where is the store"
+      ],
+      "fact": "During the build the store lives in .project-brain inside the pwm-system folder and nothing is written outside this project; the real location is chosen by the user when the product is installed."
+    },
+    {
+      "id": "pwm-build-order",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["build order", "what comes first", "roadmap order", "phase order"],
+      "fact": "The MCP server and the Claude Code plugin were built first as a thin skeleton; the store and retrieval are built out behind them."
+    },
+    {
+      "id": "pwm-hosts",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": [
+        "which hosts",
+        "other agents",
+        "install to another agent",
+        "codex",
+        "antigravity",
+        "hermes",
+        "opencode"
+      ],
+      "fact": "The plugin must be installable to any agent host: every host gets the MCP server plus an instructions snippet now, and automatic hooks arrive host by host, Claude Code first."
+    },
+    {
+      "id": "pwm-sqlite-driver",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["sqlite driver", "database library", "better-sqlite3", "node:sqlite"],
+      "fact": "The core uses the built-in node:sqlite module with FTS5 on Node 24.22.1; no native database module."
+    },
+    {
+      "id": "pwm-artifact-tracking",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": [
+        "track plans",
+        "implementation plans",
+        "discarded plans",
+        "artifacts",
+        "plan files"
+      ],
+      "fact": "The brain tracks implementation plans, workflows and other agent artifacts saved in host folders, keeps pointers to them, and copies them into the store so they survive being discarded."
+    },
+    {
+      "id": "pwm-cross-project",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["cross project", "another project", "other repo", "across sessions"],
+      "fact": "One store holds many projects on an instance; a session can ask in plain language about another project and get its location and pointers, but another project's knowledge is never injected unasked."
+    },
+    {
+      "id": "pwm-school-model",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": false,
+      "triggers": [
+        "memory layers",
+        "school model",
+        "scope ladder",
+        "basic memory",
+        "global memory"
+      ],
+      "fact": "Memory is layered like a school: instance knowledge everyone shares, domain knowledge for a type of project, project knowledge, and area knowledge inside a project; narrower layers win."
+    },
+    {
+      "id": "pwm-no-vault",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["vault", "vaults folder", "obsidian", "memory notes"],
+      "fact": "Never write Project Brain data under D:/APPDEV/vault or D:/APPDEV/vaults: those folders are committed and pushed to a VPS by the VISION sync script."
+    },
+    {
+      "id": "pwm-commit-on-word",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["commit", "git commit", "push", "pull request"],
+      "fact": "Commit and push only when the owner says so."
+    },
+    {
+      "id": "pwm-phase-gates",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["finish a slice", "phase gate", "acceptance", "review before done"],
+      "fact": "Work goes phase, stage, slice; a slice is done only with passing tests, an independent review for persistence or security work, and acceptance evidence saved under docs/evidence."
+    }
+  ],
+  "artifacts": []
+}

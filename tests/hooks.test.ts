@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LIMITS } from "../src/config/limits.js";
+import { capabilityLevel } from "../src/plugins/contract/host-adapter.js";
+import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
+import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
+import type { BrainService } from "../src/service/brain-service.js";
+import { cleanup, loadFixture, testBrain, tmpDir } from "./helpers.js";
+
+afterEach(cleanup);
+
+const PWM_ROOT = "D:/APPDEV/Agents/pwm-system";
+
+function seeded() {
+  const brain = testBrain();
+  brain.service.seed(loadFixture("seed.json"));
+  return brain;
+}
+
+describe("Claude Code hook adapter", () => {
+  it("announces the memory layer at session start, inside the data label", () => {
+    const empty = createClaudeCodeAdapter(testBrain().service, ".").handle("session-start", "{}");
+    expect(empty.startsWith(DATA_LABEL)).toBe(true);
+    expect(empty.endsWith(END_LABEL)).toBe(true);
+    expect(empty).toMatch(/holds no knowledge yet/);
+
+    const full = createClaudeCodeAdapter(seeded().service, ".").handle("session-start", "{}");
+    expect(full).toMatch(/holds 3\d entries and 3 tracked documents across 6 projects/);
+  });
+
+  it("injects what is known for the prompt, labelled and inside the size limit", () => {
+    const adapter = createClaudeCodeAdapter(seeded().service, ".");
+    const out = adapter.handle(
+      "user-prompt-submit",
+      JSON.stringify({ prompt: "change a decision in the store", cwd: PWM_ROOT }),
+    );
+    expect(out.startsWith(DATA_LABEL)).toBe(true);
+    expect(out.endsWith(END_LABEL)).toBe(true);
+    expect(out).toContain("- constraint (critical) [project] Entries are never overwritten");
+    expect(out).toContain("(pwm-immutable)");
+    expect(out.length).toBeLessThanOrEqual(DEFAULT_LIMITS.maxTokens * 4);
+  });
+
+  it("prints nothing when nothing is known for the prompt", () => {
+    const adapter = createClaudeCodeAdapter(seeded().service, ".");
+    const input = JSON.stringify({ prompt: "what is the capital of Peru?", cwd: tmpDir() });
+    expect(adapter.handle("user-prompt-submit", input)).toBe("");
+    expect(
+      createClaudeCodeAdapter(testBrain().service, ".").handle("user-prompt-submit", input),
+    ).toBe("");
+  });
+
+  it("stays silent on bad input, unknown events, session end and a failing service", () => {
+    const adapter = createClaudeCodeAdapter(seeded().service, ".");
+    expect(adapter.handle("user-prompt-submit", "{ not json")).toBe("");
+    expect(adapter.handle("user-prompt-submit", JSON.stringify({ prompt: "   " }))).toBe("");
+    expect(adapter.handle("user-prompt-submit", JSON.stringify(["not", "an", "object"]))).toBe("");
+    expect(
+      adapter.handle("post-tool-use", JSON.stringify({ tool_name: "Write", tool_input: 5 })),
+    ).toBe("");
+    expect(adapter.handle("session-end", "{}")).toBe("");
+    expect(adapter.handle("something-else", "{}")).toBe("");
+
+    const broken = new Proxy({} as BrainService, {
+      get: () => () => {
+        throw new Error("store locked");
+      },
+    });
+    const failing = createClaudeCodeAdapter(broken, ".");
+    for (const event of ["session-start", "user-prompt-submit", "post-tool-use"]) {
+      expect(failing.handle(event, JSON.stringify({ prompt: "x", tool_name: "Write" }))).toBe("");
+    }
+  });
+
+  it("prints nothing at all when the kill switch is on", () => {
+    const off = seeded().with({ env: { PROJECT_BRAIN_DISABLED: "1" } });
+    const adapter = createClaudeCodeAdapter(off, ".");
+    expect(adapter.handle("session-start", "{}")).toBe("");
+    expect(
+      adapter.handle(
+        "user-prompt-submit",
+        JSON.stringify({ prompt: "add a migration", cwd: PWM_ROOT }),
+      ),
+    ).toBe("");
+  });
+
+  it("advertises automatic injection and plan capture, but not yet session checkpoints", () => {
+    const adapter = createClaudeCodeAdapter(testBrain().service, ".");
+    expect(capabilityLevel(adapter.capabilities)).toBe("B");
+    expect(adapter.capabilities.artifactCapture).toBe(true);
+    expect(adapter.capabilities.checkpoints).toBe(false);
+  });
+});

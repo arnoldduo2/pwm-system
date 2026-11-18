@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "project-brain",
+  "description": "Project Brain: a local memory layer that gives agents bounded, task-relevant context",
+  "owner": { "name": "arnoldduo2" },
+  "plugins": [
+    {
+      "name": "project-brain",
+      "source": "./plugin",
+      "description": "Memory layer for agents: remembers project decisions, procedures, constraints and plans across sessions and projects",
+      "category": "productivity"
+    }
+  ]
+}

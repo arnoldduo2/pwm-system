@@ -1,0 +1,113 @@
+import type { PackLimits } from "../config/limits.js";
+
+/** How well the store knows the task. See the design, section 5.2. */
+export type MatchClass = "known" | "known-with-delta" | "related-but-novel" | "novel";
+
+export type ScopeRung = "instance" | "domain" | "project" | "area";
+
+/** Structured reading of the task. A field the resolver cannot determine stays "unknown". */
+export interface TaskFrame {
+  readonly goal: string;
+  readonly object: string;
+  readonly area: string;
+  readonly role: string;
+  readonly text: string;
+}
+
+export interface ProjectCard {
+  readonly registered: boolean;
+  readonly id: string | null;
+  readonly name: string | null;
+  readonly root: string | null;
+  readonly cwd: string;
+  readonly purpose?: string;
+  readonly domains?: readonly string[];
+}
+
+export interface PackEntry {
+  readonly id: string;
+  readonly type: "fact" | "decision" | "procedure" | "constraint" | "skill";
+  readonly scope: ScopeRung;
+  readonly text: string;
+  readonly critical: boolean;
+  /** Why it was selected, in plain words. */
+  readonly why: string;
+  /** The project it belongs to, when it is project knowledge. */
+  readonly projectId?: string | null;
+  /** Set when the fact should be checked before it is relied on. */
+  readonly verify?: string | null;
+  /** True when a drifting fact has gone unconfirmed long enough to lose confidence. */
+  readonly stale?: boolean;
+}
+
+export interface SessionItem {
+  readonly sessionId: string;
+  readonly status: string;
+  readonly summary: string;
+}
+
+export interface ArtifactPointer {
+  readonly id: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly phase: string | null;
+  /** Where to read it: the live file, or the archived copy when the original is gone. */
+  readonly path: string;
+  readonly status?: string;
+  readonly projectId?: string;
+}
+
+/** A directory card for a project the task mentions. A private project shows its name only. */
+export interface ProjectPointer {
+  readonly id: string;
+  readonly name: string;
+  readonly root: string | null;
+  readonly purpose: string | null;
+  readonly private: boolean;
+}
+
+export interface Resolution {
+  readonly taskFrame: TaskFrame;
+  readonly matchClass: MatchClass;
+  readonly revisionWatermark: number;
+  readonly omitted: number;
+  readonly expansionHandle: string | null;
+  readonly estimatedTokens: number;
+  readonly limits: PackLimits;
+  readonly overflow: boolean;
+  /** Critical constraints that apply but did not fit. Named so they are never silently lost. */
+  readonly overflowCritical?: readonly string[];
+  /** Parts of the task that nothing in the store covers. */
+  readonly unresolved?: readonly string[];
+}
+
+/** The bounded answer to "what should this agent know before starting this task?". */
+export interface ContextPack {
+  readonly kind: "context-pack";
+  readonly version: 1;
+  /** Explains an empty or refused pack; null when the pack speaks for itself. */
+  readonly notice: string | null;
+  readonly instanceCard: readonly PackEntry[];
+  readonly projectCard: ProjectCard;
+  readonly subjectKit: readonly PackEntry[];
+  readonly sessionDelta: readonly SessionItem[];
+  readonly artifacts: readonly ArtifactPointer[];
+  readonly resolution: Resolution;
+  /** Other projects the task names, as directory cards (never their knowledge). */
+  readonly mentionedProjects?: readonly ProjectPointer[];
+  /** The other project this pack was explicitly asked about, if any. */
+  readonly lookup?: ProjectPointer | null;
+  /** Set when an explicit lookup was refused; the pack then carries no knowledge. */
+  readonly denied?: string | null;
+}
+
+export function packHasContent(pack: ContextPack): boolean {
+  return (
+    pack.instanceCard.length > 0 ||
+    pack.subjectKit.length > 0 ||
+    pack.sessionDelta.length > 0 ||
+    pack.artifacts.length > 0 ||
+    (pack.mentionedProjects?.length ?? 0) > 0 ||
+    (pack.resolution.overflowCritical?.length ?? 0) > 0
+  );
+}

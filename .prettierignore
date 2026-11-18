@@ -1,0 +1,4 @@
+plugin/server/brain.mjs
+pnpm-lock.yaml
+*.md
+tests/fixtures/
