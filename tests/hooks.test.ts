@@ -83,10 +83,10 @@ describe("Claude Code hook adapter", () => {
     ).toBe("");
   });
 
-  it("advertises automatic injection and plan capture, but not yet session checkpoints", () => {
+  it("advertises automatic injection, plan capture and session checkpoints", () => {
     const adapter = createClaudeCodeAdapter(testBrain().service, ".");
     expect(capabilityLevel(adapter.capabilities)).toBe("B");
     expect(adapter.capabilities.artifactCapture).toBe(true);
-    expect(adapter.capabilities.checkpoints).toBe(false);
+    expect(adapter.capabilities.checkpoints).toBe(true);
   });
 });

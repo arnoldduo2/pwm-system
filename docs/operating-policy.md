@@ -47,13 +47,32 @@ implement it and the benchmark tests it.
 
 | Plane | Retention | Shown as |
 | --- | --- | --- |
-| Session checkpoints | Active while the last heartbeat is under 30 minutes old; eligible for matching retrieval for 24 hours after | "Session activity" |
-| Recent-activity topic notes | 7 days | "Recent activity — unverified" |
+| Session checkpoints | Shown while the session is active (heartbeat under 30 minutes old) and for 24 hours after; removed after 30 days | "Other sessions ... (their own notes, not verified)" |
+| Session records | Kept until the owner deletes the session | Pointers, "working notes, not verified"; body only on request |
+| Recent-activity topic notes | 7 days, then removed | "Recent activity — unverified" |
 | Proposals | Until approved or rejected | Only on explicit request |
 | Tracked plans and artifacts | Kept (versions added, never overwritten) until the owner deletes them | Pointers; body only on request |
-| Evidence references, audit events, retrieval traces | Kept | Explicit inspection only |
+| Evidence references, audit events | Kept | Explicit inspection only |
+| Retrieval traces | 90 days | Explicit inspection only |
 
-A checkpoint or topic note is a short structured summary. Raw transcripts are never stored.
+A checkpoint, session record or topic note is a short structured summary written by the working agent. Raw
+transcripts are never stored, read or sent anywhere; a session record carries only a pointer to where the
+host keeps the transcript.
+
+Rules for what a session writes:
+
+- It is filed by the folder the host reports for that session. A folder the agent names is ignored for
+  writes, so a session cannot write into a project it was not started in.
+- It stays in its own scope. A project's sessions, records and notes are seen in that project; notes made
+  outside any project are seen only by sessions outside any project. A private project's are readable only
+  from inside it.
+- It is checked before it is stored: look-alike and invisible characters are folded away first, then length,
+  secret-like text and pasted conversation are refused outright, never trimmed.
+- It never becomes trusted knowledge and never raises how well the store claims to know a task. A decision
+  recorded in a session becomes an entry only through an owner-approved proposal.
+- Each session may write a limited number of checkpoints, records and notes per day.
+- The owner can remove a session and everything it wrote with `brain session delete`.
+- One session is not shown another's host id, folder or transcript location.
 
 ## 5. Redaction and secrets
 

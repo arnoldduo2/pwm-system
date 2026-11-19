@@ -153,4 +153,66 @@ export const MIGRATIONS: readonly string[] = [
   INSERT INTO entry_fts (entry_fts, rank) VALUES ('secure-delete', 1);
   INSERT INTO artifact_fts (artifact_fts, rank) VALUES ('secure-delete', 1);
   `,
+  // v4: sessions, their checkpoints and records, and short-lived activity notes.
+  `
+  CREATE TABLE session (
+    id TEXT PRIMARY KEY,
+    host TEXT NOT NULL,
+    host_session_id TEXT NOT NULL,
+    project_id TEXT REFERENCES project(id),
+    role TEXT NOT NULL DEFAULT '',
+    cwd TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    ended_at TEXT,
+    prompts_since_record INTEGER NOT NULL DEFAULT 0,
+    transcript_pointer TEXT,
+    UNIQUE (host, host_session_id)
+  );
+  CREATE INDEX session_project ON session (project_id, last_seen_at);
+
+  CREATE TABLE checkpoint (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    kind TEXT NOT NULL CHECK (kind IN ('start', 'progress', 'blocker', 'completion', 'handoff')),
+    area TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX checkpoint_session ON checkpoint (session_id, id);
+
+  CREATE TABLE session_record (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    seq INTEGER NOT NULL,
+    project_id TEXT REFERENCES project(id),
+    trigger TEXT NOT NULL CHECK (trigger IN ('compaction', 'stopping-point', 'manual')),
+    status TEXT NOT NULL CHECK (status IN ('in-progress', 'completed', 'blocked', 'abandoned')),
+    title TEXT NOT NULL,
+    span TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    transcript_pointer TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (session_id, seq)
+  );
+  CREATE INDEX session_record_project ON session_record (project_id, created_at);
+  CREATE VIRTUAL TABLE session_record_fts USING fts5 (
+    record_id UNINDEXED, title, text, tokenize = 'porter unicode61'
+  );
+  INSERT INTO session_record_fts (session_record_fts, rank) VALUES ('secure-delete', 1);
+
+  CREATE TABLE activity_note (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    topic TEXT NOT NULL,
+    asked TEXT NOT NULL,
+    result_pointer TEXT NOT NULL DEFAULT '',
+    host TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX activity_note_time ON activity_note (created_at);
+
+  ALTER TABLE retrieval_trace ADD COLUMN session_id TEXT;
+  `,
 ];

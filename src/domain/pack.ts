@@ -40,10 +40,36 @@ export interface PackEntry {
   readonly stale?: boolean;
 }
 
+/** What another session on the same project is doing, from its latest checkpoint. */
 export interface SessionItem {
   readonly sessionId: string;
   readonly status: string;
   readonly summary: string;
+  readonly host?: string;
+  readonly area?: string | null;
+  readonly when?: string;
+}
+
+/** A pointer to the saved record of one stretch of a session. The body is read on request. */
+export interface RecordPointer {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly title: string;
+  readonly span: string | null;
+  readonly status: string;
+  readonly when: string;
+  readonly projectId: string | null;
+}
+
+/** A recent topic from another session that the task may be following up on. Unverified. */
+export interface ActivityItem {
+  readonly id: number;
+  readonly topic: string;
+  readonly asked: string;
+  readonly resultPointer: string | null;
+  readonly host: string;
+  readonly when: string;
+  readonly sessionId: string;
 }
 
 export interface ArtifactPointer {
@@ -92,6 +118,10 @@ export interface ContextPack {
   readonly subjectKit: readonly PackEntry[];
   readonly sessionDelta: readonly SessionItem[];
   readonly artifacts: readonly ArtifactPointer[];
+  /** Saved records of earlier session stretches that are about this task. Pointers only. */
+  readonly sessionRecords?: readonly RecordPointer[];
+  /** Recent topics from other sessions. Working memory, never trusted knowledge. */
+  readonly recentActivity?: readonly ActivityItem[];
   readonly resolution: Resolution;
   /** Other projects the task names, as directory cards (never their knowledge). */
   readonly mentionedProjects?: readonly ProjectPointer[];
@@ -107,6 +137,8 @@ export function packHasContent(pack: ContextPack): boolean {
     pack.subjectKit.length > 0 ||
     pack.sessionDelta.length > 0 ||
     pack.artifacts.length > 0 ||
+    (pack.sessionRecords?.length ?? 0) > 0 ||
+    (pack.recentActivity?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
     (pack.resolution.overflowCritical?.length ?? 0) > 0
   );

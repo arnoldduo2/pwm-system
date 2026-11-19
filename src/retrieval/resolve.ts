@@ -24,6 +24,12 @@ import {
 } from "../storage/store.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
 import { renderPack } from "../render/pack-text.js";
+import {
+  askedPhase,
+  matchingActivity,
+  matchingRecords,
+  matchingSessions,
+} from "../sessions/delta.js";
 import { buildTaskFrame } from "./task-frame.js";
 import { estimateTokens } from "./tokens.js";
 
@@ -74,6 +80,8 @@ export interface ResolveRequest {
   /** Another project the user explicitly asked about, by id, name or alias. */
   readonly lookup?: string | undefined;
   readonly limits: PackLimits;
+  /** The asking session, so its own checkpoints and notes are not echoed back to it. */
+  readonly sessionId?: string | null | undefined;
   /** Set false to skip the trace write (read-only callers). */
   readonly trace?: boolean | undefined;
 }
@@ -252,13 +260,6 @@ function findArtifacts(
   }));
 }
 
-/** The phase number a task asks about ("phase 1"), if it names one. */
-function askedPhase(task: readonly string[]): number | null {
-  const at = task.indexOf("phas");
-  const next = at < 0 ? undefined : task[at + 1];
-  return next !== undefined && /^\d+$/.test(next) ? Number(next) : null;
-}
-
 /** Whether an artifact labelled "Phase 1" or "Phase 0-2" covers the phase asked about. */
 function phaseCovers(label: string | null, asked: number): boolean {
   const numbers = (label?.match(/\d+/g) ?? []).map(Number);
@@ -408,6 +409,25 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       ? []
       : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers);
 
+  // Working memory: what other sessions are doing, what earlier stretches recorded, and recent
+  // topics. All of it is scoped like knowledge and none of it is trusted knowledge.
+  const own = request.sessionId ?? null;
+  const sessionDelta = matchingSessions(
+    db,
+    target,
+    taskTokens,
+    own,
+    request.limits.maxSessionItems,
+  );
+  const sessionRecords = matchingRecords(db, target, taskTokens, request.limits.maxRecordPointers);
+  const recentActivity = matchingActivity(
+    db,
+    target?.id ?? null,
+    taskTokens,
+    own,
+    request.limits.maxActivityNotes,
+  );
+
   const exclude = new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
 
@@ -438,6 +458,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   } else if (scored.length > 0) {
     matchClass = "related-but-novel";
   } else if (artifacts.length > 0 || mentionedProjects.length > 0) {
+    // Session records and activity notes are unverified, so they never raise the class.
     matchClass = "known";
   } else {
     matchClass = "novel";
@@ -450,8 +471,14 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const build = (estimatedTokens: number): ContextPack => {
     const overflow = overflowCritical.length > 0;
     const hasAnything =
-      instanceCard.length + subjectKit.length + artifacts.length + mentionedProjects.length > 0 ||
-      overflow;
+      instanceCard.length +
+        subjectKit.length +
+        artifacts.length +
+        mentionedProjects.length +
+        sessionDelta.length +
+        sessionRecords.length +
+        recentActivity.length >
+        0 || overflow;
     return {
       kind: "context-pack",
       version: 1,
@@ -463,8 +490,10 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       instanceCard: [...instanceCard],
       projectCard: card(current, request.cwd),
       subjectKit: [...subjectKit],
-      sessionDelta: [],
+      sessionDelta: [...sessionDelta],
       artifacts: [...artifacts],
+      sessionRecords: [...sessionRecords],
+      recentActivity: [...recentActivity],
       resolution: {
         taskFrame: frame,
         matchClass,
@@ -499,6 +528,12 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     }
     if (mentionedProjects.pop() !== undefined) {
       // dropped a directory card
+    } else if (recentActivity.pop() !== undefined) {
+      // dropped a recent-activity note
+    } else if (sessionDelta.pop() !== undefined) {
+      // dropped another session's checkpoint
+    } else if (sessionRecords.pop() !== undefined) {
+      // dropped a session record pointer
     } else if (artifacts.pop() !== undefined) {
       // dropped a document pointer
     } else {
@@ -522,6 +557,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     addTraceBestEffort(db, {
       projectId: current?.id ?? null,
       lookupProjectId: lookup?.id ?? null,
+      sessionId: own,
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),

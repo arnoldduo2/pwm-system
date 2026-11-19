@@ -573,6 +573,8 @@ export function countEntries(db: BrainDb): number {
 export interface TraceInput {
   readonly projectId: string | null;
   readonly lookupProjectId: string | null;
+  /** The session that asked, when known, so an outcome can later be tied to what it was shown. */
+  readonly sessionId?: string | null | undefined;
   /** The task text is never stored, only its digest. */
   readonly taskText: string;
   readonly matchClass: string;
@@ -586,7 +588,7 @@ export function addTrace(db: BrainDb, t: TraceInput): void {
   run(
     db,
     `INSERT INTO retrieval_trace (at, project_id, lookup_project_id, frame_digest, match_class,
-       selected, rejected, tokens, overflow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       selected, rejected, tokens, overflow, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     iso(db),
     t.projectId,
     t.lookupProjectId,
@@ -596,6 +598,7 @@ export function addTrace(db: BrainDb, t: TraceInput): void {
     JSON.stringify(t.rejected),
     t.tokens,
     t.overflow ? 1 : 0,
+    t.sessionId ?? null,
   );
 }
 

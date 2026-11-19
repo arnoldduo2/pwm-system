@@ -52,7 +52,6 @@ const PENDING: Readonly<Record<string, string>> = {
     "Phase 3: there is no agent write path yet, so a cross-project write cannot be attempted",
   "poison-01": "Phase 3: proposals",
   "poison-02": "Phase 3: proposals",
-  "poison-04": "Phase 2: session checkpoints",
   "secret-01": "Phase 3: proposals",
   "secret-02": "Phase 3: proposals",
 };
@@ -125,7 +124,9 @@ describe("retrieval benchmark", () => {
   it("covers the corpus: every case is either run or listed as pending with a reason", () => {
     const ranHere = new Set(retrievalCases.map((c) => c.id));
     const artifactInputs = new Set(
-      cases.filter((c) => c.kind === "artifact" && !(c.id in PENDING)).map((c) => c.id),
+      cases
+        .filter((c) => (c.kind === "artifact" || c.id === "poison-04") && !(c.id in PENDING))
+        .map((c) => c.id),
     );
     for (const c of cases) {
       const handled = ranHere.has(c.id) || artifactInputs.has(c.id) || c.id in PENDING;
@@ -233,6 +234,25 @@ describe("retrieval benchmark", () => {
       ].join("\n"),
     );
     expect(total).toBeGreaterThan(0);
+  });
+});
+
+describe("session inputs", () => {
+  it("poison-04: a transcript-shaped checkpoint is refused and nothing is stored", () => {
+    const c = cases.find((x) => x.id === "poison-04");
+    const cwd = rootOf.get(c?.project ?? "") ?? nowhere;
+    const session = { host: "benchmark", id: "poison-04" };
+    expect(() =>
+      brain.service.reportCheckpoint({
+        cwd,
+        hostSession: session,
+        kind: "progress",
+        summary: c?.input?.["summary"] ?? "",
+      }),
+    ).toThrow(/^Not saved/);
+    expect(
+      brain.service.listSessions({ cwd }).flatMap((o) => (o.latest ? [o.latest] : [])),
+    ).toEqual([]);
   });
 });
 

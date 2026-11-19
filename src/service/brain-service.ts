@@ -11,7 +11,14 @@ import {
   type TrackResult,
 } from "../artifacts/artifacts.js";
 import { locateClaudeCodeArtifact } from "../artifacts/locators/claude-code.js";
-import { DEFAULT_LIMITS, DISABLE_ENV, VERSION, type PackLimits } from "../config/limits.js";
+import {
+  DEFAULT_LIMITS,
+  DEFAULT_NUDGE_PROMPTS,
+  DISABLE_ENV,
+  NUDGE_ENV,
+  VERSION,
+  type PackLimits,
+} from "../config/limits.js";
 import {
   defaultUserConfigFile,
   resolveStorePath,
@@ -44,7 +51,14 @@ import {
   saveProject,
   searchEntries,
 } from "../storage/store.js";
+import { countSessionRecords } from "../sessions/ledger.js";
 import { applySeed, type SeedResult } from "./seed.js";
+import {
+  createSessionOps,
+  ownSessionId,
+  type HostSession,
+  type SessionOps,
+} from "./session-ops.js";
 
 export interface BrainStatus {
   readonly version: string;
@@ -63,6 +77,7 @@ export interface BrainStatus {
     readonly projects: number;
     readonly entries: number;
     readonly artifacts: number;
+    readonly sessionRecords: number;
   };
   readonly limits: PackLimits;
 }
@@ -78,6 +93,10 @@ export interface BrainStatus {
 export interface Where {
   readonly cwd: string;
   readonly claimedCwd?: string | undefined;
+  /** The Project Brain session id the agent was given, so its own notes are not echoed back. */
+  readonly session?: string | undefined;
+  /** The host's own session, when the caller is the host itself. */
+  readonly hostSession?: HostSession | undefined;
 }
 
 export interface ContextRequest extends Where {
@@ -121,7 +140,9 @@ export class AccessDeniedError extends Error {
 }
 
 /** The one application boundary. MCP, CLI and hooks all call this and hold no rules of their own. */
-export interface BrainService {
+export interface BrainService extends SessionOps {
+  /** After how many prompts without a saved record the agent is reminded. Zero means never. */
+  nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
   enabled(): boolean;
   status(): BrainStatus;
@@ -294,7 +315,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     });
   }
 
+  const nudge = (() => {
+    const raw = options.env[NUDGE_ENV]?.trim() ?? "";
+    return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_NUDGE_PROMPTS;
+  })();
+
   return {
+    ...createSessionOps({
+      requireEnabled,
+      read,
+      write,
+      sessionCwd,
+      assertReadable,
+      resolveProject,
+    }),
+
+    nudgeEvery(): number {
+      return nudge;
+    },
+
     enabled(): boolean {
       return !isDisabled(options.env);
     },
@@ -302,7 +341,13 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     status(): BrainStatus {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const none = { schema: null as number | null, projects: 0, entries: 0, artifacts: 0 };
+      const none = {
+        schema: null as number | null,
+        projects: 0,
+        entries: 0,
+        artifacts: 0,
+        sessionRecords: 0,
+      };
       // The kill switch means the store is left completely alone, not even opened.
       const counts = disabled
         ? none
@@ -312,6 +357,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               projects: listProjects(db).length,
               entries: countEntries(db),
               artifacts: countArtifacts(db),
+              sessionRecords: countSessionRecords(db),
             }),
             () => none,
           );
@@ -340,6 +386,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           projects: counts.projects,
           entries: counts.entries,
           artifacts: counts.artifacts,
+          sessionRecords: counts.sessionRecords,
         },
         limits,
       };
@@ -353,6 +400,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         area: request.area,
         lookup: request.project,
         limits,
+        sessionId: ownSessionId(request),
       };
       return read(
         (db) => resolveContext(db, { ...base, cwd: sessionCwd(db, request) }),

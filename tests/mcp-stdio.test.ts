@@ -100,7 +100,7 @@ function cli(args: string[]): unknown {
 }
 
 describe("bundled MCP server over stdio", () => {
-  it("lists exactly the read tools and the one tracking tool", async () => {
+  it("lists exactly the read tools, the tracking tool and the session tools", async () => {
     const c = client();
     await c.start();
     const reply = await c.request("tools/list", {});
@@ -112,7 +112,12 @@ describe("bundled MCP server over stdio", () => {
       "get_context",
       "get_entry",
       "get_revision_history",
+      "get_session",
       "list_artifacts",
+      "list_sessions",
+      "note_activity",
+      "report_checkpoint",
+      "save_session_record",
       "search_memory",
       "track_artifact",
     ]);

@@ -129,6 +129,11 @@ const HELP = [
   "  brain artifact <id> [--section <heading>] [--version <n>]",
   "  brain scan                      re-check tracked files; archive changed or vanished ones",
   "",
+  "Sessions",
+  "  brain sessions [--project <name>]   live and recent sessions, with their latest checkpoint",
+  "  brain session <ses-id | rec-id>     one session, or one saved session record in full",
+  "  brain session delete <ses-id> --yes remove a session and everything it wrote",
+  "",
   "Owner",
   "  brain project add <folder> --id <id> --name <name> [--alias a,b] [--domain x,y]",
   "                    [--purpose <text>] [--private]",
@@ -447,6 +452,27 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             }),
           ),
         );
+        return 0;
+      }
+      case "sessions":
+        io.out(json(service.listSessions({ cwd, project: flag("project") })));
+        return 0;
+      case "session": {
+        if (rest[0] === "delete") {
+          const target = need(rest[1] ?? "", "brain session delete <ses-id> --yes");
+          if (target === null) return 2;
+          if (!args.switches.has("yes")) {
+            io.out(
+              `This removes session ${target} and every checkpoint, record and note it wrote. It cannot be undone. Run again with --yes to do it.`,
+            );
+            return 0;
+          }
+          io.out(json(service.deleteSession(target)));
+          return 0;
+        }
+        const id = need(rest[0] ?? "", "brain session <ses-id | rec-id>");
+        if (id === null) return 2;
+        io.out(json(service.getSession({ cwd, id })));
         return 0;
       }
       case "scan":

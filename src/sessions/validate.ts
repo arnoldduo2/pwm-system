@@ -1,0 +1,202 @@
+import * as z from "zod/v4";
+import { looksSecret } from "../safety/secrets.js";
+
+/**
+ * What a session may write about itself. Everything here is working memory: small, structured
+ * and checked. A payload that is too long, looks like a pasted transcript or contains
+ * secret-like text is refused outright. Nothing is trimmed to fit, because a silently shortened
+ * record would look complete when it is not.
+ */
+
+export const CHECKPOINT_KINDS = ["start", "progress", "blocker", "completion", "handoff"] as const;
+export type CheckpointKind = (typeof CHECKPOINT_KINDS)[number];
+
+export const RECORD_TRIGGERS = ["compaction", "stopping-point", "manual"] as const;
+export type RecordTrigger = (typeof RECORD_TRIGGERS)[number];
+
+export const RECORD_STATUSES = ["in-progress", "completed", "blocked", "abandoned"] as const;
+export type RecordStatus = (typeof RECORD_STATUSES)[number];
+
+export const LIMITS = {
+  summary: 400,
+  area: 120,
+  title: 120,
+  span: 80,
+  item: 300,
+  shortItem: 160,
+  itemsPerList: 12,
+  options: 6,
+  references: 20,
+  topic: 120,
+  asked: 300,
+  pointer: 300,
+} as const;
+
+/** The payload was refused. Nothing was stored. */
+export class PayloadRefusedError extends Error {
+  constructor(reason: string) {
+    super(`Not saved: ${reason}`);
+    this.name = "PayloadRefusedError";
+  }
+}
+
+const ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
+const ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
+
+/**
+ * True for text that is a conversation pasted in, not a summary of one: turns from both sides,
+ * or the raw message format hosts write to their transcript files.
+ */
+export function looksLikeTranscript(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  if (lines.some((l) => ASKER_LINE.test(l)) && lines.some((l) => ANSWERER_LINE.test(l))) {
+    return true;
+  }
+  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text)) return true;
+  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text)) return true;
+  return false;
+}
+
+function line(max: number, what: string) {
+  return z
+    .string()
+    .trim()
+    .min(1, `${what} is empty`)
+    .max(max, `${what} is longer than ${String(max)} characters; summarise it`)
+    .refine((v) => !/[\r\n]/.test(v), `${what} must be one line with no line breaks`);
+}
+
+function list<T extends z.ZodType>(item: T, what: string) {
+  return z
+    .array(item)
+    .max(LIMITS.itemsPerList, `${what} has more than ${String(LIMITS.itemsPerList)} items`)
+    .default([]);
+}
+
+const Id = z.string().trim().min(1).max(80);
+
+export const CheckpointInput = z.object({
+  kind: z.enum(CHECKPOINT_KINDS),
+  area: z.string().trim().max(LIMITS.area).default(""),
+  summary: line(LIMITS.summary, "The summary"),
+});
+export type CheckpointInput = z.input<typeof CheckpointInput>;
+
+export const SessionRecordInput = z.object({
+  trigger: z.enum(RECORD_TRIGGERS).default("manual"),
+  status: z.enum(RECORD_STATUSES).default("in-progress"),
+  title: line(LIMITS.title, "The title"),
+  /** Which phases or stages the stretch covered, for example "P0 to P1". */
+  span: z.string().trim().max(LIMITS.span).default(""),
+  achieved: list(line(LIMITS.item, "An achieved item"), "achieved"),
+  decisions: list(
+    z.object({
+      decision: line(LIMITS.item, "A decision"),
+      why: z.string().trim().max(LIMITS.item).default(""),
+    }),
+    "decisions",
+  ),
+  questions: list(
+    z.object({
+      question: line(LIMITS.item, "A question"),
+      answer: line(LIMITS.item, "An answer"),
+    }),
+    "questions",
+  ),
+  choices: list(
+    z.object({
+      question: line(LIMITS.item, "A choice question"),
+      options: z.array(line(LIMITS.shortItem, "An option")).max(LIMITS.options).default([]),
+      chosen: line(LIMITS.shortItem, "The chosen option"),
+    }),
+    "choices",
+  ),
+  openItems: list(line(LIMITS.item, "An open item"), "openItems"),
+  /** Ids of tracked plans and documents this stretch produced or used. */
+  artifacts: z.array(Id).max(LIMITS.references).default([]),
+  /** Ids of knowledge entries this stretch relied on or touched. */
+  entries: z.array(Id).max(LIMITS.references).default([]),
+});
+export type SessionRecordInput = z.input<typeof SessionRecordInput>;
+export type ParsedSessionRecord = z.output<typeof SessionRecordInput>;
+
+export const ActivityNoteInput = z.object({
+  topic: line(LIMITS.topic, "The topic"),
+  asked: line(LIMITS.asked, "What was asked"),
+  /** Where the result lives: a file path, a URL, or a tracked document id. */
+  resultPointer: z.string().trim().max(LIMITS.pointer).default(""),
+});
+export type ActivityNoteInput = z.input<typeof ActivityNoteInput>;
+
+/**
+ * The plain form of a piece of text: look-alike characters folded to their ordinary form,
+ * invisible and control characters removed (a line break is kept so it can be refused).
+ * Every check runs on this form and this form is what gets stored, so what was checked is
+ * exactly what is later shown.
+ */
+export function plain(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\t/g, " ")
+    .replace(/\p{Cc}/gu, (c) => (c === "\n" || c === "\r" ? c : ""))
+    .replace(/ {2,}/g, " ");
+}
+
+const MAX_DEPTH = 6;
+const MAX_NODES = 2000;
+
+/** A copy of the payload with every string in its plain form. Oversized payloads are refused. */
+function plainCopy(value: unknown, budget: { nodes: number }, depth = 0): unknown {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES || depth > MAX_DEPTH) {
+    throw new PayloadRefusedError("it is far larger than a summary should be.");
+  }
+  if (typeof value === "string") {
+    if (value.length > 20_000) throw new PayloadRefusedError("a field is far too long.");
+    return plain(value);
+  }
+  if (Array.isArray(value)) return value.map((v) => plainCopy(v, budget, depth + 1));
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, plainCopy(v, budget, depth + 1)]),
+    );
+  }
+  return value;
+}
+
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) strings(v, out);
+  else if (typeof value === "object" && value !== null) {
+    for (const v of Object.values(value)) strings(v, out);
+  }
+  return out;
+}
+
+/**
+ * Parse a payload with `schema`, then refuse it if any text in it looks like a secret or a
+ * pasted conversation. Returns the parsed value only when every check passes.
+ */
+export function accept<S extends z.ZodType>(schema: S, payload: unknown): z.output<S> {
+  const result = schema.safeParse(plainCopy(payload, { nodes: 0 }));
+  if (!result.success) {
+    const first = result.error.issues[0];
+    const where = first?.path.join(".") ?? "";
+    throw new PayloadRefusedError(
+      `${where === "" ? "" : `${where}: `}${first?.message ?? "invalid"}.`,
+    );
+  }
+  const texts = strings(result.data);
+  if (texts.some(looksSecret)) {
+    throw new PayloadRefusedError(
+      "it contains text that looks like a secret or credential. Describe what was done without the value.",
+    );
+  }
+  if (looksLikeTranscript(texts.join("\n"))) {
+    throw new PayloadRefusedError(
+      "it looks like a pasted conversation. Save a short summary of what was achieved and decided instead.",
+    );
+  }
+  return result.data;
+}
