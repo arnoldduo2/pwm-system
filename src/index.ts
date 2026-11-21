@@ -1,9 +1,11 @@
 import os from "node:os";
 import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { runCli, type CliIo } from "./cli/main.js";
+import { killTreeArgs, makeRunner, type RunCommand } from "./install/claude-code.js";
 import { createMcpServer } from "./mcp/server.js";
 
 const STDIN_WAIT_MS = 2000;
@@ -61,6 +63,31 @@ function ask(question: string): Promise<string> {
   });
 }
 
+/**
+ * Run a program and wait. A `.cmd` on Windows goes through cmd.exe with arguments that were
+ * checked first (spawnPlan); stdin is closed, so nothing it starts can wait for an answer. On a
+ * timeout the whole tree is stopped with the system's own taskkill, not just cmd.exe.
+ */
+const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
+const run: RunCommand = makeRunner({
+  spawn: (command, args, options) =>
+    spawn(command, [...args], {
+      cwd: options.cwd,
+      windowsVerbatimArguments: options.windowsVerbatimArguments,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    }),
+  killTree: (pid) => {
+    spawnSync(path.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 10_000,
+    });
+  },
+  platform: process.platform,
+  comSpec: process.env["ComSpec"],
+});
+
 const self = fileURLToPath(import.meta.url);
 
 const io: CliIo = {
@@ -79,6 +106,8 @@ const io: CliIo = {
   bundlePath: self,
   home: os.homedir(),
   appData: process.env["APPDATA"] ?? path.join(os.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path.join(os.homedir(), "AppData", "Local"),
+  run,
 };
 
 try {

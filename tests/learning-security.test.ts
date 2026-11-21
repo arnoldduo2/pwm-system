@@ -772,8 +772,10 @@ describe("the plugin's wiring", () => {
     const mcp = JSON.parse(fs.readFileSync(path.join(pluginDir, ".mcp.json"), "utf8")) as {
       mcpServers: Record<string, { env?: Record<string, string> }>;
     };
+    // PROJECT_BRAIN_HOST (Phase 4): the server adopts sessions only from Claude Code's hooks.
     expect(mcp.mcpServers["project-brain"]?.env).toEqual({
       PROJECT_BRAIN_CHAT_APPROVAL: "claude-code-hook",
+      PROJECT_BRAIN_HOST: "claude-code",
     });
   });
 

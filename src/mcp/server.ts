@@ -9,8 +9,9 @@ import {
   foldProposal,
   type ProposalDefaults,
 } from "../domain/learning.js";
+import { advertisementOf, findHost } from "../install/hosts.js";
 import { CHECKPOINT_KINDS, RECORD_STATUSES, RECORD_TRIGGERS } from "../sessions/validate.js";
-import type { BrainService } from "../service/brain-service.js";
+import { NotSetUpError, StoreMissingError, type BrainService } from "../service/brain-service.js";
 import { WORKING_NOTE } from "../service/session-ops.js";
 
 export const MCP_SERVER_NAME = "project-brain";
@@ -41,6 +42,10 @@ function reply(value: unknown, isError = false) {
 }
 
 function failure(err: unknown) {
+  // Not set up, or the configured store is gone: the one notice, alone.
+  if (err instanceof NotSetUpError || err instanceof StoreMissingError) {
+    return reply(err.message, true);
+  }
   const message = err instanceof Error ? err.message : String(err);
   return reply(`Project Brain could not answer: ${message} Carry on without it.`, true);
 }
@@ -154,7 +159,19 @@ export interface McpOptions {
    * not registered and approval happens at the command line.
    */
   readonly chatApproval: boolean;
+  /**
+   * PROJECT_BRAIN_HOST from the launch environment: the host that started this server. Only a
+   * registry host that delivers session start by hook is adopted from; anything else is
+   * "unknown" and nothing is adopted.
+   */
+  readonly host?: string | undefined;
 }
+
+const REGISTER_DESCRIPTION = [
+  "Tell Project Brain this session has started, so other sessions on the project can see it and",
+  "you are told what they are doing. Call it once at the start, before get_context. Safe to call",
+  "again. Takes no session id: this server knows which session it is.",
+].join(" ");
 
 export const CHAT_APPROVAL_ENV = "PROJECT_BRAIN_CHAT_APPROVAL";
 export const CHAT_APPROVAL_VALUE = "claude-code-hook";
@@ -166,15 +183,64 @@ export function createMcpServer(
   options: McpOptions = { chatApproval: false },
 ): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION });
+  // Which host launched this server, if it is one the registry knows.
+  const launchHost =
+    options.host !== undefined && findHost(options.host.trim()) !== undefined
+      ? options.host.trim()
+      : "unknown";
   // One server process serves one host session. When the agent does not name the session id it
-  // was given, what it writes is filed under this process's own session.
-  const hostSession = { host: "mcp", id: processSessionId };
+  // was given, what it writes is filed under this process's own session, or under the live
+  // session of the host that launched it, never under another host's.
+  const adoptFrom =
+    advertisementOf(launchHost).events["session-start"] === "hook" ? launchHost : undefined;
+  const hostSession = { host: "mcp", id: processSessionId, adoptFrom };
+  const channel = { host: launchHost, via: "tool" } as const;
   const where = (claimedCwd: string | undefined, session?: string) => ({
     cwd: launchCwd,
     claimedCwd,
     session,
     hostSession,
+    channel,
   });
+
+  // When the host closes the connection, this process's own session ends (best effort), so a
+  // finished MCP-only session does not show as live for the next half hour.
+  const previousClose = server.server.onclose;
+  server.server.onclose = () => {
+    previousClose?.();
+    try {
+      service.closeSession({ host: "mcp", hostSessionId: processSessionId });
+    } catch {
+      // Nothing to end, or no store: either way the host has gone.
+    }
+  };
+
+  /** The name the host gave in `initialize`. For the audit trail only, never an identity. */
+  const clientName = (): string | undefined => {
+    // The stdio transport is 2025-era: `initialize` is the one place the client names itself.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    return server.server.getClientVersion()?.name;
+  };
+
+  server.registerTool(
+    "register_session",
+    {
+      description: REGISTER_DESCRIPTION,
+      inputSchema: z.object({
+        role: z
+          .string()
+          .trim()
+          .max(60)
+          .regex(/^[\p{L}\p{N} ._-]*$/u)
+          .optional()
+          .describe("Your role, if you have one (for example reviewer)."),
+      }),
+    },
+    ({ role }) =>
+      guarded(() =>
+        service.registerProcessSession({ ...where(undefined), role, client: clientName() }),
+      ),
+  );
 
   server.registerTool(
     "get_context",

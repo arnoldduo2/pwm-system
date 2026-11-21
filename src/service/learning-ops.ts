@@ -88,6 +88,7 @@ import {
   type DecisionAction,
   type DecisionPromptView,
 } from "../render/pack-text.js";
+import { capabilityFor } from "../install/hosts.js";
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable, scanDeep, type RedactionReport } from "../safety/redact.js";
@@ -95,7 +96,6 @@ import { PayloadRefusedError } from "../safety/text.js";
 import {
   DAILY_CAP,
   getSessionRecord,
-  hostSessionFor,
   registerSession,
   sessionIdFor,
   type SessionInfo,
@@ -121,7 +121,15 @@ import {
   revisionHistory,
 } from "../storage/store.js";
 import { boundedItem, itemBlock } from "./review-view.js";
-import { ownSessionId, type SessionOpsContext, type SessionWhere } from "./session-ops.js";
+import {
+  adoptedSession,
+  ownSessionId,
+  type SessionOpsContext,
+  type SessionWhere,
+} from "./session-ops.js";
+
+/** The one host whose own prompt can stand behind a chat decision (its PreToolUse hook). */
+const CHAT_APPROVAL_HOST = "claude-code";
 
 /**
  * The learning operations and every access rule that governs them. MCP, CLI and hooks are
@@ -138,6 +146,11 @@ import { ownSessionId, type SessionOpsContext, type SessionWhere } from "./sessi
 export interface LearningOpsContext extends SessionOpsContext {
   readonly limits: PackLimits;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /**
+   * `read` for a context pack: not set up, or a configured store that has gone, gives the empty
+   * pack carrying that notice, the same way for get_context and get_constraints.
+   */
+  readPack(work: (db: BrainDb) => ContextPack, whenMissing: () => ContextPack): ContextPack;
 }
 
 export interface LearningContextRequest extends SessionWhere {
@@ -411,12 +424,10 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
   /** The session the transport says is acting. An id the agent typed is not looked at. */
   function hostActingSession(db: BrainDb, where: SessionWhere): SessionInfo | null {
     if (where.hostSession === undefined) return null;
-    if (where.hostSession.host === "mcp") {
-      // A server process started by a host belongs to that host's session, when exactly one
-      // live host session is registered for this folder.
-      const adopted = hostSessionFor(db, where.cwd);
-      if (adopted !== null) return adopted;
-    }
+    // A server process started by a host belongs to that host's session, when exactly one
+    // live session of the launching host is registered for this folder.
+    const adopted = adoptedSession(db, where);
+    if (adopted !== null) return adopted;
     return registerSession(db, {
       host: where.hostSession.host,
       hostSessionId: where.hostSession.id,
@@ -1015,8 +1026,10 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         }
         // The ticket belongs to the host session whose hook showed the prompt. This server
         // must be attached to that same session; when it cannot tell which one it is attached
-        // to (none live in this folder, or several), nothing is decided.
-        const adopted = where.hostSession?.host === "mcp" ? hostSessionFor(db, where.cwd) : null;
+        // to (none live in this folder, or several), nothing is decided. Only Claude Code's
+        // hook shows that prompt, so only a server Claude Code launched can match a ticket.
+        const adopted =
+          where.hostSession?.adoptFrom === CHAT_APPROVAL_HOST ? adoptedSession(db, where) : null;
         if (adopted === null) {
           audit(db, "agent", "decision.refused", `p${String(id)}`, {
             why: "no-host-confirmation",
@@ -1283,8 +1296,9 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         limits: ctx.limits,
         sessionId: ownSessionId(request),
         only: ["constraint"] as const,
+        ...capabilityFor(request.channel),
       };
-      return ctx.read(
+      return ctx.readPack(
         (db) => resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );

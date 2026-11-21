@@ -67,6 +67,17 @@ export interface ResolveRequest {
   readonly trace?: boolean | undefined;
   /** Only entries of these types (get_constraints asks for constraints alone). */
   readonly only?: readonly EntryType[] | undefined;
+  /** Default "full". A reduced pack carries its notice inside the same size limit. */
+  readonly capability?: "full" | "reduced" | undefined;
+  readonly capabilityNotice?: string | null | undefined;
+}
+
+function capabilityOf(
+  request: ResolveRequest,
+): Pick<ContextPack, "capability" | "capabilityNotice"> {
+  return request.capability === "reduced"
+    ? { capability: "reduced", capabilityNotice: request.capabilityNotice ?? null }
+    : { capability: "full", capabilityNotice: null };
 }
 
 interface Scored {
@@ -286,6 +297,7 @@ function emptyPack(
     kind: "context-pack",
     version: 1,
     notice,
+    ...capabilityOf(request),
     instanceCard: [],
     projectCard: card(project, request.cwd),
     subjectKit: [],
@@ -492,6 +504,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         : hasAnything
           ? null
           : NOTHING_KNOWN,
+      // The notice is part of the rendered text measured below, so the budget left for
+      // knowledge is the limit minus the notice.
+      ...capabilityOf(request),
       instanceCard: [...instanceCard],
       projectCard: card(current, request.cwd),
       subjectKit: [...subjectKit],

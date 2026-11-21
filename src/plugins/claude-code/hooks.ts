@@ -1,7 +1,12 @@
 import { renderPack, renderSessionStart } from "../../render/pack-text.js";
 import { estimateTokens } from "../../retrieval/tokens.js";
 import type { BrainService } from "../../service/brain-service.js";
-import type { HostAdapter, HostCapabilities } from "../contract/host-adapter.js";
+import {
+  capabilitiesOf,
+  type CapabilityAdvertisement,
+  type HostAdapter,
+  type LifecycleEvent,
+} from "../contract/host-adapter.js";
 
 export const CLAUDE_CODE_EVENTS = [
   "session-start",
@@ -14,14 +19,33 @@ export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
 
 const HOST = "claude-code";
 
-/** What this adapter provides today. */
-const CAPABILITIES: HostCapabilities = {
-  sessionStart: true,
-  taskStartInjection: true,
-  checkpoints: true,
-  artifactCapture: true,
-  commands: true,
+/** What this adapter provides today: every event by hook, except the two that are tools. */
+export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
+  hostId: HOST,
+  events: {
+    "session-start": "hook",
+    "task-start": "hook",
+    "context-refresh": "hook",
+    checkpoint: "tool",
+    "artifact-written": "hook",
+    "approval-prompt": "hook",
+    "session-close": "hook",
+    command: "tool",
+  },
 };
+
+/** Claude Code's own name for each hook event. */
+export const CLAUDE_CODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, string>>> = {
+  "session-start": "SessionStart",
+  "task-start": "UserPromptSubmit",
+  "context-refresh": "SessionStart",
+  "artifact-written": "PostToolUse",
+  "approval-prompt": "PreToolUse",
+  "session-close": "SessionEnd",
+};
+
+/** The channel every hook request comes through. */
+const CHANNEL = { host: HOST, via: "hook" } as const;
 
 type Json = Record<string, unknown>;
 
@@ -67,7 +91,9 @@ function writtenFile(input: Json): string | undefined {
 export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: string): HostAdapter {
   return {
     hostId: HOST,
-    capabilities: CAPABILITIES,
+    advertisement: CLAUDE_CODE_ADVERTISEMENT,
+    capabilities: capabilitiesOf(CLAUDE_CODE_ADVERTISEMENT),
+    hookNames: CLAUDE_CODE_HOOK_NAMES,
     handle(event: string, rawInput: string): string {
       try {
         // Checked without opening the store: the kill switch leaves it completely alone.
@@ -79,6 +105,9 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
           hostSessionId === undefined ? undefined : { host: HOST, id: hostSessionId };
 
         if (event === "session-start") {
+          // Not set up (or the configured store is gone): one labelled line, and no session row.
+          const status = service.status();
+          if (status.store.notice !== null) return renderSessionStart(status);
           const session = quietly(() =>
             hostSessionId === undefined
               ? null
@@ -89,7 +118,7 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
                   transcriptPointer: str(input, "transcript_path"),
                 }),
           );
-          return renderSessionStart(service.status(), {
+          return renderSessionStart(status, {
             sessionId: session?.id ?? null,
             compacted: str(input, "source") === "compact",
             others:
@@ -99,6 +128,10 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
           });
         }
 
+        // Every other event says nothing when there is no store: the one line at session start
+        // is enough, not one per prompt.
+        if (!service.isSetUp()) return "";
+
         if (event === "user-prompt-submit") {
           const prompt = str(input, "prompt");
           if (prompt === undefined) return "";
@@ -107,7 +140,7 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
               ? null
               : service.touchSession({ host: HOST, hostSessionId, cwd, countPrompt: true }),
           );
-          const pack = service.getContext({ task: prompt, cwd, hostSession });
+          const pack = service.getContext({ task: prompt, cwd, hostSession, channel: CHANNEL });
           const every = service.nudgeEvery();
           const count = session?.promptsSinceRecord ?? 0;
           const nudge =

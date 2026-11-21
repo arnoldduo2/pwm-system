@@ -24,4 +24,35 @@ describe("committed bundle", () => {
     const committed = fs.readFileSync(path.join(root, "plugin", "server", "brain.mjs"));
     expect(committed.equals(fresh)).toBe(true);
   }, 60_000);
+
+  it("the atomic build retries a rename Windows reports busy, and only that (C12)", async () => {
+    const script = pathToFileURL(path.join(root, "scripts", "build.mjs")).href;
+    const { renameWithRetry } = (await import(script)) as {
+      renameWithRetry: (from: string, to: string, rename: (a: string, b: string) => void) => void;
+    };
+    const failing = (codes: string[]) => {
+      const calls: string[] = [];
+      const rename = () => {
+        const code = codes.shift();
+        calls.push(code ?? "ok");
+        if (code !== undefined) throw Object.assign(new Error(code), { code });
+      };
+      return { calls, rename };
+    };
+    const busy = failing(["EBUSY", "EPERM"]);
+    renameWithRetry("a.tmp", "a", busy.rename);
+    expect(busy.calls).toEqual(["EBUSY", "EPERM", "ok"]);
+
+    const other = failing(["EACCES"]);
+    expect(() => {
+      renameWithRetry("a.tmp", "a", other.rename);
+    }).toThrow("EACCES");
+    expect(other.calls).toEqual(["EACCES"]);
+
+    const always = failing(["EBUSY", "EBUSY", "EBUSY", "EBUSY", "EBUSY", "EBUSY"]);
+    expect(() => {
+      renameWithRetry("a.tmp", "a", always.rename);
+    }).toThrow("EBUSY");
+    expect(always.calls).toHaveLength(5);
+  });
 });

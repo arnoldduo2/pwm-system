@@ -127,12 +127,12 @@ describe("CLI option parsing", () => {
 describe("store location", () => {
   it("refuses a relative or ~ path from the environment or the config file", () => {
     const dir = tmp();
-    const base = { userConfigFile: path.join(dir, "none.json"), moduleDir: dir };
+    const base = { userConfigFile: path.join(dir, "none.json") };
     expect(resolveStorePath({ ...base, env: { PROJECT_BRAIN_HOME: "~/brain" } }).ok).toBe(false);
     expect(resolveStorePath({ ...base, env: { PROJECT_BRAIN_HOME: "brain" } }).ok).toBe(false);
     const file = path.join(dir, "config.json");
     fs.writeFileSync(file, JSON.stringify({ storeDir: "relative/dir" }));
-    expect(resolveStorePath({ env: {}, userConfigFile: file, moduleDir: dir }).ok).toBe(false);
+    expect(resolveStorePath({ env: {}, userConfigFile: file }).ok).toBe(false);
   });
 
   it("reads a config file saved with a byte-order mark", () => {
@@ -142,7 +142,7 @@ describe("store location", () => {
       file,
       `${String.fromCharCode(0xfeff)}${JSON.stringify({ storeDir: path.join(dir, "s") })}`,
     );
-    expect(resolveStorePath({ env: {}, userConfigFile: file, moduleDir: dir })).toMatchObject({
+    expect(resolveStorePath({ env: {}, userConfigFile: file })).toMatchObject({
       ok: true,
       source: "user-config",
     });

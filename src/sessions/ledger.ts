@@ -284,14 +284,16 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
 
 /**
  * The host session an MCP server process most plausibly belongs to: the one live session that a
- * host hook registered for the same folder. Null when there is none, or more than one.
+ * hook of `host` (the host that launched the server) registered for the same folder. Null when
+ * there is none, or more than one. A session registered by an MCP process is never adopted.
  */
-export function hostSessionFor(db: BrainDb, cwd: string): SessionInfo | null {
+export function hostSessionFor(db: BrainDb, cwd: string, host: string): SessionInfo | null {
   const since = new Date(db.now().getTime() - ACTIVE_MS).toISOString();
   const found = rows(
     db,
-    `SELECT * FROM session WHERE host <> 'mcp' AND cwd = ? AND ended_at IS NULL
+    `SELECT * FROM session WHERE host = ? AND host <> 'mcp' AND cwd = ? AND ended_at IS NULL
        AND last_seen_at >= ? ORDER BY last_seen_at DESC LIMIT 2`,
+    host,
     normalisePath(cwd),
     since,
   );

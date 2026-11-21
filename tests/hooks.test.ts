@@ -83,6 +83,43 @@ describe("Claude Code hook adapter", () => {
     ).toBe("");
   });
 
+  it("asks for context as Claude Code through its hook, so its packs are full", () => {
+    const brain = seeded();
+    const seen: unknown[] = [];
+    const service = new Proxy(brain.service, {
+      get(target, name, receiver) {
+        const value: unknown = Reflect.get(target, name, receiver);
+        if (name !== "getContext" || typeof value !== "function") return value;
+        return (request: unknown) => {
+          seen.push(request);
+          return (value as (r: unknown) => unknown).call(target, request);
+        };
+      },
+    });
+    const out = createClaudeCodeAdapter(service, ".").handle(
+      "user-prompt-submit",
+      JSON.stringify({ prompt: "change a decision in the store", cwd: PWM_ROOT }),
+    );
+    expect(seen).toEqual([
+      expect.objectContaining({ channel: { host: "claude-code", via: "hook" } }),
+    ]);
+    expect(out).not.toMatch(/Reduced capability/);
+  });
+
+  it("names Claude Code's hook for each event it delivers by hook", () => {
+    const adapter = createClaudeCodeAdapter(testBrain().service, ".");
+    expect(adapter.hookNames).toEqual({
+      "session-start": "SessionStart",
+      "task-start": "UserPromptSubmit",
+      "context-refresh": "SessionStart",
+      "artifact-written": "PostToolUse",
+      "approval-prompt": "PreToolUse",
+      "session-close": "SessionEnd",
+    });
+    expect(adapter.advertisement.events.checkpoint).toBe("tool");
+    expect(adapter.advertisement.events.command).toBe("tool");
+  });
+
   it("advertises automatic injection, plan capture and session checkpoints", () => {
     const adapter = createClaudeCodeAdapter(testBrain().service, ".");
     expect(capabilityLevel(adapter.capabilities)).toBe("B");

@@ -5,3 +5,5 @@ coverage/
 *.log
 .env
 .env.*
+# Temporary files of the atomic bundle build and writeAtomic, left only by a crash.
+*.tmp

@@ -1,5 +1,7 @@
 import type { ProjectRecord } from "../domain/entry.js";
 import type { SessionItem } from "../domain/pack.js";
+import { capabilityFor } from "../install/hosts.js";
+import type { Channel } from "../plugins/contract/host-adapter.js";
 import { otherLiveSessions } from "../sessions/delta.js";
 import {
   addActivityNote,
@@ -31,12 +33,18 @@ import {
   accept,
 } from "../sessions/validate.js";
 import type { BrainDb } from "../storage/db.js";
-import { NotFoundError, getArtifact, getEntry, projectForPath } from "../storage/store.js";
+import { NotFoundError, audit, getArtifact, getEntry, projectForPath } from "../storage/store.js";
 
 /** The session a host says a request belongs to. Trusted, unlike an id an agent types. */
 export interface HostSession {
   readonly host: string;
   readonly id: string;
+  /**
+   * For an MCP server process: the one host whose live hook session it may adopt, from
+   * PROJECT_BRAIN_HOST in its launch environment. Unset means nothing is adopted, so a server of
+   * one host can never file its writes under another host's session.
+   */
+  readonly adoptFrom?: string | undefined;
 }
 
 export interface SessionWhere {
@@ -46,6 +54,37 @@ export interface SessionWhere {
   readonly session?: string | undefined;
   /** The host's own session, when the caller is the host (a hook, or the server process). */
   readonly hostSession?: HostSession | undefined;
+  /** Which transport the request came through. Decides whether a pack is reduced. */
+  readonly channel?: Channel | undefined;
+}
+
+/** The host session an MCP server process adopts: only one of the host it was started by. */
+export function adoptedSession(db: BrainDb, where: SessionWhere): SessionInfo | null {
+  const host = where.hostSession;
+  if (host?.host !== "mcp" || host.adoptFrom === undefined) return null;
+  return hostSessionFor(db, where.cwd, host.adoptFrom);
+}
+
+/** What register_session answers. */
+export interface RegistrationResult {
+  /** The session this server's writes are filed under. */
+  readonly session: string;
+  /** True when that is the host's own session (a plugin host), not a new one. */
+  readonly adopted: boolean;
+  readonly project: { readonly id: string; readonly name: string } | null;
+  readonly capability: "full" | "reduced";
+  readonly notice: string | null;
+  /** Other live sessions on the same project, at most three, without host ids or folders. */
+  readonly others: readonly SessionItem[];
+  readonly next: string;
+}
+
+/** A role a session may give itself: short, letters, digits, spaces and . _ - only. */
+const ROLE = /^[\p{L}\p{N} ._-]*$/u;
+
+/** The MCP client's own name, for the audit trail and the reply only, never an identity. */
+function cleanClient(client: string | undefined): string {
+  return (client ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 40);
 }
 
 export interface SessionOverview {
@@ -89,6 +128,14 @@ export interface SessionOps {
   closeSession(request: { host: string; hostSessionId: string }): void;
   /** Other live sessions on the caller's project, for the note shown at session start. */
   liveSessions(request: SessionWhere): SessionItem[];
+  /**
+   * MCP only: a server process says its session has started. Takes no session id: the process
+   * identity comes from the transport. Adopts the launching host's live session when there is
+   * exactly one; otherwise registers the process's own session. Safe to call again.
+   */
+  registerProcessSession(
+    request: SessionWhere & { role?: string | undefined; client?: string | undefined },
+  ): RegistrationResult;
 
   reportCheckpoint(request: SessionWhere & CheckpointInput): {
     session: string;
@@ -162,12 +209,10 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
     }
     if (where.hostSession !== undefined) {
       // A server process started by a host belongs to that host's session. When exactly one
-      // live host session is registered for this folder, write under it rather than under a
-      // second, phantom session.
-      if (where.hostSession.host === "mcp") {
-        const adopted = hostSessionFor(db, cwd);
-        if (adopted !== null) return sameProject(adopted);
-      }
+      // live session of the launching host is registered for this folder, write under it
+      // rather than under a second, phantom session.
+      const adopted = adoptedSession(db, where);
+      if (adopted !== null) return sameProject(adopted);
       return sameProject(
         registerSession(db, {
           host: where.hostSession.host,
@@ -222,6 +267,55 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
         },
         () => [],
       );
+    },
+
+    registerProcessSession(request) {
+      ctx.requireEnabled();
+      const host = request.hostSession;
+      if (host?.host !== "mcp") {
+        throw new PayloadRefusedError("register_session is for an MCP server process only.");
+      }
+      const role = (request.role ?? "").trim();
+      if (role.length > 60 || !ROLE.test(role)) {
+        throw new PayloadRefusedError(
+          "a role is at most 60 letters, digits, spaces, dots, dashes or underscores.",
+        );
+      }
+      const client = cleanClient(request.client);
+      return ctx.write((db): RegistrationResult => {
+        // The folder is the one the host started this server in; a folder the agent names is
+        // not accepted here (writes are filed by the host-reported folder).
+        const adopted = adoptedSession(db, request);
+        let session: SessionInfo;
+        if (adopted !== null) {
+          session = heartbeat(db, adopted.id, false) ?? adopted;
+        } else {
+          const id = sessionIdFor("mcp", host.id);
+          const isNew = getSession(db, id) === null;
+          // A repeat call is a heartbeat; the role is set only at first registration.
+          session = registerSession(db, {
+            host: "mcp",
+            hostSessionId: host.id,
+            cwd: request.cwd,
+            role: role === "" ? undefined : role,
+          });
+          if (isNew) audit(db, "agent", "session.registered", id, { host: "mcp", client });
+        }
+        const project = projectForPath(db, request.cwd);
+        const capability = capabilityFor(request.channel);
+        return {
+          session: session.id,
+          adopted: adopted !== null,
+          project: project === null ? null : { id: project.id, name: project.name },
+          capability: capability.capability,
+          notice: capability.capabilityNotice,
+          others: otherLiveSessions(db, project, session.id, 3),
+          next:
+            adopted !== null
+              ? `Registered: this server belongs to the host's session ${session.id}. Writes from this server are filed under it without passing a session id.`
+              : `Registered as session ${session.id}. Writes from this server are filed under it without passing a session id. Call get_context at the start of each task.`,
+        };
+      });
     },
 
     reportCheckpoint(request) {

@@ -78,7 +78,8 @@ export function learningWorld() {
       },
     ],
   });
-  const mcp = (id: string) => ({ host: "mcp", id });
+  // A server Claude Code launched (PROJECT_BRAIN_HOST=claude-code), as the plugin's is.
+  const mcp = (id: string) => ({ host: "mcp", id, adoptFrom: "claude-code" });
   const service = brain.service;
 
   return {

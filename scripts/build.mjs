@@ -40,4 +40,43 @@ function isEntryPoint() {
   }
 }
 
-if (isEntryPoint()) await build(buildOptions);
+/**
+ * Build in memory, then replace the bundle in one rename. A plugin read in place (the fallback
+ * install, owner decision Q1) loads brain.mjs at every session start, so a session must never
+ * see a half-written file.
+ */
+const RENAME_RETRIES = 5;
+const RENAME_WAIT_MS = 100;
+
+/**
+ * Rename, retrying a few times over half a second when Windows reports the target busy (a
+ * session loading brain.mjs, an antivirus scan or the indexer), as writeAtomic does.
+ */
+export function renameWithRetry(from, to, rename = fs.renameSync) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      rename(from, to);
+      return;
+    } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? err.code : undefined;
+      if (attempt >= RENAME_RETRIES - 1 || (code !== "EPERM" && code !== "EBUSY")) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_WAIT_MS);
+    }
+  }
+}
+
+async function buildAtomic() {
+  const result = await build({ ...buildOptions, write: false });
+  for (const file of result.outputFiles) {
+    const tmp = `${file.path}.${String(process.pid)}.tmp`;
+    try {
+      fs.writeFileSync(tmp, file.contents);
+      renameWithRetry(tmp, file.path);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      throw err;
+    }
+  }
+}
+
+if (isEntryPoint()) await buildAtomic();

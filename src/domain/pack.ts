@@ -117,6 +117,13 @@ export interface ContextPack {
   readonly version: 1;
   /** Explains an empty or refused pack; null when the pack speaks for itself. */
   readonly notice: string | null;
+  /**
+   * "reduced" when the host that asked misses part of the lifecycle (no automatic context, no
+   * plan capture, ...). Additive: the pack version stays 1.
+   */
+  readonly capability: "full" | "reduced";
+  /** One line naming what the host misses, shown inside the labelled block. Null when full. */
+  readonly capabilityNotice: string | null;
   readonly instanceCard: readonly PackEntry[];
   readonly projectCard: ProjectCard;
   readonly subjectKit: readonly PackEntry[];

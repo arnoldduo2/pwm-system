@@ -1,15 +1,26 @@
 import fs from "node:fs";
 import path from "node:path";
-import { STORE_ENV } from "../config/limits.js";
+import { STORE_ENV, VERSION } from "../config/limits.js";
+import { defaultUserConfigFile, findDevRepoRoot } from "../config/store-path.js";
 import { ARTIFACT_KINDS, type ArtifactKind } from "../domain/entry.js";
 import {
+  claudeCodeReceiptFile,
+  installClaudeCode,
+  uninstallClaudeCode,
+  type RunCommand,
+} from "../install/claude-code.js";
+import {
   HOSTS,
+  HOST_ENV,
   INSTRUCTIONS_SNIPPET,
   SERVER_NAME,
   findHost,
+  hostEnv,
   type HostSpec,
   type McpEntry,
 } from "../install/hosts.js";
+import { renderDoctor, runDoctor } from "../install/doctor.js";
+import { runSetup, setupPaths, validateStorePath } from "../install/setup.js";
 import {
   applyInstall,
   applyUninstall,
@@ -22,7 +33,8 @@ import {
 } from "../install/write-config.js";
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
-import { createBrainService, type BrainService } from "../service/brain-service.js";
+import { runBenchmark } from "../service/benchmark.js";
+import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
 
 /** Everything the CLI touches outside its own logic, so tests can stand in for it. */
@@ -49,7 +61,59 @@ export interface CliIo {
   readonly bundlePath: string;
   readonly home: string;
   readonly appData: string;
+  /** %LOCALAPPDATA%. Default: `<home>\AppData\Local`. */
+  readonly localAppData?: string | undefined;
+  /**
+   * Run a program and wait for it (`brain install --host claude-code` runs Claude Code's own
+   * plugin commands through it). Absent: those commands are shown, never run.
+   */
+  readonly run?: RunCommand | undefined;
 }
+
+/** Every command the switch in `runCli` handles, for tests that must cover each one. */
+export const CLI_COMMANDS = [
+  "hook",
+  "mcp",
+  "setup",
+  "status",
+  "doctor",
+  "benchmark",
+  "context",
+  "constraints",
+  "search",
+  "entry",
+  "history",
+  "find",
+  "projects",
+  "project",
+  "seed",
+  "track",
+  "artifacts",
+  "artifact",
+  "sessions",
+  "session",
+  "scan",
+  "export",
+  "review",
+  "close",
+  "why",
+  "archive",
+  "forget",
+  "backup",
+  "approve",
+  "reject",
+  "undo",
+  "mark",
+  "import",
+  "promote",
+  "grant",
+  "grants",
+  "revoke",
+  "hosts",
+  "install",
+  "uninstall",
+  "help",
+] as const;
 
 const VALUE_FLAGS = new Set([
   "store",
@@ -74,8 +138,19 @@ const VALUE_FLAGS = new Set([
   "trigger",
   "severity",
   "category",
+  "fixtures",
 ]);
-const SWITCHES = new Set(["yes", "help", "private", "supersede", "keep-both", "no-block", "block"]);
+const SWITCHES = new Set([
+  "yes",
+  "help",
+  "private",
+  "supersede",
+  "keep-both",
+  "no-block",
+  "block",
+  "remove-shim",
+  "backup-dev",
+]);
 
 interface ParsedArgs {
   readonly positionals: readonly string[];
@@ -135,11 +210,20 @@ const HELP = [
   "Ask",
   '  brain context "<task>" [--project <name>] [--area <folder>] [--role <role>]',
   "                                  the context pack an agent would get for a task",
+  '  brain constraints "<task>" [--project <name>] [--area <folder>] [--role <role>]',
+  "                                  the same pack, narrowed to constraints",
   '  brain search "<topic>" [--project <name>]',
   "  brain entry <id>                one entry in full",
   "  brain history <id>              how an entry changed",
   '  brain find "<words>"            which registered project is meant, and where it lives',
   "  brain status                    where the store is and what it holds",
+  "  brain doctor                    is everything healthy? store, hosts, config file and the",
+  "                                  brain command, each problem with the command that fixes it;",
+  "                                  reads only",
+  "  brain benchmark [--fixtures <dir>]",
+  "                                  run the retrieval benchmark against a fresh temporary store",
+  "                                  (never the configured one); default fixtures: the source",
+  "                                  checkout's tests/fixtures/benchmark",
   "",
   "Plans and documents",
   "  brain track <file> [--kind plan|workflow|spec|report|other] [--phase <p>] [--title <t>]",
@@ -187,11 +271,24 @@ const HELP = [
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
+  "Setup",
+  "  brain setup [--store <dir>] [--backup-dev] [--yes]",
+  "                                  choose where the store lives, create it and write the",
+  "                                  config file; at a terminal it asks and shows every write",
+  "                                  first. Without one, --yes only creates a fresh store when",
+  "                                  nothing is configured yet",
+  '  brain setup --remove-shim       remove the "brain" command setup wrote',
+  "",
   "Hosts",
   "  brain hosts",
   "  brain install --host <id> [--config <file>] [--yes]",
   "  brain uninstall --host <id> [--config <file>] [--yes]",
-  "  brain mcp                       run the MCP server on stdio (hosts start this)",
+  "  brain install --host claude-code    register this repo as a Claude Code plugin marketplace",
+  "                                  (committed work only) and install the plugin, or update it;",
+  "                                  shows Claude Code's commands and runs them only after a",
+  "                                  typed yes at a terminal. uninstall removes the plugin, then",
+  "                                  the marketplace",
+  "  brain mcp                      run the MCP server on stdio (hosts start this)",
   "  brain hook <event>              host lifecycle hook (reads the event JSON on stdin)",
   "",
   "  --store <dir>   use this store folder    --cwd <dir>   act as if run from this folder",
@@ -216,11 +313,15 @@ function hostList(): string {
   ].join("\n");
 }
 
-function mcpEntry(io: CliIo, store: string | undefined): McpEntry {
+function mcpEntry(io: CliIo, store: string | undefined, host?: HostSpec): McpEntry {
   const base = { command: "node", args: [forward(io.bundlePath), "mcp"] };
-  return store === undefined
-    ? base
-    : { ...base, env: { [STORE_ENV]: forward(path.resolve(store)) } };
+  // A plugin host's own .mcp.json names the host; every other entry carries PROJECT_BRAIN_HOST
+  // so its server adopts sessions only from that host (and says what that host misses).
+  const env = {
+    ...(host === undefined || host.method === "plugin" ? {} : hostEnv(host.id)),
+    ...(store === undefined ? {} : { [STORE_ENV]: forward(path.resolve(store)) }),
+  };
+  return Object.keys(env).length === 0 ? base : { ...base, env };
 }
 
 function snippetAdvice(host: HostSpec): string[] {
@@ -248,7 +349,27 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
     io.err(`Name a host with --host <id>.\n${hostList()}`);
     return 2;
   }
-  const entry = mcpEntry(io, args.values.get("store"));
+  // A store path written into (or printed for) a host config is held to setup's own rules (S2).
+  const storeArg = removing ? undefined : args.values.get("store");
+  let storeDir: string | undefined;
+  if (storeArg !== undefined) {
+    const check = validateStorePath(
+      storeArg,
+      setupPaths({
+        home: io.home,
+        appData: io.appData,
+        localAppData: io.localAppData ?? path.join(io.home, "AppData", "Local"),
+        env: io.env,
+        moduleDir: io.moduleDir,
+      }),
+    );
+    if (!check.ok) {
+      io.err(`${check.reason}\nNothing was written.`);
+      return 1;
+    }
+    storeDir = check.dir;
+  }
+  const entry = mcpEntry(io, storeDir, host);
   const lines: string[] = [`Host: ${host.name}`, ...host.notes.map((n) => `Note: ${n}`)];
 
   if (
@@ -273,6 +394,14 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
     }
     if (!args.switches.has("yes")) {
       lines.push("", "Nothing was written. Run the same command with --yes to apply it.");
+    } else if (storeDir !== undefined && !io.interactive) {
+      // Pointing a host at a store decides what its sessions trust: the owner's call.
+      lines.push(
+        "",
+        `Writing a store path into ${host.name}'s config needs the owner at an interactive terminal. Nothing was written.`,
+      );
+      io.err(lines.join("\n"));
+      return 1;
     } else {
       try {
         if (removing) {
@@ -309,16 +438,77 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
   }
 
   // Hosts we do not edit get the store location as a separate, explicit step.
-  const storeDir = entry.env?.[STORE_ENV];
-  if (!removing && storeDir !== undefined && host.method !== "json-merge") {
+  const storeEnv = entry.env?.[STORE_ENV];
+  if (!removing && storeEnv !== undefined && host.method !== "json-merge") {
     lines.push(
-      `Also set the environment variable ${STORE_ENV}=${storeDir} for that server in the host's MCP settings; without it the server will not find the store.`,
+      `Also set the environment variable ${STORE_ENV}=${storeEnv} for that server in the host's MCP settings; without it the server will not find the store.`,
+    );
+  }
+  const hostName = entry.env?.[HOST_ENV];
+  if (!removing && hostName !== undefined && host.method !== "json-merge") {
+    lines.push(
+      `Also set the environment variable ${HOST_ENV}=${hostName} for that server, so it knows which host started it.`,
     );
   }
 
   if (!removing) lines.push(...snippetAdvice(host));
   io.out(lines.join("\n"));
   return 0;
+}
+
+/**
+ * `brain install|uninstall --host claude-code`: Claude Code's own plugin commands, shown and run
+ * only after a typed yes at a terminal (src/install/claude-code.ts holds the logic).
+ */
+async function claudeCode(
+  args: ParsedArgs,
+  io: CliIo,
+  service: BrainService,
+  removing: boolean,
+): Promise<number> {
+  const status = service.status();
+  if (args.values.has("config")) {
+    io.err("--config does not apply to claude-code: Claude Code's own commands edit its settings.");
+    return 2;
+  }
+  if (io.run === undefined) {
+    io.err("This build cannot run Claude Code's commands. Nothing was run.");
+    return 1;
+  }
+  const configFile = defaultUserConfigFile(io.home);
+  const ctx = {
+    repoRoot: findDevRepoRoot(io.moduleDir),
+    configFile,
+    receiptFile: claudeCodeReceiptFile(configFile),
+    store: {
+      resolved: status.store.resolved,
+      dir: status.store.dir,
+      source: status.store.source,
+      exists: status.store.exists,
+      entries: status.knowledge.entries,
+    },
+    platform: process.platform,
+    now: io.now ?? (() => new Date()),
+    yes: args.switches.has("yes"),
+    run: io.run,
+    // Every command runs from the home folder; a claude found in io.cwd or the repo never runs.
+    home: io.home,
+    appData: io.appData,
+    cwd: io.cwd,
+    systemRoot: io.env["SystemRoot"] ?? io.env["SYSTEMROOT"],
+    build: { version: VERSION, schema: STORE_SCHEMA },
+  };
+  const ui = {
+    out: (t: string) => {
+      io.out(t);
+    },
+    err: (t: string) => {
+      io.err(t);
+    },
+    confirm: (q: string) => io.confirm(q),
+    interactive: io.interactive,
+  };
+  return removing ? uninstallClaudeCode(ctx, ui) : installClaudeCode(ctx, ui);
 }
 
 function list(value: string | undefined): string[] {
@@ -448,10 +638,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
   const [command, ...rest] = args.positionals;
   const flag = (name: string) => args.values.get(name);
+  // The config file is the one under io.home, never the real home's by accident (F6). There is
+  // no dev fallback: hooks, the MCP server and the CLI all need a configured store, --store or
+  // PROJECT_BRAIN_HOME.
   const service = createBrainService({
     env: io.env,
-    moduleDir: io.moduleDir,
-    storeFlag: flag("store"),
+    storeFlag: command === "setup" ? undefined : flag("store"),
     home: io.home,
     now: io.now,
     // A hook must not hold a session up waiting for another writer.
@@ -485,6 +677,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   if (command === "mcp") {
     await io.startMcp(service, cwd, {
       chatApproval: io.env[CHAT_APPROVAL_ENV]?.trim() === CHAT_APPROVAL_VALUE,
+      host: io.env[HOST_ENV],
     });
     return null;
   }
@@ -509,21 +702,85 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
 
   try {
     switch (command) {
+      case "setup":
+        return await runSetup(
+          {
+            store: flag("store"),
+            yes: args.switches.has("yes"),
+            backupDev: args.switches.has("backup-dev"),
+            removeShim: args.switches.has("remove-shim"),
+            home: io.home,
+            appData: io.appData,
+            localAppData: io.localAppData ?? path.join(io.home, "AppData", "Local"),
+            env: io.env,
+            moduleDir: io.moduleDir,
+            bundlePath: io.bundlePath,
+            nodePath: process.execPath,
+            configFile: defaultUserConfigFile(io.home),
+            now: io.now ?? (() => new Date()),
+          },
+          {
+            out: (t) => {
+              io.out(t);
+            },
+            err: (t) => {
+              io.err(t);
+            },
+            confirm: (q) => io.confirm(q),
+            interactive: io.interactive,
+            ...(io.ask === undefined ? {} : { ask: io.ask.bind(io) }),
+          },
+        );
       case "status":
         io.out(json(service.status()));
         return 0;
-      case "context": {
-        const task = need(words, 'brain context "<task>"');
+      case "doctor": {
+        // Read-only: it never calls the service's read or write, which would migrate the store.
+        const report = runDoctor({
+          storeFlag: flag("store"),
+          env: io.env,
+          home: io.home,
+          appData: io.appData,
+          configFile: defaultUserConfigFile(io.home),
+          bundlePath: io.bundlePath,
+          nodePath: process.execPath,
+        });
+        io.out(renderDoctor(report));
+        return report.problems === 0 ? 0 : 1;
+      }
+      case "benchmark": {
+        const repo = findDevRepoRoot(io.moduleDir);
+        const given = flag("fixtures");
+        const fixtures =
+          given !== undefined
+            ? path.resolve(cwd, given)
+            : repo === undefined
+              ? undefined
+              : path.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === undefined || !fs.existsSync(path.join(fixtures, "cases.json"))) {
+          io.err(
+            `No benchmark fixtures found${fixtures === undefined ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`,
+          );
+          return 1;
+        }
+        const run = runBenchmark(fixtures);
+        io.out(run.lines.join("\n"));
+        return run.passed ? 0 : 1;
+      }
+      case "context":
+      case "constraints": {
+        const task = need(words, `brain ${command} "<task>"`);
         if (task === null) return 2;
+        const request = {
+          task,
+          ...reader,
+          role: flag("role"),
+          area: flag("area"),
+          project: flag("project"),
+        };
         io.out(
           json(
-            service.getContext({
-              task,
-              ...reader,
-              role: flag("role"),
-              area: flag("area"),
-              project: flag("project"),
-            }),
+            command === "context" ? service.getContext(request) : service.getConstraints(request),
           ),
         );
         return 0;
@@ -874,9 +1131,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(hostList());
         return 0;
       case "install":
-        return install(args, io, false);
+        return flag("host") === "claude-code"
+          ? await claudeCode(args, io, service, false)
+          : install(args, io, false);
       case "uninstall":
-        return install(args, io, true);
+        return flag("host") === "claude-code"
+          ? await claudeCode(args, io, service, true)
+          : install(args, io, true);
       case undefined:
       case "help":
         io.out(HELP);

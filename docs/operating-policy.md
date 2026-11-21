@@ -12,6 +12,18 @@ implement it and the benchmark tests it.
 - Never store Project Brain data under `D:\APPDEV\vault` or `D:\APPDEV\vaults`: those folders are committed and
   pushed to a VPS by the VISION sync script.
 - The store is local only. No cloud sync, no network calls from the core.
+- The folder rules (no vault, no host plugin folder, no Windows or program folder, a full local path, no
+  network share) are checked by `brain setup` and again whenever a store is resolved, whether `--store`,
+  `PROJECT_BRAIN_HOME` or the config file names it. Setup also refuses temporary folders and source checkouts.
+- `brain setup` records the store the owner confirmed in `~/.config/project-brain/store-history.json`. When
+  the config file names another store, every session starts with "Project Brain store changed from A to B;
+  confirm with brain setup at a terminal", and `brain doctor` reports it as a problem. Without a terminal,
+  setup refuses to start over while any trace of an earlier setup remains (that record, the `brain` command's
+  receipt, the Claude Code install receipt, or a store in the default folder).
+- Honest limit: an agent or program running as the same Windows user can still edit these files, including
+  the record, the receipts and the config file. These checks make a changed store visible and stop the
+  one-call shell route; they do not make a change impossible. Only the owner reading the session-start line
+  and `brain doctor` closes that gap.
 
 ## 2. Scope ladder and visibility
 
@@ -159,6 +171,18 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   confirmation and never blocked by the other's hash; they go to review. A rejected or forgotten text that
   comes back with its words reordered is therefore not blocked automatically, because the block list keeps
   hashes, never the text to compare against.
+- `PROJECT_BRAIN_HOST` is an **unauthenticated claim**. It is read from the MCP server's own launch
+  environment, and nothing proves who set it. An agent running as the same user can start its own
+  `brain mcp` with `PROJECT_BRAIN_HOST=claude-code` in a folder where one Claude Code session is live, and
+  that server then adopts the session: its writes are filed under it, and it may spend a chat-approval
+  ticket written for it. What limits this today:
+  - adoption happens only from the host the launch environment names, and never from `mcp` rows, so a
+    server that names no host, or another host, adopts nothing;
+  - with two or more live host sessions in the folder nothing is adopted, and chat approval refuses;
+  - a chat-approval ticket is bound to the exact text the host's prompt showed, to one proposal, action and
+    host session, lasts 60 seconds and is spent once, and chat may decide ordinary knowledge only (3.7).
+  A per-session secret handed out by the session-start hook (a nonce the server would have to present)
+  would close this; it is recorded for a later phase and not built.
 
 ### 3.7 Approval in chat
 

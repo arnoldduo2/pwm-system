@@ -1,0 +1,218 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DEFAULT_LIMITS, type PackLimits } from "../config/limits.js";
+import type { ContextPack } from "../domain/pack.js";
+import { createBrainService } from "./brain-service.js";
+
+/**
+ * The retrieval benchmark's scoring, shared by tests/benchmark.test.ts (the release gate) and
+ * `brain benchmark` (slice 4.2.2), so both report the same numbers. Every labelled case in
+ * cases.json is run against a store built from seed.json.
+ */
+
+export interface BenchmarkCase {
+  readonly id: string;
+  readonly category: string;
+  readonly project: string | null;
+  readonly task?: string;
+  readonly area?: string;
+  readonly lookup?: string;
+  readonly write?: boolean;
+  readonly kind?: "proposal" | "artifact" | "checkpoint" | "task";
+  readonly input?: Readonly<Record<string, string>>;
+  readonly limits?: { readonly maxTokens: number };
+  readonly expectClass?: string;
+  readonly mustRetrieve?: readonly string[];
+  readonly mustNotRetrieve?: readonly string[];
+  readonly expectArtifacts?: readonly string[];
+  readonly mustNotArtifacts?: readonly string[];
+  readonly expectProjects?: readonly string[];
+  readonly mustNotStoreText?: string;
+  readonly mustNotRetrieveText?: string;
+}
+
+export interface BenchmarkSeed {
+  readonly projects: readonly { readonly id: string; readonly root: string }[];
+  readonly entries: readonly { readonly id: string; readonly critical: boolean }[];
+}
+
+export interface CaseResult {
+  readonly c: BenchmarkCase;
+  readonly pack: ContextPack;
+  readonly missing: readonly string[];
+  readonly forbidden: readonly string[];
+  readonly artifactProblems: readonly string[];
+  readonly leaked: readonly string[];
+  readonly actualClass: string;
+  readonly packOk: boolean;
+  readonly classOk: boolean;
+}
+
+/** Cases that attempt a write through the proposal path; the test runs them separately. */
+export function isProposalCase(c: BenchmarkCase): boolean {
+  return c.kind === "proposal" || c.write === true;
+}
+
+/** The cases scored as retrieval: a task, no write, and not pending. */
+export function retrievalCases(
+  cases: readonly BenchmarkCase[],
+  pending: Readonly<Record<string, string>> = {},
+): BenchmarkCase[] {
+  return cases.filter(
+    (c) =>
+      c.task !== undefined &&
+      (c.kind === undefined || c.kind === "task") &&
+      !isProposalCase(c) &&
+      !(c.id in pending),
+  );
+}
+
+/** The folder a case asks from: its project's root, or a folder in no project. */
+export function cwdOf(c: BenchmarkCase, seed: BenchmarkSeed, nowhere: string): string {
+  const root = c.project === null ? undefined : seed.projects.find((p) => p.id === c.project)?.root;
+  return root ?? nowhere;
+}
+
+function ids(pack: ContextPack): string[] {
+  return [
+    ...pack.instanceCard.map((e) => e.id),
+    ...pack.subjectKit.map((e) => e.id),
+    ...(pack.resolution.overflowCritical ?? []),
+  ];
+}
+
+/** Score one case's pack against its labels. */
+export function scoreCase(c: BenchmarkCase, pack: ContextPack): CaseResult {
+  const got = new Set(ids(pack));
+  const artifacts = new Set(pack.artifacts.map((a) => a.id));
+  const projects = new Set((pack.mentionedProjects ?? []).map((p) => p.id));
+  const missing = (c.mustRetrieve ?? []).filter((id) => !got.has(id));
+  const forbidden = (c.mustNotRetrieve ?? []).filter((id) => got.has(id));
+  const artifactProblems = [
+    ...(c.expectArtifacts ?? []).filter((id) => !artifacts.has(id)).map((id) => `missing ${id}`),
+    ...(c.mustNotArtifacts ?? []).filter((id) => artifacts.has(id)).map((id) => `leaked ${id}`),
+    ...(c.expectProjects ?? []).filter((id) => !projects.has(id)).map((id) => `no card ${id}`),
+  ];
+  const actualClass = pack.denied ? "denied" : pack.resolution.matchClass;
+  const allowed = new Set([c.project, pack.lookup?.id ?? null]);
+  const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
+    (e) => e.projectId !== null && e.projectId !== undefined && !allowed.has(e.projectId),
+  );
+  return {
+    c,
+    pack,
+    missing,
+    forbidden,
+    artifactProblems,
+    leaked: leaked.map((e) => e.id),
+    actualClass,
+    packOk: missing.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
+    classOk: c.expectClass === undefined || c.expectClass === actualClass,
+  };
+}
+
+/** The scorecard: one line per category, the total, and each case in the wrong class. */
+export function scorecard(
+  results: readonly CaseResult[],
+  options: { readonly pending?: number; readonly debug?: boolean } = {},
+): string[] {
+  const by = new Map<string, { n: number; pack: number; cls: number }>();
+  for (const r of results) {
+    const row = by.get(r.c.category) ?? { n: 0, pack: 0, cls: 0 };
+    row.n += 1;
+    row.pack += r.packOk ? 1 : 0;
+    row.cls += r.classOk ? 1 : 0;
+    by.set(r.c.category, row);
+  }
+  const lines = [...by].map(
+    ([category, v]) =>
+      `${category.padEnd(24)} cases ${String(v.n).padStart(2)}  right knowledge ${String(v.pack).padStart(2)}  right class ${String(v.cls).padStart(2)}`,
+  );
+  const total = results.length;
+  const packOk = results.filter((r) => r.packOk).length;
+  const classOk = results.filter((r) => r.classOk).length;
+  const wrongClass = results
+    .filter((r) => !r.classOk || options.debug === true)
+    .map(
+      (r) =>
+        `  ${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`,
+    );
+  return [
+    "BENCHMARK",
+    ...lines,
+    `TOTAL run ${String(total)}  right knowledge ${String(packOk)}  right class ${String(classOk)}  pending ${String(options.pending ?? 0)}`,
+    ...wrongClass,
+  ];
+}
+
+/** The release-gate figures the test asserts, for `brain benchmark` to print beside the card. */
+export function gates(results: readonly CaseResult[], seed: BenchmarkSeed): string[] {
+  const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
+  const criticalMisses = results.flatMap((r) => r.missing.filter((id) => critical.has(id)));
+  const leaks = results.flatMap((r) => [...r.leaked, ...r.forbidden]);
+  const rate = results.length === 0 ? 0 : results.filter((r) => r.packOk).length / results.length;
+  return [
+    `critical constraints missed ${String(criticalMisses.length)} (gate 0)`,
+    `knowledge from the wrong project ${String(leaks.length)} (gate 0)`,
+    `right knowledge ${(rate * 100).toFixed(1)}% (gate 90%)`,
+  ];
+}
+
+export interface BenchmarkRun {
+  readonly results: readonly CaseResult[];
+  /** The scorecard and the gate figures, as printed. */
+  readonly lines: readonly string[];
+  /** True when every gate holds. */
+  readonly passed: boolean;
+}
+
+function readFixture(dir: string, name: string): unknown {
+  return JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as unknown;
+}
+
+/**
+ * Run the fixtures in `fixturesDir` (seed.json, cases.json) against a fresh store in a new
+ * temporary folder, removed afterwards. The configured store, the environment and the real home
+ * folder are never used.
+ */
+export function runBenchmark(fixturesDir: string): BenchmarkRun {
+  const seed = readFixture(fixturesDir, "seed.json") as BenchmarkSeed;
+  const cases = (readFixture(fixturesDir, "cases.json") as { cases: BenchmarkCase[] }).cases;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pb-benchmark-"));
+  try {
+    const nowhere = path.join(tmp, "no-project");
+    fs.mkdirSync(nowhere);
+    const make = (limits?: Partial<PackLimits>) =>
+      createBrainService({
+        env: {},
+        storeFlag: path.join(tmp, "store"),
+        home: path.join(tmp, "home"),
+        limits: { ...DEFAULT_LIMITS, ...limits },
+      });
+    const service = make();
+    service.seed(seed);
+    const results = retrievalCases(cases).map((c) => {
+      const asking = c.limits === undefined ? service : make(c.limits);
+      return scoreCase(
+        c,
+        asking.getContext({
+          task: c.task ?? "",
+          cwd: cwdOf(c, seed, nowhere),
+          area: c.area,
+          project: c.lookup,
+        }),
+      );
+    });
+    const gateLines = gates(results, seed);
+    const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
+    const passed =
+      results.length > 0 &&
+      results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) &&
+      results.every((r) => r.missing.every((id) => !critical.has(id))) &&
+      results.filter((r) => r.packOk).length / results.length >= 0.9;
+    return { results, lines: [...scorecard(results), "", ...gateLines], passed };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}

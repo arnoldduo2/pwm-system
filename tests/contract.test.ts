@@ -1,0 +1,272 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runCli, type CliIo } from "../src/cli/main.js";
+import { DEFAULT_LIMITS } from "../src/config/limits.js";
+import { HOSTS, HOST_ENV, capabilityFor, levelOf } from "../src/install/hosts.js";
+import {
+  CLAUDE_CODE_ADVERTISEMENT,
+  createClaudeCodeAdapter,
+} from "../src/plugins/claude-code/hooks.js";
+import {
+  LIFECYCLE_EVENTS,
+  capabilitiesOf,
+  missingCapabilities,
+  reducedNotice,
+} from "../src/plugins/contract/host-adapter.js";
+import { createMcpOnlyAdapter, mcpOnlyAdvertisement } from "../src/plugins/mcp-only/adapter.js";
+import { NOT_SET_UP, renderPack } from "../src/render/pack-text.js";
+import { estimateTokens } from "../src/retrieval/tokens.js";
+import { createBrainService } from "../src/service/brain-service.js";
+import { runContract, type ContractFixture, type EventContext } from "./contract/harness.js";
+import { cleanup, testBrain, tmpDir } from "./helpers.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
+
+/** Claude Code's hook input, as its hooks receive it on stdin. */
+function claudeCodeInput(event: string, c: EventContext) {
+  const base = { session_id: c.sessionId, cwd: c.cwd };
+  switch (event) {
+    case "session-start":
+      return { hostEvent: "session-start", raw: JSON.stringify({ ...base, source: "startup" }) };
+    case "context-refresh":
+      return { hostEvent: "session-start", raw: JSON.stringify({ ...base, source: "compact" }) };
+    case "task-start":
+      return {
+        hostEvent: "user-prompt-submit",
+        raw: JSON.stringify({ ...base, prompt: c.prompt ?? "" }),
+      };
+    case "artifact-written":
+      return {
+        hostEvent: "post-tool-use",
+        raw: JSON.stringify({
+          ...base,
+          tool_name: "Write",
+          tool_input: { file_path: c.file ?? `${c.cwd}/plans/plan.md` },
+        }),
+      };
+    case "approval-prompt":
+      return {
+        hostEvent: "pre-tool-use",
+        raw: JSON.stringify({
+          ...base,
+          tool_name: "mcp__project-brain__approve_proposal",
+          tool_input: { id: 1 },
+        }),
+      };
+    case "session-close":
+      return { hostEvent: "session-end", raw: JSON.stringify(base) };
+    default:
+      // checkpoint and command have no hook in Claude Code.
+      return null;
+  }
+}
+
+const claudeCode: ContractFixture = {
+  name: "Claude Code",
+  make: (service, cwd) => createClaudeCodeAdapter(service, cwd),
+  input: claudeCodeInput,
+  launchEnv: { [HOST_ENV]: "claude-code" },
+  rows: "all",
+};
+
+const mcpOnly: ContractFixture = {
+  name: "MCP-only (Codex CLI)",
+  make: () => createMcpOnlyAdapter("codex"),
+  input: () => null,
+  launchEnv: { [HOST_ENV]: "codex" },
+  rows: "fallback",
+};
+
+runContract(claudeCode);
+runContract(mcpOnly);
+
+describe("PROJECT_BRAIN_HOST in install entries (B.3)", () => {
+  async function install(host: string): Promise<{ text: string; file: string }> {
+    const home = tmpDir("pb-install-home-");
+    const file = path.join(home, "mcp.json");
+    const out: string[] = [];
+    const io: CliIo = {
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      readStdin: () => Promise.resolve(""),
+      startMcp: () => Promise.resolve(),
+      confirm: () => Promise.resolve(false),
+      interactive: false,
+      env: {},
+      cwd: home,
+      moduleDir: home,
+      bundlePath: path.join(home, "brain.mjs"),
+      home,
+      appData: path.join(home, "AppData", "Roaming"),
+    };
+    await runCli(["install", "--host", host, "--config", file], io);
+    return { text: out.join("\n"), file };
+  }
+
+  it("a json-merge entry carries the host's id; nothing is written without --yes", async () => {
+    const { text, file } = await install("cursor");
+    expect(text).toContain('"PROJECT_BRAIN_HOST": "cursor"');
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("a printed command says to set it; the plugin host's own .mcp.json already does", async () => {
+    expect((await install("codex")).text).toContain(
+      "Also set the environment variable PROJECT_BRAIN_HOST=codex",
+    );
+    expect((await install("claude-code")).text).not.toContain("PROJECT_BRAIN_HOST");
+  });
+});
+
+describe("the advertisement (4.1.1)", () => {
+  it("is the single source of the capability booleans", () => {
+    const adapter = createClaudeCodeAdapter(testBrain().service, ".");
+    expect(adapter.advertisement).toBe(CLAUDE_CODE_ADVERTISEMENT);
+    expect(adapter.capabilities).toEqual(capabilitiesOf(adapter.advertisement));
+    expect(Object.keys(adapter.advertisement.events).sort()).toEqual([...LIFECYCLE_EVENTS].sort());
+    expect(missingCapabilities(adapter.advertisement)).toEqual([]);
+    for (const event of LIFECYCLE_EVENTS) {
+      // A hook name exactly for the events delivered by hook.
+      expect(adapter.hookNames[event] !== undefined, event).toBe(
+        adapter.advertisement.events[event] === "hook",
+      );
+    }
+  });
+
+  it("an MCP-only host has no hooks, handles nothing and misses all four capabilities", () => {
+    const adapter = createMcpOnlyAdapter("cursor");
+    expect(adapter.hookNames).toEqual({});
+    expect(adapter.handle("session-start", "{}")).toBe("");
+    expect(adapter.capabilities).toMatchObject({ sessionStart: false, taskStartInjection: false });
+    expect(missingCapabilities(adapter.advertisement)).toEqual([
+      "automatic-context",
+      "artifact-capture",
+      "session-tracking",
+      "compaction-notice",
+    ]);
+  });
+});
+
+describe("reduced packs (4.5.1)", () => {
+  function seeded() {
+    const brain = testBrain();
+    const cwd = tmpDir("pb-reduced-");
+    brain.service.seed({
+      version: 1,
+      projects: [{ id: "proj", name: "Proj", root: cwd }],
+      entries: [
+        {
+          id: "proj-billing",
+          scope: "project",
+          scopeKey: "proj",
+          type: "procedure",
+          stability: "decision",
+          triggers: ["deploy billing"],
+          fact: "Deploy billing only after the migration has run on staging.",
+        },
+      ],
+    });
+    return { brain, cwd };
+  }
+  const task = "deploy billing now";
+
+  it("Claude Code through its hook: full, no notice", () => {
+    const { brain, cwd } = seeded();
+    const pack = brain.service.getContext({
+      task,
+      cwd,
+      channel: { host: "claude-code", via: "hook" },
+    });
+    expect(pack).toMatchObject({ capability: "full", capabilityNotice: null });
+    expect(renderPack(pack)).not.toMatch(/Reduced capability/);
+  });
+
+  it("Claude Code through a tool, launched with PROJECT_BRAIN_HOST=claude-code: full", () => {
+    const { brain, cwd } = seeded();
+    const pack = brain.service.getContext({
+      task,
+      cwd,
+      channel: { host: "claude-code", via: "tool" },
+    });
+    expect(pack).toMatchObject({ capability: "full", capabilityNotice: null });
+  });
+
+  it("a level A host: reduced, with its name and what it misses, inside the block", () => {
+    const { brain, cwd } = seeded();
+    const pack = brain.service.getContext({ task, cwd, channel: { host: "codex", via: "tool" } });
+    expect(pack.capability).toBe("reduced");
+    expect(pack.capabilityNotice).toBe(
+      "Reduced capability on Codex CLI: no automatic context, no plan capture, no session tracking, no compaction notice. Call register_session once, then get_context at each task start.",
+    );
+    const text = renderPack(pack);
+    expect(text.split("\n")[2]).toBe(pack.capabilityNotice);
+    expect(pack.resolution.estimatedTokens).toBe(estimateTokens(text));
+    // get_constraints carries the same stamp.
+    expect(
+      brain.service.getConstraints({ task, cwd, channel: { host: "codex", via: "tool" } })
+        .capability,
+    ).toBe("reduced");
+  });
+
+  it("no PROJECT_BRAIN_HOST: reduced, for 'this host'", () => {
+    const { brain, cwd } = seeded();
+    const pack = brain.service.getContext({ task, cwd, channel: { host: "unknown", via: "tool" } });
+    expect(pack.capability).toBe("reduced");
+    expect(pack.capabilityNotice).toMatch(/^Reduced capability on this host: /);
+  });
+
+  it("the owner at the CLI is not a host: full", () => {
+    const { brain, cwd } = seeded();
+    expect(brain.service.getContext({ task, cwd }).capability).toBe("full");
+    expect(capabilityFor({ host: "codex", via: "cli" }).capability).toBe("full");
+  });
+
+  it("not set up: reduced plus NOT_SET_UP", () => {
+    const service = createBrainService({ env: {}, home: tmpDir("pb-empty-home-") });
+    const pack = service.getContext({ task, cwd: ".", channel: { host: "codex", via: "tool" } });
+    expect(pack).toMatchObject({ capability: "reduced", notice: NOT_SET_UP });
+    expect(pack.capabilityNotice).toMatch(/^Reduced capability on Codex CLI/);
+  });
+
+  it("a pack that fills the budget stays within the cap with the notice", () => {
+    const brain = testBrain();
+    const cwd = tmpDir("pb-full-");
+    brain.service.seed({
+      version: 1,
+      projects: [{ id: "proj", name: "Proj", root: cwd }],
+      entries: Array.from({ length: 30 }, (_, i) => ({
+        id: `proj-long-${String(i)}`,
+        scope: "project",
+        scopeKey: "proj",
+        type: "fact",
+        stability: "decision",
+        triggers: ["deploy billing"],
+        fact: `Billing deploy fact number ${String(i)}: ${"the release train waits for the staging migration and the ledger check ".repeat(4)}`,
+      })),
+    });
+    const limits = { ...DEFAULT_LIMITS, maxTokens: 400 };
+    const service = brain.with({ limits });
+    const full = service.getContext({ task, cwd });
+    const reduced = service.getContext({ task, cwd, channel: { host: "codex", via: "tool" } });
+    expect(full.resolution.omitted).toBeGreaterThan(0);
+    for (const pack of [full, reduced]) {
+      expect(estimateTokens(renderPack(pack))).toBeLessThanOrEqual(limits.maxTokens);
+    }
+    expect(renderPack(reduced)).toContain(reduced.capabilityNotice ?? "missing");
+    // The notice takes room, so the reduced pack holds no more entries than the full one.
+    expect(reduced.subjectKit.length).toBeLessThanOrEqual(full.subjectKit.length);
+  });
+
+  it("the notice stays under 200 characters for every registry host", () => {
+    for (const host of HOSTS) {
+      const notice = capabilityFor({ host: host.id, via: "tool" }).capabilityNotice;
+      if (levelOf(host.id) === "B") expect(notice, host.id).toBeNull();
+      else expect(notice?.length ?? 0, host.id).toBeLessThan(200);
+    }
+    const all = missingCapabilities(mcpOnlyAdvertisement("x"));
+    expect(reducedNotice("N".repeat(80), all).length).toBeLessThan(200);
+  });
+});

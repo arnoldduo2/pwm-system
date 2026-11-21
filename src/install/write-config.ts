@@ -184,16 +184,51 @@ export function readIfExists(file: string): string | null {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 }
 
-/** Replace a file in one step, keeping its permissions and following a symlink to its target. */
-function writeAtomic(file: string, text: string): void {
+const RENAME_RETRIES = 5;
+const RENAME_WAIT_MS = 100;
+
+/** Wait without an event loop: setup and install are short synchronous runs. */
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Rename, retrying a few times over half a second when Windows reports the target busy: an
+ * antivirus scanner or indexer briefly holding a freshly written file causes EPERM or EBUSY.
+ */
+function renameWithRetry(from: string, to: string): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= RENAME_RETRIES - 1 || (code !== "EPERM" && code !== "EBUSY")) throw err;
+      pause(RENAME_WAIT_MS);
+    }
+  }
+}
+
+/**
+ * Replace a file in one step, keeping its permissions and following a symlink to its target.
+ * The text goes to a temporary file in the same folder, is flushed to disk, then renamed over
+ * the target, so a crash leaves either the old file or the new one, never half of either.
+ */
+export function writeAtomic(file: string, text: string): void {
   const exists = fs.existsSync(file);
   const target = exists ? fs.realpathSync(file) : file;
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.project-brain.tmp`;
   try {
-    fs.writeFileSync(tmp, text, "utf8");
+    const fd = fs.openSync(tmp, "w");
+    try {
+      fs.writeFileSync(fd, text, "utf8");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     if (exists) fs.chmodSync(tmp, fs.statSync(target).mode);
-    fs.renameSync(tmp, target);
+    renameWithRetry(tmp, target);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;

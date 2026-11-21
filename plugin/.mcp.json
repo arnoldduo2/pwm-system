@@ -3,7 +3,10 @@
     "project-brain": {
       "command": "node",
       "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "mcp"],
-      "env": { "PROJECT_BRAIN_CHAT_APPROVAL": "claude-code-hook" }
+      "env": {
+        "PROJECT_BRAIN_CHAT_APPROVAL": "claude-code-hook",
+        "PROJECT_BRAIN_HOST": "claude-code"
+      }
     }
   }
 }

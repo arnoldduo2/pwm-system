@@ -23,7 +23,6 @@ describe("resolveStorePath", () => {
       flag: path.join(dir, "flagged"),
       env: { PROJECT_BRAIN_HOME: path.join(dir, "env") },
       userConfigFile: path.join(dir, "none.json"),
-      moduleDir: import.meta.dirname,
     });
     expect(result).toEqual({ ok: true, dir: path.join(dir, "flagged"), source: "flag" });
   });
@@ -33,7 +32,6 @@ describe("resolveStorePath", () => {
     const result = resolveStorePath({
       env: { PROJECT_BRAIN_HOME: path.join(dir, "env") },
       userConfigFile: path.join(dir, "none.json"),
-      moduleDir: import.meta.dirname,
     });
     expect(result).toEqual({ ok: true, dir: path.join(dir, "env"), source: "env" });
   });
@@ -42,7 +40,7 @@ describe("resolveStorePath", () => {
     const dir = tmp();
     const file = path.join(dir, "config.json");
     fs.writeFileSync(file, JSON.stringify({ storeDir: path.join(dir, "chosen") }));
-    const result = resolveStorePath({ env: {}, userConfigFile: file, moduleDir: dir });
+    const result = resolveStorePath({ env: {}, userConfigFile: file });
     expect(result).toEqual({ ok: true, dir: path.join(dir, "chosen"), source: "user-config" });
   });
 
@@ -50,36 +48,53 @@ describe("resolveStorePath", () => {
     const dir = tmp();
     const file = path.join(dir, "config.json");
     fs.writeFileSync(file, "{ not json");
-    const result = resolveStorePath({
-      env: {},
-      userConfigFile: file,
-      moduleDir: import.meta.dirname,
-    });
-    expect(result.ok).toBe(false);
+    const result = resolveStorePath({ env: {}, userConfigFile: file });
+    expect(result).toMatchObject({ ok: false, code: "bad-config", configFile: file });
   });
 
-  it("falls back to .project-brain inside the source repo", () => {
+  it("calls a config whose storeDir is relative, drive-relative, a share or missing bad-config", () => {
+    const dir = tmp();
+    const file = path.join(dir, "config.json");
+    const bad: unknown[] = [
+      { storeDir: "relative\\dir" },
+      { storeDir: "C:foo" },
+      { storeDir: "\\foo" },
+      { storeDir: "\\\\server\\share\\pb" },
+      { storeDir: "  " },
+      {},
+    ];
+    for (const config of bad) {
+      fs.writeFileSync(file, JSON.stringify(config));
+      expect(
+        resolveStorePath({ env: {}, userConfigFile: file }),
+        JSON.stringify(config),
+      ).toMatchObject({ ok: false, code: "bad-config" });
+    }
+  });
+
+  it("calls a relative PROJECT_BRAIN_HOME not-absolute", () => {
     const dir = tmp();
     const result = resolveStorePath({
-      env: {},
+      env: { PROJECT_BRAIN_HOME: "brain" },
       userConfigFile: path.join(dir, "none.json"),
-      moduleDir: import.meta.dirname,
     });
-    expect(result).toEqual({
-      ok: true,
-      dir: path.join(repoRoot, ".project-brain"),
-      source: "dev-repo",
-    });
+    expect(result).toMatchObject({ ok: false, code: "not-absolute" });
   });
 
-  it("fails closed outside the repo with nothing configured", () => {
+  it("never falls back to the store inside the source repo", () => {
+    const dir = tmp();
+    const result = resolveStorePath({ env: {}, userConfigFile: path.join(dir, "none.json") });
+    expect(result).toMatchObject({ ok: false, code: "not-configured" });
+    expect(JSON.stringify(result)).not.toContain(".project-brain");
+  });
+
+  it("fails closed with nothing configured", () => {
     const dir = tmp();
     const result = resolveStorePath({
       env: { PROJECT_BRAIN_HOME: "  " },
       userConfigFile: path.join(dir, "none.json"),
-      moduleDir: dir,
     });
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, code: "not-configured" });
   });
 });
 

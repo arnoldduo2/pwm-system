@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   readArtifact,
   scanArtifacts,
@@ -21,9 +22,12 @@ import {
 } from "../config/limits.js";
 import {
   defaultUserConfigFile,
+  readStoreRecord,
   resolveStorePath,
+  storeRecordFile,
   type StorePathResult,
 } from "../config/store-path.js";
+import { sameDir } from "../config/store-rules.js";
 import type {
   ArtifactRecord,
   EntryRecord,
@@ -33,8 +37,10 @@ import type {
 } from "../domain/entry.js";
 import type { Maturity, Standing } from "../domain/learning.js";
 import type { ContextPack, ProjectPointer } from "../domain/pack.js";
+import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
+import { MIGRATIONS } from "../storage/migrations.js";
 import { exportMarkdown, type ExportResult } from "../storage/export.js";
 import {
   NotFoundError,
@@ -55,7 +61,9 @@ import {
 import { countOpenProposals } from "../learning/proposals.js";
 import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
-import { countSessionRecords } from "../sessions/ledger.js";
+import { countSessionRecords, heartbeat, sessionIdFor } from "../sessions/ledger.js";
+import { capabilityFor } from "../install/hosts.js";
+import type { Channel } from "../plugins/contract/host-adapter.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -77,6 +85,17 @@ export interface BrainStatus {
     readonly exists: boolean;
     readonly schema: number | null;
     readonly problem: string | null;
+    /**
+     * The one line a host shows when Project Brain cannot be used: not set up, a config file that
+     * cannot be used, or a configured store that has gone. Null when the store can be used.
+     */
+    readonly notice: string | null;
+    /**
+     * Set when the config file names a different store than the one `brain setup` last
+     * confirmed (store-history.json): the store it confirmed. Null when they agree or there is
+     * no record.
+     */
+    readonly changedFrom: string | null;
   };
   readonly knowledge: {
     readonly projects: number;
@@ -107,6 +126,8 @@ export interface Where {
   readonly session?: string | undefined;
   /** The host's own session, when the caller is the host itself. */
   readonly hostSession?: HostSession | undefined;
+  /** Which transport asked. A host that misses part of the lifecycle gets a reduced pack. */
+  readonly channel?: Channel | undefined;
 }
 
 export interface ContextRequest extends Where {
@@ -154,6 +175,31 @@ export class BrainDisabledError extends Error {
   }
 }
 
+/** No store can be found: `brain setup` has not been run, or its config file cannot be used. */
+export class NotSetUpError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotSetUpError";
+  }
+}
+
+/** The store the config file names is gone. It is never recreated silently. */
+export class StoreMissingError extends Error {
+  constructor(storeDir: string) {
+    super(storeMissingNotice(storeDir));
+    this.name = "StoreMissingError";
+  }
+}
+
+/** The one-line notice for a store location that could not be resolved. */
+function unresolvedNotice(store: Extract<StorePathResult, { ok: false }>): string {
+  if (store.code === "not-configured") return NOT_SET_UP;
+  if (store.code === "bad-config" && store.configFile !== undefined) {
+    return badConfigNotice(store.configFile);
+  }
+  return store.reason;
+}
+
 /** A read across projects that the other project's visibility does not allow. */
 export class AccessDeniedError extends Error {
   constructor(projectName: string) {
@@ -170,6 +216,11 @@ export interface BrainService extends SessionOps, LearningOps {
   nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
   enabled(): boolean;
+  /**
+   * Whether a store location is known and, when it came from the config file, the store is
+   * there. Never opens the store. Hooks stay silent when it is false.
+   */
+  isSetUp(): boolean;
   status(): BrainStatus;
   getContext(request: ContextRequest): ContextPack;
   searchMemory(request: Where & { query: string; project?: string | undefined }): SearchHit[];
@@ -207,8 +258,10 @@ export interface BrainService extends SessionOps, LearningOps {
 
 export interface BrainServiceOptions {
   readonly env: Readonly<Record<string, string | undefined>>;
-  readonly moduleDir: string;
+  /** Directory of the running module. Never used to find the store: there is no dev fallback. */
+  readonly moduleDir?: string | undefined;
   readonly storeFlag?: string | undefined;
+  /** The config file `brain setup` writes. Default: the one under `home`. */
   readonly userConfigFile?: string | undefined;
   readonly limits?: PackLimits | undefined;
   readonly now?: (() => Date) | undefined;
@@ -246,13 +299,35 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   /** Folders outside any project where hosts keep plans. More are added with each host adapter. */
   const hostPlanDirs = [path.join(home, ".claude", "plans")];
 
+  // The config file under the home this service was given, never the real one by accident.
+  const userConfigFile = options.userConfigFile ?? defaultUserConfigFile(home);
+
+  /** Resolved on every call, so a running server picks up the store as soon as setup is done. */
   function storePath(): StorePathResult {
-    return resolveStorePath({
-      flag: options.storeFlag,
-      env: options.env,
-      userConfigFile: options.userConfigFile ?? defaultUserConfigFile(),
-      moduleDir: options.moduleDir,
-    });
+    return resolveStorePath({ flag: options.storeFlag, env: options.env, userConfigFile, home });
+  }
+
+  /**
+   * The store setup last confirmed, when the config file now names a different one: someone
+   * rewrote the config without the owner confirming it at a terminal. Null otherwise.
+   */
+  function changedFrom(store: StorePathResult): string | null {
+    if (!store.ok || store.source !== "user-config") return null;
+    const recorded = readStoreRecord(storeRecordFile(userConfigFile));
+    return recorded !== null && !sameDir(recorded, store.dir) ? recorded : null;
+  }
+
+  /**
+   * The store file to use, or why there is none. A store found through the config file must
+   * exist: only an explicit --store or PROJECT_BRAIN_HOME is created on first use.
+   */
+  function storeFile(): { readonly file: string; readonly dir: string; readonly exists: boolean } {
+    const store = storePath();
+    if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
+    const file = path.join(store.dir, DB_FILENAME);
+    const exists = fs.existsSync(file);
+    if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
+    return { file, dir: store.dir, exists };
   }
 
   function requireEnabled(): void {
@@ -263,13 +338,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
   }
 
-  /** Read without creating anything: a store that does not exist yet yields `whenMissing`. */
+  /**
+   * Read without creating anything: a --store or PROJECT_BRAIN_HOME store that does not exist yet
+   * yields `whenMissing`. Throws NotSetUpError when no store is configured, and
+   * StoreMissingError when the configured one is gone.
+   */
   function read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T {
-    const store = storePath();
-    if (!store.ok) return whenMissing();
-    const file = path.join(store.dir, DB_FILENAME);
-    if (!fs.existsSync(file)) return whenMissing();
-    const db = open(file);
+    const store = storeFile();
+    if (!store.exists) return whenMissing();
+    const db = open(store.file);
     try {
       return work(db, store.dir);
     } finally {
@@ -277,11 +354,13 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     }
   }
 
-  /** Write, creating the store on first use. Fails when no store location is configured. */
+  /**
+   * Write. A --store or PROJECT_BRAIN_HOME store is created on first use; a configured store is
+   * never created here (setup does that), so a deleted one is an error, not a fresh empty store.
+   */
   function write<T>(work: (db: BrainDb, storeDir: string) => T): T {
-    const store = storePath();
-    if (!store.ok) throw new Error(store.reason);
-    const db = open(path.join(store.dir, DB_FILENAME));
+    const store = storeFile();
+    const db = open(store.file);
     try {
       return work(db, store.dir);
     } finally {
@@ -345,11 +424,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_NUDGE_PROMPTS;
   })();
 
+  /** `read` for a pack: without a usable store, the empty pack that says why. */
+  function readPack(
+    work: (db: BrainDb) => ContextPack,
+    whenMissing: () => ContextPack,
+  ): ContextPack {
+    try {
+      return read(work, whenMissing);
+    } catch (err) {
+      // Never a guessed location: an empty pack whose notice is the one line.
+      if (!(err instanceof NotSetUpError) && !(err instanceof StoreMissingError)) throw err;
+      return { ...whenMissing(), notice: err.message };
+    }
+  }
+
   const ctx = { requireEnabled, read, write, sessionCwd, assertReadable, resolveProject };
 
   return {
     ...createSessionOps(ctx),
-    ...createLearningOps({ ...ctx, limits, env: options.env }),
+    ...createLearningOps({ ...ctx, limits, env: options.env, readPack }),
 
     nudgeEvery(): number {
       return nudge;
@@ -359,9 +452,20 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return !isDisabled(options.env);
     },
 
+    isSetUp(): boolean {
+      try {
+        storeFile();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
     status(): BrainStatus {
       const store = storePath();
       const disabled = isDisabled(options.env);
+      const exists = store.ok && fs.existsSync(path.join(store.dir, DB_FILENAME));
+      const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null as number | null,
         projects: 0,
@@ -371,21 +475,23 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         openProposals: 0,
         reviewItems: 0,
       };
-      // The kill switch means the store is left completely alone, not even opened.
-      const counts = disabled
-        ? none
-        : read(
-            (db) => ({
-              schema: schemaVersion(db),
-              projects: listProjects(db).length,
-              entries: countEntries(db),
-              artifacts: countArtifacts(db),
-              sessionRecords: countSessionRecords(db),
-              openProposals: countOpenProposals(db),
-              reviewItems: countOpenItems(db),
-            }),
-            () => none,
-          );
+      // The kill switch means the store is left completely alone, not even opened. Status always
+      // answers: without a usable store it reports why instead of throwing.
+      const counts =
+        disabled || !exists
+          ? none
+          : read(
+              (db) => ({
+                schema: schemaVersion(db),
+                projects: listProjects(db).length,
+                entries: countEntries(db),
+                artifacts: countArtifacts(db),
+                sessionRecords: countSessionRecords(db),
+                openProposals: countOpenProposals(db),
+                reviewItems: countOpenItems(db),
+              }),
+              () => none,
+            );
       return {
         version: VERSION,
         enabled: !disabled,
@@ -395,9 +501,11 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               resolved: true,
               dir: store.dir,
               source: store.source,
-              exists: fs.existsSync(path.join(store.dir, DB_FILENAME)),
+              exists,
               schema: counts.schema,
-              problem: null,
+              problem: missing ? storeMissingNotice(store.dir) : null,
+              notice: missing ? storeMissingNotice(store.dir) : null,
+              changedFrom: changedFrom(store),
             }
           : {
               resolved: false,
@@ -406,6 +514,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               exists: false,
               schema: null,
               problem: store.reason,
+              notice: unresolvedNotice(store),
+              changedFrom: null,
             },
         knowledge: {
           projects: counts.projects,
@@ -427,9 +537,22 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         lookup: request.project,
         limits,
         sessionId: ownSessionId(request),
+        // The service decides full or reduced; the transport only says which channel it is.
+        ...capabilityFor(request.channel),
       };
-      return read(
-        (db) => resolveContext(db, { ...base, cwd: sessionCwd(db, request) }),
+      return readPack(
+        (db) => {
+          // A registered server process is alive while it asks. A read never registers one.
+          // Best effort: a busy store must not cost the agent its context.
+          if (request.hostSession?.host === "mcp") {
+            try {
+              heartbeat(db, sessionIdFor("mcp", request.hostSession.id), false);
+            } catch {
+              // The heartbeat is a convenience.
+            }
+          }
+          return resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
+        },
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );
     },
@@ -621,4 +744,168 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return write((db, storeDir) => exportMarkdown(db, storeDir));
     },
   };
+}
+
+/** The store's file name inside its folder, for setup's messages. */
+export const STORE_FILENAME = DB_FILENAME;
+/** The schema version a store created by this build has. */
+export const STORE_SCHEMA = MIGRATIONS.length;
+
+/** What is in a folder that might hold a store. Read without changing anything. */
+export type StoreProbe =
+  | { readonly kind: "missing" }
+  | { readonly kind: "not-a-folder" }
+  | { readonly kind: "empty-folder" }
+  /** No brain.db, but only what a store leaves beside it (backups, -wal/-shm, its folders). */
+  | { readonly kind: "missing-store" }
+  | {
+      readonly kind: "store";
+      readonly schema: number;
+      /** The schema this build writes; an older store is upgraded when it is opened. */
+      readonly current: number;
+      readonly entries: number;
+      readonly projects: number;
+    }
+  | { readonly kind: "newer-schema"; readonly schema: number; readonly current: number }
+  | { readonly kind: "foreign"; readonly reason: string };
+
+/**
+ * What a store leaves beside brain.db: its write-ahead log and index, dated backups and upgrade
+ * copies, and the folders for archived documents and Markdown exports.
+ */
+function isStoreSidecar(name: string): boolean {
+  if (name === "artifacts" || name === "export") return true;
+  if (name === `${DB_FILENAME}-wal` || name === `${DB_FILENAME}-shm`) return true;
+  if (name === `${DB_FILENAME}-journal`) return true;
+  return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
+}
+
+/**
+ * Look at `dir` without creating, migrating or writing anything. `brain.db` is opened read-only;
+ * a file that is not a Project Brain store (or not SQLite at all) is `foreign`.
+ */
+export function probeStore(dir: string): StoreProbe {
+  const stat = fs.statSync(dir, { throwIfNoEntry: false });
+  if (stat === undefined) return { kind: "missing" };
+  if (!stat.isDirectory()) return { kind: "not-a-folder" };
+  const names = fs.readdirSync(dir);
+  if (names.length === 0) return { kind: "empty-folder" };
+  const file = path.join(dir, DB_FILENAME);
+  if (!fs.existsSync(file)) {
+    return names.every(isStoreSidecar)
+      ? { kind: "missing-store" }
+      : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
+  }
+  const current = MIGRATIONS.length;
+  let sqlite: DatabaseSync | undefined;
+  try {
+    sqlite = new DatabaseSync(file, { readOnly: true });
+    const version = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
+    const schema = typeof version === "number" ? version : 0;
+    if (schema === 0) return { kind: "foreign", reason: `its ${DB_FILENAME} has no schema` };
+    if (schema > current) return { kind: "newer-schema", schema, current };
+    const db: BrainDb = { sqlite, file, now: () => new Date(), close: () => undefined };
+    return {
+      kind: "store",
+      schema,
+      current,
+      entries: countEntries(db),
+      projects: listProjects(db).length,
+    };
+  } catch {
+    return { kind: "foreign", reason: `its ${DB_FILENAME} is not a Project Brain store` };
+  } finally {
+    sqlite?.close();
+  }
+}
+
+/**
+ * Create the store in `dir` (folders included) and bring its schema up to date, then close it.
+ * An existing older store is upgraded, with the usual dated copy kept beside it.
+ */
+export function initStore(dir: string, now?: () => Date): StoreProbe {
+  openDb(path.join(dir, DB_FILENAME), { now }).close();
+  return probeStore(dir);
+}
+
+/** One full-text index of the store and what checking it on its own found. */
+export interface FtsCheck {
+  readonly table: string;
+  /** Empty when the index is sound. */
+  readonly problems: readonly string[];
+}
+
+/** What `brain doctor` learns about a store folder. */
+export interface StoreDiagnosis {
+  readonly probe: StoreProbe;
+  /** `PRAGMA integrity_check`: empty when it says ok; null when the file could not be checked. */
+  readonly integrity: readonly string[] | null;
+  /** Each full-text index, checked on its own. Empty when the file could not be checked. */
+  readonly fts: readonly FtsCheck[];
+  /** Backup files beside `brain.db`, by name, oldest first. */
+  readonly backups: readonly string[];
+}
+
+/** At most this many problems are reported per check; the first ones say enough. */
+const MAX_CHECK_PROBLEMS = 20;
+
+function checkRows(sqlite: DatabaseSync, pragma: string): string[] {
+  return sqlite
+    .prepare(pragma)
+    .all()
+    .map((row) => Object.values(row)[0])
+    .map((value) => (typeof value === "string" ? value : String(value)))
+    .filter((value) => value !== "ok");
+}
+
+/**
+ * Check the store in `dir` without creating, migrating or writing anything: `probeStore`, then
+ * `PRAGMA integrity_check` and a per-table check of every full-text index, all on one read-only
+ * connection. (FTS5's own `integrity-check` command is an INSERT, which a read-only connection
+ * refuses; `PRAGMA integrity_check(<table>)` runs the same check for one virtual table.)
+ */
+export function diagnoseStore(dir: string): StoreDiagnosis {
+  const probe = probeStore(dir);
+  const backups =
+    probe.kind === "missing" || probe.kind === "not-a-folder"
+      ? []
+      : fs
+          .readdirSync(dir)
+          .filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak"))
+          .sort();
+  if (probe.kind !== "store" && probe.kind !== "newer-schema") {
+    return { probe, integrity: null, fts: [], backups };
+  }
+  let sqlite: DatabaseSync | undefined;
+  try {
+    sqlite = new DatabaseSync(path.join(dir, DB_FILENAME), { readOnly: true });
+    const integrity = checkRows(sqlite, `PRAGMA integrity_check(${String(MAX_CHECK_PROBLEMS)})`);
+    const tables = sqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%' ORDER BY name",
+      )
+      .all()
+      .map((row) => row["name"])
+      .filter((name): name is string => typeof name === "string");
+    const db = sqlite;
+    const fts = tables.map((table) => {
+      try {
+        // The name comes from sqlite_master, not from input; quoted all the same.
+        const quoted = `"${table.replaceAll('"', '""')}"`;
+        return { table, problems: checkRows(db, `PRAGMA integrity_check(${quoted})`) };
+      } catch (err) {
+        return { table, problems: [err instanceof Error ? err.message : String(err)] };
+      }
+    });
+    return { probe, integrity, fts, backups };
+  } catch (err) {
+    return {
+      probe,
+      integrity: [err instanceof Error ? err.message : String(err)],
+      fts: [],
+      backups,
+    };
+  } finally {
+    sqlite?.close();
+  }
 }

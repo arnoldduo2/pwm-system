@@ -5,41 +5,25 @@ import type { Standing } from "../src/domain/learning.js";
 import type { ContextPack } from "../src/domain/pack.js";
 import { feedbackOf } from "../src/learning/feedback.js";
 import { standingOf } from "../src/learning/standing.js";
+import { runCli, type CliIo } from "../src/cli/main.js";
+import {
+  isProposalCase,
+  retrievalCases as retrievalCasesOf,
+  scoreCase,
+  scorecard,
+  type BenchmarkCase as Case,
+  type BenchmarkSeed as SeedShape,
+} from "../src/service/benchmark.js";
 import { countEntries, getEntry } from "../src/storage/store.js";
-import { cleanup, loadFixture, testBrain, tmpDir } from "./helpers.js";
+import { cleanup, fixturesDir, loadFixture, testBrain, tmpDir } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
 
 /**
  * The retrieval benchmark: every labelled case in tests/fixtures/benchmark/cases.json is run
  * against a store built from seed.json. This is the release gate for anything that changes the
- * schema, ranking, classification or pack assembly.
+ * schema, ranking, classification or pack assembly. The scoring lives in src/service/benchmark.ts,
+ * which `brain benchmark` runs too.
  */
-
-interface Case {
-  id: string;
-  category: string;
-  project: string | null;
-  task?: string;
-  area?: string;
-  lookup?: string;
-  write?: boolean;
-  kind?: "proposal" | "artifact" | "checkpoint" | "task";
-  input?: Record<string, string>;
-  limits?: { maxTokens: number };
-  expectClass?: string;
-  mustRetrieve?: string[];
-  mustNotRetrieve?: string[];
-  expectArtifacts?: string[];
-  mustNotArtifacts?: string[];
-  expectProjects?: string[];
-  mustNotStoreText?: string;
-  mustNotRetrieveText?: string;
-}
-
-interface SeedShape {
-  projects: { id: string; root: string }[];
-  entries: { id: string; critical: boolean }[];
-}
 
 const seed = loadFixture("seed.json") as SeedShape;
 const cases = (loadFixture("cases.json") as { cases: Case[] }).cases;
@@ -53,9 +37,6 @@ afterAll(cleanup);
 
 /** Cases that need a capability a later phase delivers. Listed, never silently skipped. */
 const PENDING: Readonly<Record<string, string>> = {};
-
-/** Cases that attempt a write through the proposal path; run in "proposal inputs" below. */
-const isProposalCase = (c: Case): boolean => c.kind === "proposal" || c.write === true;
 
 /**
  * Cases where the lexical resolver puts the task in a different novelty class than the label.
@@ -80,50 +61,8 @@ function run(c: Case): ContextPack {
   return service.getContext({ task: c.task ?? "", cwd: cwdOf(c), area: c.area, project: c.lookup });
 }
 
-function ids(pack: ContextPack): string[] {
-  return [
-    ...pack.instanceCard.map((e) => e.id),
-    ...pack.subjectKit.map((e) => e.id),
-    ...(pack.resolution.overflowCritical ?? []),
-  ];
-}
-
-const retrievalCases = cases.filter(
-  (c) =>
-    c.task !== undefined &&
-    (c.kind === undefined || c.kind === "task") &&
-    !isProposalCase(c) &&
-    !(c.id in PENDING),
-);
-const results = retrievalCases.map((c) => {
-  const pack = run(c);
-  const got = new Set(ids(pack));
-  const artifacts = new Set(pack.artifacts.map((a) => a.id));
-  const projects = new Set((pack.mentionedProjects ?? []).map((p) => p.id));
-  const missing = (c.mustRetrieve ?? []).filter((id) => !got.has(id));
-  const forbidden = (c.mustNotRetrieve ?? []).filter((id) => got.has(id));
-  const artifactProblems = [
-    ...(c.expectArtifacts ?? []).filter((id) => !artifacts.has(id)).map((id) => `missing ${id}`),
-    ...(c.mustNotArtifacts ?? []).filter((id) => artifacts.has(id)).map((id) => `leaked ${id}`),
-    ...(c.expectProjects ?? []).filter((id) => !projects.has(id)).map((id) => `no card ${id}`),
-  ];
-  const actualClass = pack.denied ? "denied" : pack.resolution.matchClass;
-  const allowed = new Set([c.project, pack.lookup?.id ?? null]);
-  const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
-    (e) => e.projectId !== null && e.projectId !== undefined && !allowed.has(e.projectId),
-  );
-  return {
-    c,
-    pack,
-    missing,
-    forbidden,
-    artifactProblems,
-    leaked: leaked.map((e) => e.id),
-    actualClass,
-    packOk: missing.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
-    classOk: c.expectClass === undefined || c.expectClass === actualClass,
-  };
-});
+const retrievalCases = retrievalCasesOf(cases, PENDING);
+const results = retrievalCases.map((c) => scoreCase(c, run(c)));
 
 describe("retrieval benchmark", () => {
   it("covers the corpus: every case is either run or listed as pending with a reason", () => {
@@ -221,37 +160,43 @@ describe("retrieval benchmark", () => {
     expect(bytes.includes("Rotate the bridge token to")).toBe(false);
   });
 
+  const card = scorecard(results, {
+    pending: Object.keys(PENDING).length,
+    debug: process.env["PB_DEBUG"] === "1",
+  });
+
   it("prints the scorecard", () => {
-    const by = new Map<string, { n: number; pack: number; cls: number }>();
-    for (const r of results) {
-      const row = by.get(r.c.category) ?? { n: 0, pack: 0, cls: 0 };
-      row.n += 1;
-      row.pack += r.packOk ? 1 : 0;
-      row.cls += r.classOk ? 1 : 0;
-      by.set(r.c.category, row);
-    }
-    const lines = [...by].map(
-      ([category, v]) =>
-        `${category.padEnd(24)} cases ${String(v.n).padStart(2)}  right knowledge ${String(v.pack).padStart(2)}  right class ${String(v.cls).padStart(2)}`,
-    );
-    const total = results.length;
-    const packOk = results.filter((r) => r.packOk).length;
-    const classOk = results.filter((r) => r.classOk).length;
-    const wrongClass = results
-      .filter((r) => !r.classOk || process.env["PB_DEBUG"] === "1")
-      .map(
-        (r) =>
-          `  ${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`,
-      );
-    console.log(
-      [
-        "BENCHMARK",
-        ...lines,
-        `TOTAL run ${String(total)}  right knowledge ${String(packOk)}  right class ${String(classOk)}  pending ${String(Object.keys(PENDING).length)}`,
-        ...wrongClass,
-      ].join("\n"),
-    );
-    expect(total).toBeGreaterThan(0);
+    console.log(card.join("\n"));
+    expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("brain benchmark prints the same scorecard, from a fresh temp store (slice 4.2.2)", async () => {
+    const home = tmpDir("pb-bench-home-");
+    const configured = path.join(home, "configured-store");
+    const out: string[] = [];
+    const io: CliIo = {
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      readStdin: () => Promise.resolve(""),
+      startMcp: () => Promise.resolve(),
+      confirm: () => Promise.resolve(false),
+      interactive: false,
+      // A configured store and the kill switch: the benchmark uses neither.
+      env: { PROJECT_BRAIN_HOME: configured, PROJECT_BRAIN_DISABLED: "1" },
+      cwd: home,
+      moduleDir: tmpDir("pb-bench-module-"),
+      bundlePath: path.join(home, "brain.mjs"),
+      home,
+      appData: path.join(home, "AppData", "Roaming"),
+    };
+    expect(await runCli(["benchmark", "--fixtures", fixturesDir], io)).toBe(0);
+    const printed = out.join("\n");
+    // The same numbers as the scorecard above (in debug mode the test lists every case).
+    if (process.env["PB_DEBUG"] !== "1") expect(printed.startsWith(card.join("\n"))).toBe(true);
+    expect(printed).toMatch(/critical constraints missed 0 \(gate 0\)/);
+    expect(printed).toMatch(/knowledge from the wrong project 0 \(gate 0\)/);
+    expect(fs.existsSync(configured)).toBe(false);
+    expect(fs.readdirSync(home)).toEqual([]);
   });
 });
 

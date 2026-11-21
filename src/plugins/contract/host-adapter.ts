@@ -1,8 +1,46 @@
 /**
- * The host-neutral contract every adapter is measured against (design, section 6).
- * An adapter advertises what its host can really do; a missing capability is reported,
- * never simulated.
+ * The host-neutral contract every adapter is measured against (design, section 6; Phase 4
+ * interfaces note, section A).
+ *
+ * Lifecycle events, with the Claude Code source today:
+ * - `session-start` (SessionStart): a session begins or resumes.
+ * - `task-start` (UserPromptSubmit): the user hands the agent a task; context is added here.
+ * - `context-refresh` (SessionStart with source "compact"): the conversation was compacted.
+ * - `checkpoint` (the report_checkpoint tool; no hook): where the session has got to.
+ * - `artifact-written` (PostToolUse on Write, Edit, ExitPlanMode): a plan or document was written.
+ * - `approval-prompt` (PreToolUse on the approval tools): the host shows a decision to a person.
+ * - `session-close` (SessionEnd): the session ends.
+ * - `command` (plugin commands): prompt files that call tools.
+ *
+ * Each adapter advertises, per event, how it is delivered: `hook` (the host runs our code),
+ * `tool` (only if the agent calls a tool) or `none`. The advertisement is the single source of
+ * truth; `HostCapabilities` is derived from it. Fallback rule: a capability is delivered by the
+ * host or reported missing, never simulated (no transcript polling, no disk scans). A pack served
+ * where something is missing says so in one line (see `reducedNotice`).
  */
+export const LIFECYCLE_EVENTS = [
+  "session-start",
+  "task-start",
+  "context-refresh",
+  "checkpoint",
+  "artifact-written",
+  "approval-prompt",
+  "session-close",
+  "command",
+] as const;
+export type LifecycleEvent = (typeof LIFECYCLE_EVENTS)[number];
+
+/** hook: the host runs our code. tool: only if the agent calls a tool. none: not available. */
+export type Delivery = "hook" | "tool" | "none";
+
+export interface CapabilityAdvertisement {
+  readonly hostId: string;
+  readonly events: Readonly<Record<LifecycleEvent, Delivery>>;
+}
+
+export type MissingCapability =
+  "automatic-context" | "artifact-capture" | "session-tracking" | "compaction-notice";
+
 export interface HostCapabilities {
   /** Can run code when a session starts. */
   readonly sessionStart: boolean;
@@ -16,6 +54,63 @@ export interface HostCapabilities {
   readonly commands: boolean;
 }
 
+/** The capability booleans, derived from the advertisement so there is one place to be honest. */
+export function capabilitiesOf(ad: CapabilityAdvertisement): HostCapabilities {
+  return {
+    sessionStart: ad.events["session-start"] === "hook",
+    taskStartInjection: ad.events["task-start"] === "hook",
+    checkpoints: ad.events.checkpoint !== "none",
+    artifactCapture: ad.events["artifact-written"] === "hook",
+    commands: ad.events.command !== "none",
+  };
+}
+
+/** What a host misses, in a fixed order. Empty when every capability is delivered by a hook. */
+export function missingCapabilities(ad: CapabilityAdvertisement): readonly MissingCapability[] {
+  const missing: MissingCapability[] = [];
+  if (ad.events["task-start"] !== "hook") missing.push("automatic-context");
+  if (ad.events["artifact-written"] !== "hook") missing.push("artifact-capture");
+  if (ad.events["session-start"] !== "hook" || ad.events["session-close"] !== "hook") {
+    missing.push("session-tracking");
+  }
+  if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
+  return missing;
+}
+
+/** The words for each missing capability. `brain hosts`, install and packs use the same ones. */
+export const MISSING_WORDS: Readonly<Record<MissingCapability, string>> = {
+  "automatic-context": "no automatic context",
+  "artifact-capture": "no plan capture",
+  "session-tracking": "no session tracking",
+  "compaction-notice": "no compaction notice",
+};
+
+/** The longest a host name may be inside the notice, so the line stays short. */
+const NAME_MAX = 28;
+
+/**
+ * The one line a reduced pack carries: which host, what it misses and what the agent should do
+ * instead. Fixed words only, apart from the host name from the registry. Under 200 characters.
+ */
+export function reducedNotice(
+  hostName: string | null,
+  missing: readonly MissingCapability[],
+): string {
+  const name = hostName === null ? "this host" : hostName.slice(0, NAME_MAX);
+  const gaps =
+    missing.length === 0
+      ? "some capabilities missing"
+      : missing.map((m) => MISSING_WORDS[m]).join(", ");
+  return `Reduced capability on ${name}: ${gaps}. Call register_session once, then get_context at each task start.`;
+}
+
+/** Which channel a request came through, so the service can say whether the pack is reduced. */
+export interface Channel {
+  /** The registry id of the host, or "unknown". */
+  readonly host: string;
+  readonly via: "hook" | "tool" | "cli";
+}
+
 /** A = tools plus an instructions snippet only. B = context arrives without the agent asking. */
 export type CapabilityLevel = "A" | "B";
 
@@ -26,7 +121,11 @@ export function capabilityLevel(capabilities: HostCapabilities): CapabilityLevel
 /** What an adapter does with a lifecycle event: the text to hand back to the host, if any. */
 export interface HostAdapter {
   readonly hostId: string;
+  readonly advertisement: CapabilityAdvertisement;
+  /** Always `capabilitiesOf(advertisement)`. */
   readonly capabilities: HostCapabilities;
-  /** Must never throw and must never block the session. */
-  handle(event: string, rawInput: string): string;
+  /** The host's own name for each event it delivers by hook. */
+  readonly hookNames: Readonly<Partial<Record<LifecycleEvent, string>>>;
+  /** Must never throw and must never block the session. Labelled data or host JSON only. */
+  handle(hostEvent: string, rawInput: string): string;
 }

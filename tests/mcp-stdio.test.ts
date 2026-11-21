@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGrant, revokeGrant } from "../src/learning/grants.js";
+import { createBrainService } from "../src/service/brain-service.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -16,6 +17,7 @@ const baseEnv = {
   PROJECT_BRAIN_HOME: store,
   PROJECT_BRAIN_CHAT_APPROVAL: "",
   PROJECT_BRAIN_GRANT: "",
+  PROJECT_BRAIN_HOST: "",
 };
 
 const ORDINARY_TOOLS = [
@@ -32,6 +34,7 @@ const ORDINARY_TOOLS = [
   "mark_entry",
   "note_activity",
   "propose_decision",
+  "register_session",
   "report_checkpoint",
   "save_session_record",
   "search_memory",
@@ -120,14 +123,75 @@ afterEach(() => {
   for (const c of clients.splice(0)) c.child.kill();
 });
 
-function cli(args: string[]): unknown {
+function cli(args: string[], env: NodeJS.ProcessEnv = baseEnv): unknown {
   const run = spawnSync(process.execPath, [bundle, ...args], {
     cwd: root,
     encoding: "utf8",
-    env: baseEnv,
+    env,
   });
-  expect(run.status).toBe(0);
+  expect(run.status, run.stderr).toBe(0);
   return JSON.parse(run.stdout);
+}
+
+/**
+ * A store with something in every read: a project rooted at this repo, a constraint and a fact,
+ * a tracked document, and a session with a checkpoint and a saved record. Built in process on its
+ * own temp store; the processes under test only read it.
+ */
+function equivalenceStore(): {
+  env: NodeJS.ProcessEnv;
+  ids: { artifact: string; session: string; record: string };
+} {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pb-mcp-eq-")), "store");
+  const service = createBrainService({ env: {}, storeFlag: dir, home: path.dirname(dir) });
+  service.seed({
+    version: 1,
+    projects: [{ id: "eq", name: "Equivalence check", root, purpose: "The repo under test." }],
+    entries: [
+      {
+        id: "eq-migrations",
+        scope: "project",
+        scopeKey: "eq",
+        type: "constraint",
+        stability: "decision",
+        critical: true,
+        triggers: ["add a migration", "migration"],
+        fact: "Every migration step is appended, never edited.",
+      },
+      {
+        id: "eq-sqlite",
+        scope: "project",
+        scopeKey: "eq",
+        type: "fact",
+        stability: "bedrock",
+        triggers: ["migration", "sqlite"],
+        fact: "The store is SQLite in WAL mode.",
+      },
+    ],
+  });
+  const tracked = service.trackArtifact({
+    file: path.join(root, "docs", "plans", "2026-11-21-phase4-plugin-and-install.md"),
+    cwd: root,
+    kind: "plan",
+    owner: true,
+  });
+  const hostSession = { host: "equivalence", id: "eq-session-1" };
+  const checkpoint = service.reportCheckpoint({
+    cwd: root,
+    hostSession,
+    kind: "start",
+    summary: "Checking that MCP and the CLI agree.",
+  });
+  const record = service.saveSessionRecord({
+    cwd: root,
+    hostSession,
+    title: "Equivalence work",
+    achieved: ["Built the fixture store."],
+  });
+  return {
+    env: { ...baseEnv, PROJECT_BRAIN_HOME: dir },
+    ids: { artifact: tracked.artifact.id, session: checkpoint.session, record: record.record.id },
+  };
 }
 
 describe("bundled MCP server over stdio", () => {
@@ -270,13 +334,99 @@ describe("bundled MCP server over stdio", () => {
     expect(failed).toBe(true);
   }, 90_000);
 
-  it("get_context and the CLI return the same pack for the same input", async () => {
+  it("every read operation returns the same through MCP and the CLI, for the same input", async () => {
+    const { env, ids } = equivalenceStore();
+    const task = "add a migration";
+    /**
+     * One row per read: the tool and its arguments, the CLI command, and, where the tool wraps
+     * its answer, how to reach the part the CLI prints.
+     */
+    const rows: readonly {
+      tool: string;
+      args: Record<string, unknown>;
+      argv: string[];
+      pick?: (mcp: Record<string, unknown>) => unknown;
+    }[] = [
+      { tool: "get_context", args: { task, cwd: root }, argv: ["context", task, "--cwd", root] },
+      {
+        tool: "get_constraints",
+        args: { task, cwd: root },
+        argv: ["constraints", task, "--cwd", root],
+      },
+      {
+        tool: "search_memory",
+        args: { query: "migration", cwd: root },
+        argv: ["search", "migration", "--cwd", root],
+      },
+      {
+        tool: "get_entry",
+        args: { id: "eq-migrations", cwd: root },
+        argv: ["entry", "eq-migrations", "--cwd", root],
+      },
+      {
+        tool: "get_revision_history",
+        args: { id: "eq-migrations", cwd: root },
+        argv: ["history", "eq-migrations", "--cwd", root],
+      },
+      { tool: "find_project", args: { query: "equivalence" }, argv: ["find", "equivalence"] },
+      { tool: "list_artifacts", args: { cwd: root }, argv: ["artifacts", "--cwd", root] },
+      {
+        tool: "get_artifact",
+        args: { id: ids.artifact, cwd: root },
+        argv: ["artifact", ids.artifact, "--cwd", root],
+      },
+      {
+        tool: "list_sessions",
+        args: { cwd: root },
+        argv: ["sessions", "--cwd", root],
+        pick: (mcp) => mcp["sessions"],
+      },
+      {
+        tool: "get_session",
+        args: { id: ids.session, cwd: root },
+        argv: ["session", ids.session, "--cwd", root],
+      },
+      {
+        tool: "get_session",
+        args: { id: ids.record, cwd: root },
+        argv: ["session", ids.record, "--cwd", root],
+      },
+      { tool: "brain_status", args: {}, argv: ["status"] },
+    ];
+    // Launched as the plugin launches it, so packs are full like the owner's at the CLI.
+    const c = new StdioClient({ ...env, PROJECT_BRAIN_HOST: "claude-code" });
+    clients.push(c);
+    await c.start();
+    for (const row of rows) {
+      const label = `${row.tool} / brain ${row.argv.join(" ")}`;
+      const viaMcp = await c.callTool(row.tool, row.args);
+      expect(viaMcp.isError, `${label}: ${viaMcp.text}`).toBe(false);
+      const parsed = JSON.parse(viaMcp.text) as Record<string, unknown>;
+      const viaCli = cli(row.argv, env);
+      expect(row.pick === undefined ? parsed : row.pick(parsed), label).toEqual(viaCli);
+    }
+    // Every read tool the server lists has a row: a new read must join the table.
+    const reads = ORDINARY_TOOLS.filter((t) => /^(get_|list_|search_|find_|brain_status)/.test(t));
+    expect([...new Set(rows.map((r) => r.tool))].sort()).toEqual(reads);
+    // The rows really read something, so agreeing is not just two empty answers.
+    const pack = JSON.parse((await c.callTool("get_context", { task, cwd: root })).text) as {
+      instanceCard: { id: string }[];
+      subjectKit: { id: string }[];
+    };
+    expect([...pack.instanceCard, ...pack.subjectKit].map((e) => e.id)).toContain("eq-migrations");
+  }, 120_000);
+
+  it("a server no known host launched serves reduced packs, and registers its own session", async () => {
     const c = client();
     await c.start();
-    const viaMcp = await c.callTool("get_context", { task: "add a migration", cwd: root });
-    expect(viaMcp.isError).toBe(false);
-    const viaCli = cli(["context", "add a migration", "--cwd", root]);
-    expect(JSON.parse(viaMcp.text)).toEqual(viaCli);
+    const pack = JSON.parse(
+      (await c.callTool("get_context", { task: "add a migration", cwd: root })).text,
+    ) as { capability: string; capabilityNotice: string };
+    expect(pack.capability).toBe("reduced");
+    expect(pack.capabilityNotice).toMatch(/^Reduced capability on this host: no automatic context/);
+    const registered = await c.callTool("register_session", { role: "builder" });
+    expect(registered.isError).toBe(false);
+    expect(JSON.parse(registered.text)).toMatchObject({ adopted: false, capability: "reduced" });
   }, 30_000);
 
   it("brain_status and the CLI agree", async () => {
