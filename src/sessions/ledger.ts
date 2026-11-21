@@ -1,4 +1,5 @@
-import crypto from "node:crypto";
+import { DAY_MS } from "../config/limits.js";
+import { sha256 } from "../safety/hash.js";
 import { int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
 import { NotFoundError, audit, normalisePath, projectForPath } from "../storage/store.js";
 import {
@@ -12,9 +13,9 @@ import {
 /** A session counts as active while its last heartbeat is younger than this. */
 export const ACTIVE_MS = 30 * 60 * 1000;
 /** After that, its checkpoints stay eligible for matching for this long. */
-export const RECENT_MS = 24 * 60 * 60 * 1000;
+export const RECENT_MS = DAY_MS;
 /** Activity notes are offered for this long. */
-export const ACTIVITY_MS = 7 * 24 * 60 * 60 * 1000;
+export const ACTIVITY_MS = 7 * DAY_MS;
 
 export type SessionState = "active" | "recent" | "expired" | "ended";
 
@@ -92,8 +93,16 @@ function iso(db: BrainDb): string {
 
 /** A stable id for a host's session, so the same session always maps to the same row. */
 export function sessionIdFor(host: string, hostSessionId: string): string {
-  const hash = crypto.createHash("sha256").update(`${host}\n${hostSessionId}`).digest("hex");
-  return `ses-${hash.slice(0, 12)}`;
+  return `ses-${sha256(`${host}\n${hostSessionId}`).slice(0, 12)}`;
+}
+
+/**
+ * How a host's own session id is stored: as given when it is a sane size, else as its hash, so
+ * two long ids can never collide on a shared prefix. Tickets store it the same way, so the two
+ * can be compared.
+ */
+export function storedHostSessionId(hostSessionId: string): string {
+  return hostSessionId.length <= 120 ? hostSessionId : `sha256:${sha256(hostSessionId)}`;
 }
 
 function stateOf(db: BrainDb, lastSeenAt: string, endedAt: string | null): SessionState {
@@ -144,12 +153,8 @@ export function registerSession(db: BrainDb, input: RegisterInput): SessionInfo 
   const id = sessionIdFor(input.host, input.hostSessionId);
   const now = iso(db);
   const project = projectForPath(db, input.cwd);
-  // Values from a host are stored only when they are a sane size; an id is stored as its hash
-  // when it is long, so two long ids can never collide on a shared prefix.
-  const hostSessionId =
-    input.hostSessionId.length <= 120
-      ? input.hostSessionId
-      : `sha256:${digest(input.hostSessionId)}`;
+  // Values from a host are stored only when they are a sane size.
+  const hostSessionId = storedHostSessionId(input.hostSessionId);
   const pointer =
     input.transcriptPointer !== undefined && input.transcriptPointer.length <= MAX_PATH_CHARS
       ? normalisePath(input.transcriptPointer)
@@ -192,10 +197,6 @@ export function registerSession(db: BrainDb, input: RegisterInput): SessionInfo 
 
 const MAX_PATH_CHARS = 1024;
 
-function digest(text: string): string {
-  return crypto.createHash("sha256").update(text).digest("hex");
-}
-
 /** How long each kind of working memory is kept before it is removed for good. */
 export const KEEP_MS = {
   checkpoint: 30 * 24 * 60 * 60 * 1000,
@@ -224,10 +225,17 @@ export function pruneWorkingMemory(db: BrainDb): void {
 }
 
 /** How many of each kind one session may write in a day. Beyond this, writes are refused. */
-export const DAILY_CAP = { checkpoint: 60, record: 30, activity: 30 } as const;
+export const DAILY_CAP = {
+  checkpoint: 60,
+  record: 30,
+  activity: 30,
+  proposal: 20,
+  mark: 40,
+  assessment: 100,
+} as const;
 
 function writtenToday(db: BrainDb, table: string, sessionId: string): number {
-  const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
   return int(
     row(
       db,
@@ -239,7 +247,11 @@ function writtenToday(db: BrainDb, table: string, sessionId: string): number {
   );
 }
 
-function enforceCap(db: BrainDb, kind: keyof typeof DAILY_CAP, sessionId: string): void {
+function enforceCap(
+  db: BrainDb,
+  kind: "checkpoint" | "record" | "activity",
+  sessionId: string,
+): void {
   const table = { checkpoint: "checkpoint", record: "session_record", activity: "activity_note" }[
     kind
   ];

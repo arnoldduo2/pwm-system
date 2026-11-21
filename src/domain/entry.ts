@@ -16,7 +16,7 @@ export type EntryState = (typeof ENTRY_STATES)[number];
 export type Visibility = (typeof VISIBILITIES)[number];
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
-const Id = z
+export const Id = z
   .string()
   .regex(/^[a-z0-9][a-z0-9._-]{0,79}$/, "ids are lowercase letters, digits, dot, dash, underscore");
 

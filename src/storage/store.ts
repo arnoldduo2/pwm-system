@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import path from "node:path";
 import {
   EntryInput,
@@ -18,6 +17,8 @@ import {
   type Stability,
   type Visibility,
 } from "../domain/entry.js";
+import { sha256 } from "../safety/hash.js";
+import { persistable } from "../safety/redact.js";
 import { tokenize, words } from "../text/tokens.js";
 import {
   checkpoint,
@@ -67,7 +68,7 @@ function iso(db: BrainDb): string {
 }
 
 function hashOf(value: unknown): string {
-  return crypto.createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+  return sha256(canonicalJson(value));
 }
 
 /** One spelling per folder: forward slashes, no trailing slash, drive paths in lower case. */
@@ -98,6 +99,14 @@ export function audit(
   subject: string,
   detail: Record<string, unknown> = {},
 ): void {
+  // Log detail is a persistence boundary too: anything secret-like in it is replaced, and
+  // detail the scanner cannot vouch for is dropped. A log line never stops the write it records.
+  let safe: Record<string, unknown>;
+  try {
+    safe = persistable(detail, "replace").value;
+  } catch {
+    safe = { withheld: "detail looked like it could hold a credential" };
+  }
   run(
     db,
     "INSERT INTO audit_event (at, actor, kind, subject, detail) VALUES (?, ?, ?, ?, ?)",
@@ -105,7 +114,7 @@ export function audit(
     actor,
     kind,
     subject,
-    JSON.stringify(detail),
+    JSON.stringify(safe),
   );
 }
 
@@ -302,7 +311,7 @@ function reindex(db: BrainDb, id: string): void {
   );
 }
 
-interface RevisionFields {
+export interface RevisionFields {
   readonly text: string;
   readonly triggers: readonly string[];
   readonly examples: readonly string[];
@@ -479,10 +488,49 @@ export function archiveEntry(db: BrainDb, id: string, actor = "owner"): void {
 /**
  * Privacy deletion: the content of every revision is removed. What remains is the tombstone
  * (id, time, actor type, category) and an entry shell so links to it do not dangle.
+ *
+ * The text also lives in what led to the entry and what was said about it, so those are emptied
+ * too: the payload, decision reason and evidence of every proposal that made, changed or
+ * targeted the entry (and of any proposal in `alsoProposals`, which the caller found to carry
+ * the same text), the reasons of the marks on it, and the reasoning of assessments about it.
+ * The rows themselves stay, so the history of who decided what is not lost.
  */
-export function privacyDelete(db: BrainDb, id: string, actorType: string, category: string): void {
+export function privacyDelete(
+  db: BrainDb,
+  id: string,
+  actorType: string,
+  category: string,
+  alsoProposals: readonly number[] = [],
+): void {
   withTransaction(db, () => {
     mustGet(db, id);
+    const proposals = new Set<number>([
+      ...rows(
+        db,
+        "SELECT id FROM proposal WHERE target_entry_id = ? OR result_entry_id = ?",
+        id,
+        id,
+      ).map((r) => int(r, "id")),
+      ...alsoProposals,
+    ]);
+    for (const proposal of proposals) {
+      run(db, "UPDATE proposal SET payload = '{}', decision_reason = NULL WHERE id = ?", proposal);
+      run(db, "DELETE FROM evidence_reference WHERE proposal_id = ?", proposal);
+      run(
+        db,
+        `UPDATE review_assessment SET reasoning = ''
+         WHERE item_id IN (SELECT id FROM review_item WHERE proposal_id = ?)`,
+        proposal,
+      );
+      run(db, "UPDATE audit_event SET detail = '{}' WHERE subject = ?", `p${String(proposal)}`);
+    }
+    run(db, "UPDATE feedback_event SET reason = '' WHERE entry_id = ?", id);
+    run(
+      db,
+      `UPDATE review_assessment SET reasoning = ''
+       WHERE item_id IN (SELECT id FROM review_item WHERE entry_id = ?)`,
+      id,
+    );
     run(db, "DELETE FROM entry_fts WHERE entry_id = ?", id);
     run(db, "DELETE FROM entry_phrase WHERE entry_id = ?", id);
     run(
@@ -507,6 +555,42 @@ export function privacyDelete(db: BrainDb, id: string, actorType: string, catego
   });
   // Outside the transaction: empty the write-ahead log, which still holds the old pages.
   checkpoint(db);
+}
+
+/** Undo of a supersede: the replaced entry is active again and no longer points forward. */
+export function restoreSuperseded(db: BrainDb, oldId: string, actor = "owner"): void {
+  withTransaction(db, () => {
+    const old = mustGet(db, oldId);
+    if (old.state !== "superseded") {
+      throw new Error(`Entry ${oldId} is ${old.state}, not superseded.`);
+    }
+    run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", oldId);
+    reindex(db, oldId);
+    audit(db, actor, "entry.restored", oldId);
+  });
+}
+
+/** The fields an entry had at one of its revisions, for restoring them as a new revision. */
+export function entryAtRevision(db: BrainDb, id: string, revision: number): RevisionFields | null {
+  const r = row(
+    db,
+    "SELECT * FROM entry_revision WHERE entry_id = ? AND revision = ?",
+    id,
+    revision,
+  );
+  if (r === undefined) return null;
+  return {
+    text: text(r, "text"),
+    triggers: phrases(db, id, revision, "trigger"),
+    examples: phrases(db, id, revision, "example"),
+    stability: text(r, "stability") as Stability,
+    source: text(r, "source") as Source,
+    confidence: int(r, "confidence"),
+    critical: int(r, "critical") === 1,
+    sensitive: int(r, "sensitive") === 1,
+    verify: textOrNull(r, "verify"),
+    fits: textOrNull(r, "fits"),
+  };
 }
 
 export function revisionHistory(db: BrainDb, id: string): RevisionRecord[] {
@@ -592,7 +676,7 @@ export function addTrace(db: BrainDb, t: TraceInput): void {
     iso(db),
     t.projectId,
     t.lookupProjectId,
-    crypto.createHash("sha256").update(t.taskText, "utf8").digest("hex"),
+    sha256(t.taskText),
     t.matchClass,
     JSON.stringify(t.selected),
     JSON.stringify(t.rejected),

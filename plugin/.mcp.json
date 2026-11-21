@@ -2,7 +2,8 @@
   "mcpServers": {
     "project-brain": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "mcp"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "mcp"],
+      "env": { "PROJECT_BRAIN_CHAT_APPROVAL": "claude-code-hook" }
     }
   }
 }

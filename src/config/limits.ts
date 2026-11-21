@@ -24,6 +24,9 @@ export const DEFAULT_LIMITS: PackLimits = {
 export const DEFAULT_NUDGE_PROMPTS = 10;
 export const NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
 
+/** One day. Daily caps count what a session wrote in the last `DAY_MS`. */
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** Setting this env var to "1" stops hooks and retrieval; the store is left untouched. */
 export const DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 export const STORE_ENV = "PROJECT_BRAIN_HOME";

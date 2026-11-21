@@ -1,6 +1,6 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { sha256 } from "../safety/hash.js";
 import type { McpEntry } from "./hosts.js";
 
 export type ConfigPlan =
@@ -167,7 +167,7 @@ interface Receipt {
 }
 
 function hashOf(text: string): string {
-  return crypto.createHash("sha256").update(text, "utf8").digest("hex");
+  return sha256(text);
 }
 
 function readReceipt(file: string): Receipt | null {

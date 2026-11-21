@@ -1,7 +1,7 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ArtifactKind, ArtifactRecord, ProjectRecord } from "../domain/entry.js";
+import { sha256 } from "../safety/hash.js";
 import { decodeText, looksSecret } from "../safety/secrets.js";
 import type { BrainDb } from "../storage/db.js";
 import {
@@ -61,10 +61,6 @@ export interface TrackResult {
   /** "copied": a new archived version was stored. "unchanged": same content as the last version. */
   readonly outcome: "copied" | "unchanged" | "pointer-only";
   readonly note: string | null;
-}
-
-function sha256(text: string): string {
-  return crypto.createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 function artifactId(projectId: string, originPath: string): string {

@@ -49,6 +49,10 @@ function walIsEmpty(file: string): boolean {
  * changed, a copy is saved beside it while the write lock is held and the log is empty, so the
  * copy is exactly the store as it was. The copy's name carries the version and the time and is
  * never overwritten.
+ *
+ * Foreign keys are switched off for the steps and every reference is checked before the commit
+ * (SQLite's documented way to rebuild a table that others point at; the switch cannot change
+ * inside a transaction). A step that leaves a dangling reference rolls everything back.
  */
 function migrate(
   sqlite: DatabaseSync,
@@ -59,7 +63,20 @@ function migrate(
   const seen = userVersion(sqlite);
   if (seen > migrations.length) throw new SchemaTooNewError(seen, migrations.length);
   if (seen === migrations.length) return;
+  sqlite.exec("PRAGMA foreign_keys = OFF");
+  try {
+    migrateSteps(sqlite, migrations, file, now);
+  } finally {
+    sqlite.exec("PRAGMA foreign_keys = ON");
+  }
+}
 
+function migrateSteps(
+  sqlite: DatabaseSync,
+  migrations: readonly string[],
+  file: string,
+  now: () => Date,
+): void {
   for (let attempt = 0; ; attempt += 1) {
     if (file !== ":memory:") sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     sqlite.exec("BEGIN IMMEDIATE");
@@ -83,6 +100,12 @@ function migrate(
       for (let v = version; v < migrations.length; v += 1) {
         sqlite.exec(migrations[v] ?? "");
         sqlite.exec(`PRAGMA user_version = ${String(v + 1)}`);
+      }
+      const dangling = sqlite.prepare("PRAGMA foreign_key_check").all();
+      if (dangling.length > 0) {
+        throw new Error(
+          `The schema upgrade would leave ${String(dangling.length)} broken reference(s). Nothing was changed.`,
+        );
       }
       sqlite.exec("COMMIT");
       return;
@@ -137,16 +160,53 @@ export function checkpoint(db: BrainDb): void {
   }
 }
 
-/** Run `work` in one write transaction: everything in it lands together or not at all. */
+const depth = new WeakMap<DatabaseSync, number>();
+
+/** Undo what failed, without letting a failure to undo hide the error that caused it. */
+function quietly(db: BrainDb, sql: string): void {
+  try {
+    db.sqlite.exec(sql);
+  } catch {
+    // The original error is the one worth reporting; SQLite has already rolled back if it can.
+  }
+}
+
+/**
+ * Run `work` in one write transaction: everything in it lands together or not at all.
+ * A call made while a transaction is already open runs inside a savepoint of it, so an
+ * operation built from several store functions is still one transaction. When the inner call
+ * fails, only its own writes are undone; if the caller catches that error and carries on, the
+ * rest still lands together.
+ */
 export function withTransaction<T>(db: BrainDb, work: () => T): T {
+  const level = depth.get(db.sqlite) ?? 0;
+  if (level > 0) {
+    const name = `pb_${String(level)}`;
+    db.sqlite.exec(`SAVEPOINT ${name}`);
+    depth.set(db.sqlite, level + 1);
+    try {
+      const result = work();
+      db.sqlite.exec(`RELEASE ${name}`);
+      return result;
+    } catch (err) {
+      quietly(db, `ROLLBACK TO ${name}`);
+      quietly(db, `RELEASE ${name}`);
+      throw err;
+    } finally {
+      depth.set(db.sqlite, level);
+    }
+  }
   db.sqlite.exec("BEGIN IMMEDIATE");
+  depth.set(db.sqlite, 1);
   try {
     const result = work();
     db.sqlite.exec("COMMIT");
     return result;
   } catch (err) {
-    db.sqlite.exec("ROLLBACK");
+    quietly(db, "ROLLBACK");
     throw err;
+  } finally {
+    depth.set(db.sqlite, 0);
   }
 }
 

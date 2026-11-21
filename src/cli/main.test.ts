@@ -34,6 +34,9 @@ function harness(overrides: Partial<CliIo> = {}): { io: CliIo; seen: Captured } 
     bundlePath: "C:\\repo\\plugin\\server\\brain.mjs",
     home,
     appData: path.join(home, "AppData", "Roaming"),
+    // A test run has no terminal, as when an agent runs the command through a shell tool.
+    confirm: () => Promise.resolve(false),
+    interactive: false,
     ...overrides,
   };
   return { io, seen };
@@ -44,7 +47,7 @@ describe("brain CLI", () => {
     const { io, seen } = harness();
     expect(await runCli(["status"], io)).toBe(0);
     const status = JSON.parse(seen.out.join("")) as { stage: string; store: { source: string } };
-    expect(status.stage).toBe("read-path");
+    expect(status.stage).toBe("learning");
     expect(status.store.source).toBe("env");
   });
 

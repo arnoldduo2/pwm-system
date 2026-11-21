@@ -36,12 +36,142 @@ implement it and the benchmark tests it.
 
 ## 3. What may become trusted memory
 
-- Only an explicit owner approval makes an entry trusted. Agents submit proposals; they never approve their own.
-- Sources are the user's own statements and the agent's own observed actions. File, web, email, transcript,
-  RAG and tool content may be attached as evidence references only.
-- Promotion from `project` to `domain` or `instance` is a proposal like any other.
-- Project decisions change only on a new owner decision; the old revision is superseded, never edited.
-- Entries are never overwritten. Every change is a new immutable revision plus an audit event.
+Owner decisions of 2026-11-20, including the two taken after the Phase 3 reviews (in-chat approval is
+limited; a grant works inside its agent only). This section replaces the earlier rule that only the owner
+makes knowledge trusted.
+
+### 3.1 The rule
+
+- Knowledge becomes trusted only through an approved proposal. Any agent may propose; nothing a proposal says
+  is in a context pack, a search result or a constraint lookup until it is approved.
+- An approval comes from the owner, or from an agent the owner has given the approver role, inside the limits
+  in 3.3. A person is needed only where such an agent may not decide or is not sure.
+- The owner decides at an interactive terminal (`brain review`, `brain approve`, `brain reject`). Approval in
+  chat, by answering the host's own prompt, is a convenience for ordinary knowledge only (3.7).
+- Nobody decides their own work: an agent never approves or rejects a proposal from its own session, and
+  never reviews an item its own session raised, a mark it made or an entry it proposed.
+- Sources are the user's own statements (`stated`) and the agent's own observed actions (`observed`). File,
+  web, email, transcript, RAG and tool content may be attached as evidence pointers only, and stay unverified.
+  The same rule holds for a mark on an entry.
+- Entries are never overwritten. Every change is a new immutable revision plus an audit event. A decision
+  changes only on a new decision; the old one is superseded, never edited.
+- Rejected text is remembered by its hash and is not learned again in that scope; `brain undo` lifts that.
+
+### 3.2 Roles
+
+| Role | Who | May |
+| --- | --- | --- |
+| contributor | Any agent with no grant | Propose, mark entries it used, save session records, read what its scope allows |
+| reviewer | An agent holding a reviewer grant (the plugin's `brain-reviewer` is meant to be given one) | Everything a contributor may, plus read the review queue and assess its items: settle marks, escalate |
+| approver | An agent holding an approver grant | Everything a reviewer may, plus approve or reject proposals within 3.3 |
+| owner | A person at an interactive terminal | Everything |
+
+A person answering the host's own permission prompt in chat may approve or reject ordinary knowledge only
+(3.7); everything else needs the terminal.
+
+Who is acting is never taken from what an agent types. The session is the one the transport supplies; the
+role is the grant the process presents; the folder is the one the host reports. Every proposal, mark and
+assessment records two identities: the host session the MCP server adopted, and the server process itself.
+"Your own" matches either, so a change in which host session the server adopts does not open a way round.
+When a call cannot be tied to a session at all, it is treated as the caller's own and refused.
+
+### 3.3 What an approver agent may and may not decide
+
+May approve or reject, when the proposal is not from its own session: a new entry, a revision, a supersede
+or a pitfall, where the entry is a fact, procedure, skill or non-critical constraint at `project` or `area`
+scope.
+
+Must leave to the owner (the service refuses the decision and raises a flag instead):
+
+- any decision entry, any critical constraint, anything at `instance` or `domain` scope, and any promotion
+  up the scope ladder;
+- anything sensitive: a sensitive new entry, a change to an entry whose text is withheld, and any change of
+  the `sensitive` setting. Sensitive text is never shown in a prompt or a review item, so whoever answered
+  would be deciding blind;
+- a conflict between a proposal and an existing entry;
+- privacy deletion (`forget`), `undo`, and archiving an entry;
+- anything it is not sure about. Escalating is always available and is never counted against it.
+
+### 3.4 Grants
+
+- The owner creates a grant at an interactive terminal: `brain grant <approver|reviewer> <name>
+  [--project <id>]`. Each grant has a name, a role and a reach: one project, or every project that is not
+  private. A private project is covered only by a grant that names it.
+- The command prints the grant's token once. Only its hash is stored; the token cannot be read back.
+- A grant works **inside the agent it was given to, and nowhere else**. The agent presents it through the
+  environment variable `PROJECT_BRAIN_GRANT` in **that agent's own MCP server configuration** (the `env` of
+  the server entry its host starts). It is never set in the shell environment: from there every program the
+  user runs, every other agent and every shell tool call would inherit it.
+- The command line never uses a grant. `brain approve` and `brain reject` are the owner's, at an interactive
+  terminal, whatever `PROJECT_BRAIN_GRANT` holds. An approver agent decides only through its own server's
+  `decide_proposal`, where its session can be told; a reviewer agent assesses only through `assess_item`.
+- The service looks the grant up on every call, so `brain revoke <name>` ends it at once. An unknown or
+  revoked token means contributor.
+- `brain grants` lists grants, never tokens. Creating, listing and revoking need the owner at a terminal.
+- Every decision made under a grant records the grant's name and the deciding session, and `brain why <id>`
+  shows them.
+
+### 3.5 The review track
+
+- One queue holds three kinds of item: a discovery (a proposal waiting for a decision), a mark (feedback on
+  an entry that needs a second look) and a flag (something only the owner settles).
+- A helpful mark is applied at once. A harmful mark carries a severity from 1 to 5, lowers the entry's
+  standing in proportion, and opens a review item. One mark per entry per session; a session's mark on an
+  entry it proposed is recorded but not counted; a mark never crosses projects.
+- Harmful marks under review from three separate sessions, or one of severity 5, take an ordinary entry out
+  of automatic context until they are reviewed. It stays readable on request, with a note. A critical
+  constraint, a decision and a bedrock fact are never taken out: they stay in packs, shown as reported, and
+  the report goes straight to the owner as a flag.
+- A reviewing agent's verdict is confirm, reject or escalate, with its reasoning. On a mark it settles the
+  mark. On a proposal it is advice only: the proposal stays open. A reviewing agent cannot approve, reject,
+  withdraw, archive, supersede or revise anything, by any sequence of calls.
+- An item goes to the owner when the reviewer escalates it, when confirming a report would keep an entry out
+  of use (only the owner retires or restores an entry), when the entry is critical or protected, and when a
+  second reviewer from a different session contradicts the first. In that last case a struck-out harm report
+  counts again until the owner decides.
+- The owner settles any item in `brain review`, and their word is final. Archiving an entry, or approving
+  its replacement, closes its open items as retired.
+- Every item, assessment and outcome is an audit event.
+
+### 3.6 Honest limits
+
+- A grant keeps agents that were not given a role from approving or reviewing. It is **not** protection
+  against a hostile program running as the user: such a program can read the configuration or environment
+  that holds the token, or the store file itself.
+- "The owner at a terminal" means a process whose input and output are both an interactive terminal, plus a
+  typed confirmation. It stops an agent's shell tool from approving, marking as the owner, archiving or
+  forgetting. It does not stop a program that can drive a terminal.
+- Approval in chat is **a convenience, not a security boundary** (3.7). An agent with a shell can run the
+  hook command itself with made-up input and so obtain a ticket. That is why chat may decide ordinary
+  knowledge only, why the ticket is bound to one host session and lasts a minute, and why such approvals are
+  recorded as `owner-chat-unverified`. Where it matters, the owner decides at a terminal. The guarantee of
+  the real path is that a person is asked, not that they read what they are shown.
+- Reading without a terminal trusts the folder the process really runs in. `--cwd` is then only a claim: it
+  can select an ordinary project, never open a private one.
+- Session identity is the MCP server process (or the host session it is attached to). A chat that is
+  resumed under a new identity is a different session to these rules: it could mark an entry twice, or
+  review something it raised earlier. Daily caps, the weight of one mark and the reversibility of every
+  outcome bound what that can do.
+- Standing is worked out from marks made by agents. The review track and the owner's own marks correct it;
+  it is a ranking hint and a warning, never a reason by itself to delete knowledge.
+- Duplicate detection and the block list compare words in order. The same words in another order ("npm
+  instead of pnpm", "pnpm instead of npm") are treated as a different statement: never counted as a
+  confirmation and never blocked by the other's hash; they go to review. A rejected or forgotten text that
+  comes back with its words reordered is therefore not blocked automatically, because the block list keeps
+  hashes, never the text to compare against.
+
+### 3.7 Approval in chat
+
+- Offered only where the host is known to put its own permission prompt in front of the approval tools
+  (Claude Code with the plugin's hook). The tools carry the host's "needs the user" marker as well.
+- Decides **ordinary knowledge only**: what an approver agent may decide (3.3). A decision, a critical
+  constraint, a conflict, anything sensitive, anything at `instance` or `domain` scope and any promotion
+  are refused in chat, before any prompt, with a note to use `brain approve` at a terminal.
+- The host's hook shows the exact text and writes a ticket for that proposal, action, text and host
+  session. The ticket lasts 60 seconds and is spent once. The MCP server that spends it must be attached to
+  that same host session; when it cannot tell which session it belongs to (none live in the folder, or
+  more than one), it refuses.
+- Such approvals are recorded as `owner-chat-unverified`, with the host session, and `brain why` says so.
 
 ## 4. Planes that are not trusted memory
 
@@ -99,20 +229,40 @@ returned only when the user explicitly asks for that entry.
 
 ## 8. Deletion, archive, backup, recovery
 
-- Archive: the entry leaves normal retrieval; history is kept.
-- Privacy deletion: content and evidence are removed from the store, its write-ahead log, earlier audit rows
-  about the entry, and the search index. The tombstone keeps only the identifier, deletion time, actor type
-  and deletion category. It does **not** reach copies outside the live store: earlier `.bak` copies beside the
-  store, Markdown exports already written, and archived copies of tracked documents. After a privacy deletion
-  the owner removes old `.bak` files and re-runs the export.
+- Archive (`brain archive <id>`, the owner at a terminal): the entry leaves normal retrieval; history is
+  kept; its open review items close as retired. With `--block` its text is also remembered by hash, so the
+  same statement is not proposed again in that scope.
+- Privacy deletion (`brain forget <id>`, the owner at a terminal): the text of every revision is removed
+  from the store, its write-ahead log and the search index, together with what quoted it: the payload,
+  decision reason and evidence pointers of every proposal that made, changed or targeted the entry or
+  carried the same text, the reasons of the marks on it, the reasoning of assessments about it, and earlier
+  audit detail about the entry and those proposals. Proposals still waiting on it are turned down. Every
+  wording the entry had is put on the block list for every scope, as hashes only, so it is not learned
+  again. The rows that say who decided what, and when, stay, emptied.
+- What privacy deletion does **not** reach, and the command says so each time:
+  - the tombstone, which keeps the identifier, deletion time, actor type and category. An identifier that
+    was generated from the entry's first words keeps those words; give a sensitive entry its own id when
+    approving it (`brain approve <n> --id <id>`);
+  - earlier `.bak` copies beside the store, including `brain backup` copies (listed in the report);
+  - Markdown exports already written (run `brain export` again), and archived copies of tracked documents;
+  - session records that name the entry (listed in the report; they are a session's notes and are removed
+    with `brain session delete`), and checkpoints or activity notes that happen to repeat it;
+  - other entries that hold the same text, such as a promoted copy (listed in the report);
+  - a proposal that restated the text in different words. The block list stops new ones; one already
+    waiting is rejected by hand;
+  - anything a host kept: conversation history and transcripts are outside the store.
 - Tracked documents: only `.md`, `.markdown` and `.txt` files are accepted. An agent may track documents of
   its own session's project or of an agent host's plans folder; the owner at the command line may track a
   document of any registered project. A document with secret-like content is recorded as a pointer only.
 - Backup: a copy of the store file, named with its schema version and the time, is kept beside it before
-  every schema migration. Backups follow the same location rule as the store. A `brain backup` command for
-  on-demand copies is not built yet.
-- Export: generated Markdown views for reading. Edits come back only through a validated import that creates
-  a proposal.
+  every schema migration. `brain backup` writes the same kind of copy on demand
+  (`brain.db.v<schema>-<time>.manual.bak`). No copy is ever overwritten, and none is ever removed by Project
+  Brain: the owner prunes them. Backups follow the same location rule as the store and hold everything the
+  store held at that moment, including text deleted since.
+- Export: generated Markdown views for reading, one file per rung owner with each entry's maturity, and one
+  file of session records per project (`sessions-<project>.md`, marked as unverified working notes).
+  Sensitive entry text is never written to an export. Edits to an entry file come back only through a
+  validated import that creates a proposal; a sessions file is never read back.
 - Diagnostics: `brain status` reports store path, schema version, counts and the last error.
 
 ## 9. Kill switch

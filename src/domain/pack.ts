@@ -38,6 +38,10 @@ export interface PackEntry {
   readonly verify?: string | null;
   /** True when a drifting fact has gone unconfirmed long enough to lose confidence. */
   readonly stale?: boolean;
+  /** Track record from feedback. Left out for a candidate, the ordinary case. */
+  readonly maturity?: "established" | "proven" | "flagged";
+  /** True when it has been reported harmful and that is not settled yet. */
+  readonly flagged?: boolean;
 }
 
 /** What another session on the same project is doing, from its latest checkpoint. */

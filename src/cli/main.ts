@@ -20,15 +20,28 @@ import {
   readIfExists,
   type UninstallOutcome,
 } from "../install/write-config.js";
+import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { createBrainService, type BrainService } from "../service/brain-service.js";
+import type { OwnerQueueItem } from "../service/learning-ops.js";
 
 /** Everything the CLI touches outside its own logic, so tests can stand in for it. */
 export interface CliIo {
   out(text: string): void;
   err(text: string): void;
   readStdin(): Promise<string>;
-  startMcp(service: BrainService, cwd: string): Promise<void>;
+  startMcp(service: BrainService, cwd: string, options: McpOptions): Promise<void>;
+  /** Ask the person at the terminal to type "yes". Always false when there is no terminal. */
+  confirm(question: string): Promise<boolean>;
+  /**
+   * Ask the person at the terminal for one line. Absent, or answering "" without a terminal:
+   * `brain review` then only lists what is waiting.
+   */
+  ask?(question: string): Promise<string>;
+  /** True only when a person is at an interactive terminal (stdin and stdout are both a TTY). */
+  readonly interactive: boolean;
+  /** The clock, when a test needs to set it. */
+  readonly now?: (() => Date) | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly moduleDir: string;
@@ -56,8 +69,13 @@ const VALUE_FLAGS = new Set([
   "section",
   "area",
   "version",
+  "confidence",
+  "reason",
+  "trigger",
+  "severity",
+  "category",
 ]);
-const SWITCHES = new Set(["yes", "help", "private"]);
+const SWITCHES = new Set(["yes", "help", "private", "supersede", "keep-both", "no-block", "block"]);
 
 interface ParsedArgs {
   readonly positionals: readonly string[];
@@ -133,6 +151,34 @@ const HELP = [
   "  brain sessions [--project <name>]   live and recent sessions, with their latest checkpoint",
   "  brain session <ses-id | rec-id>     one session, or one saved session record in full",
   "  brain session delete <ses-id> --yes remove a session and everything it wrote",
+  "",
+  "Learning (proposals wait for review; nothing is trusted until approved)",
+  "  brain review [--project <id>] [--kind discovery|mark|flag]",
+  "                                  walk what is waiting, most urgent first, and settle each;",
+  "                                  without a terminal it only lists",
+  '  brain close <item> restored|confirmed|rejected [--reason "..."]',
+  "                                  settle a review item a mark raised: restored or confirmed",
+  "                                  keeps the mark, rejected strikes it out",
+  "  brain why <entry-id | pN>       where an entry or proposal came from, and its whole history",
+  "  brain approve <n> [--confidence 1-5] [--id <entry-id>] [--supersede | --keep-both]",
+  '  brain reject <n> [--reason "..."] [--no-block]',
+  "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
+  '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
+  "  brain import <file.md>          turn edits to an exported file into proposals",
+  '  brain promote <rec-id> <n> --trigger "phrase | phrase"   raise a recorded decision',
+  "  brain grant <approver|reviewer> <name> [--project <id>]  let a named agent decide",
+  "  brain grants                    list grants (never the token)",
+  "  brain revoke <name>",
+  "  approve, reject, undo, mark, close, grant, grants and revoke need you at an interactive",
+  "  terminal, whatever PROJECT_BRAIN_GRANT holds. A grant works only inside the agent it was",
+  "  given to, through that agent's own MCP server.",
+  "",
+  "Controls (each needs you at an interactive terminal, except backup)",
+  "  brain archive <entry-id> [--block]   take an entry out of use; --block also stops its",
+  "                                  text being proposed again in the same scope",
+  "  brain forget <entry-id> [--category privacy|mistake|other]",
+  "                                  privacy deletion: the text is removed and blocked everywhere",
+  "  brain backup                    a dated copy of the store beside it; never overwritten",
   "",
   "Owner",
   "  brain project add <folder> --id <id> --name <name> [--alias a,b] [--domain x,y]",
@@ -282,6 +328,115 @@ function list(value: string | undefined): string[] {
     .filter((item) => item !== "");
 }
 
+/** The one option an answer names: the whole word, or a start of it that fits no other. */
+function pick<T extends string>(answer: string, options: readonly T[]): T | null {
+  const typed = answer.trim().toLowerCase();
+  if (typed === "") return null;
+  const exact = options.find((o) => o === typed);
+  if (exact !== undefined) return exact;
+  const starts = options.filter((o) => o.startsWith(typed));
+  return starts.length === 1 ? (starts[0] ?? null) : null;
+}
+
+/**
+ * `brain review` at a terminal: show each waiting item, most urgent first, and settle it on the
+ * owner's word. The typed answer is the confirmation; there is no way through here without a
+ * person at the keyboard.
+ */
+async function walkQueue(
+  service: BrainService,
+  io: CliIo,
+  queue: readonly OwnerQueueItem[],
+  ask: (question: string) => Promise<string>,
+): Promise<number> {
+  if (queue.length === 0) {
+    io.out("Nothing is waiting for review.");
+    return 0;
+  }
+  let settled = 0;
+  let position = 0;
+  walk: for (const listed of queue) {
+    position += 1;
+    // Read it afresh: an earlier answer in this walk may already have closed it.
+    const detail = service.ownerItem(listed.id);
+    if (detail.state === "closed") continue;
+    const proposal = detail.proposal?.status === "open" ? detail.proposal : null;
+    const restatement = detail.reason === "unsure-restatement" && proposal !== null;
+    const choices: readonly string[] = restatement
+      ? ["same", "new"]
+      : detail.feedbackId !== null
+        ? ["restore", "strike", "retire"]
+        : proposal === null
+          ? []
+          : detail.reason === "conflict"
+            ? ["supersede", "keep-both", "reject"]
+            : ["approve", "reject"];
+    const options = [...choices, "skip", "why", "quit"];
+    io.out(`\nItem ${String(position)} of ${String(queue.length)}`);
+    io.out(service.describeItem(listed.id));
+    if (restatement) {
+      io.out(
+        "same: it restates the entry, so it counts as a confirmation and the proposal is withdrawn. new: it is something new and waits as a proposal.",
+      );
+    } else if (detail.feedbackId !== null) {
+      io.out(
+        "restore: the mark stays counted and stops holding the entry. strike: the mark is struck out. retire: archive the entry.",
+      );
+    }
+    let unclear = 0;
+    for (;;) {
+      const choice = pick(await ask(`${options.join(" / ")}: `), options);
+      if (choice === null) {
+        // Nobody answering (a closed terminal, say) must not spin for ever.
+        unclear += 1;
+        if (unclear >= 3) break walk;
+        io.out(`Type one of: ${options.join(", ")}.`);
+        continue;
+      }
+      unclear = 0;
+      if (choice === "quit") break walk;
+      if (choice === "skip") break;
+      try {
+        if (choice === "why") {
+          const subject = detail.entryId ?? `p${String(detail.proposalId ?? 0)}`;
+          io.out(json(service.why(subject)));
+          continue;
+        }
+        if (choice === "same" || choice === "new") {
+          service.ownerCloseItem({
+            id: detail.id,
+            outcome: choice === "same" ? "confirmed" : "rejected",
+          });
+        } else if (choice === "restore" || choice === "strike") {
+          service.ownerCloseItem({
+            id: detail.id,
+            outcome: choice === "restore" ? "restored" : "rejected",
+          });
+        } else if (choice === "retire") {
+          io.out(json(service.archiveEntry({ id: detail.entryId ?? "" })));
+        } else if (proposal !== null) {
+          const result = service.ownerDecide({
+            id: proposal.id,
+            action: choice === "reject" ? "reject" : "approve",
+            onConflict: choice === "supersede" || choice === "keep-both" ? choice : undefined,
+          });
+          io.out(json(result));
+          // A refusal (a stale revision, say) leaves the item where it was.
+          if (result.outcome === "refused") continue;
+        }
+        settled += 1;
+        io.out(`Done: ${choice}.`);
+        break;
+      } catch (err) {
+        io.err(err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+  const left = service.ownerQueue().length;
+  io.out(`\n${String(settled)} settled. ${String(left)} still waiting.`);
+  return 0;
+}
+
 /** Runs one command. Returns the exit code, or null when a server was started and must keep running. */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number | null> {
   const args = parseArgs(argv);
@@ -298,10 +453,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     moduleDir: io.moduleDir,
     storeFlag: flag("store"),
     home: io.home,
+    now: io.now,
     // A hook must not hold a session up waiting for another writer.
     ...(command === "hook" ? { busyTimeoutMs: 500 } : {}),
   });
   const cwd = flag("cwd") ?? io.cwd;
+  /**
+   * Where a read is asked from. At a terminal the owner may name any folder. Without one the
+   * caller may be an agent's shell, so the folder the process really runs in is the trusted one
+   * and `--cwd` is only a claim: it can select an ordinary project, never open a private one.
+   */
+  const reader = io.interactive ? { cwd } : { cwd: io.cwd, claimedCwd: flag("cwd") };
   const words = rest.join(" ").trim();
   const need = (value: string, usage: string): string | null => {
     if (value !== "") return value;
@@ -321,9 +483,29 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     return 0;
   }
   if (command === "mcp") {
-    await io.startMcp(service, cwd);
+    await io.startMcp(service, cwd, {
+      chatApproval: io.env[CHAT_APPROVAL_ENV]?.trim() === CHAT_APPROVAL_VALUE,
+    });
     return null;
   }
+
+  /** A proposal number from the command line, or null after saying what was expected. */
+  const proposalNumber = (value: string | undefined, usage: string): number | null => {
+    if (value !== undefined && /^[1-9][0-9]{0,8}$/.test(value)) return Number(value);
+    io.err(`Usage: ${usage}`);
+    return null;
+  };
+  /** Owner commands that change what is trusted need a person, not a shell tool call. */
+  const ownerAtTerminal = (what: string): boolean => {
+    if (io.interactive) return true;
+    io.err(`${what} needs the owner at an interactive terminal. Nothing was changed.`);
+    return false;
+  };
+  const confirmed = async (question: string): Promise<boolean> => {
+    if (await io.confirm(question)) return true;
+    io.err("Not confirmed. Nothing was changed.");
+    return false;
+  };
 
   try {
     switch (command) {
@@ -337,7 +519,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           json(
             service.getContext({
               task,
-              cwd,
+              ...reader,
               role: flag("role"),
               area: flag("area"),
               project: flag("project"),
@@ -349,19 +531,19 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "search": {
         const query = need(words, 'brain search "<topic>"');
         if (query === null) return 2;
-        io.out(json(service.searchMemory({ query, cwd, project: flag("project") })));
+        io.out(json(service.searchMemory({ query, ...reader, project: flag("project") })));
         return 0;
       }
       case "entry": {
         const id = need(rest[0] ?? "", "brain entry <id>");
         if (id === null) return 2;
-        io.out(json(service.getEntry({ id, cwd })));
+        io.out(json(service.getEntry({ id, ...reader })));
         return 0;
       }
       case "history": {
         const id = need(rest[0] ?? "", "brain history <id>");
         if (id === null) return 2;
-        io.out(json(service.getRevisionHistory({ id, cwd })));
+        io.out(json(service.getRevisionHistory({ id, ...reader })));
         return 0;
       }
       case "find":
@@ -432,7 +614,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         return 0;
       }
       case "artifacts":
-        io.out(json(service.listArtifacts({ cwd, project: flag("project") })));
+        io.out(json(service.listArtifacts({ ...reader, project: flag("project") })));
         return 0;
       case "artifact": {
         const id = need(rest[0] ?? "", "brain artifact <id> [--section <heading>]");
@@ -446,7 +628,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           json(
             service.getArtifact({
               id,
-              cwd,
+              ...reader,
               section: flag("section"),
               version: version === undefined ? undefined : Number(version),
             }),
@@ -455,7 +637,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         return 0;
       }
       case "sessions":
-        io.out(json(service.listSessions({ cwd, project: flag("project") })));
+        io.out(json(service.listSessions({ ...reader, project: flag("project") })));
         return 0;
       case "session": {
         if (rest[0] === "delete") {
@@ -472,7 +654,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         }
         const id = need(rest[0] ?? "", "brain session <ses-id | rec-id>");
         if (id === null) return 2;
-        io.out(json(service.getSession({ cwd, id })));
+        io.out(json(service.getSession({ ...reader, id })));
         return 0;
       }
       case "scan":
@@ -481,6 +663,213 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "export":
         io.out(json(service.exportMarkdown()));
         return 0;
+      case "review": {
+        const kind = flag("kind");
+        if (kind !== undefined && !["discovery", "mark", "flag"].includes(kind)) {
+          io.err("--kind must be one of: discovery, mark, flag.");
+          return 2;
+        }
+        const queue = service.ownerQueue({
+          project: flag("project"),
+          kind: kind as "discovery" | "mark" | "flag" | undefined,
+        });
+        // Settling needs a person. A shell tool call, or a script, only gets the list.
+        if (!io.interactive || io.ask === undefined) {
+          io.out(json(queue));
+          return 0;
+        }
+        return await walkQueue(service, io, queue, io.ask.bind(io));
+      }
+      case "close": {
+        const usage = 'brain close <item number> restored|confirmed|rejected [--reason "..."]';
+        const id = proposalNumber(rest[0], usage);
+        if (id === null) return 2;
+        const outcome = rest[1] ?? "";
+        if (outcome === "retired") {
+          io.err(
+            "To retire an entry, archive it: brain archive <entry-id>. Its review items close as retired.",
+          );
+          return 2;
+        }
+        if (outcome !== "restored" && outcome !== "confirmed" && outcome !== "rejected") {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain close")) return 1;
+        io.out(service.describeItem(id));
+        if (!(await confirmed(`Type yes to close review item ${String(id)} as ${outcome}: `))) {
+          return 1;
+        }
+        service.ownerCloseItem({ id, outcome, reason: flag("reason") });
+        io.out(json({ item: id, outcome }));
+        return 0;
+      }
+      case "why": {
+        const id = need(rest[0] ?? "", "brain why <entry-id | pN>");
+        if (id === null) return 2;
+        // Without a terminal the caller is not known to be the owner, so the ordinary read
+        // rule applies, from the folder the process runs in (never --cwd): a private
+        // project's content is refused from outside it.
+        io.out(json(io.interactive ? service.why(id) : service.why(id, { cwd: io.cwd })));
+        return 0;
+      }
+      case "archive": {
+        const id = need(rest[0] ?? "", "brain archive <entry-id> [--block]");
+        if (id === null) return 2;
+        if (!ownerAtTerminal("brain archive")) return 1;
+        const block = args.switches.has("block");
+        const question = `Type yes to archive ${id}${block ? " and block its text from being proposed again" : ""}: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.archiveEntry({ id, block })));
+        return 0;
+      }
+      case "forget": {
+        const id = need(
+          rest[0] ?? "",
+          "brain forget <entry-id> [--category privacy|mistake|other]",
+        );
+        if (id === null) return 2;
+        const category = flag("category") ?? "privacy";
+        if (!["privacy", "mistake", "other"].includes(category)) {
+          io.err("--category must be one of: privacy, mistake, other.");
+          return 2;
+        }
+        if (!ownerAtTerminal("brain forget")) return 1;
+        const question = `This removes the text of ${id} for good, with the proposals, marks and assessments that quote it, and blocks it everywhere. It cannot be undone. Type yes to forget ${id}: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.forgetEntry({ id, category })));
+        return 0;
+      }
+      case "backup":
+        io.out(json(service.backup()));
+        return 0;
+      case "approve":
+      case "reject": {
+        const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
+        if (id === null) return 2;
+        const both = args.switches.has("supersede") && args.switches.has("keep-both");
+        const confidence = flag("confidence");
+        if (both || (confidence !== undefined && !/^[1-5]$/.test(confidence))) {
+          io.err(both ? "Give --supersede or --keep-both, not both." : "--confidence is 1 to 5.");
+          return 2;
+        }
+        // Owner decision of 2026-11-20: the command line decides for the owner only, at a real
+        // terminal. A grant in PROJECT_BRAIN_GRANT is ignored here; an approver agent decides
+        // through its own MCP server's decide_proposal, where its session can be told.
+        if (!ownerAtTerminal(`brain ${command}`)) return 1;
+        io.out(service.describeProposal(id, command));
+        if (!(await confirmed(`Type yes to ${command} proposal ${String(id)}: `))) return 1;
+        const result = service.ownerDecide({
+          id,
+          action: command,
+          reason: flag("reason"),
+          confidence: confidence === undefined ? undefined : Number(confidence),
+          entryId: command === "approve" ? flag("id") : undefined,
+          onConflict: args.switches.has("supersede")
+            ? "supersede"
+            : args.switches.has("keep-both")
+              ? "keep-both"
+              : undefined,
+          block: !args.switches.has("no-block"),
+        });
+        io.out(json(result));
+        return result.outcome === "refused" ? 1 : 0;
+      }
+      case "undo": {
+        const id = proposalNumber(rest[0], "brain undo <proposal number>");
+        if (id === null) return 2;
+        if (!ownerAtTerminal("brain undo")) return 1;
+        if (!(await confirmed(`Type yes to undo proposal ${String(id)}: `))) return 1;
+        const result = service.ownerUndo(id);
+        io.out(json(result));
+        return result.outcome === "refused" ? 1 : 0;
+      }
+      case "mark": {
+        const usage = 'brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]';
+        const entryId = need(rest[0] ?? "", usage);
+        if (entryId === null) return 2;
+        const kind = rest[1] ?? "";
+        const severity = flag("severity");
+        if (
+          (kind !== "helpful" && kind !== "harmful") ||
+          (severity !== undefined && !/^[1-5]$/.test(severity))
+        ) {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (kind === "harmful" && (severity === undefined || flag("reason") === undefined)) {
+          io.err("A harmful mark needs --severity 1-5 and --reason.");
+          return 2;
+        }
+        if (!ownerAtTerminal("brain mark")) return 1;
+        if (!(await confirmed(`Type yes to mark ${entryId} as ${kind}: `))) return 1;
+        const result = service.ownerMark({
+          entryId,
+          kind,
+          severity: severity === undefined ? undefined : Number(severity),
+          reason: flag("reason"),
+          sourceClass: "stated",
+        });
+        io.out(json(result));
+        return result.outcome === "refused" ? 1 : 0;
+      }
+      case "import": {
+        const file = need(rest[0] ?? "", "brain import <file.md>");
+        if (file === null) return 2;
+        io.out(json(service.importMarkdown(path.resolve(cwd, file))));
+        return 0;
+      }
+      case "promote": {
+        const triggers = (flag("trigger") ?? "")
+          .split("|")
+          .map((t) => t.trim())
+          .filter((t) => t !== "");
+        const index = rest[1] ?? "";
+        if (rest[0] === undefined || !/^[0-9]{1,3}$/.test(index) || triggers.length === 0) {
+          io.err(
+            'Usage: brain promote <rec-id> <decision number, from 0> --trigger "phrase | phrase"',
+          );
+          return 2;
+        }
+        io.out(
+          json(
+            service.promoteRecord({ recordId: rest[0], decisionIndex: Number(index), triggers }),
+          ),
+        );
+        return 0;
+      }
+      case "grant": {
+        const [role, name] = rest;
+        if (role === undefined || name === undefined) {
+          io.err("Usage: brain grant <approver|reviewer> <name> [--project <id>]");
+          return 2;
+        }
+        if (!ownerAtTerminal("brain grant")) return 1;
+        const reach = flag("project") ?? "every project that is not private";
+        if (!(await confirmed(`Type yes to give "${name}" the ${role} role for ${reach}: `))) {
+          return 1;
+        }
+        const made = service.createGrant({ role, name, project: flag("project") });
+        io.out(json(made.grant));
+        io.out(`Token (shown once, never stored): ${made.token}`);
+        io.out("Set it as PROJECT_BRAIN_GRANT in that agent's MCP server configuration.");
+        io.out(
+          "Anyone who can read that configuration can use the grant. End it with brain revoke.",
+        );
+        return 0;
+      }
+      case "grants":
+        if (!ownerAtTerminal("brain grants")) return 1;
+        io.out(json(service.listGrants()));
+        return 0;
+      case "revoke": {
+        const name = need(rest[0] ?? "", "brain revoke <name>");
+        if (name === null) return 2;
+        if (!ownerAtTerminal("brain revoke")) return 1;
+        if (!(await confirmed(`Type yes to revoke the grant "${name}": `))) return 1;
+        io.out(json(service.revokeGrant(name)));
+        return 0;
+      }
       case "hosts":
         io.out(hostList());
         return 0;

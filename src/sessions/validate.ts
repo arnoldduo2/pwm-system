@@ -1,5 +1,8 @@
 import * as z from "zod/v4";
-import { looksSecret } from "../safety/secrets.js";
+import { isClean, mergeReports, scan, type RedactionReport } from "../safety/redact.js";
+import { PayloadRefusedError, plain } from "../safety/text.js";
+
+export { PayloadRefusedError, plain };
 
 /**
  * What a session may write about itself. Everything here is working memory: small, structured
@@ -32,14 +35,6 @@ export const LIMITS = {
   pointer: 300,
 } as const;
 
-/** The payload was refused. Nothing was stored. */
-export class PayloadRefusedError extends Error {
-  constructor(reason: string) {
-    super(`Not saved: ${reason}`);
-    this.name = "PayloadRefusedError";
-  }
-}
-
 const ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
 const ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
 
@@ -57,7 +52,7 @@ export function looksLikeTranscript(text: string): boolean {
   return false;
 }
 
-function line(max: number, what: string) {
+export function line(max: number, what: string) {
   return z
     .string()
     .trim()
@@ -66,7 +61,7 @@ function line(max: number, what: string) {
     .refine((v) => !/[\r\n]/.test(v), `${what} must be one line with no line breaks`);
 }
 
-function list<T extends z.ZodType>(item: T, what: string) {
+export function list<T extends z.ZodType>(item: T, what: string) {
   return z
     .array(item)
     .max(LIMITS.itemsPerList, `${what} has more than ${String(LIMITS.itemsPerList)} items`)
@@ -128,21 +123,6 @@ export const ActivityNoteInput = z.object({
 });
 export type ActivityNoteInput = z.input<typeof ActivityNoteInput>;
 
-/**
- * The plain form of a piece of text: look-alike characters folded to their ordinary form,
- * invisible and control characters removed (a line break is kept so it can be refused).
- * Every check runs on this form and this form is what gets stored, so what was checked is
- * exactly what is later shown.
- */
-export function plain(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(/\t/g, " ")
-    .replace(/\p{Cc}/gu, (c) => (c === "\n" || c === "\r" ? c : ""))
-    .replace(/ {2,}/g, " ");
-}
-
 const MAX_DEPTH = 6;
 const MAX_NODES = 2000;
 
@@ -174,29 +154,68 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
+export type Examined<T> =
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false;
+      readonly why: "invalid" | "secret" | "transcript";
+      readonly reason: string;
+      /** Counts of what looked secret, when that is why. Never the values. */
+      readonly report: RedactionReport | null;
+    };
+
+/**
+ * Parse a payload with `schema` and check every text in it. Says why a payload is unacceptable
+ * instead of throwing, for callers that report a refusal as an outcome.
+ */
+export function examine<S extends z.ZodType>(schema: S, payload: unknown): Examined<z.output<S>> {
+  let copy: unknown;
+  try {
+    copy = plainCopy(payload, { nodes: 0 });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message.replace(/^Not saved: /, "") : "invalid.";
+    return { ok: false, why: "invalid", reason, report: null };
+  }
+  const result = schema.safeParse(copy);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    const where = first?.path.join(".") ?? "";
+    return {
+      ok: false,
+      why: "invalid",
+      reason: `${where === "" ? "" : `${where}: `}${first?.message ?? "invalid"}.`,
+      report: null,
+    };
+  }
+  const texts = strings(result.data);
+  const report = texts.map(scan).reduce(mergeReports, { total: 0, counts: {}, uncertain: 0 });
+  if (!isClean(report)) {
+    return {
+      ok: false,
+      why: "secret",
+      reason:
+        "it contains text that looks like a secret or credential. Describe what was done without the value.",
+      report,
+    };
+  }
+  if (looksLikeTranscript(texts.join("\n"))) {
+    return {
+      ok: false,
+      why: "transcript",
+      reason:
+        "it looks like a pasted conversation. Save a short summary of what was achieved and decided instead.",
+      report: null,
+    };
+  }
+  return { ok: true, data: result.data };
+}
+
 /**
  * Parse a payload with `schema`, then refuse it if any text in it looks like a secret or a
  * pasted conversation. Returns the parsed value only when every check passes.
  */
 export function accept<S extends z.ZodType>(schema: S, payload: unknown): z.output<S> {
-  const result = schema.safeParse(plainCopy(payload, { nodes: 0 }));
-  if (!result.success) {
-    const first = result.error.issues[0];
-    const where = first?.path.join(".") ?? "";
-    throw new PayloadRefusedError(
-      `${where === "" ? "" : `${where}: `}${first?.message ?? "invalid"}.`,
-    );
-  }
-  const texts = strings(result.data);
-  if (texts.some(looksSecret)) {
-    throw new PayloadRefusedError(
-      "it contains text that looks like a secret or credential. Describe what was done without the value.",
-    );
-  }
-  if (looksLikeTranscript(texts.join("\n"))) {
-    throw new PayloadRefusedError(
-      "it looks like a pasted conversation. Save a short summary of what was achieved and decided instead.",
-    );
-  }
+  const result = examine(schema, payload);
+  if (!result.ok) throw new PayloadRefusedError(result.reason);
   return result.data;
 }

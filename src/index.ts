@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { runCli, type CliIo } from "./cli/main.js";
@@ -33,15 +34,45 @@ function readStdin(): Promise<string> {
   });
 }
 
+/**
+ * Ask the person at the terminal to type "yes". Without a terminal the answer is no: a command
+ * run by an agent's shell tool can never confirm for the owner.
+ */
+function confirm(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer.trim().toLowerCase() === "yes");
+    });
+  });
+}
+
+/** One line typed at the terminal. Without a terminal there is nobody to ask. */
+function ask(question: string): Promise<string> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return Promise.resolve("");
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer);
+    });
+  });
+}
+
 const self = fileURLToPath(import.meta.url);
 
 const io: CliIo = {
   out: (text) => process.stdout.write(`${text}\n`),
   err: (text) => process.stderr.write(`${text}\n`),
   readStdin,
-  startMcp: async (service, cwd) => {
-    await createMcpServer(service, cwd).connect(new StdioServerTransport());
+  startMcp: async (service, cwd, options) => {
+    await createMcpServer(service, cwd, undefined, options).connect(new StdioServerTransport());
   },
+  confirm,
+  ask,
+  interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
   moduleDir: path.dirname(self),

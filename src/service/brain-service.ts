@@ -31,6 +31,7 @@ import type {
   ProjectRecord,
   RevisionRecord,
 } from "../domain/entry.js";
+import type { Maturity, Standing } from "../domain/learning.js";
 import type { ContextPack, ProjectPointer } from "../domain/pack.js";
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
@@ -51,7 +52,11 @@ import {
   saveProject,
   searchEntries,
 } from "../storage/store.js";
+import { countOpenProposals } from "../learning/proposals.js";
+import { countOpenItems } from "../learning/review.js";
+import { standingFor, standingOf } from "../learning/standing.js";
 import { countSessionRecords } from "../sessions/ledger.js";
+import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
   createSessionOps,
@@ -63,8 +68,8 @@ import {
 export interface BrainStatus {
   readonly version: string;
   readonly enabled: boolean;
-  /** "read-path": curated knowledge can be stored and retrieved; agents cannot yet propose. */
-  readonly stage: "read-path";
+  /** "learning": agents can propose knowledge; nothing is trusted until it is approved. */
+  readonly stage: "learning";
   readonly store: {
     readonly resolved: boolean;
     readonly dir: string | null;
@@ -78,6 +83,11 @@ export interface BrainStatus {
     readonly entries: number;
     readonly artifacts: number;
     readonly sessionRecords: number;
+  };
+  /** What is waiting: proposals nobody has decided, and review items not yet closed. */
+  readonly learning: {
+    readonly openProposals: number;
+    readonly reviewItems: number;
   };
   readonly limits: PackLimits;
 }
@@ -115,11 +125,26 @@ export interface SearchHit {
   readonly projectId: string | null;
   readonly critical: boolean;
   readonly text: string;
+  /** Set when the entry has been reported harmful and that is not settled yet. */
+  readonly note?: string;
 }
 
 export interface EntryView {
   readonly entry: EntryRecord;
   readonly note: string | null;
+  /** Track record from feedback, for an active entry. Derived, never stored. */
+  readonly maturity?: Maturity;
+}
+
+/** Said wherever an entry that is out of automatic packs is still read on request. */
+export const SUPPRESSED_NOTE =
+  "This entry has been reported harmful and is left out of automatic context until those reports are reviewed. Check before relying on it.";
+export const FLAGGED_NOTE =
+  "This entry has been reported harmful and the report is under review. Check before relying on it.";
+
+function harmNote(standing: Standing | undefined): string | null {
+  if (standing === undefined) return null;
+  return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
 }
 
 export class BrainDisabledError extends Error {
@@ -140,7 +165,7 @@ export class AccessDeniedError extends Error {
 }
 
 /** The one application boundary. MCP, CLI and hooks all call this and hold no rules of their own. */
-export interface BrainService extends SessionOps {
+export interface BrainService extends SessionOps, LearningOps {
   /** After how many prompts without a saved record the agent is reminded. Zero means never. */
   nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
@@ -320,15 +345,11 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_NUDGE_PROMPTS;
   })();
 
+  const ctx = { requireEnabled, read, write, sessionCwd, assertReadable, resolveProject };
+
   return {
-    ...createSessionOps({
-      requireEnabled,
-      read,
-      write,
-      sessionCwd,
-      assertReadable,
-      resolveProject,
-    }),
+    ...createSessionOps(ctx),
+    ...createLearningOps({ ...ctx, limits, env: options.env }),
 
     nudgeEvery(): number {
       return nudge;
@@ -347,6 +368,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         entries: 0,
         artifacts: 0,
         sessionRecords: 0,
+        openProposals: 0,
+        reviewItems: 0,
       };
       // The kill switch means the store is left completely alone, not even opened.
       const counts = disabled
@@ -358,13 +381,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               entries: countEntries(db),
               artifacts: countArtifacts(db),
               sessionRecords: countSessionRecords(db),
+              openProposals: countOpenProposals(db),
+              reviewItems: countOpenItems(db),
             }),
             () => none,
           );
       return {
         version: VERSION,
         enabled: !disabled,
-        stage: "read-path",
+        stage: "learning",
         store: store.ok
           ? {
               resolved: true,
@@ -388,6 +413,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           artifacts: counts.artifacts,
           sessionRecords: counts.sessionRecords,
         },
+        learning: { openProposals: counts.openProposals, reviewItems: counts.reviewItems },
         limits,
       };
     },
@@ -416,18 +442,23 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const named = request.project !== undefined && request.project.trim() !== "";
           const project = resolveProject(db, cwd, request.project);
           if (named) traceLookup(db, cwd, project?.id ?? null, "search_memory");
-          return searchEntries(db, request.query, { project })
+          const hits = searchEntries(db, request.query, { project })
             .filter((e) => !e.sensitive)
             .filter((e) => !named || e.projectId === project?.id)
-            .slice(0, MAX_SEARCH_HITS)
-            .map((e) => ({
+            .slice(0, MAX_SEARCH_HITS);
+          const standing = standingFor(db, hits, db.now());
+          return hits.map((e) => {
+            const note = harmNote(standing.get(e.id));
+            return {
               id: e.id,
               type: e.type,
               scope: e.scope,
               projectId: e.projectId,
               critical: e.critical,
               text: short(e.text),
-            }));
+              ...(note === null ? {} : { note }),
+            };
+          });
         },
         () => [],
       );
@@ -442,6 +473,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           if (entry === null) throw new NotFoundError(`Entry ${request.id}`);
           assertReadable(db, cwd, entry.projectId);
           traceLookup(db, cwd, entry.projectId, "get_entry");
+          const standing = entry.state === "active" ? standingOf(db, entry) : undefined;
           const note =
             entry.state === "deleted"
               ? "This entry was deleted; its content is gone."
@@ -449,8 +481,10 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
                 ? `This entry was replaced by ${entry.supersededBy ?? "a newer entry"}. Do not rely on it.`
                 : entry.state === "archived"
                   ? "This entry is archived and no longer part of normal retrieval."
-                  : null;
-          return { entry, note };
+                  : harmNote(standing);
+          return standing === undefined || standing.maturity === "candidate"
+            ? { entry, note }
+            : { entry, note, maturity: standing.maturity };
         },
         () => {
           throw new NotFoundError(`Entry ${request.id}`);

@@ -215,4 +215,235 @@ export const MIGRATIONS: readonly string[] = [
 
   ALTER TABLE retrieval_trace ADD COLUMN session_id TEXT;
   `,
+  // v5: learning. Proposals and evidence are rebuilt (SQLite cannot change a CHECK), then
+  // feedback, the review queue, the block list, chat-approval tickets and role grants.
+  // Order matters with foreign keys on: build both new tables, drop child then parent, rename
+  // parent then child. Session ids are plain text with no foreign key, as in retrieval_trace.
+  `
+  PRAGMA defer_foreign_keys = ON;
+  CREATE TABLE proposal_v5 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT REFERENCES project(id),
+    kind TEXT NOT NULL CHECK (kind IN ('new-entry', 'revision', 'supersede', 'pitfall', 'promotion', 'import-edit')),
+    payload TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('instance', 'domain', 'project', 'area')),
+    scope_key TEXT NOT NULL DEFAULT '',
+    target_entry_id TEXT REFERENCES entry(id),
+    target_revision INTEGER,
+    source_class TEXT NOT NULL CHECK (source_class IN ('stated', 'observed')),
+    origin TEXT NOT NULL CHECK (origin IN ('agent', 'owner', 'session-record', 'import')),
+    session_id TEXT,
+    content_hash TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'approved', 'rejected', 'withdrawn')),
+    assessment TEXT CHECK (assessment IN ('confirm', 'reject', 'escalate')),
+    decided_by TEXT CHECK (decided_by IN ('owner-cli', 'owner-chat', 'approver-agent', 'proposer', 'system')),
+    decided_grant TEXT,
+    decided_session_id TEXT,
+    decided_at TEXT,
+    decision_reason TEXT,
+    result_entry_id TEXT REFERENCES entry(id),
+    result_revision INTEGER,
+    undone_at TEXT,
+    created_at TEXT NOT NULL,
+    CHECK ((status = 'open') = (decided_at IS NULL)),
+    CHECK ((status = 'open') = (decided_by IS NULL)),
+    CHECK (undone_at IS NULL OR status = 'approved'),
+    CHECK (decided_grant IS NULL OR decided_by = 'approver-agent')
+  );
+  INSERT INTO proposal_v5 (id, project_id, kind, payload, scope, scope_key, source_class, origin,
+      content_hash, token_hash, status, decided_by, decided_at, created_at)
+    SELECT id, project_id, kind, payload,
+           CASE WHEN project_id IS NULL THEN 'instance' ELSE 'project' END, COALESCE(project_id, ''),
+           source_class, 'owner', '', '', status, CASE WHEN status = 'open' THEN NULL ELSE 'owner-cli' END,
+           CASE WHEN status = 'open' THEN NULL ELSE COALESCE(decided_at, created_at) END, created_at
+    FROM proposal
+    WHERE kind IN ('new-entry', 'revision', 'supersede', 'pitfall', 'promotion', 'import-edit')
+      AND source_class IN ('stated', 'observed');
+  CREATE TABLE evidence_reference_v5 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id INTEGER REFERENCES proposal_v5(id),
+    entry_id TEXT REFERENCES entry(id),
+    kind TEXT NOT NULL CHECK (kind IN ('file', 'web', 'email', 'transcript', 'tool', 'rag', 'session-record', 'artifact', 'entry')),
+    pointer TEXT NOT NULL,
+    digest TEXT,
+    created_at TEXT NOT NULL,
+    CHECK (proposal_id IS NOT NULL OR entry_id IS NOT NULL)
+  );
+  INSERT INTO evidence_reference_v5 (id, proposal_id, entry_id, kind, pointer, digest, created_at)
+    SELECT e.id, e.proposal_id, e.entry_id, e.kind, e.pointer, e.digest, e.created_at
+    FROM evidence_reference e
+    WHERE e.kind IN ('file', 'web', 'email', 'transcript', 'tool', 'rag', 'session-record', 'artifact', 'entry')
+      AND (e.proposal_id IS NULL OR e.proposal_id IN (SELECT id FROM proposal_v5))
+      AND (e.proposal_id IS NOT NULL OR e.entry_id IS NOT NULL);
+  DROP TABLE evidence_reference;
+  DROP TABLE proposal;
+  ALTER TABLE proposal_v5 RENAME TO proposal;
+  ALTER TABLE evidence_reference_v5 RENAME TO evidence_reference;
+  CREATE INDEX proposal_queue ON proposal (status, project_id, created_at);
+  CREATE INDEX proposal_hash ON proposal (content_hash);
+  CREATE INDEX proposal_target ON proposal (target_entry_id);
+  CREATE INDEX evidence_proposal ON evidence_reference (proposal_id);
+  CREATE INDEX evidence_entry ON evidence_reference (entry_id);
+
+  CREATE TABLE feedback_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    kind TEXT NOT NULL CHECK (kind IN ('helpful', 'harmful')),
+    severity INTEGER CHECK (severity BETWEEN 1 AND 5),
+    weight REAL NOT NULL CHECK (weight >= 0),
+    reason TEXT NOT NULL DEFAULT '',
+    session_id TEXT,
+    project_id TEXT REFERENCES project(id),
+    source TEXT NOT NULL CHECK (source IN ('owner', 'agent', 'review-agent')),
+    origin TEXT NOT NULL CHECK (origin IN ('mark', 'restatement')),
+    status TEXT NOT NULL CHECK (status IN ('applied', 'pending-review', 'rejected')),
+    created_at TEXT NOT NULL,
+    CHECK ((kind = 'harmful') = (severity IS NOT NULL)),
+    CHECK ((source = 'owner') = (session_id IS NULL))
+  );
+  CREATE UNIQUE INDEX feedback_one_per_session ON feedback_event (entry_id, session_id)
+    WHERE session_id IS NOT NULL;
+  CREATE INDEX feedback_entry ON feedback_event (entry_id, status, created_at);
+
+  CREATE TABLE review_item (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('discovery', 'mark', 'flag')),
+    reason TEXT NOT NULL CHECK (reason IN ('proposal', 'harmful-mark', 'unsure-restatement', 'contested-helpful', 'conflict', 'protected-entry', 'needs-owner')),
+    project_id TEXT REFERENCES project(id),
+    proposal_id INTEGER REFERENCES proposal(id),
+    feedback_id INTEGER REFERENCES feedback_event(id),
+    entry_id TEXT REFERENCES entry(id),
+    raised_session_id TEXT,
+    state TEXT NOT NULL CHECK (state IN ('open', 'escalated', 'closed')),
+    escalation TEXT CHECK (escalation IN ('born-flag', 'reviewer', 'disagreement', 'demotion', 'approver')),
+    outcome TEXT CHECK (outcome IN ('confirmed', 'rejected', 'approved', 'withdrawn', 'restored', 'retired')),
+    settled_by TEXT CHECK (settled_by IN ('review-agent', 'approver-agent', 'owner-cli', 'owner-chat', 'system')),
+    created_at TEXT NOT NULL,
+    settled_at TEXT,
+    CHECK (kind <> 'discovery' OR proposal_id IS NOT NULL),
+    CHECK (kind <> 'mark' OR feedback_id IS NOT NULL),
+    CHECK (kind <> 'flag' OR state <> 'open'),
+    CHECK (kind <> 'discovery' OR state <> 'escalated'),
+    CHECK (state <> 'open' OR escalation IS NULL),
+    CHECK (state <> 'escalated' OR escalation IS NOT NULL),
+    CHECK ((state = 'closed') = (outcome IS NOT NULL)),
+    CHECK ((state = 'closed') = (settled_at IS NOT NULL))
+  );
+  CREATE INDEX review_queue ON review_item (state, project_id, created_at);
+  CREATE INDEX review_entry ON review_item (entry_id, state);
+  CREATE INDEX review_feedback ON review_item (feedback_id);
+  CREATE INDEX review_proposal ON review_item (proposal_id);
+
+  CREATE TABLE review_assessment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES review_item(id),
+    verdict TEXT NOT NULL CHECK (verdict IN ('confirm', 'reject', 'escalate')),
+    reasoning TEXT NOT NULL,
+    assessor TEXT NOT NULL CHECK (assessor IN ('review-agent', 'owner')),
+    session_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX review_assessment_item ON review_assessment (item_id, id);
+
+  CREATE TABLE blocked_content (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_hash TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('instance', 'domain', 'project', 'area', 'everywhere')),
+    scope_key TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL CHECK (reason IN ('rejected-proposal', 'archived-entry', 'forgotten-entry')),
+    proposal_id INTEGER,
+    entry_id TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (content_hash, scope, scope_key)
+  );
+  CREATE INDEX blocked_token ON blocked_content (token_hash);
+
+  CREATE TABLE approval_ticket (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id INTEGER NOT NULL REFERENCES proposal(id),
+    action TEXT NOT NULL CHECK (action IN ('approve', 'reject', 'resolve')),
+    host TEXT NOT NULL,
+    host_session_id TEXT NOT NULL,
+    project_id TEXT REFERENCES project(id),
+    content_hash TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX approval_ticket_proposal ON approval_ticket (proposal_id, action, used_at);
+
+  CREATE TABLE role_grant (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('reviewer', 'approver')),
+    project_id TEXT REFERENCES project(id),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+  );
+  `,
+  // v6: review fixes. A store that already ran v5 must not diverge, so these are a new step.
+  // - `proposal` is rebuilt (SQLite cannot change a CHECK) to allow `owner-chat-unverified`,
+  //   and gains `process_session_id`: the MCP server process that acted, kept beside the host
+  //   session it adopted, so "your own session" holds even when adoption changes.
+  // - Marks, review items and assessments gain the same process identity.
+  // - A proposal carried over from schema 4 has no content hash and cannot be checked or
+  //   applied; one still open is withdrawn by the system instead of waiting for ever.
+  // Foreign keys are off during a migration and every reference is checked before commit, so
+  // the children of `proposal` keep pointing at it by name.
+  `
+  CREATE TABLE proposal_v6 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT REFERENCES project(id),
+    kind TEXT NOT NULL CHECK (kind IN ('new-entry', 'revision', 'supersede', 'pitfall', 'promotion', 'import-edit')),
+    payload TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('instance', 'domain', 'project', 'area')),
+    scope_key TEXT NOT NULL DEFAULT '',
+    target_entry_id TEXT REFERENCES entry(id),
+    target_revision INTEGER,
+    source_class TEXT NOT NULL CHECK (source_class IN ('stated', 'observed')),
+    origin TEXT NOT NULL CHECK (origin IN ('agent', 'owner', 'session-record', 'import')),
+    session_id TEXT,
+    process_session_id TEXT,
+    content_hash TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'approved', 'rejected', 'withdrawn')),
+    assessment TEXT CHECK (assessment IN ('confirm', 'reject', 'escalate')),
+    decided_by TEXT CHECK (decided_by IN ('owner-cli', 'owner-chat', 'owner-chat-unverified', 'approver-agent', 'proposer', 'system')),
+    decided_grant TEXT,
+    decided_session_id TEXT,
+    decided_at TEXT,
+    decision_reason TEXT,
+    result_entry_id TEXT REFERENCES entry(id),
+    result_revision INTEGER,
+    undone_at TEXT,
+    created_at TEXT NOT NULL,
+    CHECK ((status = 'open') = (decided_at IS NULL)),
+    CHECK ((status = 'open') = (decided_by IS NULL)),
+    CHECK (undone_at IS NULL OR status = 'approved'),
+    CHECK (decided_grant IS NULL OR decided_by = 'approver-agent')
+  );
+  INSERT INTO proposal_v6 (id, project_id, kind, payload, scope, scope_key, target_entry_id,
+      target_revision, source_class, origin, session_id, content_hash, token_hash, status,
+      assessment, decided_by, decided_grant, decided_session_id, decided_at, decision_reason,
+      result_entry_id, result_revision, undone_at, created_at)
+    SELECT id, project_id, kind, payload, scope, scope_key, target_entry_id, target_revision,
+      source_class, origin, session_id, content_hash, token_hash, status, assessment, decided_by,
+      decided_grant, decided_session_id, decided_at, decision_reason, result_entry_id,
+      result_revision, undone_at, created_at
+    FROM proposal;
+  DROP TABLE proposal;
+  ALTER TABLE proposal_v6 RENAME TO proposal;
+  CREATE INDEX proposal_queue ON proposal (status, project_id, created_at);
+  CREATE INDEX proposal_hash ON proposal (content_hash);
+  CREATE INDEX proposal_target ON proposal (target_entry_id);
+  UPDATE proposal SET status = 'withdrawn', decided_by = 'system', decided_at = created_at,
+      decision_reason = 'Carried over from schema 4 without the hashes a decision needs.'
+    WHERE status = 'open' AND content_hash = '';
+  ALTER TABLE feedback_event ADD COLUMN process_session_id TEXT;
+  ALTER TABLE review_item ADD COLUMN raised_process_id TEXT;
+  ALTER TABLE review_assessment ADD COLUMN process_session_id TEXT;
+  `,
 ];

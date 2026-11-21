@@ -1,5 +1,6 @@
 import type { PackLimits } from "../config/limits.js";
-import type { EntryRecord, ProjectRecord } from "../domain/entry.js";
+import { TUNING } from "../config/tuning.js";
+import type { EntryRecord, EntryType, ProjectRecord } from "../domain/entry.js";
 import type {
   ArtifactPointer,
   ContextPack,
@@ -9,6 +10,7 @@ import type {
   ProjectPointer,
   TaskFrame,
 } from "../domain/pack.js";
+import { isStale, standingFor, type Standing } from "../learning/standing.js";
 import type { BrainDb } from "../storage/db.js";
 import {
   addTraceBestEffort,
@@ -33,29 +35,8 @@ import {
 import { buildTaskFrame } from "./task-frame.js";
 import { estimateTokens } from "./tokens.js";
 
-/** Tuned only against tests/fixtures/benchmark. */
-export const TUNING = {
-  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
-  partialCoverage: 0.5,
-  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
-  deltaShare: 0.5,
-  /** ...and at least this many topic words are uncovered. */
-  deltaMinWords: 3,
-  /** A drifting fact loses one confidence point per this many days without confirmation. */
-  driftDays: 45,
-  /** Fixed allowance for the pack's own framing lines. */
-  baseTokens: 40,
-  /** An artifact is offered when at least this many topic words of the task name it. */
-  artifactMinWords: 2,
-  /** How many weak matches to offer as anchors when nothing matches properly. */
-  maxAnchors: 3,
-  /** How many uncovered words of the task are listed, and how long each may be. */
-  maxUnresolved: 12,
-  maxWordLength: 40,
-  /** How much of the task text and of a project purpose is echoed back. */
-  maxEchoChars: 240,
-  maxPurposeChars: 160,
-} as const;
+/** Tuned only against tests/fixtures/benchmark. Lives in config so the learning layer can read it. */
+export { TUNING };
 
 /** Words that mark a task as an exception to the usual way of doing something. */
 const DEVIATION_WORDS = new Set([
@@ -84,6 +65,8 @@ export interface ResolveRequest {
   readonly sessionId?: string | null | undefined;
   /** Set false to skip the trace write (read-only callers). */
   readonly trace?: boolean | undefined;
+  /** Only entries of these types (get_constraints asks for constraints alone). */
+  readonly only?: readonly EntryType[] | undefined;
 }
 
 interface Scored {
@@ -98,8 +81,13 @@ interface Scored {
   readonly matchedPhrase: string;
   readonly covered: ReadonlySet<string>;
   readonly textOverlap: number;
+  /** The stored confidence. Time does not change it. */
   readonly confidence: number;
+  /** A drifting fact that nothing has confirmed within `driftDays`. */
   readonly stale: boolean;
+  /** Track record, as a four-step tiebreak between otherwise equal matches. */
+  readonly tier: Standing["tier"];
+  readonly standing: Standing | null;
 }
 
 const RUNG_ORDER = { area: 0, project: 1, domain: 2, instance: 3 } as const;
@@ -129,17 +117,12 @@ function card(project: ProjectRecord | null, cwd: string): ProjectCard {
   };
 }
 
-function effectiveConfidence(
+function score(
   entry: EntryRecord,
+  task: ReadonlySet<string>,
   now: Date,
-): { confidence: number; stale: boolean } {
-  if (entry.stability !== "drift") return { confidence: entry.confidence, stale: false };
-  const days = (now.getTime() - Date.parse(entry.lastConfirmed)) / 86_400_000;
-  const lost = Number.isFinite(days) && days > 0 ? Math.floor(days / TUNING.driftDays) : 0;
-  return { confidence: Math.max(0, entry.confidence - lost), stale: lost > 0 };
-}
-
-function score(entry: EntryRecord, task: ReadonlySet<string>, now: Date): Scored | null {
+  standing: Standing | null,
+): Scored | null {
   let best = { coverage: 0, size: 0, phrase: "", covered: new Set<string>() };
   const covered = new Set<string>();
   for (const phrase of [...entry.triggers, ...entry.examples]) {
@@ -155,7 +138,6 @@ function score(entry: EntryRecord, task: ReadonlySet<string>, now: Date): Scored
   }
   if (best.coverage < TUNING.partialCoverage) return null;
   const textTokens = new Set(tokenize(entry.text));
-  const { confidence, stale } = effectiveConfidence(entry, now);
   return {
     entry,
     strong: best.coverage === 1,
@@ -165,17 +147,24 @@ function score(entry: EntryRecord, task: ReadonlySet<string>, now: Date): Scored
     matchedPhrase: best.phrase,
     covered,
     textOverlap: [...task].filter((t) => textTokens.has(t)).length,
-    confidence,
-    stale,
+    confidence: entry.confidence,
+    stale: isStale(entry, standing ?? { lastConfirmed: entry.lastConfirmed }, now),
+    tier: standing?.tier ?? 0,
+    standing,
   };
 }
 
+/**
+ * Match strength and the scope rung come first. Track record (`tier`) only separates matches
+ * that are otherwise equal, so a proven entry never outranks a better match.
+ */
 function compare(a: Scored, b: Scored): number {
   return (
     Number(b.strong) - Number(a.strong) ||
     RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] ||
     b.coverage - a.coverage ||
     b.textOverlap - a.textOverlap ||
+    b.tier - a.tier ||
     b.confidence - a.confidence ||
     b.entry.lastConfirmed.localeCompare(a.entry.lastConfirmed) ||
     a.entry.id.localeCompare(b.entry.id)
@@ -211,6 +200,11 @@ function toPackEntry(s: Scored): PackEntry {
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
+    // A candidate is the ordinary case and is not spelled out.
+    ...(s.standing === null || s.standing.maturity === "candidate"
+      ? {}
+      : { maturity: s.standing.maturity }),
+    ...(s.standing?.flagged === true ? { flagged: true } : {}),
   };
 }
 
@@ -368,15 +362,26 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const taskSet = new Set(taskTokens);
   const now = db.now();
 
-  const matched = searchEntries(db, request.task, { project: target })
+  const candidates = searchEntries(db, request.task, { project: target })
     .filter((e) => !e.sensitive)
+    .filter((e) => request.only === undefined || request.only.includes(e.type))
     .filter((e) => lookup === null || e.projectId === target?.id)
     .filter(
       (e) =>
         e.scope !== "area" || (target !== null && areaApplies(e, target, frame.area, request.cwd)),
-    )
-    .map((e) => score(e, taskSet, now))
+    );
+  // Feedback is read once per pack and never written here. An entry whose harmful marks are
+  // still waiting for review is left out of the pack; it stays readable through get_entry.
+  const standing = standingFor(db, candidates, now);
+  const suppressed: string[] = [];
+  const matched = candidates
+    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null))
     .filter((s): s is Scored => s !== null)
+    .filter((s) => {
+      if (s.standing?.suppressed !== true) return true;
+      suppressed.push(s.entry.id);
+      return false;
+    })
     .sort(compare);
 
   // A single shared word is weak evidence. When something matches properly, weak matches are
@@ -561,7 +566,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),
-      rejected: [...rejected, ...overflowCritical],
+      rejected: [...rejected, ...overflowCritical, ...suppressed],
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow,
     });

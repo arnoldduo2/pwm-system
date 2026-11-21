@@ -4,6 +4,8 @@ import {
   type PackEntry,
   type SessionItem,
 } from "../domain/pack.js";
+import type { EntryRecord } from "../domain/entry.js";
+import type { ProposalView } from "../domain/learning.js";
 import type { BrainStatus } from "../service/brain-service.js";
 
 /**
@@ -49,7 +51,12 @@ function entryLine(entry: PackEntry): string {
       : entry.verify
         ? ` — check before relying on it: ${inline(entry.verify)}`
         : "";
-  return `- ${entry.type}${flag} [${entry.scope}] ${inline(entry.text)}${check} (${inline(entry.id)})`;
+  // Fixed words only: track record is shown as one of two known labels, never as stored text.
+  const record =
+    entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";
+  const harm =
+    entry.flagged === true ? " — reported harmful, under review; check before relying on it" : "";
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm} (${inline(entry.id)})`;
 }
 
 const CLASS_NOTE: Readonly<Record<string, string>> = {
@@ -187,6 +194,115 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
   if (extra?.compacted === true && sessionId !== null) {
     lines.push(
       `This conversation was just compacted. Before continuing, call save_session_record (session: ${inline(sessionId)}, trigger: compaction) with a record of the stretch that was compacted: title, span (phases covered), achieved, decisions with why, questions answered, choices made, and openItems. Short summaries in your own words, no pasted conversation and no secrets.`,
+    );
+  }
+  return wrap(lines);
+}
+
+/** What a person is shown before deciding a proposal: read from the store, never from the agent. */
+export interface DecisionPromptView {
+  readonly proposal: ProposalView;
+  /** The entry a revision, supersede, pitfall or promotion acts on. */
+  readonly target: EntryRecord | null;
+  /** The existing entry the proposal contradicts, when it was flagged as a conflict. */
+  readonly conflictsWith: EntryRecord | null;
+  readonly projectName: string | null;
+}
+
+export type DecisionAction =
+  "approve" | "reject" | "resolve:supersede" | "resolve:keep-both" | "resolve:reject";
+
+const SENSITIVE_TEXT = "(sensitive: not shown here; read it with brain entry)";
+
+function quoted(entry: Pick<EntryRecord, "text" | "sensitive">): string {
+  return entry.sensitive ? SENSITIVE_TEXT : `"${inline(entry.text)}"`;
+}
+
+function scopeWords(view: DecisionPromptView): string {
+  const p = view.proposal;
+  if (p.scope === "instance") return "every project on this machine (instance)";
+  if (p.scope === "domain") return `domain ${inline(p.scopeKey)}`;
+  const project = inline(view.projectName ?? p.scopeKey.split(":")[0] ?? "");
+  return p.scope === "area"
+    ? `project ${project}, folder ${inline(p.scopeKey.slice(p.scopeKey.indexOf(":") + 1))}`
+    : `project ${project}`;
+}
+
+/**
+ * The exact text of a decision prompt. Every stored string passes through `inline()`, the whole
+ * proposed text is always shown, and the block cannot be closed from inside. The same proposal
+ * in the same state always renders the same text, which is what a ticket is bound to.
+ */
+export function renderDecisionPrompt(view: DecisionPromptView, action: DecisionAction): string {
+  const p = view.proposal;
+  const payload = p.payload;
+  const id = String(p.id);
+  const target = view.target;
+  const critical =
+    payload.entry?.critical === true ||
+    payload.patch?.critical === true ||
+    target?.critical === true;
+  const what =
+    p.kind === "new-entry"
+      ? `new ${inline(payload.entry?.type ?? "entry")}`
+      : p.kind === "revision" || p.kind === "import-edit"
+        ? `change to ${inline(target?.type ?? "entry")} ${inline(p.targetEntryId ?? "")} (revision ${String(p.targetRevision ?? 0)})`
+        : p.kind === "supersede"
+          ? `${inline(payload.entry?.type ?? "entry")} replacing ${inline(p.targetEntryId ?? "")}`
+          : p.kind === "pitfall"
+            ? `pitfall constraint replacing ${inline(p.targetEntryId ?? "")}`
+            : `promotion of ${inline(target?.type ?? "entry")} ${inline(p.targetEntryId ?? "")}`;
+  const verb = action === "approve" ? "Approve" : action === "reject" ? "Reject" : "Resolve";
+  const lines: string[] = [
+    `${verb} proposal ${id}: ${what} for ${scopeWords(view)} (critical: ${critical ? "yes" : "no"}, source: ${inline(p.sourceClass)}, from: ${inline(p.origin)}).`,
+  ];
+  if (target !== null) lines.push(`Current text of ${inline(target.id)}: ${quoted(target)}`);
+  const shown =
+    p.kind === "pitfall"
+      ? `Avoid: ${payload.pitfall ?? ""}${payload.instead === undefined ? "" : ` Instead: ${payload.instead}`}`
+      : (payload.entry?.text ?? payload.patch?.text ?? null);
+  if (shown !== null) {
+    const hidden = payload.entry?.sensitive === true || payload.patch?.sensitive === true;
+    lines.push(
+      `${target === null ? "Text" : "New text"}: ${hidden ? SENSITIVE_TEXT : `"${inline(shown)}"`}`,
+    );
+  }
+  const triggers = payload.entry?.triggers ?? payload.patch?.triggers;
+  if (triggers !== undefined) lines.push(`Triggers: ${triggers.map(inline).join(" | ")}`);
+  const also = Object.entries(payload.patch ?? {})
+    .filter(([key]) => key !== "text" && key !== "triggers")
+    .map(([key]) => key);
+  if (also.length > 0) lines.push(`Also changes: ${also.map(inline).join(", ")}.`);
+  if (p.kind === "promotion") lines.push("The entry would then apply beyond its own project.");
+  lines.push(`Reason given: ${inline(payload.reason)}`);
+  const kinds = new Map<string, number>();
+  for (const e of p.evidence) kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
+  const evidence =
+    kinds.size === 0
+      ? "none"
+      : `${[...kinds].map(([kind, n]) => `${String(n)} ${inline(kind)}`).join(", ")} pointer(s) (unverified)`;
+  lines.push(
+    `Proposed by ${p.sessionId === null ? "the owner's command line" : `session ${inline(p.sessionId)}`} on ${inline(p.createdAt.slice(0, 10))}. Evidence: ${evidence}.`,
+  );
+  if (view.conflictsWith !== null) {
+    const other = view.conflictsWith;
+    lines.push(
+      `It contradicts ${inline(other.type)} ${inline(other.id)} [${inline(other.scope)}]: ${quoted(other)}`,
+    );
+  }
+  if (action === "approve") {
+    lines.push(`Approving makes this trusted knowledge. Undo: brain undo ${id}`);
+  } else if (action === "reject" || action === "resolve:reject") {
+    lines.push(
+      `Rejecting leaves the store as it is and stops this text being proposed again here. Undo: brain undo ${id}`,
+    );
+  } else if (action === "resolve:supersede") {
+    lines.push(
+      `Outcome: supersede. The new entry replaces ${inline(view.conflictsWith?.id ?? "the existing one")}, which is kept as history. Undo: brain undo ${id}`,
+    );
+  } else {
+    lines.push(
+      `Outcome: keep both. The new entry is stored as a variant beside ${inline(view.conflictsWith?.id ?? "the existing one")}. Undo: brain undo ${id}`,
     );
   }
   return wrap(lines);

@@ -1,38 +1,69 @@
 /**
  * Detection of secret-like text. Used fail-closed: when any pattern hits, the caller must not
- * persist the text. Full redaction at every persistence boundary arrives with Phase 3; until
- * then this guards the one place file content is copied into the store (artifact snapshots).
+ * persist the text. The named patterns are shared with `redact.ts`, which adds card and ID
+ * numbers and is the function every persistence boundary calls.
  *
  * Every pattern is bounded and is only ever run on short pieces of text (see `pieces`), so the
  * time taken grows in step with the input, never faster.
  */
-const PATTERNS: readonly RegExp[] = [
-  /sk-ant-[A-Za-z0-9_-]{16,}/,
-  /sk-[A-Za-z0-9]{24,}/,
-  /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/,
-  /gh[pousr]_[A-Za-z0-9]{20,}/,
-  /github_pat_[A-Za-z0-9_]{20,}/,
-  /xox[abprs]-[A-Za-z0-9-]{10,}/,
-  /AKIA[0-9A-Z]{16}/,
-  /AIza[0-9A-Za-z_-]{30,}/,
-  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/,
-  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/,
-  /\bBearer\s{1,5}[A-Za-z0-9._~+/-]{20,}/,
+export const SECRET_KINDS = [
+  "api-key",
+  "token",
+  "password",
+  "connection-string",
+  "private-key",
+  "card-number",
+  "id-number",
+] as const;
+export type SecretKind = (typeof SECRET_KINDS)[number];
+
+export interface NamedPattern {
+  readonly kind: SecretKind;
+  readonly pattern: RegExp;
+}
+
+export const NAMED_PATTERNS: readonly NamedPattern[] = [
+  { kind: "api-key", pattern: /sk-ant-[A-Za-z0-9_-]{16,}/ },
+  { kind: "api-key", pattern: /sk-[A-Za-z0-9]{24,}/ },
+  { kind: "api-key", pattern: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/ },
+  { kind: "token", pattern: /gh[pousr]_[A-Za-z0-9]{20,}/ },
+  { kind: "token", pattern: /github_pat_[A-Za-z0-9_]{20,}/ },
+  { kind: "token", pattern: /xox[abprs]-[A-Za-z0-9-]{10,}/ },
+  // Project Brain's own role-grant tokens
+  { kind: "token", pattern: /pbg_[0-9a-f]{32,}/ },
+  { kind: "api-key", pattern: /AKIA[0-9A-Z]{16}/ },
+  { kind: "api-key", pattern: /AIza[0-9A-Za-z_-]{30,}/ },
+  { kind: "private-key", pattern: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/ },
+  { kind: "token", pattern: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/ },
+  { kind: "token", pattern: /\bBearer\s{1,5}[A-Za-z0-9._~+/-]{20,}/ },
   // scheme://user:password@host
-  /[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{1,100}:[^\s@]{3,200}@/i,
+  {
+    kind: "connection-string",
+    pattern: /[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{1,100}:[^\s@]{3,200}@/i,
+  },
   // KEY=value or "key": "value" where the name says it is a secret
-  /(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["']?[^\s"']{4,}/i,
+  {
+    kind: "password",
+    pattern:
+      /(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["']?[^\s"']{4,}/i,
+  },
   // DB_PASS=..., PWD: ... (the short names, only when they stand alone)
-  /(?:^|[^A-Za-z])(?:pass|pwd)["']?\s{0,5}[:=]\s{0,5}["']?\S{3,}/i,
+  { kind: "password", pattern: /(?:^|[^A-Za-z])(?:pass|pwd)["']?\s{0,5}[:=]\s{0,5}["']?\S{3,}/i },
   // a quoted passphrase with spaces
-  /(?:password|passphrase|secret)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["'][^"'\n]{4,200}["']/i,
+  {
+    kind: "password",
+    pattern:
+      /(?:password|passphrase|secret)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["'][^"'\n]{4,200}["']/i,
+  },
 ];
+
+const PATTERNS: readonly RegExp[] = NAMED_PATTERNS.map((p) => p.pattern);
 
 const PIECE = 600;
 const OVERLAP = 200;
 
 /** Lines, with any very long line cut into overlapping pieces so no pattern sees a long run. */
-function* pieces(text: string): Generator<string> {
+export function* pieces(text: string): Generator<string> {
   for (const line of text.split(/\r?\n/)) {
     if (line.length <= PIECE) {
       yield line;

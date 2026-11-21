@@ -1,0 +1,2094 @@
+import fs from "node:fs";
+import path from "node:path";
+import * as z from "zod/v4";
+import type { PackLimits } from "../config/limits.js";
+import {
+  Id,
+  projectOfScope,
+  type EntryRecord,
+  type ProjectRecord,
+  type Scope,
+} from "../domain/entry.js";
+import {
+  AssessInput,
+  GRANT_ROLES,
+  MarkInput,
+  ProposalInput,
+  ProposedEntry,
+  isSourceClass,
+  type AssessRefusal,
+  type AssessResult,
+  type DecisionResult,
+  type EvidenceInput as Evidence,
+  type ForgetReport,
+  type GrantInfo,
+  type GrantRole,
+  type IntakeResult,
+  type MarkRefusal,
+  type MarkRequest,
+  type MarkResult,
+  type ProposalDefaults,
+  type ProposalKind,
+  type ProposalOrigin,
+  type ProposalPayload,
+  type ProposalView,
+  type ReviewItemDetail,
+  type ReviewItemSummary,
+  type ReviewKind,
+  type ReviewOutcome,
+  type SourceClass,
+  type WhyReport,
+} from "../domain/learning.js";
+import type { ContextPack } from "../domain/pack.js";
+import { addBlock, contentHash, findSimilar } from "../learning/dedup.js";
+import {
+  AlreadyMarkedError,
+  getFeedback,
+  marksToday,
+  recordFeedback,
+} from "../learning/feedback.js";
+import {
+  GRANT_ENV,
+  createGrant,
+  grantCovers,
+  listGrants,
+  resolveGrant,
+  revokeGrant,
+} from "../learning/grants.js";
+import { parseExport } from "../learning/import.js";
+import {
+  decide,
+  getProposal,
+  insertProposal,
+  pitfallText,
+  proposalsToday,
+  proposedBy,
+  undoApproval,
+  type NewProposal,
+} from "../learning/proposals.js";
+import {
+  assess,
+  assessmentsToday,
+  getItem,
+  getItemRow,
+  listQueue,
+  openItem,
+  openItemsOfProposal,
+  recordOwnerAssessment,
+  retireItemsOfEntry,
+  settleMarkItem,
+  type ReviewItemRow,
+} from "../learning/review.js";
+import { neverDecays, standingOf } from "../learning/standing.js";
+import { consumeTicket, issueTicket, type TicketAction } from "../learning/tickets.js";
+import { why as whyOf } from "../learning/why.js";
+import {
+  inline,
+  renderDecisionPrompt,
+  type DecisionAction,
+  type DecisionPromptView,
+} from "../render/pack-text.js";
+import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
+import { sha256 } from "../safety/hash.js";
+import { persistable, scanDeep, type RedactionReport } from "../safety/redact.js";
+import { PayloadRefusedError } from "../safety/text.js";
+import {
+  DAILY_CAP,
+  getSessionRecord,
+  hostSessionFor,
+  registerSession,
+  sessionIdFor,
+  type SessionInfo,
+} from "../sessions/ledger.js";
+import { examine, line } from "../sessions/validate.js";
+import {
+  DB_FILENAME,
+  checkpoint,
+  int as intColumn,
+  schemaVersion,
+  text as textColumn,
+  withTransaction,
+  type BrainDb,
+} from "../storage/db.js";
+import {
+  NotFoundError,
+  archiveEntry as archiveStored,
+  audit,
+  getEntry,
+  getProject,
+  privacyDelete,
+  projectForPath,
+  revisionHistory,
+} from "../storage/store.js";
+import { boundedItem, itemBlock } from "./review-view.js";
+import { ownSessionId, type SessionOpsContext, type SessionWhere } from "./session-ops.js";
+
+/**
+ * The learning operations and every access rule that governs them. MCP, CLI and hooks are
+ * transport: they call these and hold no rules of their own.
+ *
+ * Identity. The acting session is always the one the transport itself supplies (the server
+ * process's own, or a hook's). A session id an agent types is never used here, or the rules
+ * "not your own session's proposal" could be passed by naming another session.
+ *
+ * Folder. Writes use the host-reported folder only. A folder the agent names that points into a
+ * different project makes a write a refused cross-project write.
+ */
+
+export interface LearningOpsContext extends SessionOpsContext {
+  readonly limits: PackLimits;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+export interface LearningContextRequest extends SessionWhere {
+  readonly task: string;
+  readonly role?: string | undefined;
+  readonly area?: string | undefined;
+  readonly project?: string | undefined;
+}
+
+export interface OwnerQueueItem extends ReviewItemSummary {
+  readonly proposal: ProposalView | null;
+}
+
+export interface ImportResult {
+  readonly proposed: number[];
+  readonly unchanged: number;
+  readonly refused: { id: string; why: string }[];
+}
+
+export type ConflictOutcome = "supersede" | "keep-both" | "reject";
+
+export interface LearningOps {
+  // --- agent, over MCP ------------------------------------------------------------------------
+  /** Any session. Scope derived from the host folder; source rule, redaction, dedup, block list, daily cap. */
+  submitProposal(
+    request: SessionWhere & { input: unknown; defaults?: ProposalDefaults | undefined },
+  ): IntakeResult;
+  /** Read. Same rules as getContext, entries of type "constraint" only. */
+  getConstraints(request: LearningContextRequest): ContextPack;
+  /**
+   * Any session. One mark per entry per session; a project or area entry only from its own
+   * project, so feedback never crosses projects. A mark never changes the entry itself.
+   */
+  markEntry(request: SessionWhere & MarkRequest): MarkResult;
+  /** The originating session only, while the proposal is open. */
+  withdrawProposal(request: SessionWhere & { id: number }): DecisionResult;
+  /** A person in chat. Needs the hook's unused, unexpired ticket for exactly what was shown. */
+  approveProposal(request: SessionWhere & { id: number }): DecisionResult;
+  rejectProposal(
+    request: SessionWhere & { id: number; reason?: string | undefined },
+  ): DecisionResult;
+  resolveConflict(
+    request: SessionWhere & { id: number; outcome: ConflictOutcome; reason?: string | undefined },
+  ): DecisionResult;
+  /**
+   * An agent holding an approver grant: ordinary project knowledge only, never its own session's
+   * proposal. Anything else is refused and flagged for the owner. Reached only through the
+   * agent's own MCP server; the command line never uses a grant. A caller whose session cannot
+   * be told is refused as `own-session`.
+   */
+  agentDecide(
+    request: SessionWhere & {
+      id: number;
+      action: "approve" | "reject";
+      reasoning?: string | undefined;
+    },
+  ): DecisionResult;
+  /** The live grant this process presents, or null. Never creates a store. */
+  currentGrant(): GrantInfo | null;
+  /**
+   * An agent holding a reviewer or approver grant. The open items it may assess: those of the
+   * project the host started it in, and instance and domain items when its grant reaches every
+   * project. Text is bounded and shown as data. Throws `GrantRequiredError` without a grant.
+   */
+  listReviewQueue(
+    request: SessionWhere & { kind?: ReviewKind | undefined; limit?: number | undefined },
+  ): ReviewItemSummary[];
+  /** As above, one item with the entry, its evidence, history, marks and earlier assessments. */
+  getReviewItem(request: SessionWhere & { id: number }): ReviewItemDetail;
+  /**
+   * An agent holding a reviewer or approver grant. Settles a mark or raises a flag; on a
+   * proposal it only records advice. Refused for an item its own session raised, a mark it
+   * made and an entry it proposed. Never approves, rejects, archives or supersedes anything.
+   */
+  assessItem(
+    request: SessionWhere & { itemId: number; verdict: string; reasoning: string },
+  ): AssessResult;
+
+  // --- host hook only. Never throws, never creates a store. Null means "print nothing". --------
+  prepareChatDecision(request: {
+    host: string;
+    hostSessionId: string;
+    cwd: string;
+    toolName: string;
+    toolInput: unknown;
+    permissionMode?: string | undefined;
+    agentType?: string | undefined;
+  }): { decision: "ask" | "deny"; reason: string } | null;
+
+  // --- owner, at an interactive terminal: no folder rule; actor "owner-cli" --------------------
+  ownerDecide(request: {
+    id: number;
+    action: "approve" | "reject";
+    reason?: string | undefined;
+    confidence?: number | undefined;
+    entryId?: string | undefined;
+    onConflict?: "supersede" | "keep-both" | undefined;
+    block?: boolean | undefined;
+  }): DecisionResult;
+  ownerUndo(id: number): DecisionResult;
+  /** The owner's own mark: weighs more than a session's, opens no review item, any project. */
+  ownerMark(request: MarkRequest): MarkResult;
+  /**
+   * Settle a review item that a mark raised. `restored` (or `confirmed`) leaves the mark
+   * counted and ends its hold on the entry; `rejected` also strikes the mark out. A reason,
+   * when given, is kept beside the item as the owner's assessment.
+   */
+  ownerCloseItem(request: {
+    id: number;
+    outcome: ReviewOutcome;
+    reason?: string | undefined;
+  }): void;
+  /** One review item in full, for the owner. */
+  ownerItem(id: number): ReviewItemDetail;
+  /** What the owner is shown about a review item at the terminal: labelled data. */
+  describeItem(id: number): string;
+  /**
+   * Where an entry (or "p<N>", a proposal) came from and what has happened to it. With `from`,
+   * the caller is not known to be the owner and a private project's content is refused from
+   * outside it, as for any other read.
+   */
+  why(id: string, from?: { cwd: string }): WhyReport;
+  /**
+   * Take an active entry out of use. Its open review items close as `retired`; with `block`
+   * its text is also remembered so it is not proposed again in the same scope.
+   */
+  archiveEntry(request: { id: string; block?: boolean | undefined }): {
+    entryId: string;
+    closedItems: number;
+    blocked: boolean;
+  };
+  /**
+   * Privacy deletion. The entry's text is removed from the store, including the proposals,
+   * marks and assessments that quote it, and blocked everywhere so it is not learned again.
+   */
+  forgetEntry(request: { id: string; category?: string | undefined }): ForgetReport;
+  /** A dated copy of the store beside it. Never overwrites an earlier copy. */
+  backup(): { file: string };
+  ownerQueue(filter?: {
+    project?: string | undefined;
+    kind?: ReviewKind | undefined;
+  }): OwnerQueueItem[];
+  /** What the owner is shown before confirming a decision at the terminal. */
+  describeProposal(id: number, action: "approve" | "reject"): string;
+  promoteRecord(request: {
+    recordId: string;
+    decisionIndex: number;
+    triggers: string[];
+  }): IntakeResult;
+  importMarkdown(file: string): ImportResult;
+  createGrant(request: { role: string; name: string; project?: string | undefined }): {
+    grant: GrantInfo;
+    token: string;
+  };
+  listGrants(): GrantInfo[];
+  revokeGrant(name: string): GrantInfo;
+}
+
+const DENY_TEXT = 'Project Brain: approve this at the command line with "brain approve <id>".';
+
+/** Permission modes in which the host is known to show a prompt for a hook's "ask". */
+const ASK_MODES = new Set(["default", "acceptEdits", "plan"]);
+
+const TOOL_ACTIONS: readonly { suffix: string; action: TicketAction }[] = [
+  { suffix: "__approve_proposal", action: "approve" },
+  { suffix: "__reject_proposal", action: "reject" },
+  { suffix: "__resolve_conflict", action: "resolve" },
+];
+
+const Reason = line(300, "The reason");
+const Reasoning = line(600, "The reasoning");
+
+/**
+ * May a session whose project is `here` touch this entry (mark it, propose a change to it, be
+ * shown a review item about it)? Instance entries are everyone's; a domain entry belongs to the
+ * projects of that domain; a project or area entry only to its own project.
+ */
+function entryInReach(
+  entry: Pick<EntryRecord, "scope" | "scopeKey" | "projectId">,
+  here: ProjectRecord | null,
+): boolean {
+  return (
+    entry.scope === "instance" ||
+    (entry.scope === "domain" && (here?.domains.includes(entry.scopeKey) ?? false)) ||
+    ((entry.scope === "project" || entry.scope === "area") && entry.projectId === here?.id)
+  );
+}
+
+/** Who is acting: the host session the server adopted (or its own), and the process itself. */
+interface Actor {
+  readonly session: SessionInfo;
+  /** The MCP server process's own session id. Unchanged when adoption flips. */
+  readonly process: string;
+}
+
+/** The identities an actor answers to. A match on any of them is "your own". */
+function idsOf(actor: Actor): string[] {
+  return [...new Set([actor.session.id, actor.process])];
+}
+
+/** Whether something stored under `stored` (session or process ids) came from this actor. */
+function isOwn(actor: Actor, ...stored: readonly (string | null | undefined)[]): boolean {
+  const mine = idsOf(actor);
+  return stored.some((id) => id !== null && id !== undefined && mine.includes(id));
+}
+
+function refusedIntake(
+  why: Extract<IntakeResult, { outcome: "refused" }>["why"],
+  note: string,
+): IntakeResult {
+  return { outcome: "refused", why, note };
+}
+
+function refusedMark(why: MarkRefusal, note: string): MarkResult {
+  return { outcome: "refused", why, note };
+}
+
+/** A call that needs a role the owner has not given this process. */
+export class GrantRequiredError extends Error {
+  constructor() {
+    super(
+      "This needs a reviewer or approver grant from the owner (brain grant reviewer <name>), presented in PROJECT_BRAIN_GRANT.",
+    );
+    this.name = "GrantRequiredError";
+  }
+}
+
+const FORGET_CATEGORIES = ["privacy", "mistake", "other"] as const;
+
+/** The outcomes an item raised by a mark can be closed with. */
+const MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"] as const;
+
+function refusedAssessment(why: AssessRefusal, note: string): AssessResult {
+  return { outcome: "refused", state: "open", note, why };
+}
+
+function refusedDecision(
+  why: Extract<DecisionResult, { outcome: "refused" }>["why"],
+  note: string,
+): DecisionResult {
+  return { outcome: "refused", why, note };
+}
+
+/** A path inside a project, in one spelling. Null when it tries to step outside. */
+function cleanArea(area: string | undefined): string | null {
+  const flat = (area ?? "").replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").trim();
+  if (flat === "" || flat.startsWith("/") || /^[a-zA-Z]:/.test(flat) || flat.includes(":"))
+    return null;
+  return flat.split("/").some((part) => part === ".." || part === "." || part === "") ? null : flat;
+}
+
+interface Prepared {
+  readonly kind: ProposalKind;
+  readonly payload: ProposalPayload;
+  readonly scope: Scope;
+  readonly scopeKey: string;
+  readonly target: EntryRecord | null;
+  readonly targetRevision: number | null;
+}
+
+class Refusal extends Error {
+  constructor(
+    readonly why: Extract<IntakeResult, { outcome: "refused" }>["why"],
+    readonly note: string,
+  ) {
+    super(note);
+  }
+}
+
+export function createLearningOps(ctx: LearningOpsContext): LearningOps {
+  /** The session the transport says is acting. An id the agent typed is not looked at. */
+  function hostActingSession(db: BrainDb, where: SessionWhere): SessionInfo | null {
+    if (where.hostSession === undefined) return null;
+    if (where.hostSession.host === "mcp") {
+      // A server process started by a host belongs to that host's session, when exactly one
+      // live host session is registered for this folder.
+      const adopted = hostSessionFor(db, where.cwd);
+      if (adopted !== null) return adopted;
+    }
+    return registerSession(db, {
+      host: where.hostSession.host,
+      hostSessionId: where.hostSession.id,
+      cwd: where.cwd,
+    });
+  }
+
+  /**
+   * Both identities of the caller. Null when the transport did not say which session this is;
+   * every rule that depends on "your own" then fails closed.
+   */
+  function actorOf(db: BrainDb, where: SessionWhere): Actor | null {
+    const session = hostActingSession(db, where);
+    if (session === null || where.hostSession === undefined) return null;
+    return { session, process: sessionIdFor(where.hostSession.host, where.hostSession.id) };
+  }
+
+  /** May a session whose project is `here` act on or be shown this proposal? */
+  function visibleFrom(db: BrainDb, view: ProposalView, here: ProjectRecord | null): boolean {
+    if (view.scope === "project" || view.scope === "area") {
+      return projectOfScope(view.scope, view.scopeKey) === (here?.id ?? null);
+    }
+    // An instance or domain proposal raised inside a private project is shown only there.
+    if (view.projectId !== null && view.projectId !== here?.id) {
+      if (getProject(db, view.projectId)?.visibility === "private") return false;
+    }
+    return view.scope === "instance" || (here?.domains.includes(view.scopeKey) ?? false);
+  }
+
+  function promptView(db: BrainDb, view: ProposalView): DecisionPromptView {
+    const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
+    const owner = projectOfScope(view.scope, view.scopeKey);
+    return {
+      proposal: view,
+      target: view.targetEntryId === null ? null : getEntry(db, view.targetEntryId),
+      conflictsWith: conflict?.entryId == null ? null : getEntry(db, conflict.entryId),
+      projectName: owner === null ? null : (getProject(db, owner)?.name ?? null),
+    };
+  }
+
+  function auditRefusal(
+    db: BrainDb,
+    actor: string,
+    why: string,
+    report: RedactionReport | null = null,
+  ): void {
+    audit(db, actor, "proposal.refused", "-", {
+      why,
+      ...(report === null ? {} : { counts: report.counts, uncertain: report.uncertain }),
+    });
+  }
+
+  /** The entry a proposal acts on, checked against what a session in `here` may change. */
+  function targetEntry(
+    db: BrainDb,
+    entryId: string,
+    here: ProjectRecord | null,
+    owner: boolean,
+  ): EntryRecord {
+    const entry = getEntry(db, entryId);
+    if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+    if (!owner) {
+      if (!entryInReach(entry, here)) {
+        throw new Refusal(
+          "scope",
+          "That entry belongs to a different project. Nothing is written across projects.",
+        );
+      }
+    }
+    if (entry.state !== "active") {
+      throw new Refusal("invalid", `Entry ${entry.id} is ${entry.state} and cannot be changed.`);
+    }
+    return entry;
+  }
+
+  /** Where a new entry would live, derived from the host's folder and never typed as a key. */
+  function newScope(
+    entry: { scope: Scope; area?: string | undefined; domain?: string | undefined },
+    here: ProjectRecord | null,
+  ): { scope: Scope; scopeKey: string } {
+    if (entry.scope === "instance") return { scope: "instance", scopeKey: "" };
+    if (here === null) {
+      throw new Refusal(
+        "scope",
+        "This session is not inside a registered project, so only instance knowledge can be proposed from it.",
+      );
+    }
+    if (entry.scope === "project") return { scope: "project", scopeKey: here.id };
+    if (entry.scope === "domain") {
+      if (entry.domain === undefined || !here.domains.includes(entry.domain)) {
+        throw new Refusal("scope", "A domain proposal must name a domain of this project.");
+      }
+      return { scope: "domain", scopeKey: entry.domain };
+    }
+    const area = cleanArea(entry.area);
+    if (area === null) {
+      throw new Refusal(
+        "invalid",
+        "An area proposal needs `area`: a folder path inside this project.",
+      );
+    }
+    return { scope: "area", scopeKey: `${here.id}:${area}` };
+  }
+
+  function prepare(
+    db: BrainDb,
+    input: ProposalInput,
+    here: ProjectRecord | null,
+    owner: boolean,
+  ): { prepared: Prepared; extraEvidence: Evidence[] } {
+    const none: Evidence[] = [];
+    switch (input.kind) {
+      case "new-entry": {
+        if (input.entry.variantOf !== null) targetEntry(db, input.entry.variantOf, here, owner);
+        return {
+          prepared: {
+            kind: "new-entry",
+            payload: { entry: input.entry, reason: input.reason },
+            ...newScope(input.entry, here),
+            target: null,
+            targetRevision: null,
+          },
+          extraEvidence: none,
+        };
+      }
+      case "revision":
+      case "import-edit": {
+        const target = targetEntry(db, input.entryId, here, owner);
+        if (target.revision !== input.expectedRevision) {
+          throw new Refusal(
+            "invalid",
+            `Entry ${target.id} is at revision ${String(target.revision)}, not ${String(input.expectedRevision)}. Read it again and propose against the current revision.`,
+          );
+        }
+        return {
+          prepared: {
+            kind: input.kind,
+            payload: { patch: input.patch, reason: input.reason },
+            scope: target.scope,
+            scopeKey: target.scopeKey,
+            target,
+            targetRevision: input.expectedRevision,
+          },
+          extraEvidence: none,
+        };
+      }
+      case "supersede": {
+        const target = targetEntry(db, input.entryId, here, owner);
+        return {
+          prepared: {
+            kind: "supersede",
+            // A replacement lives where the entry it replaces lives.
+            payload: { entry: { ...input.replacement, scope: target.scope }, reason: input.reason },
+            scope: target.scope,
+            scopeKey: target.scopeKey,
+            target,
+            targetRevision: target.revision,
+          },
+          extraEvidence: none,
+        };
+      }
+      case "pitfall": {
+        const target = targetEntry(db, input.entryId, here, owner);
+        return {
+          prepared: {
+            kind: "pitfall",
+            payload: { pitfall: input.pitfall, instead: input.instead, reason: input.reason },
+            scope: target.scope,
+            scopeKey: target.scopeKey,
+            target,
+            targetRevision: target.revision,
+          },
+          extraEvidence: none,
+        };
+      }
+      case "promotion": {
+        const target = targetEntry(db, input.entryId, here, owner);
+        const home = target.projectId === null ? here : getProject(db, target.projectId);
+        if (
+          target.scope === "instance" ||
+          (target.scope === "domain" && input.toScope === "domain")
+        ) {
+          throw new Refusal("invalid", `Entry ${target.id} is already at ${target.scope} scope.`);
+        }
+        let scopeKey = "";
+        if (input.toScope === "domain") {
+          if (input.toDomain === undefined || !(home?.domains.includes(input.toDomain) ?? false)) {
+            throw new Refusal(
+              "scope",
+              "A promotion to a domain must name a domain of the entry's project.",
+            );
+          }
+          scopeKey = input.toDomain;
+        }
+        return {
+          prepared: {
+            kind: "promotion",
+            payload: { toScope: input.toScope, reason: input.reason },
+            scope: input.toScope,
+            scopeKey,
+            target,
+            targetRevision: target.revision,
+          },
+          extraEvidence: none,
+        };
+      }
+      case "from-session-record": {
+        const found = getSessionRecord(db, input.recordId);
+        if (found === null) throw new NotFoundError(`Session record ${input.recordId}`);
+        if (!owner && found.info.projectId !== (here?.id ?? null)) {
+          throw new Refusal("scope", "That session record belongs to a different project.");
+        }
+        const decision = found.body.decisions[input.decisionIndex];
+        if (decision === undefined) {
+          throw new Refusal(
+            "invalid",
+            `Record ${input.recordId} has no decision number ${String(input.decisionIndex)}.`,
+          );
+        }
+        const withWhy =
+          decision.why === "" ? decision.decision : `${decision.decision} (${decision.why})`;
+        const parsed = ProposedEntry.safeParse({
+          type: "decision",
+          stability: "decision",
+          text: withWhy.length <= 600 ? withWhy : decision.decision,
+          // Only what the caller actually gave: an absent field must not blank a default.
+          ...Object.fromEntries(
+            Object.entries(input.entry as Record<string, unknown>).filter(
+              ([, value]) => value !== undefined,
+            ),
+          ),
+        });
+        if (!parsed.success) {
+          throw new Refusal("invalid", `${parsed.error.issues[0]?.message ?? "invalid"}.`);
+        }
+        return {
+          prepared: {
+            kind: "new-entry",
+            payload: { entry: parsed.data, reason: input.reason },
+            ...newScope(parsed.data, here),
+            target: null,
+            targetRevision: null,
+          },
+          extraEvidence: [{ kind: "session-record", pointer: input.recordId }],
+        };
+      }
+    }
+  }
+
+  interface IntakeArgs {
+    readonly input: ProposalInput;
+    readonly session: SessionInfo | null;
+    /** The server process's own session id, kept beside the adopted host session. */
+    readonly process?: string | null;
+    /** The project the write is filed under; for the owner, the entry's own project. */
+    readonly here: ProjectRecord | null;
+    readonly origin: ProposalOrigin;
+    readonly sourceClass: SourceClass;
+  }
+
+  /** Scope, daily cap, dedup and block list, then the proposal row and its queue item. */
+  function intake(db: BrainDb, args: IntakeArgs): IntakeResult {
+    const owner = args.session === null;
+    const actor = owner ? "owner-cli" : "agent";
+    return withTransaction(db, () => {
+      let made: { prepared: Prepared; extraEvidence: Evidence[] };
+      try {
+        made = prepare(db, args.input, args.here, owner);
+      } catch (err) {
+        if (!(err instanceof Refusal)) throw err;
+        auditRefusal(db, actor, err.why);
+        return refusedIntake(err.why, err.note);
+      }
+      const { prepared, extraEvidence } = made;
+      const session = args.session;
+      if (session !== null && proposalsToday(db, session.id) >= DAILY_CAP.proposal) {
+        auditRefusal(db, actor, "cap");
+        return refusedIntake(
+          "cap",
+          `This session has already made ${String(DAILY_CAP.proposal)} proposals in the last day.`,
+        );
+      }
+      const row: NewProposal = {
+        projectId: args.here?.id ?? null,
+        kind: prepared.kind,
+        payload: prepared.payload,
+        scope: prepared.scope,
+        scopeKey: prepared.scopeKey,
+        targetEntryId: prepared.target?.id ?? null,
+        targetRevision: prepared.targetRevision,
+        sourceClass: args.sourceClass,
+        // A decision lifted from a session record keeps that origin whoever lifted it.
+        origin: extraEvidence.length > 0 ? "session-record" : args.origin,
+        sessionId: session?.id ?? null,
+        processSessionId: args.process ?? null,
+        evidence: [...args.input.evidence, ...extraEvidence].slice(0, 6),
+      };
+      const mine = [session?.id ?? "", args.process ?? ""];
+      const shown =
+        prepared.kind === "pitfall"
+          ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead)
+          : (prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null);
+      const verdict =
+        shown === null
+          ? ({ kind: "none", similarTo: null } as const)
+          : findSimilar(
+              db,
+              shown,
+              { scope: prepared.scope, scopeKey: prepared.scopeKey, project: args.here },
+              prepared.target?.id ?? null,
+            );
+
+      if (verdict.kind === "blocked") {
+        auditRefusal(db, actor, "blocked");
+        return {
+          outcome: "blocked",
+          note: "This was proposed before and turned down, or removed by the owner. It was not stored again.",
+        };
+      }
+      if (verdict.kind === "open-duplicate") {
+        const item = openItemsOfProposal(db, verdict.proposalId)[0];
+        return {
+          outcome: "queued",
+          proposalId: verdict.proposalId,
+          reviewItemId: item?.id ?? 0,
+          similarTo: null,
+          note: "The same text is already waiting for review. Nothing new was stored.",
+        };
+      }
+
+      let pendingMark: number | null = null;
+      if (verdict.kind === "duplicate" && session !== null) {
+        if (marksToday(db, session.id) >= DAILY_CAP.mark) {
+          auditRefusal(db, actor, "cap");
+          return refusedIntake("cap", "This session has reached its daily limit of marks.");
+        }
+        try {
+          // A session cannot raise the standing of an entry it proposed itself.
+          const counted = !proposedBy(db, verdict.entryId, mine);
+          const known = getEntry(db, verdict.entryId);
+          // A restatement is a helpful mark and obeys the same rule as one: praise for an
+          // entry that is under a harm report is held for review, never applied silently.
+          const contested =
+            verdict.sure && counted && known !== null && standingOf(db, known).flagged;
+          const event = recordFeedback(db, {
+            entryId: verdict.entryId,
+            kind: "helpful",
+            severity: null,
+            reason: "",
+            sessionId: session.id,
+            processSessionId: args.process ?? null,
+            projectId: args.here?.id ?? null,
+            source: "agent",
+            origin: "restatement",
+            status: verdict.sure && !contested ? "applied" : "pending-review",
+            counted,
+          });
+          if (contested) {
+            openItem(db, {
+              kind: "mark",
+              reason: "contested-helpful",
+              projectId: known.projectId,
+              feedbackId: event.id,
+              entryId: known.id,
+              raisedSessionId: session.id,
+              raisedProcessId: args.process ?? null,
+            });
+            return {
+              outcome: "helpful-mark",
+              entryId: verdict.entryId,
+              feedbackId: event.id,
+              applied: false,
+              note: `This is already known as ${verdict.entryId}, which is under review after a harm report. A reviewer decides whether your restatement counts as a confirmation; no proposal was made.`,
+            };
+          }
+          if (verdict.sure) {
+            return {
+              outcome: "helpful-mark",
+              entryId: verdict.entryId,
+              feedbackId: event.id,
+              applied: true,
+              note: counted
+                ? `This is already known as ${verdict.entryId}. It was counted as a confirmation of that entry; no proposal was made.`
+                : `This is already known as ${verdict.entryId}, which this session proposed. It was recorded but not counted: a session cannot confirm its own entry. No proposal was made.`,
+            };
+          }
+          pendingMark = event.id;
+        } catch (err) {
+          if (!(err instanceof AlreadyMarkedError)) throw err;
+          if (verdict.sure) {
+            return {
+              outcome: "helpful-mark",
+              entryId: verdict.entryId,
+              feedbackId: err.feedbackId,
+              applied: getFeedback(db, err.feedbackId)?.status === "applied",
+              note: `This is already known as ${verdict.entryId}, and this session has already confirmed it once.`,
+            };
+          }
+          // An unsure restatement from a session that has already marked the entry is queued
+          // as an ordinary proposal.
+        }
+      }
+
+      const proposalId = insertProposal(db, row);
+      const base = {
+        projectId: args.here?.id ?? null,
+        proposalId,
+        raisedSessionId: session?.id ?? null,
+        raisedProcessId: args.process ?? null,
+      };
+      if (pendingMark !== null && verdict.kind === "duplicate") {
+        openItem(db, {
+          ...base,
+          kind: "mark",
+          reason: "unsure-restatement",
+          feedbackId: pendingMark,
+          entryId: verdict.entryId,
+        });
+        return {
+          outcome: "helpful-mark",
+          entryId: verdict.entryId,
+          feedbackId: pendingMark,
+          applied: false,
+          note: `This looks like a restatement of ${verdict.entryId}. A reviewer will decide whether it confirms that entry or is something new (proposal ${String(proposalId)}).`,
+        };
+      }
+      if (verdict.kind === "conflict") {
+        const reviewItemId = openItem(db, {
+          ...base,
+          kind: "flag",
+          reason: "conflict",
+          entryId: verdict.entryId,
+        });
+        audit(db, actor, "proposal.conflict", `p${String(proposalId)}`, { with: verdict.entryId });
+        return {
+          outcome: "conflict",
+          proposalId,
+          reviewItemId,
+          conflictsWith: verdict.entryId,
+          note: `This contradicts ${verdict.entryId}. Neither changes until the owner decides which stands.`,
+        };
+      }
+      const reviewItemId = openItem(db, {
+        ...base,
+        kind: "discovery",
+        reason: "proposal",
+        entryId: prepared.target?.id ?? null,
+      });
+      return {
+        outcome: "queued",
+        proposalId,
+        reviewItemId,
+        similarTo: verdict.kind === "none" ? verdict.similarTo : verdict.entryId,
+        note: "Queued for review. It is not trusted knowledge and appears in no context pack until it is approved.",
+      };
+    });
+  }
+
+  /** Evidence pointers are replaced, not refused: a pointer with a credential in it loses it. */
+  function redactEvidence(db: BrainDb, input: unknown): unknown {
+    if (typeof input !== "object" || input === null) return input;
+    const evidence = (input as Record<string, unknown>)["evidence"];
+    if (!Array.isArray(evidence)) return input;
+    const cleaned = persistable(evidence.slice(0, 20) as unknown[], "replace");
+    if (cleaned.report.total > 0) {
+      audit(db, "system", "redaction", "evidence", { counts: cleaned.report.counts });
+    }
+    return { ...input, evidence: cleaned.value };
+  }
+
+  /** Check an input and its source class. Returns the parsed input or the refusal. */
+  function accepted(
+    db: BrainDb,
+    raw: unknown,
+    actor: string,
+  ):
+    | { ok: true; input: ProposalInput; sourceClass: SourceClass }
+    | { ok: false; result: IntakeResult } {
+    let prepared: unknown;
+    try {
+      prepared = redactEvidence(db, raw);
+    } catch (err) {
+      if (!(err instanceof PayloadRefusedError)) throw err;
+      auditRefusal(db, actor, "secret", scanDeep(raw));
+      return { ok: false, result: refusedIntake("secret", err.message) };
+    }
+    const checked = examine(ProposalInput, prepared);
+    if (!checked.ok) {
+      auditRefusal(db, actor, checked.why, checked.report);
+      return { ok: false, result: refusedIntake(checked.why, `Not saved: ${checked.reason}`) };
+    }
+    const sourceClass = checked.data.sourceClass;
+    if (!isSourceClass(sourceClass)) {
+      auditRefusal(db, actor, "source");
+      return {
+        ok: false,
+        result: refusedIntake(
+          "source",
+          `Not saved: "${sourceClass}" content cannot be the source of knowledge. Only what the user stated or what you observed yourself can; attach the rest as evidence.`,
+        ),
+      };
+    }
+    return { ok: true, input: checked.data, sourceClass };
+  }
+
+  function withDefaults(input: unknown, defaults: ProposalDefaults | undefined): unknown {
+    if (defaults === undefined || typeof input !== "object" || input === null) return input;
+    const record = { ...(input as Record<string, unknown>) };
+    if (record["sourceClass"] === undefined && defaults.sourceClass !== undefined) {
+      record["sourceClass"] = defaults.sourceClass;
+    }
+    for (const key of ["entry", "replacement"]) {
+      const entry = record[key];
+      if (typeof entry !== "object" || entry === null) continue;
+      const filled = { ...(entry as Record<string, unknown>) };
+      if (filled["type"] === undefined && defaults.type !== undefined)
+        filled["type"] = defaults.type;
+      if (filled["stability"] === undefined && defaults.stability !== undefined) {
+        filled["stability"] = defaults.stability;
+      }
+      record[key] = filled;
+    }
+    return record;
+  }
+
+  /**
+   * Why a proposal is beyond anyone but the owner at a terminal, or null when it is ordinary
+   * project knowledge. Applies to an approver agent and to approval in chat alike.
+   *
+   * Sensitive text is never shown in a prompt or an item, so whoever answered would be deciding
+   * blind: a sensitive payload, a change to an entry whose text is withheld, and any change of
+   * the `sensitive` setting are the owner's to decide where the text can be read.
+   */
+  function needsOwner(db: BrainDb, view: ProposalView): string | null {
+    const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
+    const p = view.payload;
+    if (view.kind === "promotion") return "a promotion up the scope ladder";
+    if (view.scope === "instance" || view.scope === "domain") return `${view.scope}-wide knowledge`;
+    if (p.entry?.type === "decision" || target?.type === "decision") return "a decision";
+    if (p.entry?.critical === true || p.patch?.critical === true || target?.critical === true) {
+      return "a critical constraint";
+    }
+    if (
+      p.entry?.sensitive === true ||
+      p.patch?.sensitive !== undefined ||
+      target?.sensitive === true
+    ) {
+      return "sensitive knowledge, whose text is not shown here";
+    }
+    if (openItemsOfProposal(db, view.id).some((item) => item.reason === "conflict")) {
+      return "a conflict with an existing entry";
+    }
+    return null;
+  }
+
+  /** What a person in chat is told when a proposal must be decided at a terminal. */
+  function terminalOnly(id: number, beyond: string): string {
+    return `Not done in chat: this is ${beyond}. Chat approval is for ordinary knowledge only. Decide it at a terminal with "brain approve ${String(id)}" or "brain reject ${String(id)}" (or "brain review").`;
+  }
+
+  function chatDecision(
+    where: SessionWhere,
+    id: number,
+    action: DecisionAction,
+    reason: string | undefined,
+  ): DecisionResult {
+    ctx.requireEnabled();
+    let given: string | undefined;
+    if (reason !== undefined) {
+      const checked = examine(Reason, reason);
+      if (!checked.ok) return refusedDecision("invalid", `Not saved: ${checked.reason}`);
+      given = checked.data;
+    }
+    return ctx.write((db) =>
+      withTransaction(db, () => {
+        const view = getProposal(db, id);
+        if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+        const here = projectForPath(db, where.cwd);
+        if (!visibleFrom(db, view, here)) throw new NotFoundError(`Proposal ${String(id)}`);
+        if (view.status !== "open") {
+          return refusedDecision("not-open", `Proposal ${String(id)} is already ${view.status}.`);
+        }
+        const conflict = openItemsOfProposal(db, id).some((item) => item.reason === "conflict");
+        if (action.startsWith("resolve:") && !conflict) {
+          return refusedDecision(
+            "invalid",
+            `Proposal ${String(id)} is not a conflict. Use approve_proposal or reject_proposal.`,
+          );
+        }
+        // Owner decision of 2026-11-20: chat decides ordinary knowledge only. Decisions,
+        // critical constraints, conflicts and sensitive text go to a terminal.
+        const beyond = needsOwner(db, view);
+        if (beyond !== null) {
+          audit(db, "agent", "decision.refused", `p${String(id)}`, { why: "needs-owner" });
+          return refusedDecision("needs-owner", terminalOnly(id, beyond));
+        }
+        // The ticket belongs to the host session whose hook showed the prompt. This server
+        // must be attached to that same session; when it cannot tell which one it is attached
+        // to (none live in this folder, or several), nothing is decided.
+        const adopted = where.hostSession?.host === "mcp" ? hostSessionFor(db, where.cwd) : null;
+        if (adopted === null) {
+          audit(db, "agent", "decision.refused", `p${String(id)}`, {
+            why: "no-host-confirmation",
+            adoption: "none or ambiguous",
+          });
+          return refusedDecision(
+            "no-host-confirmation",
+            `Not done: this server cannot tell which conversation it belongs to, so it cannot match the host's confirmation to it. Ask the user to approve at the command line with "brain approve ${String(id)}".`,
+          );
+        }
+        const ticketAction: TicketAction = action.startsWith("resolve:")
+          ? "resolve"
+          : action === "approve"
+            ? "approve"
+            : "reject";
+        // The ticket is bound to the text a person was shown. If the proposal or the entry it
+        // touches has changed since, the text differs and the ticket does not fit.
+        const ticket = consumeTicket(db, {
+          proposalId: id,
+          action: ticketAction,
+          projectId: here?.id ?? null,
+          contentHash: sha256(renderDecisionPrompt(promptView(db, view), action)),
+          host: adopted.host,
+          hostSessionId: adopted.hostSessionId,
+        });
+        if (ticket === null) {
+          audit(db, "agent", "decision.refused", `p${String(id)}`, { why: "no-host-confirmation" });
+          return refusedDecision(
+            "no-host-confirmation",
+            `Not done: this needs the user's own confirmation through the host's prompt, and none was recorded for it. Ask the user to approve at the command line with "brain approve ${String(id)}".`,
+          );
+        }
+        const rejecting = action === "reject" || action === "resolve:reject";
+        return decide(db, id, rejecting ? "reject" : "approve", {
+          // A person answered the host's prompt, as far as this process can tell. The hook
+          // input could have been forged by an agent with a shell, hence "unverified".
+          decidedBy: "owner-chat-unverified",
+          sessionId: ticket.hostSessionId,
+          ticketId: ticket.id,
+          reason: given,
+          onConflict:
+            action === "resolve:supersede"
+              ? "supersede"
+              : action === "resolve:keep-both"
+                ? "keep-both"
+                : undefined,
+        });
+      }),
+    );
+  }
+
+  /** Check a mark's shape, its text and where it claims to come from. */
+  function acceptedMark(
+    db: BrainDb,
+    request: MarkRequest,
+    actor: string,
+  ): { ok: true; mark: MarkInput } | { ok: false; result: MarkResult } {
+    const refuse = (why: MarkRefusal, note: string, report: RedactionReport | null = null) => {
+      audit(db, actor, "feedback.refused", "-", {
+        why,
+        ...(report === null ? {} : { counts: report.counts, uncertain: report.uncertain }),
+      });
+      return { ok: false as const, result: refusedMark(why, note) };
+    };
+    const checked = examine(MarkInput, {
+      entryId: request.entryId,
+      kind: request.kind,
+      ...(request.severity === undefined ? {} : { severity: request.severity }),
+      ...(request.reason === undefined ? {} : { reason: request.reason }),
+      ...(request.sourceClass === undefined ? {} : { sourceClass: request.sourceClass }),
+    });
+    if (!checked.ok) {
+      const why = checked.why === "secret" ? "secret" : "invalid";
+      return refuse(why, `Not saved: ${checked.reason}`, checked.report);
+    }
+    if (!isSourceClass(checked.data.sourceClass)) {
+      return refuse(
+        "source",
+        `Not saved: a mark must come from what you did or saw yourself, or from what the user said. "${checked.data.sourceClass}" content that was only read cannot mark an entry.`,
+      );
+    }
+    return { ok: true, mark: checked.data };
+  }
+
+  /** Write one mark and, for an agent's harmful or contested one, the review item it raises. */
+  function applyMark(
+    db: BrainDb,
+    mark: MarkInput,
+    entry: EntryRecord,
+    by: { actor: Actor | null; projectId: string | null },
+  ): MarkResult {
+    const session = by.actor?.session ?? null;
+    // A session cannot change the standing of an entry it proposed itself.
+    const counted = by.actor === null || !proposedBy(db, entry.id, idsOf(by.actor));
+    const before = standingOf(db, entry);
+    // Praise for an entry that is under a harm report is not applied silently.
+    const contested = session !== null && counted && mark.kind === "helpful" && before.flagged;
+    let event;
+    try {
+      event = recordFeedback(db, {
+        entryId: entry.id,
+        kind: mark.kind,
+        severity: mark.kind === "harmful" ? (mark.severity ?? null) : null,
+        reason: mark.reason ?? "",
+        sessionId: session?.id ?? null,
+        processSessionId: by.actor?.process ?? null,
+        projectId: by.projectId,
+        source: session === null ? "owner" : "agent",
+        origin: "mark",
+        status: contested ? "pending-review" : "applied",
+        counted,
+      });
+    } catch (err) {
+      if (!(err instanceof AlreadyMarkedError)) throw err;
+      audit(db, "agent", "feedback.refused", entry.id, { why: "already-marked" });
+      return refusedMark(
+        "already-marked",
+        `This session has already marked ${entry.id}. One mark per entry per session.`,
+      );
+    }
+
+    let reviewItemId: number | null = null;
+    if (session !== null && (mark.kind === "harmful" || contested)) {
+      const base = {
+        // The item belongs to whoever owns the entry: its project, or nobody for the instance
+        // and domain rungs.
+        projectId: entry.projectId,
+        feedbackId: event.id,
+        entryId: entry.id,
+        raisedSessionId: session.id,
+        raisedProcessId: by.actor?.process ?? null,
+      };
+      // A critical constraint, a decision and a bedrock fact are never retired by feedback:
+      // harm reported against one goes straight to the owner.
+      const guarded = entry.critical || neverDecays(entry);
+      reviewItemId = contested
+        ? openItem(db, { ...base, kind: "mark", reason: "contested-helpful" })
+        : guarded
+          ? openItem(db, {
+              ...base,
+              kind: "flag",
+              reason: "protected-entry",
+              escalation: "born-flag",
+            })
+          : openItem(db, { ...base, kind: "mark", reason: "harmful-mark" });
+    }
+
+    const standing = standingOf(db, entry);
+    const outcome = !counted ? "not-counted" : contested ? "pending-review" : "applied";
+    const note = !counted
+      ? `Recorded, but not counted: this session proposed ${entry.id}, and a session cannot change the standing of its own entry.`
+      : contested
+        ? `Recorded. ${entry.id} is under review after a harm report, so a reviewer decides whether this counts.`
+        : mark.kind === "helpful"
+          ? `Counted as a confirmation of ${entry.id}.`
+          : session === null
+            ? `Recorded against ${entry.id}. To take it out of use, archive it or approve a pitfall.`
+            : standing.suppressed
+              ? `Recorded. ${entry.id} is out of automatic context packs until the reports against it are reviewed.`
+              : `Recorded against ${entry.id} and queued for review. The entry stays in use, marked as reported, until that is settled.`;
+    return { outcome, feedbackId: event.id, reviewItemId, standing, note };
+  }
+
+  function presentedGrant(db: BrainDb): GrantInfo | null {
+    return resolveGrant(db, ctx.env[GRANT_ENV]);
+  }
+
+  /**
+   * May a reviewing agent started in `here`, holding `grant`, be shown this item and assess it?
+   * Three things must hold: the item is in reach of that folder (its own project, or the
+   * instance and domain rungs it reads); nothing in it was written inside a private project
+   * other than this one; and the grant covers the project that owns it. Instance and domain
+   * items belong to no project, so only a grant for every project reaches them.
+   */
+  function inReach(
+    db: BrainDb,
+    item: ReviewItemRow,
+    here: ProjectRecord | null,
+    grant: GrantInfo,
+  ): boolean {
+    let owner: string | null = item.projectId;
+    if (item.proposalId !== null) {
+      const view = getProposal(db, item.proposalId);
+      if (view === null || !visibleFrom(db, view, here)) return false;
+      owner = projectOfScope(view.scope, view.scopeKey);
+    }
+    if (item.entryId !== null) {
+      const entry = getEntry(db, item.entryId);
+      if (entry === null) return false;
+      if (!entryInReach(entry, here)) return false;
+      if (item.proposalId === null) owner = entry.projectId;
+    }
+    if (item.proposalId === null && item.entryId === null && item.projectId !== here?.id) {
+      return false;
+    }
+    // A mark carries a reason written in the project it was made from.
+    const madeIn =
+      item.feedbackId === null ? null : (getFeedback(db, item.feedbackId)?.projectId ?? null);
+    if (
+      madeIn !== null &&
+      madeIn !== here?.id &&
+      getProject(db, madeIn)?.visibility === "private"
+    ) {
+      return false;
+    }
+    return owner === null ? grant.projectId === null : grantCovers(db, grant, owner);
+  }
+
+  return {
+    submitProposal(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const check = accepted(db, withDefaults(request.input, request.defaults), "agent");
+        if (!check.ok) return check.result;
+        if (check.input.kind === "import-edit") {
+          auditRefusal(db, "agent", "invalid");
+          return refusedIntake(
+            "invalid",
+            "Not saved: an import edit comes only from `brain import`.",
+          );
+        }
+        return withTransaction(db, () => {
+          const actor = actorOf(db, request);
+          if (actor === null) {
+            return refusedIntake(
+              "invalid",
+              "Not saved: the host did not say which session this is.",
+            );
+          }
+          const here = projectForPath(db, request.cwd);
+          // A folder the agent names is never where a write goes. Naming one inside a different
+          // project is an attempt to write across projects, unless the proposal is for the
+          // instance, which belongs to no project.
+          const claimed = request.claimedCwd?.trim() ?? "";
+          const elsewhere = claimed === "" ? null : projectForPath(db, claimed);
+          const forInstance =
+            check.input.kind === "new-entry" && check.input.entry.scope === "instance";
+          if (elsewhere !== null && elsewhere.id !== here?.id && !forInstance) {
+            auditRefusal(db, "agent", "scope");
+            return refusedIntake(
+              "scope",
+              "Not saved: this session was started in a different project than the folder named. Nothing is written across projects.",
+            );
+          }
+          return intake(db, {
+            input: check.input,
+            session: actor.session,
+            process: actor.process,
+            here,
+            origin: "agent",
+            sourceClass: check.sourceClass,
+          });
+        });
+      });
+    },
+
+    getConstraints(request) {
+      ctx.requireEnabled();
+      const base = {
+        task: request.task,
+        role: request.role,
+        area: request.area,
+        lookup: request.project,
+        limits: ctx.limits,
+        sessionId: ownSessionId(request),
+        only: ["constraint"] as const,
+      };
+      return ctx.read(
+        (db) => resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
+        () => packWithoutStore({ ...base, cwd: request.cwd }),
+      );
+    },
+
+    markEntry(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const check = acceptedMark(db, request, "agent");
+        if (!check.ok) return check.result;
+        const mark = check.mark;
+        return withTransaction(db, () => {
+          const refuse = (why: MarkRefusal, note: string): MarkResult => {
+            audit(db, "agent", "feedback.refused", mark.entryId, { why });
+            return refusedMark(why, note);
+          };
+          const actor = actorOf(db, request);
+          if (actor === null) {
+            return refuse("invalid", "Not saved: the host did not say which session this is.");
+          }
+          const session = actor.session;
+          const entry = getEntry(db, mark.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${mark.entryId}`);
+          // Only the host-reported folder says where this session is. A private project's
+          // entry is not even acknowledged from outside it.
+          ctx.assertReadable(db, request.cwd, entry.projectId);
+          const here = projectForPath(db, request.cwd);
+          const claimed = request.claimedCwd?.trim() ?? "";
+          const elsewhere = claimed === "" ? null : projectForPath(db, claimed);
+          const inScope = entryInReach(entry, here);
+          const crossClaim =
+            elsewhere !== null && elsewhere.id !== here?.id && entry.scope !== "instance";
+          if (!inScope || crossClaim) {
+            return refuse(
+              "scope",
+              "Not saved: that entry belongs to a different project than the one this session was started in. Feedback never crosses projects.",
+            );
+          }
+          if (entry.state !== "active") {
+            return refuse("invalid", `Not saved: ${entry.id} is ${entry.state}.`);
+          }
+          if (marksToday(db, session.id) >= DAILY_CAP.mark) {
+            return refuse("cap", "This session has reached its daily limit of marks.");
+          }
+          return applyMark(db, mark, entry, { actor, projectId: here?.id ?? null });
+        });
+      });
+    },
+
+    withdrawProposal(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const actor = actorOf(db, request);
+          const view = getProposal(db, request.id);
+          if (view === null) throw new NotFoundError(`Proposal ${String(request.id)}`);
+          if (actor === null || !isOwn(actor, view.sessionId, view.processSessionId)) {
+            return refusedDecision(
+              "not-yours",
+              "Only the session that made a proposal can withdraw it.",
+            );
+          }
+          return decide(db, request.id, "withdraw", {
+            decidedBy: "proposer",
+            sessionId: actor.session.id,
+          });
+        }),
+      );
+    },
+
+    approveProposal(request) {
+      return chatDecision(request, request.id, "approve", undefined);
+    },
+
+    rejectProposal(request) {
+      return chatDecision(request, request.id, "reject", request.reason);
+    },
+
+    resolveConflict(request) {
+      return chatDecision(request, request.id, `resolve:${request.outcome}`, request.reason);
+    },
+
+    agentDecide(request) {
+      ctx.requireEnabled();
+      const reasoning = examine(Reasoning, request.reasoning ?? "Decided under an approver grant.");
+      if (!reasoning.ok) return refusedDecision("invalid", `Not saved: ${reasoning.reason}`);
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const subject = `p${String(request.id)}`;
+          const grant = presentedGrant(db);
+          if (grant?.role !== "approver") {
+            audit(db, "agent", "decision.refused", subject, { why: "no-grant" });
+            return refusedDecision(
+              "no-grant",
+              "Not done: deciding a proposal needs an approver grant from the owner, or the owner at a terminal.",
+            );
+          }
+          const view = getProposal(db, request.id);
+          if (view === null) throw new NotFoundError(`Proposal ${String(request.id)}`);
+          const owner = projectOfScope(view.scope, view.scopeKey);
+          if (owner !== null && !grantCovers(db, grant, owner)) {
+            audit(db, "agent", "decision.refused", subject, { why: "no-grant", grant: grant.name });
+            return refusedDecision(
+              "no-grant",
+              `Not done: the grant "${grant.name}" does not cover that project.`,
+            );
+          }
+          if (view.status !== "open") {
+            return refusedDecision(
+              "not-open",
+              `Proposal ${String(request.id)} is already ${view.status}.`,
+            );
+          }
+          // Fail closed: a caller whose session cannot be told is treated as the proposer.
+          // A match on the adopted host session or on the server process both count, so a
+          // change in which host session the server adopted does not open a way round.
+          const actor = actorOf(db, request);
+          if (actor === null || isOwn(actor, view.sessionId, view.processSessionId)) {
+            audit(db, "agent", "decision.refused", subject, {
+              why: "own-session",
+              grant: grant.name,
+            });
+            return refusedDecision(
+              "own-session",
+              actor === null
+                ? "Not done: it cannot be told which session is asking, so it is treated as the proposer's own."
+                : "Not done: an approver never decides its own session's proposal.",
+            );
+          }
+          const session = actor.session;
+          const beyond = needsOwner(db, view);
+          if (beyond !== null) {
+            const flagged = openItemsOfProposal(db, view.id).some((item) => item.kind === "flag");
+            if (!flagged) {
+              openItem(db, {
+                kind: "flag",
+                reason: "needs-owner",
+                projectId: view.projectId,
+                proposalId: view.id,
+                entryId: view.targetEntryId,
+                raisedSessionId: session.id,
+                raisedProcessId: actor.process,
+                escalation: "approver",
+              });
+            }
+            audit(db, "agent", "decision.escalated", subject, { grant: grant.name });
+            return refusedDecision(
+              "needs-owner",
+              `Not done: this is ${beyond}, which only the owner decides. It has been flagged for the owner.`,
+            );
+          }
+          return decide(db, request.id, request.action, {
+            decidedBy: "approver-agent",
+            sessionId: session.id,
+            grant: grant.name,
+            reason: reasoning.data,
+          });
+        }),
+      );
+    },
+
+    currentGrant() {
+      try {
+        ctx.requireEnabled();
+        return ctx.read(
+          (db) => presentedGrant(db),
+          () => null,
+        );
+      } catch {
+        return null;
+      }
+    },
+
+    prepareChatDecision(request) {
+      try {
+        ctx.requireEnabled();
+        const tool = TOOL_ACTIONS.find((t) => request.toolName.endsWith(t.suffix));
+        if (tool === undefined) return null;
+        const input =
+          typeof request.toolInput === "object" && request.toolInput !== null
+            ? (request.toolInput as Record<string, unknown>)
+            : {};
+        const rawId = input["id"];
+        const id =
+          typeof rawId === "number"
+            ? rawId
+            : typeof rawId === "string"
+              ? Number(rawId)
+              : Number.NaN;
+        if (!Number.isInteger(id) || id <= 0) return null;
+        let action: DecisionAction = tool.action === "approve" ? "approve" : "reject";
+        if (tool.action === "resolve") {
+          const outcome = input["outcome"];
+          if (outcome !== "supersede" && outcome !== "keep-both" && outcome !== "reject")
+            return null;
+          action = `resolve:${outcome}`;
+        }
+        return ctx.read(
+          (db) => {
+            const view = getProposal(db, id);
+            const here = projectForPath(db, request.cwd);
+            if (view === null || view.status !== "open" || !visibleFrom(db, view, here))
+              return null;
+            // A prompt is only as good as the person answering it. From a subagent, or in a
+            // mode where the host may not ask, the call is sent to the command line instead.
+            if (request.agentType !== undefined || !ASK_MODES.has(request.permissionMode ?? "")) {
+              return { decision: "deny" as const, reason: DENY_TEXT };
+            }
+            const conflict = openItemsOfProposal(db, id).some((item) => item.reason === "conflict");
+            if (tool.action === "resolve" && !conflict) return null;
+            // Only ordinary knowledge is decided in chat; the rest is refused before any
+            // prompt, so the person is not asked about something the tool would turn down.
+            const beyond = needsOwner(db, view);
+            if (beyond !== null) {
+              return {
+                decision: "deny" as const,
+                reason: `Project Brain: ${terminalOnly(id, beyond)}`,
+              };
+            }
+            const reason = renderDecisionPrompt(promptView(db, view), action);
+            issueTicket(db, {
+              proposalId: id,
+              action: tool.action,
+              projectId: here?.id ?? null,
+              contentHash: sha256(reason),
+              host: request.host,
+              hostSessionId: request.hostSessionId,
+            });
+            return { decision: "ask" as const, reason };
+          },
+          () => null,
+        );
+      } catch {
+        return null;
+      }
+    },
+
+    ownerDecide(request) {
+      const reason =
+        request.reason === undefined ? undefined : persistable(request.reason, "refuse").value;
+      if (reason !== undefined) Reason.parse(reason);
+      if (request.confidence !== undefined)
+        z.number().int().min(1).max(5).parse(request.confidence);
+      if (request.entryId !== undefined) Id.parse(request.entryId);
+      return ctx.write((db) =>
+        decide(db, request.id, request.action, {
+          decidedBy: "owner-cli",
+          sessionId: null,
+          reason,
+          confidence: request.confidence,
+          entryId: request.entryId,
+          onConflict: request.onConflict,
+          block: request.block,
+        }),
+      );
+    },
+
+    ownerUndo(id) {
+      return ctx.write((db) => undoApproval(db, id, "owner-cli"));
+    },
+
+    ownerMark(request) {
+      // Like every owner operation, this works with the kill switch on: the switch stops what
+      // agents and hooks do, not the owner's own housekeeping.
+      return ctx.write((db) => {
+        const check = acceptedMark(db, request, "owner-cli");
+        if (!check.ok) return check.result;
+        return withTransaction(db, () => {
+          const entry = getEntry(db, check.mark.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${check.mark.entryId}`);
+          if (entry.state !== "active") {
+            return refusedMark("invalid", `Not saved: ${entry.id} is ${entry.state}.`);
+          }
+          return applyMark(db, check.mark, entry, { actor: null, projectId: null });
+        });
+      });
+    },
+
+    ownerCloseItem(request) {
+      let reason: string | undefined;
+      if (request.reason !== undefined) {
+        reason = Reasoning.parse(persistable(request.reason, "refuse").value);
+      }
+      ctx.write((db) => {
+        withTransaction(db, () => {
+          const item = getItemRow(db, request.id);
+          if (item === null) throw new NotFoundError(`Review item ${String(request.id)}`);
+          if (item.feedbackId === null) {
+            throw new Error(
+              `Review item ${String(request.id)} waits on a proposal. Decide it with "brain approve" or "brain reject".`,
+            );
+          }
+          const outcome = MARK_OUTCOMES.find((o) => o === request.outcome);
+          if (outcome === undefined) {
+            throw new Error(`An item a mark raised closes as one of: ${MARK_OUTCOMES.join(", ")}.`);
+          }
+          if (item.state === "closed") return;
+          if (reason !== undefined) {
+            recordOwnerAssessment(
+              db,
+              item.id,
+              outcome === "rejected" ? "reject" : "confirm",
+              reason,
+            );
+          }
+          // `rejected` strikes the mark out; the others let praise that was held back count,
+          // unless the entry was retired. A probable restatement takes its proposal with it.
+          settleMarkItem(db, item.id, outcome, "owner-cli");
+        });
+      });
+    },
+
+    ownerItem(id) {
+      const missing = (): never => {
+        throw new NotFoundError(`Review item ${String(id)}`);
+      };
+      return ctx.read((db) => getItem(db, id) ?? missing(), missing);
+    },
+
+    describeItem(id) {
+      const missing = (): never => {
+        throw new NotFoundError(`Review item ${String(id)}`);
+      };
+      return ctx.read((db) => {
+        const detail = getItem(db, id) ?? missing();
+        const block = itemBlock(detail);
+        if (detail.proposal === null) return block;
+        const action = detail.reason === "conflict" ? "resolve:supersede" : "approve";
+        return `${block}\n${renderDecisionPrompt(promptView(db, detail.proposal), action)}`;
+      }, missing);
+    },
+
+    listReviewQueue(request) {
+      ctx.requireEnabled();
+      return ctx.read(
+        (db) => {
+          const grant = presentedGrant(db);
+          if (grant === null) throw new GrantRequiredError();
+          // Only the host-reported folder says where a reviewing agent is.
+          const here = projectForPath(db, request.cwd);
+          return listQueue(db, {
+            for: "review-agent",
+            ...(request.kind === undefined ? {} : { kind: request.kind }),
+            limit: Math.min(20, Math.max(1, Math.trunc(request.limit ?? 20))),
+            only: (item) => inReach(db, item, here, grant),
+          }).map((summary) => {
+            const entry = summary.entryId === null ? null : getEntry(db, summary.entryId);
+            return {
+              ...summary,
+              // Sensitive text is not quoted in a list; everything else is shown as one line.
+              headline:
+                entry?.sensitive === true
+                  ? `${summary.reason} on ${inline(entry.id)}`
+                  : inline(summary.headline),
+            };
+          });
+        },
+        () => {
+          throw new GrantRequiredError();
+        },
+      );
+    },
+
+    getReviewItem(request) {
+      ctx.requireEnabled();
+      const missing = (): never => {
+        throw new NotFoundError(`Review item ${String(request.id)}`);
+      };
+      return ctx.read((db) => {
+        const grant = presentedGrant(db);
+        if (grant === null) throw new GrantRequiredError();
+        const item = getItemRow(db, request.id);
+        // An item out of reach is not acknowledged at all.
+        if (item === null || !inReach(db, item, projectForPath(db, request.cwd), grant)) {
+          return missing();
+        }
+        return boundedItem(getItem(db, request.id) ?? missing());
+      }, missing);
+    },
+
+    assessItem(request) {
+      ctx.requireEnabled();
+      const checked = examine(AssessInput, {
+        itemId: request.itemId,
+        verdict: request.verdict,
+        reasoning: request.reasoning,
+      });
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const subject = `r${String(request.itemId)}`;
+          const refuse = (why: AssessRefusal, note: string): AssessResult => {
+            audit(db, "agent", "review.refused", subject, {
+              why,
+              ...(checked.ok || checked.report === null
+                ? {}
+                : { counts: checked.report.counts, uncertain: checked.report.uncertain }),
+            });
+            return refusedAssessment(why, note);
+          };
+          const grant = presentedGrant(db);
+          if (grant === null) {
+            return refuse(
+              "no-grant",
+              "Not done: assessing a review item needs a reviewer or approver grant from the owner.",
+            );
+          }
+          if (!checked.ok) {
+            return refuse(
+              checked.why === "secret" ? "secret" : "invalid",
+              `Not saved: ${checked.reason}`,
+            );
+          }
+          // Fail closed: a caller whose session cannot be told may have raised the item itself.
+          const actor = actorOf(db, request);
+          if (actor === null) {
+            return refuse(
+              "own-session",
+              "Not done: it cannot be told which session is asking, so the item may be its own.",
+            );
+          }
+          const session = actor.session;
+          const item = getItemRow(db, checked.data.itemId);
+          if (item === null || !inReach(db, item, projectForPath(db, request.cwd), grant)) {
+            throw new NotFoundError(`Review item ${String(checked.data.itemId)}`);
+          }
+          // Separation of duties: nobody reviews what they raised, said or proposed themselves.
+          const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
+          const mark = item.feedbackId === null ? null : getFeedback(db, item.feedbackId);
+          const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
+          // Each identity is checked: the adopted host session and the server process.
+          const own =
+            isOwn(
+              actor,
+              item.raisedSessionId,
+              item.raisedProcessId,
+              proposal?.sessionId,
+              proposal?.processSessionId,
+              mark?.sessionId,
+              mark?.processSessionId,
+            ) ||
+            (entryId !== null && proposedBy(db, entryId, idsOf(actor)));
+          if (own) {
+            return refuse(
+              "own-session",
+              "Not done: this item, its mark or the entry it concerns came from your own session. A different session reviews it.",
+            );
+          }
+          if (assessmentsToday(db, session.id) >= DAILY_CAP.assessment) {
+            return refuse("cap", "This session has reached its daily limit of assessments.");
+          }
+          const result = assess(db, checked.data, {
+            assessor: "review-agent",
+            sessionId: session.id,
+            processId: actor.process,
+          });
+          if (result.outcome === "refused") {
+            audit(db, "agent", "review.refused", subject, { why: result.why ?? "not-assessable" });
+          }
+          return result;
+        }),
+      );
+    },
+
+    why(id, from) {
+      const missing = (): never => {
+        throw new NotFoundError(`Entry or proposal ${id}`);
+      };
+      return ctx.read((db) => {
+        const report = whyOf(db, id);
+        if (from !== undefined) {
+          // Not known to be the owner: a private project's content stays inside it.
+          ctx.assertReadable(db, from.cwd, report.entry?.projectId ?? null);
+          if (report.proposal !== null) {
+            const view = report.proposal;
+            ctx.assertReadable(db, from.cwd, view.projectId);
+            ctx.assertReadable(db, from.cwd, projectOfScope(view.scope, view.scopeKey));
+          }
+        }
+        return report;
+      }, missing);
+    },
+
+    archiveEntry(request) {
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const entry = getEntry(db, request.id.trim());
+          if (entry === null) throw new NotFoundError(`Entry ${request.id}`);
+          if (entry.state !== "active") {
+            throw new Error(
+              `Entry ${entry.id} is ${entry.state}. Only an active entry can be archived.`,
+            );
+          }
+          archiveStored(db, entry.id, "owner-cli");
+          const closedItems = retireItemsOfEntry(db, entry.id, "owner-cli");
+          const blocked = request.block === true;
+          if (blocked) {
+            addBlock(
+              db,
+              {
+                text: entry.text,
+                scope: entry.scope,
+                scopeKey: entry.scopeKey,
+                reason: "archived-entry",
+                entryId: entry.id,
+              },
+              "owner-cli",
+            );
+          }
+          return { entryId: entry.id, closedItems, blocked };
+        }),
+      );
+    },
+
+    forgetEntry(request) {
+      const category = FORGET_CATEGORIES.find((c) => c === (request.category ?? "privacy"));
+      if (category === undefined) {
+        throw new Error(`The category is one of: ${FORGET_CATEGORIES.join(", ")}.`);
+      }
+      return ctx.write((db, storeDir) => {
+        const report = withTransaction(db, (): ForgetReport => {
+          const entry = getEntry(db, request.id.trim());
+          if (entry === null) throw new NotFoundError(`Entry ${request.id}`);
+          if (entry.state === "deleted") throw new Error(`Entry ${entry.id} is already deleted.`);
+          // Every wording the entry ever had, while it can still be read.
+          const texts = [
+            ...new Set(
+              revisionHistory(db, entry.id)
+                .map((r) => r.text)
+                .filter((t) => t.trim() !== ""),
+            ),
+          ];
+          // The block is written first, from the text, and holds hashes only.
+          for (const wording of texts) {
+            addBlock(
+              db,
+              {
+                text: wording,
+                scope: "everywhere",
+                scopeKey: "",
+                reason: "forgotten-entry",
+                entryId: entry.id,
+              },
+              "owner-cli",
+            );
+          }
+          const marks = (n: number): string => Array.from({ length: n }, () => "?").join(", ");
+          const hashes = texts.map(contentHash);
+          const sameWords =
+            hashes.length === 0
+              ? []
+              : db.sqlite
+                  .prepare(
+                    `SELECT id FROM proposal WHERE content_hash IN (${marks(hashes.length)})`,
+                  )
+                  .all(...hashes)
+                  .map((r) => intColumn(r, "id"));
+          const tied = db.sqlite
+            .prepare("SELECT id FROM proposal WHERE target_entry_id = ? OR result_entry_id = ?")
+            .all(entry.id, entry.id)
+            .map((r) => intColumn(r, "id"));
+          // A waiting proposal that changes the entry, or says the same thing, has nothing
+          // left to decide. It is turned down; the block above already covers its text.
+          for (const id of new Set([...tied, ...sameWords])) {
+            if (getProposal(db, id)?.status !== "open") continue;
+            decide(db, id, "reject", { decidedBy: "owner-cli", sessionId: null, block: false });
+          }
+          retireItemsOfEntry(db, entry.id, "owner-cli");
+          const sameText =
+            texts.length === 0
+              ? []
+              : db.sqlite
+                  .prepare(
+                    `SELECT DISTINCT entry_id FROM entry_revision
+                     WHERE entry_id <> ? AND text IN (${marks(texts.length)}) ORDER BY entry_id`,
+                  )
+                  .all(entry.id, ...texts)
+                  .map((r) => textColumn(r, "entry_id"));
+          const names = (body: string): boolean =>
+            body.split(/[^A-Za-z0-9._-]+/).includes(entry.id);
+          const sessionRecords = db.sqlite
+            .prepare("SELECT id, body FROM session_record ORDER BY created_at, id")
+            .all()
+            .filter((r) => names(textColumn(r, "body")))
+            .map((r) => textColumn(r, "id"));
+          privacyDelete(db, entry.id, "owner", category, sameWords);
+          // Recent-activity notes are short-lived, but one may quote the text or name the
+          // entry. Such a note is emptied; the row stays only so the session's count is right.
+          const flat = (value: string): string => value.toLowerCase().replace(/\s+/g, " ").trim();
+          const wordings = texts.map(flat).filter((t) => t !== "");
+          const quotes = (value: string): boolean =>
+            names(value) || wordings.some((wording) => flat(value).includes(wording));
+          const notes = db.sqlite
+            .prepare("SELECT id, topic, asked, result_pointer FROM activity_note")
+            .all()
+            .filter((r) =>
+              ["topic", "asked", "result_pointer"].some((key) => quotes(textColumn(r, key))),
+            )
+            .map((r) => intColumn(r, "id"));
+          for (const id of notes) {
+            db.sqlite
+              .prepare(
+                "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?",
+              )
+              .run(id);
+          }
+          const backups = fs
+            .readdirSync(storeDir)
+            .filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak"))
+            .sort()
+            .map((f) => path.join(storeDir, f));
+          return {
+            entryId: entry.id,
+            sessionRecords,
+            backups,
+            sameText,
+            activityNotes: notes.length,
+            note: `The text is gone from the live store and blocked from being learned again.${notes.length === 0 ? "" : ` ${String(notes.length)} recent-activity note(s) that quoted it or named the entry were emptied.`} Not reached: the backup files listed, Markdown exports already written (run brain export again), archived copies of tracked documents, the session records listed (remove a session with brain session delete), checkpoints, activity notes that reworded it, and other entries holding the same text.`,
+          };
+        });
+        // Outside the transaction: empty the write-ahead log, which still holds the old pages.
+        checkpoint(db);
+        return report;
+      });
+    },
+
+    backup() {
+      return ctx.read(
+        (db, storeDir) => {
+          const stamp = db.now().toISOString().replace(/[:.]/g, "-");
+          const name = `${DB_FILENAME}.v${String(schemaVersion(db))}-${stamp}.manual.bak`;
+          const file = path.join(storeDir, name);
+          if (fs.existsSync(file)) {
+            throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
+          }
+          // One consistent copy of the whole store, write-ahead log included.
+          db.sqlite.prepare("VACUUM INTO ?").run(file);
+          audit(db, "owner-cli", "backup.written", name);
+          return { file };
+        },
+        () => {
+          throw new Error("There is no store to back up yet.");
+        },
+      );
+    },
+
+    ownerQueue(filter = {}) {
+      return ctx.read(
+        (db) => {
+          const named = filter.project?.trim() ?? "";
+          if (named !== "" && getProject(db, named) === null) {
+            throw new NotFoundError(`Project ${named}`);
+          }
+          return listQueue(db, {
+            for: "owner",
+            ...(named === "" ? {} : { projectId: named }),
+            ...(filter.kind === undefined ? {} : { kind: filter.kind }),
+            limit: 200,
+          }).map((item) => ({
+            ...item,
+            proposal: item.proposalId === null ? null : getProposal(db, item.proposalId),
+          }));
+        },
+        () => [],
+      );
+    },
+
+    describeProposal(id, action) {
+      return ctx.read(
+        (db) => {
+          const view = getProposal(db, id);
+          if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+          return renderDecisionPrompt(promptView(db, view), action);
+        },
+        () => {
+          throw new NotFoundError(`Proposal ${String(id)}`);
+        },
+      );
+    },
+
+    promoteRecord(request) {
+      return ctx.write((db) => {
+        const check = accepted(
+          db,
+          {
+            kind: "from-session-record",
+            recordId: request.recordId,
+            decisionIndex: request.decisionIndex,
+            entry: { triggers: request.triggers },
+            sourceClass: "stated",
+            reason: `Promoted from session record ${request.recordId} by the owner`,
+          },
+          "owner-cli",
+        );
+        if (!check.ok) return check.result;
+        const record = getSessionRecord(db, request.recordId);
+        if (record === null) throw new NotFoundError(`Session record ${request.recordId}`);
+        return intake(db, {
+          input: check.input,
+          session: null,
+          here: record.info.projectId === null ? null : getProject(db, record.info.projectId),
+          origin: "owner",
+          sourceClass: check.sourceClass,
+        });
+      });
+    },
+
+    importMarkdown(file) {
+      const blocks = parseExport(fs.readFileSync(file, "utf8"));
+      return ctx.write((db) => {
+        const result: ImportResult = { proposed: [], unchanged: 0, refused: [] };
+        let unchanged = 0;
+        for (const block of blocks) {
+          const entry = getEntry(db, block.id);
+          if (entry === null) {
+            result.refused.push({
+              id: block.id,
+              why: "No entry has this id. An import only edits existing entries.",
+            });
+            continue;
+          }
+          // Text the export withheld cannot have been edited.
+          if (block.text === null || entry.state !== "active") {
+            unchanged += 1;
+            continue;
+          }
+          const patch: Record<string, unknown> = {};
+          if (block.text !== entry.text.trim()) patch["text"] = block.text;
+          if (
+            block.triggers !== null &&
+            block.triggers.join(" | ") !== entry.triggers.join(" | ")
+          ) {
+            patch["triggers"] = block.triggers;
+          }
+          if ((block.verify ?? null) !== (entry.verify ?? null)) patch["verify"] = block.verify;
+          if (Object.keys(patch).length === 0) {
+            unchanged += 1;
+            continue;
+          }
+          if (block.revision !== entry.revision) {
+            result.refused.push({
+              id: block.id,
+              why: `The entry is at revision ${String(entry.revision)}; the file was exported at revision ${String(block.revision ?? 0)}. Export again and redo the edit.`,
+            });
+            continue;
+          }
+          const check = accepted(
+            db,
+            {
+              kind: "import-edit",
+              entryId: entry.id,
+              expectedRevision: entry.revision,
+              patch,
+              sourceClass: "stated",
+              reason: "Edited in the Markdown export by the owner",
+            },
+            "owner-cli",
+          );
+          if (!check.ok) {
+            result.refused.push({
+              id: block.id,
+              why: check.result.outcome === "refused" ? check.result.note : "refused",
+            });
+            continue;
+          }
+          const outcome = intake(db, {
+            input: check.input,
+            session: null,
+            here: entry.projectId === null ? null : getProject(db, entry.projectId),
+            origin: "import",
+            sourceClass: check.sourceClass,
+          });
+          if (outcome.outcome === "queued" || outcome.outcome === "conflict") {
+            result.proposed.push(outcome.proposalId);
+            audit(db, "owner-cli", "import.proposed", entry.id, { proposal: outcome.proposalId });
+          } else {
+            result.refused.push({ id: block.id, why: outcome.note });
+          }
+        }
+        return { ...result, unchanged };
+      });
+    },
+
+    createGrant(request) {
+      const role = (GRANT_ROLES as readonly string[]).includes(request.role)
+        ? (request.role as GrantRole)
+        : null;
+      if (role === null) throw new Error(`A grant's role is one of: ${GRANT_ROLES.join(", ")}.`);
+      return ctx.write((db) => {
+        const named = request.project?.trim() ?? "";
+        const project = named === "" ? null : getProject(db, named);
+        if (named !== "" && project === null) throw new NotFoundError(`Project ${named}`);
+        return createGrant(db, { role, name: request.name.trim(), projectId: project?.id ?? null });
+      });
+    },
+
+    listGrants() {
+      return ctx.read(
+        (db) => listGrants(db),
+        () => [],
+      );
+    },
+
+    revokeGrant(name) {
+      return ctx.write((db) => revokeGrant(db, name.trim()));
+    },
+  };
+}

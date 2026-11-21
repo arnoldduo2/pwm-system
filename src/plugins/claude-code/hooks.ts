@@ -7,6 +7,7 @@ export const CLAUDE_CODE_EVENTS = [
   "session-start",
   "user-prompt-submit",
   "post-tool-use",
+  "pre-tool-use",
   "session-end",
 ] as const;
 export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
@@ -129,6 +130,31 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
             service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
           }
           return "";
+        }
+
+        if (event === "pre-tool-use") {
+          // Chat approval. The host's own prompt is the approval, so this hook only says what
+          // is being decided and records that it was shown. On any doubt it prints nothing:
+          // no ticket is written and the tool then refuses.
+          const tool = str(input, "tool_name");
+          if (tool === undefined || hostSessionId === undefined) return "";
+          const verdict = service.prepareChatDecision({
+            host: HOST,
+            hostSessionId,
+            cwd,
+            toolName: tool,
+            toolInput: input["tool_input"],
+            permissionMode: str(input, "permission_mode"),
+            agentType: str(input, "agent_type"),
+          });
+          if (verdict === null) return "";
+          return JSON.stringify({
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: verdict.decision,
+              permissionDecisionReason: verdict.reason,
+            },
+          });
         }
 
         if (event === "session-end") {

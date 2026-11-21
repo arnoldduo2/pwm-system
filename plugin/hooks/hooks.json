@@ -24,6 +24,19 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_project-brain_project-brain__approve_proposal|mcp__plugin_project-brain_project-brain__reject_proposal|mcp__plugin_project-brain_project-brain__resolve_conflict",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "hook", "pre-tool-use"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Write|Edit|ExitPlanMode",

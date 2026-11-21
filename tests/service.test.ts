@@ -106,7 +106,7 @@ describe("empty or missing store", () => {
     const status = brain.service.status();
     expect(status).toMatchObject({
       enabled: true,
-      stage: "read-path",
+      stage: "learning",
       knowledge: { projects: 0, entries: 0, artifacts: 0 },
     });
     expect(status.store).toMatchObject({ source: "flag", exists: false, schema: null });
