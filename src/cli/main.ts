@@ -267,6 +267,7 @@ const HELP = [
   "Owner",
   "  brain project add <folder> --id <id> --name <name> [--alias a,b] [--domain x,y]",
   "                    [--purpose <text>] [--private]",
+  "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
@@ -810,6 +811,33 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(json(service.listProjects()));
         return 0;
       case "project": {
+        if (rest[0] === "remove") {
+          const target = need(rest[1] ?? "", "brain project remove <id>");
+          if (target === null) return 2;
+          if (!ownerAtTerminal("brain project remove")) return 1;
+          const p = service.previewRemoveProject(target);
+          const lines = [
+            `Removing project ${p.projectId} deletes, for good:`,
+            `  ${String(p.entries.length)} entr${p.entries.length === 1 ? "y" : "ies"}${p.entries.length === 0 ? "" : ` (${p.entries.join(", ")})`}, with their history; their wording is blocked from being learned again`,
+            `  ${String(p.proposals)} proposal(s), ${String(p.marks)} mark(s), ${String(p.reviewItems)} review item(s)`,
+            `  ${String(p.sessions)} session(s), ${String(p.sessionRecords)} session record(s), ${String(p.activityNotes)} activity note(s)`,
+            `  ${String(p.artifacts)} tracked document(s) and their archived copies, ${String(p.traces)} retrieval trace(s)`,
+            ...(p.grants.length === 0
+              ? []
+              : [`  grants limited to it, which stop working: ${p.grants.join(", ")}`]),
+            ...(p.keptEntries.length === 0
+              ? []
+              : [
+                  `Kept: entries outside it that its proposals created: ${p.keptEntries.join(", ")}`,
+                ]),
+            "A backup of the store is made beside it first; the backup still holds the project.",
+            "Files in the project's own folder are not touched.",
+          ];
+          io.out(lines.join("\n"));
+          if (!(await confirmed(`Type yes to remove project ${p.projectId}: `))) return 1;
+          io.out(json(service.removeProject(target)));
+          return 0;
+        }
         const folder = rest[0] === "add" ? (rest[1] ?? "") : "";
         const id = flag("id") ?? "";
         const name = flag("name") ?? "";

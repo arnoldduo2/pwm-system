@@ -281,6 +281,15 @@ returned only when the user explicitly asks for that entry.
   - a proposal that restated the text in different words. The block list stops new ones; one already
     waiting is rejected by hand;
   - anything a host kept: conversation history and transcripts are outside the store.
+- Project removal (`brain project remove <id>`, the owner at a terminal): shows what will go, then on a
+  typed yes makes a `brain backup` copy and deletes the project with its entries (each leaves a tombstone,
+  and every wording is blocked for every scope), their history, phrases and evidence; the proposals, marks,
+  review items and approval tickets raised in it or about its entries; its sessions with their
+  checkpoints, records and notes; its tracked documents and their archived copies; its retrieval traces;
+  and grants limited to it. Audit rows about what was removed stay, emptied. It refuses, changing nothing,
+  while an entry outside the project supersedes or is a variant of one inside it. Entries outside it that
+  its proposals created are kept. It does not reach the backup it makes (that is the way back), earlier
+  backups, Markdown exports already written, or any file in the project's own folder.
 - Tracked documents: only `.md`, `.markdown` and `.txt` files are accepted. An agent may track documents of
   its own session's project or of an agent host's plans folder; the owner at the command line may track a
   document of any registered project. A document with secret-like content is recorded as a pointer only.

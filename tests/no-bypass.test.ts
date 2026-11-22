@@ -443,6 +443,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     projects: [{ argv: ["projects"], expects: ["listProjects"] }],
     project: [
       { argv: ["project", "add", folder, "--id", "p", "--name", "P"], expects: ["saveProject"] },
+      { argv: ["project", "remove", "p"], expects: ["previewRemoveProject"] },
     ],
     seed: [{ argv: ["seed", seed], expects: ["seed"] }],
     track: [{ argv: ["track", "plan.md"], expects: ["trackArtifact"] }],

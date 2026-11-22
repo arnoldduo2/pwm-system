@@ -41,6 +41,7 @@ import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
+import { removeProject, type RemoveProjectReport } from "../storage/remove-project.js";
 import { exportMarkdown, type ExportResult } from "../storage/export.js";
 import {
   NotFoundError,
@@ -255,6 +256,13 @@ export interface BrainService extends SessionOps, LearningOps {
 
   // Owner operations, reachable from the CLI only.
   saveProject(input: ProjectInput): ProjectRecord;
+  /**
+   * Remove a project and everything that belongs to it, after a backup of the store is made
+   * beside it. The backup still holds the project: it is the way back, and is not reached.
+   */
+  removeProject(id: string): RemoveProjectReport & { backup: string };
+  /** What `removeProject` would take out, changing nothing. */
+  previewRemoveProject(id: string): RemoveProjectReport;
   listProjects(): ProjectRecord[];
   seed(data: unknown): SeedResult;
   scanArtifacts(): ScanResult;
@@ -734,6 +742,23 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     saveProject(input: ProjectInput): ProjectRecord {
       return write((db) => saveProject(db, input));
+    },
+
+    removeProject(id: string): RemoveProjectReport & { backup: string } {
+      const store = storeFile();
+      if (!store.exists) throw new Error("There is no store yet.");
+      // Refuse an unknown id before making a backup nobody needs.
+      const known = read(
+        (db) => getProject(db, id.trim()) !== null,
+        () => false,
+      );
+      if (!known) throw new NotFoundError(`Project ${id.trim()}`);
+      const { file } = backupStore(store.dir, options.now ?? (() => new Date()));
+      return { ...write((db, dir) => removeProject(db, dir, id)), backup: file };
+    },
+
+    previewRemoveProject(id: string): RemoveProjectReport {
+      return write((db, dir) => removeProject(db, dir, id, { dryRun: true }));
     },
 
     listProjects(): ProjectRecord[] {
