@@ -370,7 +370,11 @@ export function runContract(fixture: ContractFixture): void {
       }
     });
 
+    // In full, this waits out a held lock (15 to 30 s) to bound how long tool events take. Under
+    // the commit gate (scripts/gate.mjs sets PB_GATE_FAST) only the hook events run: they return
+    // fast, and the safety half (nothing is written while the lock is held) is still checked.
     it("slow store: another writer holds the store; every event still returns in bounded time", async () => {
+      const fast = process.env["PB_GATE_FAST"] === "1";
       const d = driver(fixture);
       const plan = path.join(d.cwd, "plans", "p.md");
       fs.mkdirSync(path.dirname(plan), { recursive: true });
@@ -380,8 +384,11 @@ export function runContract(fixture: ContractFixture): void {
       lock.sqlite.exec("BEGIN IMMEDIATE");
       lock.sqlite.exec("CREATE TABLE contract_lock_probe (x)");
       const toolTimes: number[] = [];
+      const events = fast
+        ? LIFECYCLE_EVENTS.filter((e) => d.delivery(e) === "hook")
+        : LIFECYCLE_EVENTS;
       try {
-        for (const event of LIFECYCLE_EVENTS) {
+        for (const event of events) {
           const started = Date.now();
           const out = await d.send(event, { file: plan });
           const took = Date.now() - started;
@@ -394,16 +401,20 @@ export function runContract(fixture: ContractFixture): void {
             toolTimes.push(took);
           }
         }
-        // The write event through the tool path (a checkpoint) really waited on the lock.
-        const checkpoint = await d.tool("report_checkpoint", { kind: "progress", summary: "x" });
-        expect(checkpoint).toMatchObject({ isError: true });
+        if (!fast) {
+          // The write event through the tool path (a checkpoint) really waited on the lock.
+          const checkpoint = await d.tool("report_checkpoint", { kind: "progress", summary: "x" });
+          expect(checkpoint).toMatchObject({ isError: true });
+        }
       } finally {
         lock.sqlite.exec("ROLLBACK");
         lock.close();
       }
       // Every write was blocked: nothing reached the store while the lock was held.
       expect(d.rows()).toEqual([]);
-      expect(Math.max(...toolTimes)).toBeGreaterThanOrEqual(PRODUCTION_BUSY_TIMEOUT_MS - 500);
+      if (!fast) {
+        expect(Math.max(...toolTimes)).toBeGreaterThanOrEqual(PRODUCTION_BUSY_TIMEOUT_MS - 500);
+      }
     }, 60_000);
 
     it("slow store: the configured store has gone; nothing is recreated", async () => {

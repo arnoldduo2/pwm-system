@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "note": "DRAFT for the owner's review (Phase 5 pilot, 2026-11-22). The binding rules of vision-os-desktop's AGENTS.md, restated as short entries. They become owner-stated knowledge only when the owner has read and approved each one and loads the file with brain seed. Nothing here was copied from secrets; the project's status line is left out because it changes every few days.",
+  "domains": ["node-typescript", "nextjs"],
+  "projects": [
+    {
+      "id": "vision-os-desktop",
+      "name": "VISION OS Desktop",
+      "aliases": [
+        "vision desktop",
+        "vision desktop app",
+        "vision desktop application",
+        "mission control app"
+      ],
+      "root": "D:/APPDEV/Agents/vision-os-desktop",
+      "domains": ["node-typescript", "nextjs"],
+      "purpose": "Electron desktop app that runs a crew of agents with a policy gate."
+    }
+  ],
+  "entries": [
+    {
+      "id": "vod-spec-binding",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "decision",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["product spec", "requirements", "what to build", "scope of a feature"],
+      "fact": "The approved spec docs/specs/vision-os-desktop.md is binding, and its section \"Owner product spec integration (2026-11-14)\" overrides older sections. The owner's product vision is in docs/VISION Mission Control — Product Spec.md."
+    },
+    {
+      "id": "vod-free-dependencies",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": [
+        "add a dependency",
+        "install a package",
+        "new library",
+        "npm install",
+        "pnpm add"
+      ],
+      "fact": "Only free, open-source dependencies. Record each new one and its licence in docs/dependencies.md. If something is paid, build our own."
+    },
+    {
+      "id": "vod-secrets-keychain",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["api key", "credentials", "store a secret", "env file", "token"],
+      "fact": "No secrets in the repo, logs or chat. Keys live in the OS keychain through Electron safeStorage, and .env files are gitignored."
+    },
+    {
+      "id": "vod-policy-gate",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["tool call", "new tool", "policy gate", "approval tier", "agent action"],
+      "fact": "Every tool call goes through the policy gate. Tier 2 always asks (send, post, buy, pay, delete, install, message, trade), tier 1 light-confirms writes, tier 0 reads are free, and secret folders are denied. There is no bypass flag; tests use fakes."
+    },
+    {
+      "id": "vod-nexora-reference-only",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["nexora", "design reference", "reference folder", "copy the look", "ui design"],
+      "fact": "The NEXORA material in reference/ is a paid product used as inspiration only: take ideas and functions, never copy its code, markup, assets, portraits or copy."
+    },
+    {
+      "id": "vod-ai-os-separate",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["ai-os", "hermes on the vps", "vision cloud", "deploy to the vps", "caddy"],
+      "fact": "The current VISION OS (D:\\APPDEV\\Agents\\ai-os, Hermes on the VPS) is separate and must not be changed from this repo. VISION Cloud on the VPS uses its own user, ports, database and Caddy site, bound to the public IP only."
+    },
+    {
+      "id": "vod-trading-demo-only",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "constraint",
+      "stability": "decision",
+      "critical": true,
+      "triggers": ["trading", "mt5", "place an order", "trade execution"],
+      "fact": "Trading is on the MT5 demo account only, and every order needs the owner's approval."
+    },
+    {
+      "id": "vod-git-branches",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["commit", "push", "deploy", "new branch", "git"],
+      "fact": "Check git branch --show-current before every commit, push or deploy. Work on phase/P<n>-<slug> branches. Commit and push only when the owner says so."
+    },
+    {
+      "id": "vod-test-first",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["build a slice", "implement a feature", "fix a bug", "mark a task done"],
+      "fact": "Work test first. Each slice has a \"done when\" check that must pass with evidence before it is marked done. Keep edits small and match the existing patterns."
+    },
+    {
+      "id": "vod-specialist-agents",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["start a slice", "ui work", "which agent builds", "who builds what"],
+      "fact": "Before each slice, look up its lead agent and required skills in \"Who builds what\" in .claude/project-journal/implementation-plan.md. UI work uses the glass-ui, ai-hud and dataviz skills, is built by Frontend Developer, UI Designer and UX Architect, and is reviewed by the Accessibility Auditor. Log which agents were used."
+    },
+    {
+      "id": "vod-journal-after-work",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["finish a task", "end of a unit of work", "update the journal", "wrap up"],
+      "fact": "After every unit of work, update the project journal with all seven steps of project-journal's update mode: execution-log, discoveries, flags, map.json, tasks.json with a history entry, rebuild the dashboard, checkpoint."
+    },
+    {
+      "id": "vod-decisions-dialog",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "procedure",
+      "stability": "decision",
+      "critical": false,
+      "triggers": ["owner decision", "ask the owner", "choose between options"],
+      "fact": "Decisions for the owner go through a Q&A dialog with 2 to 4 options, the recommended one first."
+    },
+    {
+      "id": "vod-layout",
+      "scope": "project",
+      "scopeKey": "vision-os-desktop",
+      "type": "fact",
+      "stability": "drift",
+      "critical": false,
+      "triggers": [
+        "where is",
+        "repo layout",
+        "which folder",
+        "desktop app code",
+        "cloud server code"
+      ],
+      "fact": "Layout: apps/desktop is the Electron main process (orchestrator, tray, engine supervisor, MCP tool server, policy) with its own Next.js UI; apps/cloud is VISION Cloud (Express /api, /comms, /app console, Postgres); apps/mobile is the Expo Android companion; packages/* holds protocol, crew, engines, policy, intent, tools, connectors, memory and themes; engine/ holds the Hermes pin and plugins; docs/plans/ has the per-phase plans."
+    }
+  ]
+}

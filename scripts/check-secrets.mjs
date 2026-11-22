@@ -14,10 +14,13 @@ const PATTERNS = [
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
 ];
 
-const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
-  encoding: "utf8",
-})
-  .split("\n")
+// -z: NUL-separated and never quoted, so names with non-ASCII characters are scanned too.
+const files = execFileSync(
+  "git",
+  ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+  { encoding: "utf8" },
+)
+  .split("\0")
   .filter((f) => f && f !== "plugin/server/brain.mjs" && f !== "pnpm-lock.yaml");
 
 const hits = [];

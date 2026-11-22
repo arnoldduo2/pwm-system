@@ -1,0 +1,4 @@
+#!/bin/sh
+# Warns when a commit did not pass the gate (for example, made with --no-verify).
+command -v node >/dev/null 2>&1 || exit 0
+exec node scripts/gate-check-commit.mjs

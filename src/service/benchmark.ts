@@ -19,9 +19,10 @@ export interface BenchmarkCase {
   readonly area?: string;
   readonly lookup?: string;
   readonly write?: boolean;
-  readonly kind?: "proposal" | "artifact" | "checkpoint" | "task";
+  /** `learning`: the steps are code in tests/benchmark.test.ts; the fixture holds the label. */
+  readonly kind?: "proposal" | "artifact" | "checkpoint" | "task" | "learning";
   readonly input?: Readonly<Record<string, string>>;
-  readonly limits?: { readonly maxTokens: number };
+  readonly limits?: { readonly maxTokens?: number; readonly maxEntries?: number };
   readonly expectClass?: string;
   readonly mustRetrieve?: readonly string[];
   readonly mustNotRetrieve?: readonly string[];
@@ -44,6 +45,11 @@ export interface CaseResult {
   readonly forbidden: readonly string[];
   readonly artifactProblems: readonly string[];
   readonly leaked: readonly string[];
+  /**
+   * Ordinary entries the pack kept while a critical constraint overflowed. Critical constraints
+   * go first, so a tight budget squeezes them out last: this must always be empty.
+   */
+  readonly ordinaryOverCritical: readonly string[];
   readonly actualClass: string;
   readonly packOk: boolean;
   readonly classOk: boolean;
@@ -99,6 +105,12 @@ export function scoreCase(c: BenchmarkCase, pack: ContextPack): CaseResult {
   const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
     (e) => e.projectId !== null && e.projectId !== undefined && !allowed.has(e.projectId),
   );
+  // Critical constraints go first, so a tight budget squeezes them out last.
+  const overflowed = pack.resolution.overflowCritical ?? [];
+  const ordinaryOverCritical =
+    overflowed.length === 0
+      ? []
+      : [...pack.instanceCard, ...pack.subjectKit].filter((e) => !e.critical).map((e) => e.id);
   return {
     c,
     pack,
@@ -106,6 +118,7 @@ export function scoreCase(c: BenchmarkCase, pack: ContextPack): CaseResult {
     forbidden,
     artifactProblems,
     leaked: leaked.map((e) => e.id),
+    ordinaryOverCritical,
     actualClass,
     packOk: missing.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
     classOk: c.expectClass === undefined || c.expectClass === actualClass,
@@ -152,8 +165,12 @@ export function gates(results: readonly CaseResult[], seed: BenchmarkSeed): stri
   const criticalMisses = results.flatMap((r) => r.missing.filter((id) => critical.has(id)));
   const leaks = results.flatMap((r) => [...r.leaked, ...r.forbidden]);
   const rate = results.length === 0 ? 0 : results.filter((r) => r.packOk).length / results.length;
+  const overCritical = results.flatMap((r) =>
+    r.ordinaryOverCritical.map((id) => `${r.c.id}:${id}`),
+  );
   return [
     `critical constraints missed ${String(criticalMisses.length)} (gate 0)`,
+    `ordinary entries kept over an overflowed critical ${String(overCritical.length)} (gate 0)${overCritical.length === 0 ? "" : ` [${overCritical.join(" ")}]`}`,
     `knowledge from the wrong project ${String(leaks.length)} (gate 0)`,
     `right knowledge ${(rate * 100).toFixed(1)}% (gate 90%)`,
   ];
@@ -209,6 +226,7 @@ export function runBenchmark(fixturesDir: string): BenchmarkRun {
     const passed =
       results.length > 0 &&
       results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) &&
+      results.every((r) => r.ordinaryOverCritical.length === 0) &&
       results.every((r) => r.missing.every((id) => !critical.has(id))) &&
       results.filter((r) => r.packOk).length / results.length >= 0.9;
     return { results, lines: [...scorecard(results), "", ...gateLines], passed };

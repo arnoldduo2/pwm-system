@@ -304,6 +304,25 @@ returned only when the user explicitly asks for that entry.
   validated import that creates a proposal; a sessions file is never read back.
 - Diagnostics: `brain status` reports store path, schema version, counts and the last error.
 
+## 8b. The commit gate (development of Project Brain itself)
+
+- Turned on per checkout with `node scripts/install-hooks.mjs` (`core.hooksPath scripts/hooks`). The
+  pre-commit and pre-merge-commit hooks run `scripts/gate.mjs`; it is described in
+  `docs/plans/2026-11-22-phase5-evaluation-and-pilot.md`, stage 5.1.
+- What it does not stop, and what covers it instead:
+  - a commit that skips the hooks: `--no-verify` and rebase or cherry-pick get the post-commit warning;
+    an overridden `core.hooksPath`, `git commit-tree` or a removed setting get nothing. There is no CI
+    and no remote yet; until there is, `node scripts/gate.mjs --all` before merging to `main` is the
+    check;
+  - a change that weakens the gate itself (`scripts/gate.mjs`, its `SAFETY_FILES` list, `scripts/hooks/`,
+    the safety tests or `tests/fixtures/plugin-prose-reviewed.json`): the gate runs its own working
+    copy, so such a change is gated by the weakened version. It needs a person's review;
+  - prose under `docs/` (exempt from the code checks), although tracked plans reach agents as
+    reference material: the gate does not review prose;
+  - the post-commit stamp is a plain file and is easy to forge. It is a warning, not evidence.
+- The gate shortens two latency rows of the contract test (`PB_GATE_FAST`); the full suite runs them
+  whole and refuses to run with that variable set.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.

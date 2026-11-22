@@ -1,0 +1,4 @@
+#!/bin/sh
+# Project Brain commit gate for merges: git merge runs this hook, not pre-commit.
+command -v node >/dev/null 2>&1 || { echo "pre-merge-commit: node is not on PATH, so the gate cannot run. Nothing was merged." >&2; exit 1; }
+exec node scripts/gate.mjs

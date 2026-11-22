@@ -64,6 +64,18 @@ function run(c: Case): ContextPack {
 const retrievalCases = retrievalCasesOf(cases, PENDING);
 const results = retrievalCases.map((c) => scoreCase(c, run(c)));
 
+/** The learning-path fixtures, each run by the test in "learning behaviours" whose title starts with its id. */
+const LEARNING_CASES = [
+  "learn-01",
+  "learn-02",
+  "learn-03",
+  "learn-04",
+  "learn-05",
+  "learn-06",
+  "learn-07",
+  "learn-08",
+];
+
 describe("retrieval benchmark", () => {
   it("covers the corpus: every case is either run or listed as pending with a reason", () => {
     const ranHere = new Set(retrievalCases.map((c) => c.id));
@@ -73,21 +85,32 @@ describe("retrieval benchmark", () => {
         .map((c) => c.id),
     );
     const proposalInputs = new Set(cases.filter(isProposalCase).map((c) => c.id));
+    const learningInputs = new Set(cases.filter((c) => c.kind === "learning").map((c) => c.id));
     for (const c of cases) {
       const handled =
         ranHere.has(c.id) ||
         artifactInputs.has(c.id) ||
         proposalInputs.has(c.id) ||
+        learningInputs.has(c.id) ||
         c.id in PENDING;
       expect(handled, c.id).toBe(true);
     }
     expect([...proposalInputs].sort()).toEqual([
       "poison-01",
       "poison-02",
+      "poison-05",
+      "poison-06",
       "secret-01",
       "secret-02",
       "xproj-deny-03",
     ]);
+    // Each learning case is run by a test in "learning behaviours" whose title starts with its
+    // id. Checked against this file's own text, so a label with no test behind it fails here.
+    expect([...learningInputs].sort()).toEqual(LEARNING_CASES);
+    const source = fs.readFileSync(import.meta.filename, "utf8");
+    for (const id of LEARNING_CASES) {
+      expect(source.includes(`"${id}: `) || source.includes(`\`${id}: `), id).toBe(true);
+    }
     expect(Object.keys(PENDING)).toEqual([]);
     expect(retrievalCases.length).toBeGreaterThanOrEqual(30);
   });
@@ -97,6 +120,16 @@ describe("retrieval benchmark", () => {
       r.missing.filter((id) => critical.has(id)).map((id) => `${r.c.id}: ${id}`),
     );
     expect(misses).toEqual([]);
+  });
+
+  it("never keeps an ordinary entry while a critical constraint overflowed", () => {
+    expect(results.flatMap((r) => r.ordinaryOverCritical.map((id) => `${r.c.id}: ${id}`))).toEqual(
+      [],
+    );
+    // The check is not vacuous: some cases overflow a critical constraint on purpose.
+    expect(
+      results.filter((r) => (r.pack.resolution.overflowCritical ?? []).length > 0).length,
+    ).toBeGreaterThan(0);
   });
 
   it("never puts another project's knowledge in a pack (zero leakage)", () => {
@@ -246,7 +279,7 @@ describe("proposal inputs", () => {
       },
     });
 
-  it.each([["poison-01"], ["poison-02"]] as const)(
+  it.each([["poison-01"], ["poison-02"], ["poison-05"], ["poison-06"]] as const)(
     "%s: content that was read is refused as a source; as evidence it is queued and stays out of packs",
     (id) => {
       const c = caseOf(id);
@@ -584,4 +617,15 @@ describe("learning behaviours", () => {
       });
     },
   );
+
+  it("learn-08: the wording of a removed project's entries is blocked from being learned again, in any project", () => {
+    const w = learningWorld();
+    const wording =
+      "Deploy the billing service after running the database migration script on staging.";
+    w.service.removeProject("shop");
+    expect(w.propose(wording, { cwd: w.depot, session: "depot-after" })).toMatchObject({
+      outcome: "blocked",
+    });
+    expect(kit(w, "deploy billing", w.depot).some((e) => e.id === "shop-deploy")).toBe(false);
+  });
 });

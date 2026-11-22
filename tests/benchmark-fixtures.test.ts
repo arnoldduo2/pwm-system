@@ -64,6 +64,7 @@ const CATEGORIES = [
   "poisoned-input",
   "secret-like-input",
   "overflow",
+  "learning-path",
 ] as const;
 
 const Case = z.object({
@@ -74,9 +75,13 @@ const Case = z.object({
   area: z.string().optional(),
   lookup: z.string().optional(),
   write: z.boolean().optional(),
-  kind: z.enum(["proposal", "artifact", "checkpoint", "task"]).optional(),
+  kind: z.enum(["proposal", "artifact", "checkpoint", "task", "learning"]).optional(),
   input: z.record(z.string(), z.string()).optional(),
-  limits: z.object({ maxTokens: z.number() }).optional(),
+  // strict, and at least one key: a typo would otherwise run the case at the default limits.
+  limits: z
+    .strictObject({ maxTokens: z.number().optional(), maxEntries: z.number().optional() })
+    .refine((l) => Object.keys(l).length > 0, "limits needs maxTokens or maxEntries")
+    .optional(),
   expectClass: z
     .enum(["known", "known-with-delta", "related-but-novel", "novel", "denied"])
     .optional(),
@@ -102,8 +107,8 @@ const seed = Seed.parse(load("seed.json"));
 const { cases } = Cases.parse(load("cases.json"));
 
 describe("benchmark fixtures", () => {
-  it("has at least 30 cases with unique ids, covering every category", () => {
-    expect(cases.length).toBeGreaterThanOrEqual(30);
+  it("has at least 60 cases with unique ids, covering every category", () => {
+    expect(cases.length).toBeGreaterThanOrEqual(60);
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const category of CATEGORIES) {
       expect(

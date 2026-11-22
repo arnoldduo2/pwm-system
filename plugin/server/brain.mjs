@@ -32600,6 +32600,8 @@ function scoreCase(c, pack) {
   const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
     (e) => e.projectId !== null && e.projectId !== void 0 && !allowed.has(e.projectId)
   );
+  const overflowed = pack.resolution.overflowCritical ?? [];
+  const ordinaryOverCritical = overflowed.length === 0 ? [] : [...pack.instanceCard, ...pack.subjectKit].filter((e) => !e.critical).map((e) => e.id);
   return {
     c,
     pack,
@@ -32607,6 +32609,7 @@ function scoreCase(c, pack) {
     forbidden,
     artifactProblems,
     leaked: leaked.map((e) => e.id),
+    ordinaryOverCritical,
     actualClass,
     packOk: missing.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
     classOk: c.expectClass === void 0 || c.expectClass === actualClass
@@ -32642,8 +32645,12 @@ function gates(results, seed) {
   const criticalMisses = results.flatMap((r) => r.missing.filter((id) => critical.has(id)));
   const leaks = results.flatMap((r) => [...r.leaked, ...r.forbidden]);
   const rate = results.length === 0 ? 0 : results.filter((r) => r.packOk).length / results.length;
+  const overCritical = results.flatMap(
+    (r) => r.ordinaryOverCritical.map((id) => `${r.c.id}:${id}`)
+  );
   return [
     `critical constraints missed ${String(criticalMisses.length)} (gate 0)`,
+    `ordinary entries kept over an overflowed critical ${String(overCritical.length)} (gate 0)${overCritical.length === 0 ? "" : ` [${overCritical.join(" ")}]`}`,
     `knowledge from the wrong project ${String(leaks.length)} (gate 0)`,
     `right knowledge ${(rate * 100).toFixed(1)}% (gate 90%)`
   ];
@@ -32680,7 +32687,7 @@ function runBenchmark(fixturesDir) {
     });
     const gateLines = gates(results, seed);
     const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
-    const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
+    const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
     return { results, lines: [...scorecard(results), "", ...gateLines], passed };
   } finally {
     fs14.rmSync(tmp, { recursive: true, force: true });

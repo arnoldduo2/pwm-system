@@ -1,0 +1,4 @@
+#!/bin/sh
+# Project Brain commit gate. Installed by: node scripts/install-hooks.mjs
+command -v node >/dev/null 2>&1 || { echo "pre-commit: node is not on PATH, so the gate cannot run. Nothing was committed." >&2; exit 1; }
+exec node scripts/gate.mjs
