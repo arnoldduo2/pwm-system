@@ -12,6 +12,7 @@ import {
   relativeInside,
 } from "../src/sessions/pilot-capture.js";
 import { pruneWorkingMemory } from "../src/sessions/ledger.js";
+import { DATA_LABEL } from "../src/render/pack-text.js";
 import { DB_FILENAME } from "../src/storage/db.js";
 import { DatabaseSync } from "node:sqlite";
 import { cleanup, tmpDir } from "./helpers.js";
@@ -229,6 +230,27 @@ describe("only in a project being piloted", () => {
     expect(isPiloted(w.depot, list)).toBe(false);
     expect(setPiloted({ id: "shop", roots: [] }, false, w.home)).toEqual([]);
     expect(isPiloted(w.shop, readPilotList(w.home))).toBe(false);
+  });
+
+  it("asks for the verdict in every prompt's context, only in a piloted project", () => {
+    const w = learningWorld();
+    const s = session(w, "asked", false);
+    const adapter = createClaudeCodeAdapter(w.service, w.shop, { home: w.home });
+    const prompt = () =>
+      adapter.handle(
+        "user-prompt-submit",
+        JSON.stringify({ cwd: w.shop, session_id: "asked", prompt: "tell me the project status" }),
+      );
+    expect(prompt()).not.toContain("Pilot:");
+
+    setPiloted({ id: "shop", roots: [w.shop] }, true, w.home);
+    const block = prompt();
+    expect(block.startsWith(DATA_LABEL)).toBe(true);
+    expect(block).toContain(
+      `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?".`,
+    );
+    expect(block).toContain(`report_task_outcome (session: ${s.id})`);
+    expect(Math.ceil(block.length / 4)).toBeLessThanOrEqual(1500);
   });
 
   it("the tiny Read hook exits without touching the store outside a piloted project", () => {

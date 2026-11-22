@@ -266,6 +266,15 @@ describe("brain pilot report", () => {
     expect(JSON.parse(j.out.join("\n"))).toMatchObject({ project: "shop", packs: { count: 3 } });
   });
 
+  it("says there is nothing to compare yet, not to give a baseline that was given", async () => {
+    const w = learningWorld();
+    const c = cli(w);
+    expect(
+      await runCli(["pilot", "report", "--project", "shop", "--baseline-kb", "335"], c.io),
+    ).toBe(0);
+    expect(c.out.join("\n")).toMatch(/context saved: no tasks yet to compare with 335 KB/);
+  });
+
   it("needs a project", async () => {
     const w = learningWorld();
     const c = cli(w);

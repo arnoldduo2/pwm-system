@@ -471,7 +471,9 @@ function verdict(met: boolean | null): string {
 function renderTargets(t: PilotTargets): string[] {
   const saved =
     t.contextSaved.savedPercent === null
-      ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)`
+      ? t.contextSaved.baselineKb === null
+        ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)`
+        : `no tasks yet to compare with ${String(t.contextSaved.baselineKb)} KB`
       : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
   return [
     `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,

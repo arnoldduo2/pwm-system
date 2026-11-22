@@ -23294,7 +23294,10 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
           const nudge = session !== null && every > 0 && count > 0 && count % every === 0 ? [
             `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${session.id}) with what was achieved, decided and left open.`
           ] : [];
-          const withNudge = renderPack(pack, nudge);
+          const pilot = session !== null && isPiloted(cwd, readPilotList(options.home)) ? [
+            `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words, and do not ask again for that task.`
+          ] : [];
+          const withNudge = renderPack(pack, [...pilot, ...nudge]);
           return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? withNudge : renderPack(pack);
         }
         if (event === "post-tool-use") {
@@ -28532,7 +28535,7 @@ function verdict(met) {
   return met === null ? "not judged yet" : met ? "met" : "NOT met";
 }
 function renderTargets(t) {
-  const saved = t.contextSaved.savedPercent === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
+  const saved = t.contextSaved.savedPercent === null ? t.contextSaved.baselineKb === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `no tasks yet to compare with ${String(t.contextSaved.baselineKb)} KB` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
   return [
     `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,
     `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict(t.packSize.met)}`,

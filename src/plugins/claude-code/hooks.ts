@@ -156,7 +156,15 @@ export function createClaudeCodeAdapter(
                   `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${session.id}) with what was achieved, decided and left open.`,
                 ]
               : [];
-          const withNudge = renderPack(pack, nudge);
+          // In a project being piloted, every prompt carries the end-of-task question, so the
+          // owner's verdict is asked for whatever the task was (Phase 5, slice 5.2.2b).
+          const pilot =
+            session !== null && isPiloted(cwd, readPilotList(options.home))
+              ? [
+                  `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words, and do not ask again for that task.`,
+                ]
+              : [];
+          const withNudge = renderPack(pack, [...pilot, ...nudge]);
           // The reminder never pushes the injected text over the size limit.
           return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens
             ? withNudge
