@@ -34,6 +34,7 @@ import {
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { runBenchmark } from "../service/benchmark.js";
+import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
 
@@ -106,6 +107,7 @@ export const CLI_COMMANDS = [
   "mark",
   "import",
   "promote",
+  "pilot",
   "grant",
   "grants",
   "revoke",
@@ -129,6 +131,7 @@ const VALUE_FLAGS = new Set([
   "kind",
   "phase",
   "project",
+  "since",
   "title",
   "section",
   "area",
@@ -150,6 +153,7 @@ const SWITCHES = new Set([
   "block",
   "remove-shim",
   "backup-dev",
+  "json",
 ]);
 
 interface ParsedArgs {
@@ -269,6 +273,7 @@ const HELP = [
   "                    [--purpose <text>] [--private]",
   "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
+  "  brain pilot report --project <id> [--since <date>] [--json]   the pilot's numbers, read-only",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -807,6 +812,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "find":
         io.out(json(service.findProject(words)));
         return 0;
+      case "pilot": {
+        const project = flag("project") ?? "";
+        if (rest[0] !== "report" || project === "") {
+          io.err("Usage: brain pilot report --project <id> [--since <date>] [--json]");
+          return 2;
+        }
+        const report = service.pilotReport({ project, since: flag("since") });
+        io.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
+        return 0;
+      }
       case "projects":
         io.out(json(service.listProjects()));
         return 0;

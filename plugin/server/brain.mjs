@@ -3504,11 +3504,11 @@ function isRecursive(inst, stack, resolve) {
         result = answer;
     }
   };
-  const shape = (sh, spread) => {
+  const shape = (sh, spread2) => {
     let answer = NONE;
     for (const key of Reflect.ownKeys(sh)) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
-      if (spread && !desc.enumerable)
+      if (spread2 && !desc.enumerable)
         continue;
       const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
       if (child > answer)
@@ -28111,6 +28111,176 @@ function undoApproval(db, id, actor) {
   });
 }
 
+// src/service/pilot-report.ts
+function median(values) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const value = sorted.length % 2 === 1 ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  return Math.round(value);
+}
+function spread(values) {
+  return values.length === 0 ? { min: 0, median: 0, max: 0 } : { min: Math.min(...values), median: median(values), max: Math.max(...values) };
+}
+function tally(keys) {
+  const out = {};
+  for (const k of keys) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}
+function proposalCounts(rows4) {
+  const t = tally(rows4.map((p) => text(p, "status")));
+  return {
+    raised: rows4.length,
+    approved: t["approved"] ?? 0,
+    rejected: t["rejected"] ?? 0,
+    withdrawn: t["withdrawn"] ?? 0,
+    open: t["open"] ?? 0
+  };
+}
+function markCounts(rows4) {
+  return {
+    helpful: rows4.filter((m) => text(m, "kind") === "helpful").length,
+    harmful: rows4.filter((m) => text(m, "kind") === "harmful").length
+  };
+}
+function parseSince(value) {
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const time3 = dateOnly ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])).getTime() : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
+  if (Number.isNaN(time3)) {
+    throw new Error(
+      `"${value}" is not a date. Give one as YYYY-MM-DD (local midnight), or an ISO time.`
+    );
+  }
+  return new Date(time3).toISOString();
+}
+function pilotReport(db, projectId, since) {
+  const id = projectId.trim();
+  if (getProject(db, id) === null) throw new NotFoundError(`Project ${id}`);
+  const from = since === void 0 ? null : parseSince(since);
+  const after = from ?? "";
+  const all = (sql, ...params) => db.sqlite.prepare(sql).all(...params);
+  const packs = all(
+    `SELECT session_id, match_class, tokens, overflow, selected FROM retrieval_trace
+     WHERE project_id = ? AND lookup_project_id IS NULL AND match_class NOT LIKE 'lookup:%'
+       AND at >= ? ORDER BY id`,
+    id,
+    after
+  );
+  const lookups = all(
+    `SELECT COUNT(*) AS n FROM retrieval_trace
+     WHERE project_id = ? AND lookup_project_id IS NOT NULL AND lookup_project_id <> ? AND at >= ?`,
+    id,
+    id,
+    after
+  );
+  const proposals = all(
+    `SELECT status, decided_by, session_id, process_session_id FROM proposal
+     WHERE project_id = ? AND created_at >= ?`,
+    id,
+    after
+  );
+  const marks2 = all(
+    `SELECT kind, session_id, process_session_id FROM feedback_event
+     WHERE project_id = ? AND created_at >= ?`,
+    id,
+    after
+  );
+  const listed = all(
+    `SELECT id, host, started_at, ended_at FROM session
+     WHERE project_id = ? AND (started_at >= ? OR last_seen_at >= ?) ORDER BY started_at, id`,
+    id,
+    after,
+    after
+  );
+  const ids2 = new Set(listed.map((s) => text(s, "id")));
+  const ownerOf = (r) => {
+    const host = textOrNull(r, "session_id");
+    if (host !== null && ids2.has(host)) return host;
+    const process4 = textOrNull(r, "process_session_id");
+    return process4 !== null && ids2.has(process4) ? process4 : null;
+  };
+  const selected = packs.flatMap((p) => {
+    try {
+      const parsed = JSON.parse(text(p, "selected"));
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const projectOf = /* @__PURE__ */ new Map();
+  for (const entryId of new Set(selected)) {
+    const r = db.sqlite.prepare("SELECT project_id FROM entry WHERE id = ?").get(entryId);
+    projectOf.set(entryId, r === void 0 ? null : textOrNull(r, "project_id"));
+  }
+  const foreignEntries = selected.filter((e) => {
+    const owner = projectOf.get(e) ?? null;
+    return owner !== null && owner !== id;
+  }).length;
+  const sessions = listed.map((s) => {
+    const sid = text(s, "id");
+    const own2 = packs.filter((p) => textOrNull(p, "session_id") === sid);
+    const count = (sql) => int2(db.sqlite.prepare(sql).get(sid, after) ?? {}, "n");
+    return {
+      id: sid,
+      host: text(s, "host"),
+      startedAt: text(s, "started_at"),
+      endedAt: textOrNull(s, "ended_at"),
+      packs: own2.length,
+      maxTokens: own2.length === 0 ? 0 : Math.max(...own2.map((p) => int2(p, "tokens"))),
+      byClass: tally(own2.map((p) => text(p, "match_class"))),
+      checkpoints: count(
+        "SELECT COUNT(*) AS n FROM checkpoint WHERE session_id = ? AND created_at >= ?"
+      ),
+      records: count(
+        "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ?"
+      ),
+      proposals: proposalCounts(proposals.filter((p) => ownerOf(p) === sid)),
+      marks: markCounts(marks2.filter((m) => ownerOf(m) === sid))
+    };
+  });
+  return {
+    project: id,
+    since: from,
+    generatedAt: db.now().toISOString(),
+    packs: {
+      count: packs.length,
+      tokens: spread(packs.map((p) => int2(p, "tokens"))),
+      overflow: packs.filter((p) => int2(p, "overflow") === 1).length,
+      byClass: tally(packs.map((p) => text(p, "match_class"))),
+      unattributed: packs.filter((p) => !ids2.has(textOrNull(p, "session_id") ?? "")).length,
+      foreignEntries
+    },
+    lookups: int2(lookups[0] ?? {}, "n"),
+    sessions,
+    proposals: {
+      ...proposalCounts(proposals),
+      decidedBy: tally(
+        proposals.map((p) => textOrNull(p, "decided_by")).filter((d) => d !== null)
+      )
+    },
+    marks: markCounts(marks2)
+  };
+}
+function renderPilotReport(r) {
+  const classes = (c) => Object.entries(c).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${String(v)}`).join(", ") || "none";
+  const p = r.proposals;
+  return [
+    `Pilot report: ${r.project}${r.since === null ? "" : ` since ${r.since}`}`,
+    `automatic packs ${String(r.packs.count)}: tokens min ${String(r.packs.tokens.min)}, median ${String(r.packs.tokens.median)}, max ${String(r.packs.tokens.max)}; overflow ${String(r.packs.overflow)}; not tied to a listed session ${String(r.packs.unattributed)}`,
+    `match classes: ${classes(r.packs.byClass)}`,
+    `entries of another project in these packs ${String(r.packs.foreignEntries)} (target 0)`,
+    `lookups of other projects ${String(r.lookups)}`,
+    `proposals raised ${String(p.raised)}, approved ${String(p.approved)}, rejected ${String(p.rejected)}, withdrawn ${String(p.withdrawn)}, open ${String(p.open)}; decided by: ${classes(p.decidedBy)}`,
+    `marks helpful ${String(r.marks.helpful)}, harmful ${String(r.marks.harmful)}`,
+    `sessions ${String(r.sessions.length)}:`,
+    ...r.sessions.map(
+      (s) => `  ${s.id} ${s.host === "mcp" ? "mcp (an MCP server process not tied to one host session)" : s.host} ${s.startedAt.slice(0, 16)}: packs ${String(s.packs)} (max ${String(s.maxTokens)} tokens), checkpoints ${String(s.checkpoints)}, records ${String(s.records)}, proposals ${String(s.proposals.raised)}, marks ${String(s.marks.helpful + s.marks.harmful)}`
+    ),
+    "What each session read besides the pack, the outcome and the time spent approving come from the owner's notes in docs/evidence/phase-5-pilot.md."
+  ];
+}
+
 // src/service/learning-ops.ts
 import fs9 from "node:fs";
 import path12 from "node:path";
@@ -30991,6 +31161,14 @@ function createBrainService(options) {
     scanArtifacts() {
       return write((db, storeDir) => scanArtifacts(db, storeDir, hostPlanDirs));
     },
+    pilotReport(request) {
+      return read(
+        (db) => pilotReport(db, request.project, request.since),
+        () => {
+          throw new NotFoundError(`Project ${request.project.trim()}`);
+        }
+      );
+    },
     exportMarkdown() {
       return write((db, storeDir) => exportMarkdown(db, storeDir));
     }
@@ -32709,6 +32887,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "kind",
   "phase",
   "project",
+  "since",
   "title",
   "section",
   "area",
@@ -32729,7 +32908,8 @@ var SWITCHES = /* @__PURE__ */ new Set([
   "no-block",
   "block",
   "remove-shim",
-  "backup-dev"
+  "backup-dev",
+  "json"
 ]);
 function parseArgs(argv) {
   const positionals = [];
@@ -32836,6 +33016,7 @@ var HELP = [
   "                    [--purpose <text>] [--private]",
   "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
+  "  brain pilot report --project <id> [--since <date>] [--json]   the pilot's numbers, read-only",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -33290,6 +33471,16 @@ ${HELP}`);
       case "find":
         io2.out(json(service.findProject(words2)));
         return 0;
+      case "pilot": {
+        const project = flag("project") ?? "";
+        if (rest[0] !== "report" || project === "") {
+          io2.err("Usage: brain pilot report --project <id> [--since <date>] [--json]");
+          return 2;
+        }
+        const report = service.pilotReport({ project, since: flag("since") });
+        io2.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
+        return 0;
+      }
       case "projects":
         io2.out(json(service.listProjects()));
         return 0;

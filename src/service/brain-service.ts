@@ -69,6 +69,7 @@ import { standingFor, standingOf } from "../learning/standing.js";
 import { countSessionRecords, heartbeat, sessionIdFor } from "../sessions/ledger.js";
 import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
+import { pilotReport, type PilotReport } from "./pilot-report.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -271,6 +272,8 @@ export interface BrainService extends SessionOps, LearningOps {
   seed(data: unknown): SeedResult;
   scanArtifacts(): ScanResult;
   exportMarkdown(): ExportResult;
+  /** Phase 5 pilot: what the store recorded about one project's work, as numbers. Read-only. */
+  pilotReport(request: { project: string; since?: string | undefined }): PilotReport;
 }
 
 export interface BrainServiceOptions {
@@ -778,6 +781,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     scanArtifacts(): ScanResult {
       return write((db, storeDir) => scanArtifacts(db, storeDir, hostPlanDirs));
+    },
+
+    pilotReport(request: { project: string; since?: string | undefined }): PilotReport {
+      return read(
+        (db) => pilotReport(db, request.project, request.since),
+        () => {
+          throw new NotFoundError(`Project ${request.project.trim()}`);
+        },
+      );
     },
 
     exportMarkdown(): ExportResult {
