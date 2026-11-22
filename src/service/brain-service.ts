@@ -41,7 +41,11 @@ import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
-import { removeProject, type RemoveProjectReport } from "../storage/remove-project.js";
+import {
+  missingProject,
+  removeProject,
+  type RemoveProjectReport,
+} from "../storage/remove-project.js";
 import { exportMarkdown, type ExportResult } from "../storage/export.js";
 import {
   NotFoundError,
@@ -748,11 +752,11 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       const store = storeFile();
       if (!store.exists) throw new Error("There is no store yet.");
       // Refuse an unknown id before making a backup nobody needs.
-      const known = read(
-        (db) => getProject(db, id.trim()) !== null,
-        () => false,
+      const missing = read(
+        (db) => (getProject(db, id.trim()) === null ? missingProject(db, id.trim()) : null),
+        () => new NotFoundError(`Project ${id.trim()}`),
       );
-      if (!known) throw new NotFoundError(`Project ${id.trim()}`);
+      if (missing !== null) throw missing;
       const { file } = backupStore(store.dir, options.now ?? (() => new Date()));
       return { ...write((db, dir) => removeProject(db, dir, id)), backup: file };
     },

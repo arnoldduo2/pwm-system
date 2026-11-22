@@ -34,6 +34,22 @@ export class ProjectInUseError extends Error {
   }
 }
 
+/**
+ * The error for a project id that is not registered. When the store's log shows it was removed,
+ * it says so and when, so a second run does not look like a typo.
+ */
+export function missingProject(db: BrainDb, id: string): Error {
+  const removed = db.sqlite
+    .prepare(
+      "SELECT at FROM audit_event WHERE kind = 'project.removed' AND subject = ? ORDER BY id DESC LIMIT 1",
+    )
+    .get(id);
+  if (removed === undefined) return new NotFoundError(`Project ${id}`);
+  return new Error(
+    `Project ${id} was already removed on ${text(removed, "at")}. Nothing was changed; the backup made then still holds it.`,
+  );
+}
+
 /** Carries a dry run's report out of the transaction it rolls back. */
 class Preview extends Error {
   constructor(readonly report: RemoveProjectReport) {
@@ -114,7 +130,7 @@ export function removeProject(
 function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): RemoveProjectReport {
   return withTransaction(db, (): RemoveProjectReport => {
     if (rows(db, "SELECT id FROM project WHERE id = ?", projectId).length === 0) {
-      throw new NotFoundError(`Project ${projectId}`);
+      throw missingProject(db, projectId);
     }
     const entries = rows(
       db,

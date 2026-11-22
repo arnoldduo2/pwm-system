@@ -251,3 +251,24 @@ The following are valuable later capabilities, not omissions or rejected ideas:
 - team server/Postgres, encryption for synchronization, and cross-machine sync.
 
 These items may move forward only after the Phase 5 pilot demonstrates safe bounded retrieval, useful session awareness, and measurable value against the journal baseline. Any agent reading earlier material must treat this document and the phased roadmap as the current authority; it must not reintroduce deferred scope into the MVP without an explicit owner decision and corresponding evaluation coverage.
+
+## Owner-directed change note — 2026-11-22
+
+Recorded after Phases 0 to 4 were built (commits `7e624d1` to `4a6b73f`, branch `phase/P0-discovery`). The owner
+made these decisions during the build, in decision dialogs. They change parts of this document; where they
+conflict with it, they win. Plans and evidence are in `docs/plans/` and `docs/evidence/`.
+
+| # | Change | Where it is specified |
+| --- | --- | --- |
+| 1 | **Installable to any agent host.** One host-neutral core and MCP server. Every host gets level A (MCP tools plus an instructions snippet, marked reduced capability). Claude Code is the reference host with hooks (level B). Other hosts get level B one at a time in host waves, each after a capability check and its own fixtures. This brings forward the "additional host plugins" that sections above defer until after the pilot | Discovery plan; `src/install/hosts.ts`; Phase 4 plan |
+| 2 | **Plan and artifact tracking.** Plans and similar documents, including those saved in host folders, are tracked, versioned and archived in the store, so they survive being deleted. They are reference material, never trusted knowledge | Phase 1, stage 1.4 |
+| 3 | **One store per instance, many projects, explicit cross-project recall.** This replaces "one project at a time". Automatic packs stay current-project only. A named lookup of another project is allowed, read-only, labelled and traced. A `private` project is listed by name only | Phase 1, stage 1.2 |
+| 4 | **Scope ladder and recent activity.** Entries are scoped instance, domain, project or area, and the narrowest matching rung wins. Promotion up the ladder is a proposal the owner approves. Short recent-activity notes are kept for 7 days and are never trusted facts | Phase 1; Phase 2 |
+| 5 | **Walking skeleton first.** The MCP server, CLI and Claude Code plugin were built as a thin skeleton before the store, ahead of the original Phase 4 order | Discovery plan, Phase S |
+| 6 | **Learning from use.** Feedback marks with decay, a reviewer agent shipped with the plugin, and in-chat approval through the host's own permission prompt (Claude Code only). In-chat approval needs default, accept-edits or plan mode and exactly one live Claude Code session on the project; otherwise `brain approve` at a terminal | `docs/design-notes/2026-11-19-learning-from-use.md`; Phase 3 plan; `docs/operating-policy.md` |
+| 7 | **Tool names.** `submit_proposal` is the main write tool. `submit_finding`, `propose_decision` and `get_constraints` are kept as aliases | Phase 3 plan |
+| 8 | **Real install.** `brain setup` asks where the store lives (default `%USERPROFILE%\.project-brain`). The dev-store fallback is removed everywhere. Claude Code installs from a local directory marketplace, which Claude Code 2.1.330 reads from this folder, not a committed copy. The owner can remove a whole project (`brain project remove`) | Phase 4 plan and evidence |
+
+The "Planning status" line at the top is historical: Phases 0 to 4 are built. The next phase is Phase 5,
+the evaluation gate and the real-project pilot. Deferred items not listed above (observation and
+consolidation, vector retrieval, routing, team server, sync) remain deferred.

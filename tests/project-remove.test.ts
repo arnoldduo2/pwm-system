@@ -164,6 +164,15 @@ describe("removeProject", () => {
     expect(count(w, "SELECT COUNT(*) AS n FROM entry WHERE project_id = 'shop'")).toBe(4);
   });
 
+  it("says when a project was already removed, instead of only not found", () => {
+    const w = learningWorld();
+    w.service.removeProject("depot");
+    const made = backups(w);
+    expect(() => w.service.previewRemoveProject("depot")).toThrow(/already removed on 2026-11-20/);
+    expect(() => w.service.removeProject("depot")).toThrow(/already removed/);
+    expect(backups(w)).toEqual(made);
+  });
+
   it("refuses an unknown project without making a backup", () => {
     const w = learningWorld();
     expect(() => w.service.removeProject("nowhere")).toThrow(/not found/);

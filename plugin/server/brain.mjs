@@ -26730,6 +26730,15 @@ var ProjectInUseError = class extends Error {
     this.name = "ProjectInUseError";
   }
 };
+function missingProject(db, id) {
+  const removed = db.sqlite.prepare(
+    "SELECT at FROM audit_event WHERE kind = 'project.removed' AND subject = ? ORDER BY id DESC LIMIT 1"
+  ).get(id);
+  if (removed === void 0) return new NotFoundError(`Project ${id}`);
+  return new Error(
+    `Project ${id} was already removed on ${text(removed, "at")}. Nothing was changed; the backup made then still holds it.`
+  );
+}
 var Preview = class extends Error {
   constructor(report) {
     super("preview");
@@ -26776,7 +26785,7 @@ function removeProject(db, storeDir, id, options = {}) {
 function removeInTransaction(db, projectId, dryRun) {
   return withTransaction(db, () => {
     if (rows3(db, "SELECT id FROM project WHERE id = ?", projectId).length === 0) {
-      throw new NotFoundError(`Project ${projectId}`);
+      throw missingProject(db, projectId);
     }
     const entries = rows3(
       db,
@@ -30959,11 +30968,11 @@ function createBrainService(options) {
     removeProject(id) {
       const store = storeFile();
       if (!store.exists) throw new Error("There is no store yet.");
-      const known = read(
-        (db) => getProject(db, id.trim()) !== null,
-        () => false
+      const missing = read(
+        (db) => getProject(db, id.trim()) === null ? missingProject(db, id.trim()) : null,
+        () => new NotFoundError(`Project ${id.trim()}`)
       );
-      if (!known) throw new NotFoundError(`Project ${id.trim()}`);
+      if (missing !== null) throw missing;
       const { file } = backupStore(store.dir, options.now ?? (() => /* @__PURE__ */ new Date()));
       return { ...write((db, dir) => removeProject(db, dir, id)), backup: file };
     },

@@ -587,7 +587,9 @@ describe("no bypass: every entry point is wired to the service", () => {
         if (row.configured !== true) expect(recorder.calls, label).not.toContain(RUN_CALL);
       }
     }
-  });
+    // About fifty CLI runs, the benchmark among them: over a second alone, and past the 5 s
+    // default once in a full parallel run. A wiring failure fails on its assertions, not the clock.
+  }, 30_000);
 
   it("the exempt commands really touch no store", async () => {
     const dir = tmpDir("pb-nobypass-");
