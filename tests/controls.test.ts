@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
 import type { ForgetReport } from "../src/domain/learning.js";
 import { feedbackOf } from "../src/learning/feedback.js";
 import { getProposal } from "../src/learning/proposals.js";
 import { getItemRow } from "../src/learning/review.js";
-import type { BrainService } from "../src/service/brain-service.js";
+import { createBrainService, type BrainService } from "../src/service/brain-service.js";
 import { openDb, schemaVersion } from "../src/storage/db.js";
+import { MIGRATIONS } from "../src/storage/migrations.js";
 import { countEntries } from "../src/storage/store.js";
 import { cleanup, tmpDir } from "./helpers.js";
 import { learningWorld, queuedId, type LearningWorld } from "./learning-world.js";
@@ -458,6 +460,47 @@ describe("brain backup", () => {
       expect(empty.err.join("")).toMatch(/no store/);
       expect(fs.existsSync(elsewhere)).toBe(false);
     });
+  });
+
+  it("D2: never migrates or writes to the store it copies, even an older-schema one", async () => {
+    const dir = path.join(tmpDir("pb-old-store-"), "store");
+    const source = path.join(dir, "brain.db");
+    const older = MIGRATIONS.length - 1;
+    openDb(source, { migrations: MIGRATIONS.slice(0, older) }).close();
+    const before = fs.readFileSync(source);
+    const names = fs.readdirSync(dir).sort();
+
+    const service = createBrainService({ env: {}, storeFlag: dir, home: tmpDir("pb-home-") });
+    const { file } = service.backup();
+    expect(path.basename(file)).toMatch(
+      new RegExp(`^brain\\.db\\.v${String(older)}-.*\\.manual\\.bak$`),
+    );
+
+    // The source: same bytes, same schema, and no upgrade copy beside it.
+    expect(fs.readFileSync(source).equals(before)).toBe(true);
+    const check = new DatabaseSync(source, { readOnly: true });
+    try {
+      expect(check.prepare("PRAGMA user_version").get()).toEqual({ user_version: older });
+    } finally {
+      check.close();
+    }
+    const added = fs
+      .readdirSync(dir)
+      .filter((f) => !names.includes(f) && !/brain\.db-(wal|shm)$/.test(f));
+    expect(added).toEqual([path.basename(file)]);
+
+    // The copy has the schema the store really had.
+    const copy = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(copy.prepare("PRAGMA user_version").get()).toEqual({ user_version: older });
+    } finally {
+      copy.close();
+    }
+
+    // The same through `brain backup` (doctor's fix) on the command line.
+    const viaCli = cli(learningWorld(), { env: { PROJECT_BRAIN_HOME: dir } });
+    expect(await runCli(["backup"], viaCli.io)).toBe(0);
+    expect(fs.readFileSync(source).equals(before)).toBe(true);
   });
 });
 

@@ -529,8 +529,8 @@ var BIGINT_FORMAT_RANGES = {
 };
 function pick(schema, mask) {
   const currDef = schema._zod.def;
-  const checks = currDef.checks;
-  const hasChecks = checks && checks.length > 0;
+  const checks2 = currDef.checks;
+  const hasChecks = checks2 && checks2.length > 0;
   if (hasChecks) {
     throw new Error(".pick() cannot be used on object schemas containing refinements");
   }
@@ -552,8 +552,8 @@ function maskedKeys(schema, mask) {
 }
 function omit(schema, mask) {
   const currDef = schema._zod.def;
-  const checks = currDef.checks;
-  const hasChecks = checks && checks.length > 0;
+  const checks2 = currDef.checks;
+  const hasChecks = checks2 && checks2.length > 0;
   if (hasChecks) {
     throw new Error(".omit() cannot be used on object schemas containing refinements");
   }
@@ -566,8 +566,8 @@ function extend(schema, shape) {
   if (!isPlainObject(shape)) {
     throw new Error("Invalid input to extend: expected a plain object");
   }
-  const checks = schema._zod.def.checks;
-  const hasChecks = checks && checks.length > 0;
+  const checks2 = schema._zod.def.checks;
+  const hasChecks = checks2 && checks2.length > 0;
   if (hasChecks) {
     const existingShape = sourceShape(schema);
     for (const key of Reflect.ownKeys(shape)) {
@@ -611,8 +611,8 @@ function merge(a, b) {
 }
 function partial(Class2, schema, mask, name = "partial") {
   const currDef = schema._zod.def;
-  const checks = currDef.checks;
-  const hasChecks = checks && checks.length > 0;
+  const checks2 = currDef.checks;
+  const hasChecks = checks2 && checks2.length > 0;
   if (hasChecks) {
     throw new Error(`.${name}() cannot be used on object schemas containing refinements`);
   }
@@ -1746,24 +1746,24 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   inst._zod.bag = inst._zod.bag || {};
   inst._zod.version = version;
   const defChecks = inst._zod.def.checks;
-  const checks = inst._zod.traits.has("$ZodCheck") ? [inst, ...defChecks ?? []] : defChecks?.length ? [...defChecks] : [];
-  for (const ch of checks) {
+  const checks2 = inst._zod.traits.has("$ZodCheck") ? [inst, ...defChecks ?? []] : defChecks?.length ? [...defChecks] : [];
+  for (const ch of checks2) {
     for (const fn of ch._zod.onattach) {
       fn(inst);
     }
   }
-  if (checks.length === 0) {
+  if (checks2.length === 0) {
     (_a3 = inst._zod).deferred ?? (_a3.deferred = []);
     inst._zod.deferred?.push(() => {
       inst._zod.run = inst._zod.parse;
     });
   } else {
-    const runChecks = (payload, checks2, ctx) => {
+    const runChecks = (payload, checks3, ctx) => {
       if (payload.memo)
         return payload;
       let isAborted = aborted(payload);
       let asyncResult;
-      for (const ch of checks2) {
+      for (const ch of checks3) {
         if (ch._zod.def.when) {
           if (explicitlyAborted(payload))
             continue;
@@ -1809,7 +1809,7 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
         canary.aborted = true;
         return canary;
       }
-      const checkResult = runChecks(payload, checks, ctx);
+      const checkResult = runChecks(payload, checks2, ctx);
       if (checkResult instanceof Promise) {
         if (ctx.async === false)
           throw new $ZodAsyncError();
@@ -1834,9 +1834,9 @@ var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
       if (result instanceof Promise) {
         if (ctx.async === false)
           throw new $ZodAsyncError();
-        return result.then((result2) => runChecks(result2, checks, ctx));
+        return result.then((result2) => runChecks(result2, checks2, ctx));
       }
-      return runChecks(result, checks, ctx);
+      return runChecks(result, checks2, ctx);
     };
   }
 }, {
@@ -22320,7 +22320,8 @@ function pluginRows(value) {
       scope: str(item["scope"]) ?? "",
       enabled: item["enabled"] === true,
       installPath: str(item["installPath"]),
-      version: str(item["version"])
+      version: str(item["version"]),
+      readFromFolder: str(item["readFromFolder"])
     });
   }
   return rows3;
@@ -22361,15 +22362,10 @@ var ARGS = {
   ],
   install: (id) => ["plugin", "install", id, "--scope", SCOPE, "--json"],
   uninstall: (id) => ["plugin", "uninstall", id, "--scope", SCOPE, "--json"],
-  marketplaceRemove: (name) => [
-    "plugin",
-    "marketplace",
-    "remove",
-    name,
-    "--scope",
-    SCOPE,
-    "--json"
-  ],
+  // No --scope: on 2.1.330 `--scope user` exited 0 and printed success, but the marketplace
+  // stayed in ~/.claude/plugins/known_marketplaces.json (it is not a settings.json declaration).
+  // Without --scope it is removed "from every scope". The result is checked afterwards anyway.
+  marketplaceRemove: (name) => ["plugin", "marketplace", "remove", name, "--json"],
   marketplaceUpdate: (name) => ["plugin", "marketplace", "update", name, "--json"],
   update: (id) => ["plugin", "update", id, "--scope", SCOPE, "--json"],
   marketplaceList: () => ["plugin", "marketplace", "list", "--json"],
@@ -22484,7 +22480,7 @@ function detail(result) {
 }
 async function runSteps(ctx, ui, claude, steps) {
   let done = 0;
-  for (const args of steps) {
+  for (const { args, check } of steps) {
     let result;
     try {
       result = await ctx.run(claude.file, args, { timeoutMs: COMMAND_TIMEOUT_MS, cwd: ctx.home });
@@ -22498,12 +22494,29 @@ async function runSteps(ctx, ui, claude, steps) {
     }
     if (result.code !== 0) {
       ui.err(`Failed: ${showCommand(args)}${detail(result)}`);
-      return { done, failure: result };
+      return { done, failed: true };
+    }
+    const state = await readState(ctx, claude);
+    const problem2 = "error" in state ? state.error : check(state);
+    if (problem2 !== null) {
+      ui.err(`Not done: ${showCommand(args)}: claude reported success, but ${problem2}.`);
+      return { done, failed: true };
     }
     ui.out(`Done: ${showCommand(args)}`);
     done += 1;
   }
-  return { done, failure: null };
+  return { done, failed: false };
+}
+function checks(identity2, sources) {
+  const market = (s) => s.marketplaces.find((m) => m.name === identity2.marketplace && modeOf(m, sources) !== null);
+  const plugin = (s) => s.plugins.find((p) => p.id === identity2.id && p.scope === SCOPE);
+  return {
+    added: (s) => market(s) === void 0 ? `marketplace ${identity2.marketplace} is not registered` : null,
+    installed: (s) => plugin(s)?.enabled === true ? null : `${identity2.id} is not installed and enabled`,
+    uninstalled: (s) => plugin(s) === void 0 ? null : `${identity2.id} is still installed`,
+    removed: (s) => s.marketplaces.some((m) => m.name === identity2.marketplace) ? `the marketplace ${identity2.marketplace} is still registered` : null,
+    present: (s) => plugin(s) === void 0 ? `${identity2.id} is no longer installed` : null
+  };
 }
 async function prepare(ctx, ui) {
   if (ctx.repoRoot === void 0) {
@@ -22554,8 +22567,14 @@ function sourceText(mode, sources) {
     `Claude Code clones the committed work of ${sources.directory} into its plugin cache: uncommitted changes are not installed.`,
     "To ship a change later: commit it, raise the version in plugin/.claude-plugin/plugin.json, commit again, then run brain install --host claude-code to update."
   ] : [
-    `The plugin is read in place from ${path4.join(sources.directory, "plugin")}: changes to that folder reach every new session.`
+    `The marketplace is this folder, registered in place: Claude Code is expected to read the plugin from ${path4.join(sources.directory, "plugin")}, so working-tree changes there can reach new sessions.`
   ];
+}
+function whereLoaded(readFromFolder, installPath) {
+  if (readFromFolder !== null && readFromFolder !== void 0) {
+    return `Claude Code reports that it reads the plugin from ${readFromFolder}${installPath === null ? "" : `, and keeps a copy at ${installPath}`}.`;
+  }
+  return installPath === null ? "Claude Code did not report where the plugin is." : `Claude Code reports the plugin at ${installPath}.`;
 }
 function headerOf(claude) {
   return [`Host: Claude Code ${claude.version}`, `claude: ${claude.file}`];
@@ -22593,49 +22612,34 @@ async function installClaudeCode(ctx, ui) {
     reconcileReceipt(ctx, ui, claude, plugin);
     return update(ctx, ui, ready, mode, plugin, header);
   }
-  const addMode = mode ?? "git";
-  const steps = [];
-  if (market === void 0) steps.push(ARGS.marketplaceAdd(sources.git));
-  steps.push(ARGS.install(identity2.id));
-  const shown2 = [
+  const addMode = mode ?? "directory";
+  const verify = checks(identity2, sources);
+  const addStep = { args: ARGS.marketplaceAdd(sources.directory), check: verify.added };
+  const installStep = { args: ARGS.install(identity2.id), check: verify.installed };
+  const steps = market === void 0 ? [addStep, installStep] : [installStep];
+  const shown3 = [
     ...header,
     "These commands will run. Each changes Claude Code's own user settings (~/.claude/settings.json and ~/.claude/plugins/):",
-    ...steps.map((s) => `  ${showCommand(s)}`),
-    ...market === void 0 ? [] : [`Already done: marketplace ${identity2.marketplace} is registered from this repo.`],
+    ...steps.map((s) => `  ${showCommand(s.args)}`),
+    ...market === void 0 ? [
+      "Claude Code 2.1.330 refuses a local git URL (file:///...), so committed-only installs are not possible here; the folder is registered in place."
+    ] : [`Already done: marketplace ${identity2.marketplace} is registered from this repo.`],
     ...sourceText(addMode, sources),
     storeLine(ctx),
     PLUGIN_DIR_WARNING
   ];
-  ui.out(shown2.join("\n"));
+  ui.out(shown3.join("\n"));
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
-  let usedMode = addMode;
+  const usedMode = addMode;
   let added = false;
-  let rest = steps;
   if (market === void 0) {
-    const first = await runSteps(ctx, ui, claude, [ARGS.marketplaceAdd(sources.git)]);
-    if (first.failure !== null) {
-      const fallback = [ARGS.marketplaceAdd(sources.directory), ARGS.install(identity2.id)];
-      ui.out(
-        [
-          "Claude Code did not accept the git URL form. The fallback registers the folder in place:",
-          ...fallback.map((s) => `  ${showCommand(s)}`),
-          ...sourceText("directory", sources)
-        ].join("\n")
-      );
-      if (!await ui.confirm("Type yes to add it in place instead: ")) {
-        ui.err("Not confirmed. Nothing else was run; Claude Code's settings are unchanged.");
-        return 1;
-      }
-      const second = await runSteps(ctx, ui, claude, [ARGS.marketplaceAdd(sources.directory)]);
-      if (second.failure !== null) {
-        ui.err("Claude Code's settings are unchanged. No receipt was written.");
-        return 1;
-      }
-      usedMode = "directory";
+    const first = await runSteps(ctx, ui, claude, [addStep]);
+    if (first.failed) {
+      ui.err("The marketplace was not registered. No receipt was written.");
+      return 1;
     }
     added = true;
-    rest = [ARGS.install(identity2.id)];
   }
   const previous = readClaudeCodeReceipt(ctx.receiptFile);
   const earlier = previous === null || previous === "bad" ? null : previous;
@@ -22655,12 +22659,13 @@ async function installClaudeCode(ctx, ui) {
       scope: SCOPE,
       installedByUs: installed,
       installPath: found2?.installPath ?? null,
-      version: found2?.version ?? null
+      version: found2?.version ?? null,
+      readFromFolder: found2?.readFromFolder ?? null
     },
     ...ctx.build === void 0 ? {} : { build: ctx.build }
   });
-  const install2 = await runSteps(ctx, ui, claude, rest);
-  if (install2.failure !== null) {
+  const install2 = await runSteps(ctx, ui, claude, [installStep]);
+  if (install2.failed) {
     writeReceipt(ctx.receiptFile, receipt(false, void 0));
     ui.err(
       [
@@ -22679,11 +22684,10 @@ async function installClaudeCode(ctx, ui) {
     );
     return 1;
   }
-  const cached2 = found.installPath !== null && /[\\/]plugins[\\/]cache[\\/]/i.test(found.installPath);
   ui.out(
     [
       `Installed ${identity2.id} (user scope, version ${found.version ?? "unknown"}).`,
-      `It runs from ${found.installPath ?? "an unknown folder"}${cached2 ? ", Claude Code's plugin cache" : ""}.`,
+      whereLoaded(found.readFromFolder, found.installPath),
       `Receipt: ${ctx.receiptFile}`,
       "Start a new Claude Code session, without --plugin-dir, for it to take effect."
     ].join("\n")
@@ -22694,7 +22698,7 @@ function reconcileReceipt(ctx, ui, claude, plugin) {
   const previous = readClaudeCodeReceipt(ctx.receiptFile);
   if (previous === null || previous === "bad") return;
   const installedByUs = previous.plugin.installedByUs || previous.marketplace.addedByUs;
-  if (previous.complete && previous.plugin.installedByUs === installedByUs && previous.plugin.installPath === plugin.installPath && previous.plugin.version === plugin.version) {
+  if (previous.complete && previous.plugin.installedByUs === installedByUs && previous.plugin.installPath === plugin.installPath && previous.plugin.version === plugin.version && (previous.plugin.readFromFolder ?? null) === plugin.readFromFolder) {
     return;
   }
   writeReceipt(ctx.receiptFile, {
@@ -22705,7 +22709,8 @@ function reconcileReceipt(ctx, ui, claude, plugin) {
       ...previous.plugin,
       installedByUs,
       installPath: plugin.installPath,
-      version: plugin.version
+      version: plugin.version,
+      readFromFolder: plugin.readFromFolder
     }
   });
   ui.out(`The receipt ${ctx.receiptFile} now matches what Claude Code reports.`);
@@ -22713,45 +22718,54 @@ function reconcileReceipt(ctx, ui, claude, plugin) {
 async function update(ctx, ui, ready, mode, plugin, header) {
   const { sources, claude } = ready;
   const installed = `${ready.identity.id} is installed (user scope, version ${plugin.version ?? "unknown"}).`;
-  if (mode === "directory") {
+  const ownFolder = path4.join(sources.directory, "plugin");
+  if (mode === "directory" && plugin.readFromFolder !== null && isInside(plugin.readFromFolder, ownFolder, ctx.platform) && isInside(ownFolder, plugin.readFromFolder, ctx.platform)) {
     ui.out(
       [
         ...header,
         installed,
-        ...sourceText("directory", sources),
-        "Nothing to update: new sessions read the folder directly."
+        whereLoaded(plugin.readFromFolder, plugin.installPath),
+        "Nothing to update: changes to that folder reach new sessions (or /reload-plugins)."
       ].join("\n")
     );
     return 0;
   }
-  const identity2 = { ...ready.identity, version: await committedVersion(ctx) };
+  const target = mode === "git" ? await committedVersion(ctx) : ready.identity.version;
+  const identity2 = { ...ready.identity, version: target };
+  const where = mode === "git" ? "the committed plugin.json (HEAD)" : "this checkout's plugin.json";
+  const whereTitle = where.charAt(0).toUpperCase() + where.slice(1);
   if (identity2.version !== null && identity2.version === plugin.version) {
     ui.out(
       [
         ...header,
         installed,
-        `Up to date: the committed plugin.json (HEAD) says version ${identity2.version} too. Nothing was run.`,
-        "To ship working-tree changes: commit them, raise the version in plugin/.claude-plugin/plugin.json, commit again, then run brain install --host claude-code."
+        whereLoaded(plugin.readFromFolder, plugin.installPath),
+        `Up to date: ${where} says version ${identity2.version} too. Nothing was run.`,
+        "To ship a change: raise the version in plugin/.claude-plugin/plugin.json (and commit it, for a git marketplace), then run brain install --host claude-code."
       ].join("\n")
     );
     return 0;
   }
-  const steps = [ARGS.marketplaceUpdate(identity2.marketplace), ARGS.update(identity2.id)];
+  const verify = checks(identity2, sources);
+  const steps = [
+    { args: ARGS.marketplaceUpdate(identity2.marketplace), check: verify.added },
+    { args: ARGS.update(identity2.id), check: verify.present }
+  ];
   ui.out(
     [
       ...header,
       installed,
-      identity2.version === null ? "The committed plugin.json could not be read with git, so the versions were not compared." : `The committed plugin.json (HEAD) says version ${identity2.version}.`,
+      identity2.version === null ? `${whereTitle} could not be read, so the versions were not compared.` : `${whereTitle} says version ${identity2.version}.`,
       "These commands will run to update it:",
-      ...steps.map((s) => `  ${showCommand(s)}`),
-      ...sourceText("git", sources),
+      ...steps.map((s) => `  ${showCommand(s.args)}`),
+      ...sourceText(mode, sources),
       PLUGIN_DIR_WARNING
     ].join("\n")
   );
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
   const result = await runSteps(ctx, ui, claude, steps);
-  if (result.failure !== null) return 1;
+  if (result.failed) return 1;
   const after = await readState(ctx, claude);
   const found = "error" in after ? void 0 : after.plugins.find((p) => p.id === identity2.id && p.scope === SCOPE);
   const previous = readClaudeCodeReceipt(ctx.receiptFile);
@@ -22763,14 +22777,15 @@ async function update(ctx, ui, ready, mode, plugin, header) {
       plugin: {
         ...previous.plugin,
         installPath: found?.installPath ?? previous.plugin.installPath,
-        version: found?.version ?? previous.plugin.version
+        version: found?.version ?? previous.plugin.version,
+        readFromFolder: found?.readFromFolder ?? previous.plugin.readFromFolder ?? null
       },
       ...ctx.build === void 0 ? {} : { build: ctx.build }
     });
   }
   const now = found?.version ?? null;
   ui.out(
-    now !== null && now !== plugin.version ? `Updated. ${identity2.id} is now version ${now}. Start a new Claude Code session for it to take effect.` : `The update commands ran, but Claude Code still reports version ${now ?? plugin.version ?? "unknown"}: nothing new was installed. Claude Code installs a new copy only when the committed version changes.`
+    now !== null && now !== plugin.version ? `Updated. ${identity2.id} is now version ${now}. Start a new Claude Code session for it to take effect.` : `The update commands ran, but Claude Code still reports version ${now ?? plugin.version ?? "unknown"}: nothing new was installed. Claude Code installs a new copy only when the plugin's version changes.`
   );
   return 0;
 }
@@ -22786,6 +22801,7 @@ async function uninstallClaudeCode(ctx, ui) {
   const plugin = state.plugins.find((p) => p.id === identity2.id && p.scope === SCOPE);
   const market = state.marketplaces.find((m) => m.name === identity2.marketplace);
   const ours = market !== void 0 && modeOf(market, sources) !== null;
+  const verify = checks(identity2, sources);
   const steps = [];
   const skipped = [];
   let pluginKept = false;
@@ -22797,7 +22813,7 @@ async function uninstallClaudeCode(ctx, ui) {
         `${identity2.id}: it comes from a marketplace this repo did not register, so it is kept.`
       );
     } else if (receipt === null || receipt.plugin.installedByUs) {
-      steps.push(ARGS.uninstall(identity2.id));
+      steps.push({ args: ARGS.uninstall(identity2.id), check: verify.uninstalled });
     } else {
       pluginKept = true;
       skipped.push(`${identity2.id}: installed before brain install ran, so it is kept.`);
@@ -22813,7 +22829,7 @@ async function uninstallClaudeCode(ctx, ui) {
         `marketplace ${identity2.marketplace}: removing it would also uninstall the kept plugin ${identity2.id}, so it is kept too. Remove both yourself if you want them gone.`
       );
     } else if (receipt === null || receipt.marketplace.addedByUs) {
-      steps.push(ARGS.marketplaceRemove(identity2.marketplace));
+      steps.push({ args: ARGS.marketplaceRemove(identity2.marketplace), check: verify.removed });
     } else {
       skipped.push(
         `marketplace ${identity2.marketplace}: registered before brain install ran, so it is kept.`
@@ -22830,7 +22846,7 @@ async function uninstallClaudeCode(ctx, ui) {
     [
       ...header,
       "These commands will run, in this order (removing the marketplace first would uninstall the plugin as a side effect):",
-      ...steps.map((s) => `  ${showCommand(s)}`),
+      ...steps.map((s) => `  ${showCommand(s.args)}`),
       ...receipt === null ? [
         `No install receipt was found at ${ctx.receiptFile}: these were not run by brain install.`
       ] : [],
@@ -22840,22 +22856,33 @@ async function uninstallClaudeCode(ctx, ui) {
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
   const result = await runSteps(ctx, ui, claude, steps);
-  if (result.failure !== null) {
-    if (result.done > 0 && receipt !== null) {
+  if (result.failed) {
+    const pluginGone = result.done > 0 && steps[0]?.args[1] === "uninstall";
+    if (pluginGone && receipt !== null) {
       writeReceipt(ctx.receiptFile, {
         ...receipt,
         complete: false,
-        plugin: { ...receipt.plugin, installedByUs: false, installPath: null }
+        plugin: {
+          ...receipt.plugin,
+          installedByUs: false,
+          installPath: null,
+          readFromFolder: null
+        }
       });
     }
-    ui.err("Stopped. Nothing after the failed command was run.");
+    ui.err(
+      [
+        `Stopped. Nothing after that command was run${pluginGone ? `; ${identity2.id} was uninstalled` : ""}.`,
+        receipt === null ? "Check with: claude plugin marketplace list" : `The receipt ${ctx.receiptFile} still records what brain install added. Run brain uninstall --host claude-code again, or check with: claude plugin marketplace list`
+      ].join("\n")
+    );
     return 1;
   }
   if (!pluginKept && (receipt !== null || fs4.existsSync(ctx.receiptFile))) {
     fs4.rmSync(ctx.receiptFile, { force: true });
   }
   const removed = steps.map(
-    (s) => s[1] === "uninstall" ? `${identity2.id} (user scope)` : `marketplace ${identity2.marketplace}`
+    (s) => s.args[1] === "uninstall" ? `${identity2.id} (user scope)` : `marketplace ${identity2.marketplace}`
   );
   const storeText = ctx.store.resolved && ctx.store.dir !== null ? `the store at ${ctx.store.dir} (${String(ctx.store.entries)} entries)` : "the store";
   ui.out(
@@ -23051,11 +23078,11 @@ function renderDecisionPrompt(view, action) {
     `${verb} proposal ${id}: ${what} for ${scopeWords(view)} (critical: ${critical ? "yes" : "no"}, source: ${inline(p.sourceClass)}, from: ${inline(p.origin)}).`
   ];
   if (target !== null) lines.push(`Current text of ${inline(target.id)}: ${quoted(target)}`);
-  const shown2 = p.kind === "pitfall" ? `Avoid: ${payload.pitfall ?? ""}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}` : payload.entry?.text ?? payload.patch?.text ?? null;
-  if (shown2 !== null) {
+  const shown3 = p.kind === "pitfall" ? `Avoid: ${payload.pitfall ?? ""}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}` : payload.entry?.text ?? payload.patch?.text ?? null;
+  if (shown3 !== null) {
     const hidden = payload.entry?.sensitive === true || payload.patch?.sensitive === true;
     lines.push(
-      `${target === null ? "Text" : "New text"}: ${hidden ? SENSITIVE_TEXT : `"${inline(shown2)}"`}`
+      `${target === null ? "Text" : "New text"}: ${hidden ? SENSITIVE_TEXT : `"${inline(shown3)}"`}`
     );
   }
   const triggers = payload.entry?.triggers ?? payload.patch?.triggers;
@@ -25764,6 +25791,17 @@ function hostSessionFor(db, cwd, host) {
   );
   return found.length === 1 && found[0] !== void 0 ? sessionFromRow(db, found[0]) : null;
 }
+function liveHostSessionCount(db, cwd, host) {
+  const since = new Date(db.now().getTime() - ACTIVE_MS).toISOString();
+  return rows2(
+    db,
+    `SELECT id FROM session WHERE host = ? AND host <> 'mcp' AND cwd = ? AND ended_at IS NULL
+       AND last_seen_at >= ?`,
+    host,
+    normalisePath(cwd),
+    since
+  ).length;
+}
 function heartbeat(db, id, countPrompt) {
   run2(
     db,
@@ -27017,7 +27055,7 @@ function headline(db, item) {
   if (item.proposalId !== null) {
     const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
     if (p !== void 0) {
-      const shown2 = (() => {
+      const shown3 = (() => {
         try {
           const payload = JSON.parse(text(p, "payload"));
           return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
@@ -27025,7 +27063,7 @@ function headline(db, item) {
           return "";
         }
       })();
-      return clip2(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown2}`, 160);
+      return clip2(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown3}`, 160);
     }
   }
   return clip2(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
@@ -27409,7 +27447,7 @@ function proposalText(kind, payload) {
 function insertProposal(db, row3) {
   return withTransaction(db, () => {
     const payload = canonicalJson(row3.payload);
-    const shown2 = proposalText(row3.kind, row3.payload);
+    const shown3 = proposalText(row3.kind, row3.payload);
     const now = db.now().toISOString();
     const result = db.sqlite.prepare(
       `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
@@ -27428,8 +27466,8 @@ function insertProposal(db, row3) {
       row3.sessionId,
       row3.processSessionId ?? null,
       // A proposal without text of its own (a promotion) is told apart by its whole payload.
-      shown2 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown2),
-      shown2 === null ? "" : tokenHash(shown2),
+      shown3 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown3),
+      shown3 === null ? "" : tokenHash(shown3),
       now
     );
     const id = Number(result.lastInsertRowid);
@@ -27529,10 +27567,10 @@ function proposedBy(db, entryId, ids2) {
            AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
   ).get(entryId, ...known, ...known) !== void 0;
 }
-function generateEntryId(db, scope, scopeKey, shown2) {
+function generateEntryId(db, scope, scopeKey, shown3) {
   const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
   const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
-  const slug = [...new Set(tokenize(shown2))].slice(0, 4).join("-") || "note";
+  const slug = [...new Set(tokenize(shown3))].slice(0, 4).join("-") || "note";
   const base = `${prefix}-${slug}`.slice(0, 70);
   const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
   if (!taken(base)) return base;
@@ -27617,16 +27655,16 @@ function applyProposal(db, view, options) {
     }
     case "pitfall": {
       const old = activeTarget(db, view);
-      const shown2 = pitfallText(p.pitfall ?? "", p.instead);
+      const shown3 = pitfallText(p.pitfall ?? "", p.instead);
       return supersedeEntry(
         db,
         old.id,
         {
-          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown2),
+          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown3),
           type: "constraint",
           scope: old.scope,
           scopeKey: old.scopeKey,
-          text: shown2,
+          text: shown3,
           triggers: [...old.triggers],
           examples: [],
           stability: "decision",
@@ -27733,13 +27771,13 @@ function decide(db, id, action, by) {
     }
     if (action === "reject") {
       settle2("rejected", null);
-      const shown2 = proposalText(view.kind, view.payload);
-      const blocked = by.block !== false && shown2 !== null;
+      const shown3 = proposalText(view.kind, view.payload);
+      const blocked = by.block !== false && shown3 !== null;
       if (blocked) {
         addBlock(
           db,
           {
-            text: shown2,
+            text: shown3,
             scope: view.scope,
             scopeKey: view.scopeKey,
             reason: "rejected-proposal",
@@ -28129,8 +28167,8 @@ function parseExport(markdown) {
       body.push(lines[index] ?? "");
       index += 1;
     }
-    const shown2 = body.join("\n").trim();
-    blocks2.push({ id, revision, triggers, verify, text: WITHHELD.has(shown2) ? null : shown2 });
+    const shown3 = body.join("\n").trim();
+    blocks2.push({ id, revision, triggers, verify, text: WITHHELD.has(shown3) ? null : shown3 });
   }
   return blocks2;
 }
@@ -28346,9 +28384,9 @@ function boundedItem(detail2) {
     const room = Math.max(0, Math.min(max, left));
     if (room === 0) return "";
     const flat = inline(value);
-    const shown2 = flat.length > room ? `${flat.slice(0, room - 1)}\u2026` : flat;
-    left -= shown2.length;
-    return shown2;
+    const shown3 = flat.length > room ? `${flat.slice(0, room - 1)}\u2026` : flat;
+    left -= shown3.length;
+    return shown3;
   };
   const orNull = (value, max) => value === null ? null : take(value, max);
   const hidden = detail2.entry?.sensitive === true;
@@ -28685,8 +28723,49 @@ function createSessionOps(ctx) {
 
 // src/service/learning-ops.ts
 var CHAT_APPROVAL_HOST = "claude-code";
-var DENY_TEXT = 'Project Brain: approve this at the command line with "brain approve <id>".';
 var ASK_MODES = /* @__PURE__ */ new Set(["default", "acceptEdits", "plan"]);
+var NO_ASK_MODES = {
+  auto: "auto mode, where Claude Code may not ask you",
+  bypassPermissions: "bypassPermissions mode, where Claude Code does not ask you",
+  dontAsk: "dontAsk mode, where Claude Code does not ask you"
+};
+function shown2(value) {
+  return value.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "unnamed";
+}
+function terminalCommand(action, id) {
+  if (action === "resolve") return "brain review";
+  return `brain ${action} ${String(id)}`;
+}
+function ticketActionOf(action) {
+  if (action.startsWith("resolve:")) return "resolve";
+  return action === "approve" ? "approve" : "reject";
+}
+function noHostText(fromClaudeCode, live, command) {
+  const instead = `run "${command}" at a terminal`;
+  if (!fromClaudeCode) {
+    return `Not done: this Project Brain server was not started by Claude Code, so a confirmation in this chat cannot be checked. Ask the user to ${instead}.`;
+  }
+  if (live === 0) {
+    return `Not done: no live Claude Code session was found in this project folder, so this approval cannot be tied to this conversation. Ask the user to ${instead}.`;
+  }
+  return `Not done: ${String(live)} Claude Code sessions are open on this project, so this approval cannot be tied to this conversation. Close the others, or ask the user to ${instead}.`;
+}
+function chatDenyText(action, id, agentType, permissionMode) {
+  const command = `"${terminalCommand(action, id)}"`;
+  const verb = action === "approve" ? "approve" : "decide it";
+  if (agentType !== void 0) {
+    return `Project Brain: this call comes from a subagent (${shown2(agentType)}), and Claude Code may not show you its prompts; ${verb} at a terminal with ${command}.`;
+  }
+  const mode = permissionMode ?? "";
+  const known = NO_ASK_MODES[mode];
+  if (known !== void 0) {
+    return `Project Brain: this session is in ${known}; ${verb} at a terminal with ${command}, or switch to default mode.`;
+  }
+  if (mode === "") {
+    return `Project Brain: Claude Code did not say which permission mode this session is in, so it may not ask you; ${verb} at a terminal with ${command}.`;
+  }
+  return `Project Brain: this session is in a permission mode Project Brain does not know (${shown2(mode)}), so Claude Code may not ask you; ${verb} at a terminal with ${command}, or switch to default mode.`;
+}
 var TOOL_ACTIONS = [
   { suffix: "__approve_proposal", action: "approve" },
   { suffix: "__reject_proposal", action: "reject" },
@@ -28994,10 +29073,10 @@ function createLearningOps(ctx) {
         evidence: [...args.input.evidence, ...extraEvidence].slice(0, 6)
       };
       const mine = [session?.id ?? "", args.process ?? ""];
-      const shown2 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
-      const verdict = shown2 === null ? { kind: "none", similarTo: null } : findSimilar(
+      const shown3 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
+      const verdict = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
         db,
-        shown2,
+        shown3,
         { scope: prepared.scope, scopeKey: prepared.scopeKey, project: args.here },
         prepared.target?.id ?? null
       );
@@ -29243,13 +29322,15 @@ function createLearningOps(ctx) {
         }
         const adopted = where.hostSession?.adoptFrom === CHAT_APPROVAL_HOST ? adoptedSession(db, where) : null;
         if (adopted === null) {
+          const fromClaudeCode = where.hostSession?.adoptFrom === CHAT_APPROVAL_HOST;
+          const live = fromClaudeCode ? liveHostSessionCount(db, where.cwd, CHAT_APPROVAL_HOST) : 0;
           audit(db, "agent", "decision.refused", `p${String(id)}`, {
             why: "no-host-confirmation",
-            adoption: "none or ambiguous"
+            adoption: !fromClaudeCode ? "not-claude-code" : live === 0 ? "none" : "several"
           });
           return refusedDecision(
             "no-host-confirmation",
-            `Not done: this server cannot tell which conversation it belongs to, so it cannot match the host's confirmation to it. Ask the user to approve at the command line with "brain approve ${String(id)}".`
+            noHostText(fromClaudeCode, live, terminalCommand(ticketActionOf(action), id))
           );
         }
         const ticketAction = action.startsWith("resolve:") ? "resolve" : action === "approve" ? "approve" : "reject";
@@ -29265,7 +29346,7 @@ function createLearningOps(ctx) {
           audit(db, "agent", "decision.refused", `p${String(id)}`, { why: "no-host-confirmation" });
           return refusedDecision(
             "no-host-confirmation",
-            `Not done: this needs the user's own confirmation through the host's prompt, and none was recorded for it. Ask the user to approve at the command line with "brain approve ${String(id)}".`
+            `Not done: this needs the user's own answer to Claude Code's prompt for this exact proposal and action, and none was recorded (the prompt may not have been shown, it lasts 60 seconds and is used once, or the proposal changed since). Call the tool again so the prompt is shown, or ask the user to run "${terminalCommand(ticketAction, id)}" at a terminal.`
           );
         }
         const rejecting = action === "reject" || action === "resolve:reject";
@@ -29621,7 +29702,10 @@ function createLearningOps(ctx) {
             if (view === null || view.status !== "open" || !visibleFrom(db, view, here))
               return null;
             if (request.agentType !== void 0 || !ASK_MODES.has(request.permissionMode ?? "")) {
-              return { decision: "deny", reason: DENY_TEXT };
+              return {
+                decision: "deny",
+                reason: chatDenyText(tool.action, id, request.agentType, request.permissionMode)
+              };
             }
             const conflict = openItemsOfProposal(db, id).some((item) => item.reason === "conflict");
             if (tool.action === "resolve" && !conflict) return null;
@@ -29968,24 +30052,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
         return report;
       });
     },
-    backup() {
-      return ctx.read(
-        (db, storeDir) => {
-          const stamp = db.now().toISOString().replace(/[:.]/g, "-");
-          const name = `${DB_FILENAME}.v${String(schemaVersion(db))}-${stamp}.manual.bak`;
-          const file = path11.join(storeDir, name);
-          if (fs8.existsSync(file)) {
-            throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
-          }
-          db.sqlite.prepare("VACUUM INTO ?").run(file);
-          audit(db, "owner-cli", "backup.written", name);
-          return { file };
-        },
-        () => {
-          throw new Error("There is no store to back up yet.");
-        }
-      );
-    },
+    // backup() lives in brain-service.ts: it must copy without opening the store for writing.
     ownerQueue(filter = {}) {
       return ctx.read(
         (db) => {
@@ -30424,6 +30491,11 @@ function createBrainService(options) {
         return false;
       }
     },
+    backup() {
+      const store = storeFile();
+      if (!store.exists) throw new Error("There is no store to back up yet.");
+      return backupStore(store.dir, options.now ?? (() => /* @__PURE__ */ new Date()));
+    },
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
@@ -30711,6 +30783,24 @@ function probeStore(dir) {
 function initStore(dir, now) {
   openDb(path12.join(dir, DB_FILENAME), { now }).close();
   return probeStore(dir);
+}
+function backupStore(dir, now) {
+  const source = path12.join(dir, DB_FILENAME);
+  const sqlite = new DatabaseSync2(source, { readOnly: true });
+  try {
+    const version2 = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
+    const schema = typeof version2 === "number" ? version2 : 0;
+    const stamp = now().toISOString().replace(/[:.]/g, "-");
+    const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
+    const file = path12.join(dir, name);
+    if (fs9.existsSync(file)) {
+      throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
+    }
+    sqlite.prepare("VACUUM INTO ?").run(file);
+    return { file };
+  } finally {
+    sqlite.close();
+  }
 }
 var MAX_CHECK_PROBLEMS = 20;
 function checkRows(sqlite, pragma) {
@@ -31582,10 +31672,12 @@ function claudeCodeFindings(ctx, label) {
     ];
   }
   const version2 = receipt.plugin.version === null ? "" : ` ${receipt.plugin.version}`;
+  const readFrom = receipt.plugin.readFromFolder ?? null;
   const inPlace = receipt.marketplace.mode === "directory";
+  const loaded = readFrom !== null ? `; Claude Code reported reading it from ${readFrom}${receipt.plugin.installPath === null ? "" : ` (copy at ${receipt.plugin.installPath})`}` : receipt.plugin.installPath === null ? "" : `; Claude Code reported it at ${receipt.plugin.installPath}`;
   const out = [
     ok(
-      `${label}: plugin ${receipt.plugin.id}${version2} installed (${receipt.plugin.scope} scope) from ${receipt.marketplace.source}${inPlace ? ", read in place: working-tree changes reach every new session" : ""}.`
+      `${label}: plugin ${receipt.plugin.id}${version2} installed (${receipt.plugin.scope} scope) from ${receipt.marketplace.source}${inPlace ? " (registered in place)" : ""}${loaded}.`
     )
   ];
   const where = receipt.plugin.installPath;
@@ -31597,8 +31689,16 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (!inPlace) {
-    const fix = "commit your changes, then: brain install --host claude-code (to update)";
+  if (readFrom !== null && !fs12.existsSync(readFrom)) {
+    out.push(
+      problem(
+        `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
+        install2
+      )
+    );
+  }
+  if (readFrom === null) {
+    const fix = inPlace ? "raise the version in plugin/.claude-plugin/plugin.json, then: brain install --host claude-code (to update)" : "commit your changes, then: brain install --host claude-code (to update)";
     if (receipt.plugin.version !== null && receipt.plugin.version !== VERSION) {
       out.push(
         problem(

@@ -62,7 +62,8 @@ const ID = "project-brain@project-brain";
 const GIT = "C:\\Program Files\\Git\\cmd\\git.exe";
 
 interface FakeOptions {
-  readonly refuseGitUrl?: boolean;
+  /** Steps that exit 0 and say they succeeded, but change nothing. */
+  readonly noop?: readonly ("add" | "install" | "uninstall" | "remove")[];
   readonly failInstall?: boolean;
   readonly failUninstall?: boolean;
   readonly marketplaces?: Record<string, unknown>[];
@@ -122,30 +123,42 @@ function fakeClaude(options: FakeOptions = {}): Fake {
     if (line === "plugin marketplace list --json") return ok(JSON.stringify(marketplaces, null, 2));
     if (line === "plugin list --json") return ok(JSON.stringify(plugins, null, 2));
     const [, a, b, c] = args;
+    const noop = options.noop ?? [];
     if (a === "marketplace" && b === "add" && c !== undefined) {
-      const git = c.startsWith("file:");
-      if (git && options.refuseGitUrl === true) return fail("Invalid marketplace source");
-      marketplaces.push(
-        git
-          ? { name: "project-brain", source: "git", url: c }
-          : { name: "project-brain", source: "directory", path: c },
-      );
+      // As Claude Code 2.1.330 answers a local git URL.
+      if (c.startsWith("file:")) {
+        return fail("Invalid marketplace source format. Try: owner/repo, https://..., or ./path");
+      }
+      if (!noop.includes("add")) {
+        marketplaces.push({
+          name: "project-brain",
+          source: "directory",
+          path: c,
+          installLocation: c,
+        });
+      }
       return ok('{"ok":true}\n');
     }
     if (a === "install") {
       if (options.failInstall === true) return fail("Plugin not found");
-      const inPlace = marketplaces.some((m) => m["source"] === "directory");
+      if (noop.includes("install")) return ok('{"ok":true}\n');
+      const market = marketplaces.find((m) => m["name"] === "project-brain");
+      const folder = market?.["source"] === "directory" ? market["path"] : undefined;
       plugins.push({
         id: ID,
         version: "0.1.0",
         scope: "user",
         enabled: true,
-        installPath: inPlace ? "D:\\repo\\plugin" : CACHE,
+        installPath: CACHE,
+        ...(typeof folder === "string"
+          ? { readFromFolder: path.win32.join(folder, "plugin"), folderVersion: "0.1.0" }
+          : {}),
       });
       return ok('{"ok":true}\n');
     }
     if (a === "uninstall") {
       if (options.failUninstall === true) return fail("busy");
+      if (noop.includes("uninstall")) return ok('{"ok":true}\n');
       plugins.splice(
         plugins.findIndex((p) => p["id"] === ID),
         1,
@@ -153,7 +166,11 @@ function fakeClaude(options: FakeOptions = {}): Fake {
       return ok('{"ok":true}\n');
     }
     if (a === "marketplace" && b === "remove") {
+      // Seen live on 2.1.330: with --scope user it exits 0 and the marketplace stays.
+      if (noop.includes("remove") || args.includes("--scope")) return ok('{"ok":true}\n');
       marketplaces.splice(0, marketplaces.length);
+      // Removing a marketplace uninstalls its plugins too (flag F7).
+      plugins.splice(0, plugins.length);
       return ok('{"ok":true}\n');
     }
     if ((a === "marketplace" && b === "update") || a === "update") {
@@ -222,6 +239,15 @@ function context(fake: Fake, overrides: Partial<ClaudeCodeContext> = {}): Claude
   };
 }
 
+/**
+ * A marketplace already registered from the git URL, as a later Claude Code that accepts one
+ * would leave it: the git-mode paths (committed version, update) still run against it.
+ */
+function withGitMarketplace(fake: Fake, ctx: ClaudeCodeContext): void {
+  const { git } = marketplaceSources(ctx.repoRoot ?? "");
+  fake.marketplaces.push({ name: "project-brain", source: "git", url: git });
+}
+
 function receiptOf(ctx: ClaudeCodeContext): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(ctx.receiptFile, "utf8")) as Record<string, unknown>;
 }
@@ -230,7 +256,7 @@ describe("Claude Code install: what is shown", () => {
   it("without a terminal it prints exactly the commands and runs nothing, even with --yes", async () => {
     const fake = fakeClaude();
     const ctx = context(fake);
-    const { git, directory } = marketplaceSources(ctx.repoRoot ?? "");
+    const { directory } = marketplaceSources(ctx.repoRoot ?? "");
     const view = ui([true], false);
     expect(await installClaudeCode(ctx, view.ui)).toBe(0);
     expect(view.seen.out).toEqual([
@@ -238,10 +264,10 @@ describe("Claude Code install: what is shown", () => {
         "Host: Claude Code 2.1.330",
         `claude: ${CLAUDE}`,
         "These commands will run. Each changes Claude Code's own user settings (~/.claude/settings.json and ~/.claude/plugins/):",
-        `  claude plugin marketplace add "${git}" --scope user --json`,
+        `  claude plugin marketplace add "${directory}" --scope user --json`,
         "  claude plugin install project-brain@project-brain --scope user --json",
-        `Claude Code clones the committed work of ${directory} into its plugin cache: uncommitted changes are not installed.`,
-        "To ship a change later: commit it, raise the version in plugin/.claude-plugin/plugin.json, commit again, then run brain install --host claude-code to update.",
+        "Claude Code 2.1.330 refuses a local git URL (file:///...), so committed-only installs are not possible here; the folder is registered in place.",
+        `The marketplace is this folder, registered in place: Claude Code is expected to read the plugin from ${path.join(directory, "plugin")}, so working-tree changes there can reach new sessions.`,
         `It finds the store only through ${ctx.configFile} (C:\\Users\\u\\.project-brain).`,
         PLUGIN_DIR_WARNING,
       ].join("\n"),
@@ -328,61 +354,68 @@ describe("Claude Code install: what is shown", () => {
 });
 
 describe("Claude Code install: stubbed runs", () => {
-  it("both commands succeed, in order, and the receipt records what was done", async () => {
+  it("D5: adds the folder in place with one yes (never the refused git URL); the receipt records it", async () => {
     const fake = fakeClaude();
     const ctx = context(fake);
-    const { git } = marketplaceSources(ctx.repoRoot ?? "");
+    const { directory } = marketplaceSources(ctx.repoRoot ?? "");
     const view = ui([true]);
     expect(await installClaudeCode(ctx, view.ui)).toBe(0);
     expect(view.seen.asked).toEqual(["Type yes to run them: "]);
     expect(fake.changes()).toEqual([
-      `plugin marketplace add ${git} --scope user --json`,
+      `plugin marketplace add ${directory} --scope user --json`,
       `plugin install ${ID} --scope user --json`,
     ]);
+    const readFrom = path.win32.join(directory, "plugin");
     expect(receiptOf(ctx)).toEqual({
       version: 1,
       installedAt: "2026-11-21T10:15:00.000Z",
       claudeVersion: "2.1.330",
       complete: true,
-      marketplace: { name: "project-brain", source: git, mode: "git", addedByUs: true },
-      plugin: { id: ID, scope: "user", installedByUs: true, installPath: CACHE, version: "0.1.0" },
+      marketplace: { name: "project-brain", source: directory, mode: "directory", addedByUs: true },
+      plugin: {
+        id: ID,
+        scope: "user",
+        installedByUs: true,
+        installPath: CACHE,
+        version: "0.1.0",
+        readFromFolder: readFrom,
+      },
     });
+    // D4: what Claude Code reported, in its terms; no "runs from the cache".
     const text = view.seen.out.join("\n");
-    expect(text).toContain(`It runs from ${CACHE}, Claude Code's plugin cache.`);
+    expect(text).toContain(
+      `Claude Code reports that it reads the plugin from ${readFrom}, and keeps a copy at ${CACHE}.`,
+    );
+    expect(text).not.toContain("runs from");
     expect(text).toContain("without --plugin-dir");
   });
 
-  it("falls back to the folder in place, on a second typed yes, when the git URL is refused", async () => {
-    const fake = fakeClaude({ refuseGitUrl: true });
+  it("D1: an add that reports success but registers nothing is a failure, with no receipt", async () => {
+    const fake = fakeClaude({ noop: ["add"] });
     const ctx = context(fake);
-    const { git, directory } = marketplaceSources(ctx.repoRoot ?? "");
-    const view = ui([true, true]);
-    expect(await installClaudeCode(ctx, view.ui)).toBe(0);
-    expect(view.seen.asked).toEqual([
-      "Type yes to run them: ",
-      "Type yes to add it in place instead: ",
-    ]);
-    expect(view.seen.out.join("\n")).toContain(
-      `  claude plugin marketplace add "${directory}" --scope user --json`,
+    const view = ui([true]);
+    expect(await installClaudeCode(ctx, view.ui)).toBe(1);
+    expect(view.seen.err.join("\n")).toContain(
+      "claude reported success, but marketplace project-brain is not registered.",
     );
-    expect(fake.changes()).toEqual([
-      `plugin marketplace add ${git} --scope user --json`,
-      `plugin marketplace add ${directory} --scope user --json`,
-      `plugin install ${ID} --scope user --json`,
-    ]);
-    expect(receiptOf(ctx)).toMatchObject({
-      marketplace: { source: directory, mode: "directory", addedByUs: true },
-      plugin: { installedByUs: true },
-    });
+    expect(view.seen.out.join("\n")).not.toContain("Done:");
+    expect(fake.changes()).not.toContain(`plugin install ${ID} --scope user --json`);
+    expect(fs.existsSync(ctx.receiptFile)).toBe(false);
   });
 
-  it("declining the fallback leaves Claude Code unchanged and writes no receipt", async () => {
-    const fake = fakeClaude({ refuseGitUrl: true });
+  it("D1: an install that reports success but installs nothing leaves a partial receipt", async () => {
+    const fake = fakeClaude({ noop: ["install"] });
     const ctx = context(fake);
-    const view = ui([true, false]);
+    const view = ui([true]);
     expect(await installClaudeCode(ctx, view.ui)).toBe(1);
-    expect(fake.marketplaces).toEqual([]);
-    expect(fs.existsSync(ctx.receiptFile)).toBe(false);
+    expect(view.seen.err.join("\n")).toContain(
+      `claude reported success, but ${ID} is not installed and enabled.`,
+    );
+    expect(receiptOf(ctx)).toMatchObject({
+      complete: false,
+      marketplace: { addedByUs: true },
+      plugin: { installedByUs: false },
+    });
   });
 
   it("install fails after add: the marketplace is kept, a partial receipt and the retry text", async () => {
@@ -413,9 +446,10 @@ describe("Claude Code install: stubbed runs", () => {
     });
   });
 
-  it("installed already, a newer committed version: offers the marketplace update and plugin update", async () => {
+  it("installed already from a git marketplace, a newer committed version: offers both updates", async () => {
     const fake = fakeClaude({ committed: "0.2.0" });
     const ctx = context(fake);
+    withGitMarketplace(fake, ctx);
     await installClaudeCode(ctx, ui([true]).ui);
     const before = fake.changes().length;
     const view = ui([true]);
@@ -437,6 +471,7 @@ describe("Claude Code install: stubbed runs", () => {
   it("C4: the committed version equals the installed one: up to date, nothing run", async () => {
     const fake = fakeClaude({ committed: "0.1.0" });
     const ctx = context(fake);
+    withGitMarketplace(fake, ctx);
     await installClaudeCode(ctx, ui([true]).ui);
     // The working tree says something else; only the commit counts.
     fs.writeFileSync(
@@ -465,6 +500,7 @@ describe("Claude Code install: stubbed runs", () => {
   it("C4: an update that changes nothing does not claim a new version", async () => {
     const fake = fakeClaude({ committed: "0.3.0", updateTo: null });
     const ctx = context(fake);
+    withGitMarketplace(fake, ctx);
     await installClaudeCode(ctx, ui([true]).ui);
     const view = ui([true]);
     expect(await installClaudeCode(ctx, view.ui)).toBe(0);
@@ -476,10 +512,13 @@ describe("Claude Code install: stubbed runs", () => {
   it("C4: git cannot read the commit: says so and still offers the update", async () => {
     const fake = fakeClaude({ committed: null });
     const ctx = context(fake);
+    withGitMarketplace(fake, ctx);
     await installClaudeCode(ctx, ui([true]).ui);
     const view = ui([false]);
     expect(await installClaudeCode(ctx, view.ui)).toBe(1);
-    expect(view.seen.out[0]).toContain("could not be read with git");
+    expect(view.seen.out[0]).toContain(
+      "The committed plugin.json (HEAD) could not be read, so the versions were not compared.",
+    );
   });
 
   it("C2: installed and enabled after a run that stopped part way: the receipt is brought up to date", async () => {
@@ -527,16 +566,42 @@ describe("Claude Code install: stubbed runs", () => {
     expect(receiptOf(ctx)).toMatchObject({ build: { version: "0.1.0", schema: 7 } });
   });
 
-  it("installed in place: nothing to update, nothing run", async () => {
-    const fake = fakeClaude({ refuseGitUrl: true });
+  it("installed in place and read from this folder: nothing to update, nothing run (D4)", async () => {
+    const fake = fakeClaude();
     const ctx = context(fake);
-    await installClaudeCode(ctx, ui([true, true]).ui);
+    await installClaudeCode(ctx, ui([true]).ui);
     const before = fake.changes().length;
     const view = ui([true]);
     expect(await installClaudeCode(ctx, view.ui)).toBe(0);
-    expect(view.seen.out.join("\n")).toContain("Nothing to update");
+    const text = view.seen.out.join("\n");
+    expect(text).toContain("Nothing to update");
+    expect(text).toContain(
+      `Claude Code reports that it reads the plugin from ${path.win32.join(ctx.repoRoot ?? "", "plugin")}`,
+    );
     expect(view.seen.asked).toEqual([]);
     expect(fake.changes().length).toBe(before);
+  });
+
+  it("in place but Claude Code reports no folder: compares the working-tree version (D4)", async () => {
+    const fake = fakeClaude();
+    const ctx = context(fake);
+    await installClaudeCode(ctx, ui([true]).ui);
+    // As if Claude Code ran its cached copy only.
+    for (const p of fake.plugins) delete p["readFromFolder"];
+    const same = ui([true]);
+    expect(await installClaudeCode(ctx, same.ui)).toBe(0);
+    expect(same.seen.out.join("\n")).toContain(
+      "Up to date: this checkout's plugin.json says version 0.1.0 too.",
+    );
+    fs.writeFileSync(
+      path.join(ctx.repoRoot ?? "", "plugin", ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name: "project-brain", version: "0.2.0" }),
+    );
+    const newer = ui([true]);
+    expect(await installClaudeCode(ctx, newer.ui)).toBe(0);
+    expect(newer.seen.out[0]).toContain("This checkout's plugin.json says version 0.2.0.");
+    expect(fake.calls.some((c) => c[0] === GIT)).toBe(false);
+    expect(newer.seen.out.join("\n")).toContain("is now version 0.2.0");
   });
 });
 
@@ -558,7 +623,7 @@ describe("Claude Code uninstall", () => {
     expect(await uninstallClaudeCode(ctx, view.ui)).toBe(0);
     expect(fake.changes().slice(before)).toEqual([
       `plugin uninstall ${ID} --scope user --json`,
-      "plugin marketplace remove project-brain --scope user --json",
+      "plugin marketplace remove project-brain --json",
     ]);
     expect(fs.existsSync(ctx.receiptFile)).toBe(false);
     expect(view.seen.out.slice(-1)[0]).toBe(
@@ -601,7 +666,7 @@ describe("Claude Code uninstall", () => {
     expect(view.seen.asked).toEqual(["Type yes to run them: "]);
     expect(fake.changes()).toEqual([
       `plugin uninstall ${ID} --scope user --json`,
-      "plugin marketplace remove project-brain --scope user --json",
+      "plugin marketplace remove project-brain --json",
     ]);
   });
 
@@ -623,9 +688,7 @@ describe("Claude Code uninstall", () => {
     await installClaudeCode(ctx, ui([true]).ui);
     const view = ui([true]);
     expect(await uninstallClaudeCode(ctx, view.ui)).toBe(1);
-    expect(fake.changes()).not.toContain(
-      "plugin marketplace remove project-brain --scope user --json",
-    );
+    expect(fake.changes()).not.toContain("plugin marketplace remove project-brain --json");
     expect(fake.marketplaces).toHaveLength(1);
     expect(readClaudeCodeReceipt(ctx.receiptFile)).toMatchObject({ complete: true });
   });
@@ -654,15 +717,68 @@ describe("Claude Code uninstall", () => {
     });
     const view = ui([true]);
     expect(await uninstallClaudeCode(ctx, view.ui)).toBe(0);
-    expect(fake.changes()).not.toContain(
-      "plugin marketplace remove project-brain --scope user --json",
-    );
+    expect(fake.changes()).not.toContain("plugin marketplace remove project-brain --json");
     const text = view.seen.out.join("\n");
     expect(text).toContain("Nothing to remove.");
     expect(text).toContain(
       `Kept: marketplace project-brain: removing it would also uninstall the kept plugin ${ID}, so it is kept too.`,
     );
     expect(fs.existsSync(ctx.receiptFile)).toBe(true);
+  });
+
+  it("D1: a remove that reports success but leaves the marketplace is a failure, never 'Removed'", async () => {
+    const fake = fakeClaude({ noop: ["remove"] });
+    const ctx = context(fake);
+    await installClaudeCode(ctx, ui([true]).ui);
+    const view = ui([true]);
+    expect(await uninstallClaudeCode(ctx, view.ui)).toBe(1);
+    const all = [...view.seen.out, ...view.seen.err].join("\n");
+    expect(all).not.toContain("Removed:");
+    expect(view.seen.err.join("\n")).toContain(
+      "Not done: claude plugin marketplace remove project-brain --json: claude reported success, but the marketplace project-brain is still registered.",
+    );
+    expect(view.seen.err.join("\n")).toContain(`${ID} was uninstalled`);
+    expect(fake.marketplaces).toHaveLength(1);
+    // The receipt still knows brain install added the marketplace; the plugin is gone.
+    expect(receiptOf(ctx)).toMatchObject({
+      complete: false,
+      marketplace: { addedByUs: true },
+      plugin: { installedByUs: false, installPath: null },
+    });
+
+    // The next uninstall, with a claude that does remove it, finishes the job.
+    const fixed = fakeClaude({ marketplaces: fake.marketplaces });
+    const again = ui([true]);
+    expect(await uninstallClaudeCode({ ...ctx, run: fixed.run }, again.ui)).toBe(0);
+    expect(fixed.changes()).toEqual(["plugin marketplace remove project-brain --json"]);
+    expect(fixed.marketplaces).toEqual([]);
+    expect(again.seen.out.slice(-1)[0]).toContain("Removed: marketplace project-brain.");
+    expect(fs.existsSync(ctx.receiptFile)).toBe(false);
+  });
+
+  it("D1: the old --scope user form is what left the marketplace behind; it is no longer sent", async () => {
+    const fake = fakeClaude();
+    const ctx = context(fake);
+    await installClaudeCode(ctx, ui([true]).ui);
+    await uninstallClaudeCode(ctx, ui([true]).ui);
+    const remove = fake.calls.filter((c) => c[2] === "marketplace" && c[3] === "remove");
+    expect(remove).toHaveLength(1);
+    expect(remove[0]).not.toContain("--scope");
+    expect(fake.marketplaces).toEqual([]);
+  });
+
+  it("D1: an uninstall that reports success but leaves the plugin stops before the marketplace", async () => {
+    const fake = fakeClaude({ noop: ["uninstall"] });
+    const ctx = context(fake);
+    await installClaudeCode(ctx, ui([true]).ui);
+    const before = readClaudeCodeReceipt(ctx.receiptFile);
+    const view = ui([true]);
+    expect(await uninstallClaudeCode(ctx, view.ui)).toBe(1);
+    expect(view.seen.err.join("\n")).toContain(
+      `claude reported success, but ${ID} is still installed.`,
+    );
+    expect(fake.changes()).not.toContain("plugin marketplace remove project-brain --json");
+    expect(readClaudeCodeReceipt(ctx.receiptFile)).toEqual(before);
   });
 
   it("C5: with no receipt, a plugin from someone else's marketplace is never queued", async () => {

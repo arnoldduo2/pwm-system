@@ -96,6 +96,7 @@ import { PayloadRefusedError } from "../safety/text.js";
 import {
   DAILY_CAP,
   getSessionRecord,
+  liveHostSessionCount,
   registerSession,
   sessionIdFor,
   type SessionInfo,
@@ -105,7 +106,6 @@ import {
   DB_FILENAME,
   checkpoint,
   int as intColumn,
-  schemaVersion,
   text as textColumn,
   withTransaction,
   type BrainDb,
@@ -287,8 +287,6 @@ export interface LearningOps {
    * marks and assessments that quote it, and blocked everywhere so it is not learned again.
    */
   forgetEntry(request: { id: string; category?: string | undefined }): ForgetReport;
-  /** A dated copy of the store beside it. Never overwrites an earlier copy. */
-  backup(): { file: string };
   ownerQueue(filter?: {
     project?: string | undefined;
     kind?: ReviewKind | undefined;
@@ -309,10 +307,72 @@ export interface LearningOps {
   revokeGrant(name: string): GrantInfo;
 }
 
-const DENY_TEXT = 'Project Brain: approve this at the command line with "brain approve <id>".';
-
 /** Permission modes in which the host is known to show a prompt for a hook's "ask". */
 const ASK_MODES = new Set(["default", "acceptEdits", "plan"]);
+
+/** Modes Claude Code documents where it does not, or may not, ask the user. */
+const NO_ASK_MODES: Readonly<Record<string, string>> = {
+  auto: "auto mode, where Claude Code may not ask you",
+  bypassPermissions: "bypassPermissions mode, where Claude Code does not ask you",
+  dontAsk: "dontAsk mode, where Claude Code does not ask you",
+};
+
+/** A value from hook input, made safe to show inside the host's prompt text. */
+function shown(value: string): string {
+  return value.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "unnamed";
+}
+
+/** The terminal command that does what the chat call tried to. */
+function terminalCommand(action: TicketAction, id: number): string {
+  if (action === "resolve") return "brain review";
+  return `brain ${action} ${String(id)}`;
+}
+
+function ticketActionOf(action: DecisionAction): TicketAction {
+  if (action.startsWith("resolve:")) return "resolve";
+  return action === "approve" ? "approve" : "reject";
+}
+
+/**
+ * Why a chat decision cannot be tied to this conversation: the server was not started by Claude
+ * Code, no Claude Code session is live in the folder, or several are (adoption needs exactly one).
+ */
+export function noHostText(fromClaudeCode: boolean, live: number, command: string): string {
+  const instead = `run "${command}" at a terminal`;
+  if (!fromClaudeCode) {
+    return `Not done: this Project Brain server was not started by Claude Code, so a confirmation in this chat cannot be checked. Ask the user to ${instead}.`;
+  }
+  if (live === 0) {
+    return `Not done: no live Claude Code session was found in this project folder, so this approval cannot be tied to this conversation. Ask the user to ${instead}.`;
+  }
+  return `Not done: ${String(live)} Claude Code sessions are open on this project, so this approval cannot be tied to this conversation. Close the others, or ask the user to ${instead}.`;
+}
+
+/**
+ * Why chat cannot decide this here, naming the case, and what to do instead. Shown by the
+ * host's prompt as the hook's deny reason.
+ */
+export function chatDenyText(
+  action: TicketAction,
+  id: number,
+  agentType: string | undefined,
+  permissionMode: string | undefined,
+): string {
+  const command = `"${terminalCommand(action, id)}"`;
+  const verb = action === "approve" ? "approve" : "decide it";
+  if (agentType !== undefined) {
+    return `Project Brain: this call comes from a subagent (${shown(agentType)}), and Claude Code may not show you its prompts; ${verb} at a terminal with ${command}.`;
+  }
+  const mode = permissionMode ?? "";
+  const known = NO_ASK_MODES[mode];
+  if (known !== undefined) {
+    return `Project Brain: this session is in ${known}; ${verb} at a terminal with ${command}, or switch to default mode.`;
+  }
+  if (mode === "") {
+    return `Project Brain: Claude Code did not say which permission mode this session is in, so it may not ask you; ${verb} at a terminal with ${command}.`;
+  }
+  return `Project Brain: this session is in a permission mode Project Brain does not know (${shown(mode)}), so Claude Code may not ask you; ${verb} at a terminal with ${command}, or switch to default mode.`;
+}
 
 const TOOL_ACTIONS: readonly { suffix: string; action: TicketAction }[] = [
   { suffix: "__approve_proposal", action: "approve" },
@@ -1031,13 +1091,15 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         const adopted =
           where.hostSession?.adoptFrom === CHAT_APPROVAL_HOST ? adoptedSession(db, where) : null;
         if (adopted === null) {
+          const fromClaudeCode = where.hostSession?.adoptFrom === CHAT_APPROVAL_HOST;
+          const live = fromClaudeCode ? liveHostSessionCount(db, where.cwd, CHAT_APPROVAL_HOST) : 0;
           audit(db, "agent", "decision.refused", `p${String(id)}`, {
             why: "no-host-confirmation",
-            adoption: "none or ambiguous",
+            adoption: !fromClaudeCode ? "not-claude-code" : live === 0 ? "none" : "several",
           });
           return refusedDecision(
             "no-host-confirmation",
-            `Not done: this server cannot tell which conversation it belongs to, so it cannot match the host's confirmation to it. Ask the user to approve at the command line with "brain approve ${String(id)}".`,
+            noHostText(fromClaudeCode, live, terminalCommand(ticketActionOf(action), id)),
           );
         }
         const ticketAction: TicketAction = action.startsWith("resolve:")
@@ -1059,7 +1121,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
           audit(db, "agent", "decision.refused", `p${String(id)}`, { why: "no-host-confirmation" });
           return refusedDecision(
             "no-host-confirmation",
-            `Not done: this needs the user's own confirmation through the host's prompt, and none was recorded for it. Ask the user to approve at the command line with "brain approve ${String(id)}".`,
+            `Not done: this needs the user's own answer to Claude Code's prompt for this exact proposal and action, and none was recorded (the prompt may not have been shown, it lasts 60 seconds and is used once, or the proposal changed since). Call the tool again so the prompt is shown, or ask the user to run "${terminalCommand(ticketAction, id)}" at a terminal.`,
           );
         }
         const rejecting = action === "reject" || action === "resolve:reject";
@@ -1505,7 +1567,10 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
             // A prompt is only as good as the person answering it. From a subagent, or in a
             // mode where the host may not ask, the call is sent to the command line instead.
             if (request.agentType !== undefined || !ASK_MODES.has(request.permissionMode ?? "")) {
-              return { decision: "deny" as const, reason: DENY_TEXT };
+              return {
+                decision: "deny" as const,
+                reason: chatDenyText(tool.action, id, request.agentType, request.permissionMode),
+              };
             }
             const conflict = openItemsOfProposal(db, id).some((item) => item.reason === "conflict");
             if (tool.action === "resolve" && !conflict) return null;
@@ -1924,25 +1989,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       });
     },
 
-    backup() {
-      return ctx.read(
-        (db, storeDir) => {
-          const stamp = db.now().toISOString().replace(/[:.]/g, "-");
-          const name = `${DB_FILENAME}.v${String(schemaVersion(db))}-${stamp}.manual.bak`;
-          const file = path.join(storeDir, name);
-          if (fs.existsSync(file)) {
-            throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
-          }
-          // One consistent copy of the whole store, write-ahead log included.
-          db.sqlite.prepare("VACUUM INTO ?").run(file);
-          audit(db, "owner-cli", "backup.written", name);
-          return { file };
-        },
-        () => {
-          throw new Error("There is no store to back up yet.");
-        },
-      );
-    },
+    // backup() lives in brain-service.ts: it must copy without opening the store for writing.
 
     ownerQueue(filter = {}) {
       return ctx.read(

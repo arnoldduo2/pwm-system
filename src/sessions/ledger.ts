@@ -300,6 +300,22 @@ export function hostSessionFor(db: BrainDb, cwd: string, host: string): SessionI
   return found.length === 1 && found[0] !== undefined ? sessionFromRow(db, found[0]) : null;
 }
 
+/**
+ * How many live sessions of `host` are in `cwd`, as `hostSessionFor` counts them (it adopts only
+ * when there is exactly one). Lets a refusal say whether there were none or several.
+ */
+export function liveHostSessionCount(db: BrainDb, cwd: string, host: string): number {
+  const since = new Date(db.now().getTime() - ACTIVE_MS).toISOString();
+  return rows(
+    db,
+    `SELECT id FROM session WHERE host = ? AND host <> 'mcp' AND cwd = ? AND ended_at IS NULL
+       AND last_seen_at >= ?`,
+    host,
+    normalisePath(cwd),
+    since,
+  ).length;
+}
+
 /** Note that a session is still alive, and count one more prompt since its last record. */
 export function heartbeat(db: BrainDb, id: string, countPrompt: boolean): SessionInfo | null {
   run(

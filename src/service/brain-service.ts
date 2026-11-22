@@ -222,6 +222,11 @@ export interface BrainService extends SessionOps, LearningOps {
    */
   isSetUp(): boolean;
   status(): BrainStatus;
+  /**
+   * A dated copy of the store beside it. Never overwrites an earlier copy, and never migrates
+   * or writes to the store it copies: the copy is made over a read-only connection.
+   */
+  backup(): { file: string };
   getContext(request: ContextRequest): ContextPack;
   searchMemory(request: Where & { query: string; project?: string | undefined }): SearchHit[];
   getEntry(request: Where & { id: string }): EntryView;
@@ -459,6 +464,12 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       } catch {
         return false;
       }
+    },
+
+    backup(): { file: string } {
+      const store = storeFile();
+      if (!store.exists) throw new Error("There is no store to back up yet.");
+      return backupStore(store.dir, options.now ?? (() => new Date()));
     },
 
     status(): BrainStatus {
@@ -826,6 +837,31 @@ export function probeStore(dir: string): StoreProbe {
 export function initStore(dir: string, now?: () => Date): StoreProbe {
   openDb(path.join(dir, DB_FILENAME), { now }).close();
   return probeStore(dir);
+}
+
+/**
+ * Copy the store in `dir` to `brain.db.v<schema>-<stamp>.manual.bak` beside it. The store is
+ * opened read-only and never migrated: an older store stays at its schema, byte for byte, and
+ * the copy carries the schema it really has. `VACUUM INTO` reads one consistent snapshot,
+ * write-ahead log included. No audit row is written, because that would write to the store.
+ */
+export function backupStore(dir: string, now: () => Date): { file: string } {
+  const source = path.join(dir, DB_FILENAME);
+  const sqlite = new DatabaseSync(source, { readOnly: true });
+  try {
+    const version = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
+    const schema = typeof version === "number" ? version : 0;
+    const stamp = now().toISOString().replace(/[:.]/g, "-");
+    const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) {
+      throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
+    }
+    sqlite.prepare("VACUUM INTO ?").run(file);
+    return { file };
+  } finally {
+    sqlite.close();
+  }
 }
 
 /** One full-text index of the store and what checking it on its own found. */

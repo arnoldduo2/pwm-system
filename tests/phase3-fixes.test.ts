@@ -9,6 +9,7 @@ import { standingOf } from "../src/learning/standing.js";
 import { TICKET_MS } from "../src/learning/tickets.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import type { BrainService } from "../src/service/brain-service.js";
+import { noHostText } from "../src/service/learning-ops.js";
 import { DB_FILENAME, openDb, schemaVersion, withTransaction } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
 import { getEntry } from "../src/storage/store.js";
@@ -166,6 +167,24 @@ describe("decision A: chat approval is a convenience for ordinary knowledge", ()
     // Two live host sessions in the folder: adoption is ambiguous, so nothing is decided.
     expect(approveInChat(w, id)).toMatchObject({ why: "no-host-confirmation" });
     expect(w.withDb((db) => getProposal(db, id))?.status).toBe("open");
+  });
+
+  it("D3: the refusal says why: several sessions, none, or a server Claude Code did not start", () => {
+    const w = learningWorld();
+    const id = queuedId(w.propose("The gate opens at six."));
+    const none = approveInChat(w, id);
+    expect(none).toMatchObject({
+      why: "no-host-confirmation",
+      note: `Not done: no live Claude Code session was found in this project folder, so this approval cannot be tied to this conversation. Ask the user to run "brain approve ${String(id)}" at a terminal.`,
+    });
+    hostSession(w, "H1");
+    hostSession(w, "H2");
+    expect(approveInChat(w, id)).toMatchObject({
+      note: `Not done: 2 Claude Code sessions are open on this project, so this approval cannot be tied to this conversation. Close the others, or ask the user to run "brain approve ${String(id)}" at a terminal.`,
+    });
+    expect(noHostText(false, 0, "brain reject 3")).toBe(
+      'Not done: this Project Brain server was not started by Claude Code, so a confirmation in this chat cannot be checked. Ask the user to run "brain reject 3" at a terminal.',
+    );
   });
 
   it("a ticket lasts sixty seconds", () => {

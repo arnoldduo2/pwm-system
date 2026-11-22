@@ -290,7 +290,15 @@ function fakeClaude() {
     if (line === "plugin marketplace list --json") return ok(JSON.stringify(markets));
     if (line === "plugin list --json") return ok(JSON.stringify(plugins));
     if (line.startsWith("plugin marketplace add ")) {
-      markets.push({ name: "project-brain", source: "git", url: args[3] });
+      // As Claude Code 2.1.330 does: a local git URL is refused; a folder is registered.
+      if ((args[3] ?? "").startsWith("file:")) {
+        return {
+          code: 1,
+          stdout: '{"ok":false,"error":"Invalid marketplace source format"}',
+          stderr: "",
+        };
+      }
+      markets.push({ name: "project-brain", source: "directory", path: args[3] });
     } else if (line.startsWith("plugin install ")) {
       plugins.push({
         id,
@@ -298,10 +306,12 @@ function fakeClaude() {
         enabled: true,
         installPath: "C:\\cache",
         version: "0.1.0",
+        readFromFolder: path.join(repo, "plugin"),
       });
     } else if (line.startsWith("plugin uninstall ")) {
       plugins.length = 0;
-    } else if (line.startsWith("plugin marketplace remove ")) {
+    } else if (line.startsWith("plugin marketplace remove ") && !args.includes("--scope")) {
+      // With --scope user it would exit 0 and leave the marketplace, as seen live.
       markets.length = 0;
     }
     return ok('{"ok":true}');
@@ -321,7 +331,8 @@ describe("brain install --host claude-code", () => {
     const { io, seen } = harness({ env: {}, home, run: fake.run });
     expect(await runCli(["install", "--host", "claude-code", "--yes"], io)).toBe(1);
     const text = seen.out.join("\n");
-    expect(text).toContain(`  claude plugin marketplace add "${gitUrl}" --scope user --json`);
+    expect(text).toContain(`  claude plugin marketplace add "${repo}" --scope user --json`);
+    expect(text).not.toContain(gitUrl);
     expect(text).toContain(`  claude plugin install ${id} --scope user --json`);
     expect(text).toContain(path.join(home, ".config", "project-brain", "config.json"));
     expect(text).toMatch(/--plugin-dir/);
@@ -343,15 +354,15 @@ describe("brain install --host claude-code", () => {
     expect(await runCli(["install", "--host", "claude-code"], io)).toBe(0);
     const receipt = path.join(home, ".config", "project-brain", "claude-code.json");
     expect(JSON.parse(fs.readFileSync(receipt, "utf8"))).toMatchObject({
-      marketplace: { source: gitUrl, mode: "git", addedByUs: true },
-      plugin: { id, installedByUs: true },
+      marketplace: { source: repo, mode: "directory", addedByUs: true },
+      plugin: { id, installedByUs: true, readFromFolder: path.join(repo, "plugin") },
     });
     expect(await runCli(["uninstall", "--host", "claude-code"], io)).toBe(0);
     expect(fake.changes()).toEqual([
-      `plugin marketplace add ${gitUrl} --scope user --json`,
+      `plugin marketplace add ${repo} --scope user --json`,
       `plugin install ${id} --scope user --json`,
       `plugin uninstall ${id} --scope user --json`,
-      "plugin marketplace remove project-brain --scope user --json",
+      "plugin marketplace remove project-brain --json",
     ]);
     expect(fs.existsSync(receipt)).toBe(false);
     expect(seen.out.join("\n")).toContain("(0 entries)");
@@ -533,10 +544,10 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
     }
     if (plugin) {
       expect(fake.changes()).toEqual([
-        `plugin marketplace add ${gitUrl} --scope user --json`,
+        `plugin marketplace add ${repo} --scope user --json`,
         `plugin install ${id} --scope user --json`,
         `plugin uninstall ${id} --scope user --json`,
-        "plugin marketplace remove project-brain --scope user --json",
+        "plugin marketplace remove project-brain --json",
       ]);
     } else {
       expect(fake.changes()).toEqual([]);

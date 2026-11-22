@@ -194,7 +194,13 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - The host's hook shows the exact text and writes a ticket for that proposal, action, text and host
   session. The ticket lasts 60 seconds and is spent once. The MCP server that spends it must be attached to
   that same host session; when it cannot tell which session it belongs to (none live in the folder, or
-  more than one), it refuses.
+  more than one), it refuses. The refusal says which: no live Claude Code session in the folder, several
+  open on the project ("close the others"), or a server Claude Code did not start; each names the
+  terminal command (`brain approve <n>`, `brain reject <n>`, or `brain review` for a conflict).
+- The hook asks only in the modes where Claude Code is known to show its prompt (`default`, `acceptEdits`,
+  `plan`). From a subagent, in `auto`, `bypassPermissions` or `dontAsk` mode, or when the mode is missing
+  or unknown, it denies instead, says which of these applied, and names the terminal command; for a mode
+  it suggests switching back to default mode. No ticket is written in any of these cases.
 - Such approvals are recorded as `owner-chat-unverified`, with the host session, and `brain why` says so.
 
 ## 4. Planes that are not trusted memory

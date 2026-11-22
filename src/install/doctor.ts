@@ -295,13 +295,22 @@ function claudeCodeFindings(ctx: DoctorContext, label: string): Finding[] {
     ];
   }
   const version = receipt.plugin.version === null ? "" : ` ${receipt.plugin.version}`;
+  // What Claude Code reported at install: a folder it reads the plugin from (readFromFolder),
+  // and the copy it keeps (installPath). Worded as its report, not as a guarantee.
+  const readFrom = receipt.plugin.readFromFolder ?? null;
   const inPlace = receipt.marketplace.mode === "directory";
+  const loaded =
+    readFrom !== null
+      ? `; Claude Code reported reading it from ${readFrom}${receipt.plugin.installPath === null ? "" : ` (copy at ${receipt.plugin.installPath})`}`
+      : receipt.plugin.installPath === null
+        ? ""
+        : `; Claude Code reported it at ${receipt.plugin.installPath}`;
   const out: Finding[] = [
     ok(
-      `${label}: plugin ${receipt.plugin.id}${version} installed (${receipt.plugin.scope} scope) from ${receipt.marketplace.source}${inPlace ? ", read in place: working-tree changes reach every new session" : ""}.`,
+      `${label}: plugin ${receipt.plugin.id}${version} installed (${receipt.plugin.scope} scope) from ${receipt.marketplace.source}${inPlace ? " (registered in place)" : ""}${loaded}.`,
     ),
   ];
-  // Read-only: the folder Claude Code loads the plugin from must still be there.
+  // Read-only: the folders Claude Code reported must still be there.
   const where = receipt.plugin.installPath;
   if (where === null || !fs.existsSync(where)) {
     out.push(
@@ -311,10 +320,20 @@ function claudeCodeFindings(ctx: DoctorContext, label: string): Finding[] {
       ),
     );
   }
+  if (readFrom !== null && !fs.existsSync(readFrom)) {
+    out.push(
+      problem(
+        `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
+        install,
+      ),
+    );
+  }
   // Version skew: the brain command runs this working-tree build; Claude Code runs the copy it
-  // cloned from a commit. A plugin read in place runs the same files, so it has none.
-  if (!inPlace) {
-    const fix = "commit your changes, then: brain install --host claude-code (to update)";
+  // keeps. When it reports reading this folder in place, it runs the same files: no skew.
+  if (readFrom === null) {
+    const fix = inPlace
+      ? "raise the version in plugin/.claude-plugin/plugin.json, then: brain install --host claude-code (to update)"
+      : "commit your changes, then: brain install --host claude-code (to update)";
     if (receipt.plugin.version !== null && receipt.plugin.version !== VERSION) {
       out.push(
         problem(

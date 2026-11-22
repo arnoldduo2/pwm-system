@@ -310,7 +310,7 @@ describe("brain doctor", () => {
     fs.writeFileSync(receipt, JSON.stringify(receiptBody));
     let text = (await doctor(w)).text;
     expect(text).toContain(
-      "claude-code (level B): plugin project-brain@project-brain 0.1.0 installed (user scope) from file:///D:/repo.",
+      `claude-code (level B): plugin project-brain@project-brain 0.1.0 installed (user scope) from file:///D:/repo; Claude Code reported it at ${receiptBody.plugin.installPath}.`,
     );
     expect(text).toContain(
       `cursor (level A): registered in ${path.join(w.home, ".cursor", "mcp.json")}.`,
@@ -337,6 +337,7 @@ describe("brain doctor", () => {
       installPath?: string;
       version?: string;
       schema?: number;
+      readFromFolder?: string;
     }) => ({
       version: 1,
       installedAt: "2026-11-21T10:00:00.000Z",
@@ -354,6 +355,7 @@ describe("brain doctor", () => {
         installedByUs: true,
         installPath: over.installPath ?? cache,
         version: over.version ?? VERSION,
+        ...(over.readFromFolder === undefined ? {} : { readFromFolder: over.readFromFolder }),
       },
       build: { version: VERSION, schema: over.schema ?? STORE_SCHEMA },
     });
@@ -379,11 +381,38 @@ describe("brain doctor", () => {
       expect(p.fix).toBe("commit your changes, then: brain install --host claude-code (to update)");
     }
 
-    // Read in place: the same files run, so there is no skew, and the mode is named.
-    fs.writeFileSync(receipt, JSON.stringify(body({ mode: "directory", version: "0.0.1" })));
+    // D4: registered in place and read from a folder Claude Code reported: the same files run,
+    // so there is no skew, and the text says what Claude Code reported, nothing more.
+    const folder = tmp("pb-doctor-plugin-");
+    fs.writeFileSync(
+      receipt,
+      JSON.stringify(body({ mode: "directory", version: "0.0.1", readFromFolder: folder })),
+    );
     expect(claudeProblems()).toEqual([]);
-    expect((await doctor(w)).text).toContain(
-      "read in place: working-tree changes reach every new session",
+    const text = (await doctor(w)).text;
+    expect(text).toContain(
+      `(registered in place); Claude Code reported reading it from ${folder} (copy at ${cache}).`,
+    );
+    expect(text).not.toContain("working-tree changes reach every new session");
+
+    // The folder it reads from has gone.
+    const goneFolder = path.join(folder, "gone");
+    fs.writeFileSync(
+      receipt,
+      JSON.stringify(body({ mode: "directory", readFromFolder: goneFolder })),
+    );
+    expect(claudeProblems().map((p) => p.text)).toEqual([
+      `claude-code (level B): Claude Code reads the plugin from ${goneFolder}, which is missing.`,
+    ]);
+
+    // In place, but Claude Code reported no folder: it runs its copy, so skew counts.
+    fs.writeFileSync(receipt, JSON.stringify(body({ mode: "directory", version: "0.0.1" })));
+    const inPlaceSkew = claudeProblems();
+    expect(inPlaceSkew.map((p) => p.text)).toEqual([
+      `claude-code (level B): version skew. The brain command runs bundle version ${VERSION}; Claude Code runs the installed copy, version 0.0.1.`,
+    ]);
+    expect(inPlaceSkew[0]?.fix).toBe(
+      "raise the version in plugin/.claude-plugin/plugin.json, then: brain install --host claude-code (to update)",
     );
   });
 

@@ -310,6 +310,11 @@ interface PluginRow {
   readonly enabled: boolean;
   readonly installPath: string | null;
   readonly version: string | null;
+  /**
+   * The folder Claude Code reports reading the plugin from (`readFromFolder` in `plugin list
+   * --json`, seen on 2.1.330 for a directory marketplace). Null when it reports none.
+   */
+  readonly readFromFolder: string | null;
 }
 
 /** JSON from a command: the whole output, or else its last non-empty line (`--json`). */
@@ -361,6 +366,7 @@ function pluginRows(value: unknown): PluginRow[] | null {
       enabled: item["enabled"] === true,
       installPath: str(item["installPath"]),
       version: str(item["version"]),
+      readFromFolder: str(item["readFromFolder"]),
     });
   }
   return rows;
@@ -397,6 +403,8 @@ export interface ClaudeCodeReceipt {
     readonly installedByUs: boolean;
     readonly installPath: string | null;
     readonly version: string | null;
+    /** Where Claude Code reported reading the plugin from, if it said (see PluginRow). */
+    readonly readFromFolder?: string | null | undefined;
   };
   /**
    * The bundle version and store schema of the build that ran the install or the last update.
@@ -492,15 +500,10 @@ export const ARGS = {
   ],
   install: (id: string) => ["plugin", "install", id, "--scope", SCOPE, "--json"],
   uninstall: (id: string) => ["plugin", "uninstall", id, "--scope", SCOPE, "--json"],
-  marketplaceRemove: (name: string) => [
-    "plugin",
-    "marketplace",
-    "remove",
-    name,
-    "--scope",
-    SCOPE,
-    "--json",
-  ],
+  // No --scope: on 2.1.330 `--scope user` exited 0 and printed success, but the marketplace
+  // stayed in ~/.claude/plugins/known_marketplaces.json (it is not a settings.json declaration).
+  // Without --scope it is removed "from every scope". The result is checked afterwards anyway.
+  marketplaceRemove: (name: string) => ["plugin", "marketplace", "remove", name, "--json"],
   marketplaceUpdate: (name: string) => ["plugin", "marketplace", "update", name, "--json"],
   update: (id: string) => ["plugin", "update", id, "--scope", SCOPE, "--json"],
   marketplaceList: () => ["plugin", "marketplace", "list", "--json"],
@@ -674,15 +677,25 @@ function detail(result: RunResult): string {
   return ` (${code}${said === null ? "" : `: ${said}`})`;
 }
 
-/** Runs each step in order, printing each result. Returns how many succeeded. */
+/**
+ * One command and what Claude Code must report afterwards. `check` reads the state again and
+ * returns why the step did not take effect, or null. An exit code of 0 alone is not trusted:
+ * on 2.1.330 `marketplace remove --scope user` exited 0 and changed nothing.
+ */
+interface Step {
+  readonly args: readonly string[];
+  readonly check: (state: ClaudeState) => string | null;
+}
+
+/** Runs each step in order and checks it took effect. Returns how many did. */
 async function runSteps(
   ctx: ClaudeCodeContext,
   ui: ClaudeCodeUi,
   claude: Claude,
-  steps: readonly (readonly string[])[],
-): Promise<{ readonly done: number; readonly failure: RunResult | null }> {
+  steps: readonly Step[],
+): Promise<{ readonly done: number; readonly failed: boolean }> {
   let done = 0;
-  for (const args of steps) {
+  for (const { args, check } of steps) {
     let result: RunResult;
     try {
       result = await ctx.run(claude.file, args, { timeoutMs: COMMAND_TIMEOUT_MS, cwd: ctx.home });
@@ -696,12 +709,40 @@ async function runSteps(
     }
     if (result.code !== 0) {
       ui.err(`Failed: ${showCommand(args)}${detail(result)}`);
-      return { done, failure: result };
+      return { done, failed: true };
+    }
+    const state = await readState(ctx, claude);
+    const problem = "error" in state ? state.error : check(state);
+    if (problem !== null) {
+      ui.err(`Not done: ${showCommand(args)}: claude reported success, but ${problem}.`);
+      return { done, failed: true };
     }
     ui.out(`Done: ${showCommand(args)}`);
     done += 1;
   }
-  return { done, failure: null };
+  return { done, failed: false };
+}
+
+/** The checks each kind of step needs. */
+function checks(identity: PluginIdentity, sources: MarketplaceSources) {
+  const market = (s: ClaudeState) =>
+    s.marketplaces.find((m) => m.name === identity.marketplace && modeOf(m, sources) !== null);
+  const plugin = (s: ClaudeState) =>
+    s.plugins.find((p) => p.id === identity.id && p.scope === SCOPE);
+  return {
+    added: (s: ClaudeState) =>
+      market(s) === undefined ? `marketplace ${identity.marketplace} is not registered` : null,
+    installed: (s: ClaudeState) =>
+      plugin(s)?.enabled === true ? null : `${identity.id} is not installed and enabled`,
+    uninstalled: (s: ClaudeState) =>
+      plugin(s) === undefined ? null : `${identity.id} is still installed`,
+    removed: (s: ClaudeState) =>
+      s.marketplaces.some((m) => m.name === identity.marketplace)
+        ? `the marketplace ${identity.marketplace} is still registered`
+        : null,
+    present: (s: ClaudeState) =>
+      plugin(s) === undefined ? `${identity.id} is no longer installed` : null,
+  };
 }
 
 interface Prepared {
@@ -771,8 +812,21 @@ function sourceText(mode: MarketplaceMode, sources: MarketplaceSources): string[
         "To ship a change later: commit it, raise the version in plugin/.claude-plugin/plugin.json, commit again, then run brain install --host claude-code to update.",
       ]
     : [
-        `The plugin is read in place from ${path.join(sources.directory, "plugin")}: changes to that folder reach every new session.`,
+        `The marketplace is this folder, registered in place: Claude Code is expected to read the plugin from ${path.join(sources.directory, "plugin")}, so working-tree changes there can reach new sessions.`,
       ];
+}
+
+/** What Claude Code reports about where the plugin is loaded from, in its own terms. */
+export function whereLoaded(
+  readFromFolder: string | null | undefined,
+  installPath: string | null,
+): string {
+  if (readFromFolder !== null && readFromFolder !== undefined) {
+    return `Claude Code reports that it reads the plugin from ${readFromFolder}${installPath === null ? "" : `, and keeps a copy at ${installPath}`}.`;
+  }
+  return installPath === null
+    ? "Claude Code did not report where the plugin is."
+    : `Claude Code reports the plugin at ${installPath}.`;
 }
 
 function headerOf(claude: Claude): string[] {
@@ -819,16 +873,25 @@ export async function installClaudeCode(ctx: ClaudeCodeContext, ui: ClaudeCodeUi
     return update(ctx, ui, ready, mode, plugin, header);
   }
 
-  const addMode: MarketplaceMode = mode ?? "git";
-  const steps: (readonly string[])[] = [];
-  if (market === undefined) steps.push(ARGS.marketplaceAdd(sources.git));
-  steps.push(ARGS.install(identity.id));
+  // Owner decision Q1 was to register the git URL `file:///<repo>` so that only committed work is
+  // installed. Claude Code 2.1.330 refuses every local git URL, live on 2026-11-21:
+  //   claude plugin marketplace add "file:///D:/APPDEV/Agents/pwm-system" --scope user
+  //   -> exit 1: "Invalid marketplace source format. Try: owner/repo, https://..., or ./path"
+  // so the fallback the decision allows is used directly: the folder in place, with one yes.
+  // A marketplace already registered from the git URL is still recognised (modeOf).
+  const addMode: MarketplaceMode = mode ?? "directory";
+  const verify = checks(identity, sources);
+  const addStep: Step = { args: ARGS.marketplaceAdd(sources.directory), check: verify.added };
+  const installStep: Step = { args: ARGS.install(identity.id), check: verify.installed };
+  const steps: Step[] = market === undefined ? [addStep, installStep] : [installStep];
   const shown = [
     ...header,
     "These commands will run. Each changes Claude Code's own user settings (~/.claude/settings.json and ~/.claude/plugins/):",
-    ...steps.map((s) => `  ${showCommand(s)}`),
+    ...steps.map((s) => `  ${showCommand(s.args)}`),
     ...(market === undefined
-      ? []
+      ? [
+          "Claude Code 2.1.330 refuses a local git URL (file:///...), so committed-only installs are not possible here; the folder is registered in place.",
+        ]
       : [`Already done: marketplace ${identity.marketplace} is registered from this repo.`]),
     ...sourceText(addMode, sources),
     storeLine(ctx),
@@ -838,35 +901,15 @@ export async function installClaudeCode(ctx: ClaudeCodeContext, ui: ClaudeCodeUi
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
 
-  let usedMode = addMode;
+  const usedMode = addMode;
   let added = false;
-  let rest = steps;
   if (market === undefined) {
-    const first = await runSteps(ctx, ui, claude, [ARGS.marketplaceAdd(sources.git)]);
-    if (first.failure !== null) {
-      // Owner decision Q1: keep the in-place directory marketplace as a fallback, shown and
-      // confirmed on its own, because it is a different command with a different risk.
-      const fallback = [ARGS.marketplaceAdd(sources.directory), ARGS.install(identity.id)];
-      ui.out(
-        [
-          "Claude Code did not accept the git URL form. The fallback registers the folder in place:",
-          ...fallback.map((s) => `  ${showCommand(s)}`),
-          ...sourceText("directory", sources),
-        ].join("\n"),
-      );
-      if (!(await ui.confirm("Type yes to add it in place instead: "))) {
-        ui.err("Not confirmed. Nothing else was run; Claude Code's settings are unchanged.");
-        return 1;
-      }
-      const second = await runSteps(ctx, ui, claude, [ARGS.marketplaceAdd(sources.directory)]);
-      if (second.failure !== null) {
-        ui.err("Claude Code's settings are unchanged. No receipt was written.");
-        return 1;
-      }
-      usedMode = "directory";
+    const first = await runSteps(ctx, ui, claude, [addStep]);
+    if (first.failed) {
+      ui.err("The marketplace was not registered. No receipt was written.");
+      return 1;
     }
     added = true;
-    rest = [ARGS.install(identity.id)];
   }
 
   const previous = readClaudeCodeReceipt(ctx.receiptFile);
@@ -888,12 +931,13 @@ export async function installClaudeCode(ctx: ClaudeCodeContext, ui: ClaudeCodeUi
       installedByUs: installed,
       installPath: found?.installPath ?? null,
       version: found?.version ?? null,
+      readFromFolder: found?.readFromFolder ?? null,
     },
     ...(ctx.build === undefined ? {} : { build: ctx.build }),
   });
 
-  const install = await runSteps(ctx, ui, claude, rest);
-  if (install.failure !== null) {
+  const install = await runSteps(ctx, ui, claude, [installStep]);
+  if (install.failed) {
     writeReceipt(ctx.receiptFile, receipt(false, undefined));
     ui.err(
       [
@@ -916,12 +960,10 @@ export async function installClaudeCode(ctx: ClaudeCodeContext, ui: ClaudeCodeUi
     );
     return 1;
   }
-  const cached =
-    found.installPath !== null && /[\\/]plugins[\\/]cache[\\/]/i.test(found.installPath);
   ui.out(
     [
       `Installed ${identity.id} (user scope, version ${found.version ?? "unknown"}).`,
-      `It runs from ${found.installPath ?? "an unknown folder"}${cached ? ", Claude Code's plugin cache" : ""}.`,
+      whereLoaded(found.readFromFolder, found.installPath),
       `Receipt: ${ctx.receiptFile}`,
       "Start a new Claude Code session, without --plugin-dir, for it to take effect.",
     ].join("\n"),
@@ -948,7 +990,8 @@ function reconcileReceipt(
     previous.complete &&
     previous.plugin.installedByUs === installedByUs &&
     previous.plugin.installPath === plugin.installPath &&
-    previous.plugin.version === plugin.version
+    previous.plugin.version === plugin.version &&
+    (previous.plugin.readFromFolder ?? null) === plugin.readFromFolder
   ) {
     return;
   }
@@ -961,6 +1004,7 @@ function reconcileReceipt(
       installedByUs,
       installPath: plugin.installPath,
       version: plugin.version,
+      readFromFolder: plugin.readFromFolder,
     },
   });
   ui.out(`The receipt ${ctx.receiptFile} now matches what Claude Code reports.`);
@@ -977,48 +1021,63 @@ async function update(
 ): Promise<number> {
   const { sources, claude } = ready;
   const installed = `${ready.identity.id} is installed (user scope, version ${plugin.version ?? "unknown"}).`;
-  if (mode === "directory") {
+  const ownFolder = path.join(sources.directory, "plugin");
+  if (
+    mode === "directory" &&
+    plugin.readFromFolder !== null &&
+    isInside(plugin.readFromFolder, ownFolder, ctx.platform) &&
+    isInside(ownFolder, plugin.readFromFolder, ctx.platform)
+  ) {
     ui.out(
       [
         ...header,
         installed,
-        ...sourceText("directory", sources),
-        "Nothing to update: new sessions read the folder directly.",
+        whereLoaded(plugin.readFromFolder, plugin.installPath),
+        "Nothing to update: changes to that folder reach new sessions (or /reload-plugins).",
       ].join("\n"),
     );
     return 0;
   }
-  // The clone installs committed work, so the version that counts is the committed one.
-  const identity = { ...ready.identity, version: await committedVersion(ctx) };
+  // A git clone installs committed work, so its version is the committed one; a folder in place
+  // that Claude Code copies instead is compared with the working tree.
+  const target = mode === "git" ? await committedVersion(ctx) : ready.identity.version;
+  const identity = { ...ready.identity, version: target };
+  const where = mode === "git" ? "the committed plugin.json (HEAD)" : "this checkout's plugin.json";
+  const whereTitle = where.charAt(0).toUpperCase() + where.slice(1);
   if (identity.version !== null && identity.version === plugin.version) {
     ui.out(
       [
         ...header,
         installed,
-        `Up to date: the committed plugin.json (HEAD) says version ${identity.version} too. Nothing was run.`,
-        "To ship working-tree changes: commit them, raise the version in plugin/.claude-plugin/plugin.json, commit again, then run brain install --host claude-code.",
+        whereLoaded(plugin.readFromFolder, plugin.installPath),
+        `Up to date: ${where} says version ${identity.version} too. Nothing was run.`,
+        "To ship a change: raise the version in plugin/.claude-plugin/plugin.json (and commit it, for a git marketplace), then run brain install --host claude-code.",
       ].join("\n"),
     );
     return 0;
   }
-  const steps = [ARGS.marketplaceUpdate(identity.marketplace), ARGS.update(identity.id)];
+  const verify = checks(identity, sources);
+  const steps: Step[] = [
+    { args: ARGS.marketplaceUpdate(identity.marketplace), check: verify.added },
+    { args: ARGS.update(identity.id), check: verify.present },
+  ];
   ui.out(
     [
       ...header,
       installed,
       identity.version === null
-        ? "The committed plugin.json could not be read with git, so the versions were not compared."
-        : `The committed plugin.json (HEAD) says version ${identity.version}.`,
+        ? `${whereTitle} could not be read, so the versions were not compared.`
+        : `${whereTitle} says version ${identity.version}.`,
       "These commands will run to update it:",
-      ...steps.map((s) => `  ${showCommand(s)}`),
-      ...sourceText("git", sources),
+      ...steps.map((s) => `  ${showCommand(s.args)}`),
+      ...sourceText(mode, sources),
       PLUGIN_DIR_WARNING,
     ].join("\n"),
   );
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
   const result = await runSteps(ctx, ui, claude, steps);
-  if (result.failure !== null) return 1;
+  if (result.failed) return 1;
   const after = await readState(ctx, claude);
   const found =
     "error" in after
@@ -1034,6 +1093,7 @@ async function update(
         ...previous.plugin,
         installPath: found?.installPath ?? previous.plugin.installPath,
         version: found?.version ?? previous.plugin.version,
+        readFromFolder: found?.readFromFolder ?? previous.plugin.readFromFolder ?? null,
       },
       ...(ctx.build === undefined ? {} : { build: ctx.build }),
     });
@@ -1042,7 +1102,7 @@ async function update(
   ui.out(
     now !== null && now !== plugin.version
       ? `Updated. ${identity.id} is now version ${now}. Start a new Claude Code session for it to take effect.`
-      : `The update commands ran, but Claude Code still reports version ${now ?? plugin.version ?? "unknown"}: nothing new was installed. Claude Code installs a new copy only when the committed version changes.`,
+      : `The update commands ran, but Claude Code still reports version ${now ?? plugin.version ?? "unknown"}: nothing new was installed. Claude Code installs a new copy only when the plugin's version changes.`,
   );
   return 0;
 }
@@ -1064,7 +1124,8 @@ export async function uninstallClaudeCode(
   const plugin = state.plugins.find((p) => p.id === identity.id && p.scope === SCOPE);
   const market = state.marketplaces.find((m) => m.name === identity.marketplace);
   const ours = market !== undefined && modeOf(market, sources) !== null;
-  const steps: (readonly string[])[] = [];
+  const verify = checks(identity, sources);
+  const steps: Step[] = [];
   const skipped: string[] = [];
   let pluginKept = false;
   if (plugin !== undefined) {
@@ -1076,7 +1137,7 @@ export async function uninstallClaudeCode(
         `${identity.id}: it comes from a marketplace this repo did not register, so it is kept.`,
       );
     } else if (receipt === null || receipt.plugin.installedByUs) {
-      steps.push(ARGS.uninstall(identity.id));
+      steps.push({ args: ARGS.uninstall(identity.id), check: verify.uninstalled });
     } else {
       pluginKept = true;
       skipped.push(`${identity.id}: installed before brain install ran, so it is kept.`);
@@ -1092,7 +1153,7 @@ export async function uninstallClaudeCode(
         `marketplace ${identity.marketplace}: removing it would also uninstall the kept plugin ${identity.id}, so it is kept too. Remove both yourself if you want them gone.`,
       );
     } else if (receipt === null || receipt.marketplace.addedByUs) {
-      steps.push(ARGS.marketplaceRemove(identity.marketplace));
+      steps.push({ args: ARGS.marketplaceRemove(identity.marketplace), check: verify.removed });
     } else {
       skipped.push(
         `marketplace ${identity.marketplace}: registered before brain install ran, so it is kept.`,
@@ -1111,7 +1172,7 @@ export async function uninstallClaudeCode(
     [
       ...header,
       "These commands will run, in this order (removing the marketplace first would uninstall the plugin as a side effect):",
-      ...steps.map((s) => `  ${showCommand(s)}`),
+      ...steps.map((s) => `  ${showCommand(s.args)}`),
       ...(receipt === null
         ? [
             `No install receipt was found at ${ctx.receiptFile}: these were not run by brain install.`,
@@ -1124,23 +1185,40 @@ export async function uninstallClaudeCode(
   if (go !== true) return go;
 
   const result = await runSteps(ctx, ui, claude, steps);
-  if (result.failure !== null) {
-    if (result.done > 0 && receipt !== null) {
-      // The plugin is gone; the marketplace is not. Say so in the receipt.
+  if (result.failed) {
+    const pluginGone = result.done > 0 && steps[0]?.args[1] === "uninstall";
+    if (pluginGone && receipt !== null) {
+      // The plugin is gone; the marketplace is not. The receipt keeps addedByUs, so the next
+      // uninstall still removes the marketplace brain install added.
       writeReceipt(ctx.receiptFile, {
         ...receipt,
         complete: false,
-        plugin: { ...receipt.plugin, installedByUs: false, installPath: null },
+        plugin: {
+          ...receipt.plugin,
+          installedByUs: false,
+          installPath: null,
+          readFromFolder: null,
+        },
       });
     }
-    ui.err("Stopped. Nothing after the failed command was run.");
+    ui.err(
+      [
+        `Stopped. Nothing after that command was run${pluginGone ? `; ${identity.id} was uninstalled` : ""}.`,
+        receipt === null
+          ? "Check with: claude plugin marketplace list"
+          : `The receipt ${ctx.receiptFile} still records what brain install added. Run brain uninstall --host claude-code again, or check with: claude plugin marketplace list`,
+      ].join("\n"),
+    );
     return 1;
   }
   if (!pluginKept && (receipt !== null || fs.existsSync(ctx.receiptFile))) {
     fs.rmSync(ctx.receiptFile, { force: true });
   }
+  // Each step was checked against claude's own lists before it counts as removed.
   const removed = steps.map((s) =>
-    s[1] === "uninstall" ? `${identity.id} (user scope)` : `marketplace ${identity.marketplace}`,
+    s.args[1] === "uninstall"
+      ? `${identity.id} (user scope)`
+      : `marketplace ${identity.marketplace}`,
   );
   const storeText =
     ctx.store.resolved && ctx.store.dir !== null
