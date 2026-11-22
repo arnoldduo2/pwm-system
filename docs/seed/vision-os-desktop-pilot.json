@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "DRAFT for the owner's review (Phase 5 pilot, 2026-11-22). The binding rules of vision-os-desktop's AGENTS.md, restated as short entries. They become owner-stated knowledge only when the owner has read and approved each one and loads the file with brain seed. Nothing here was copied from secrets; the project's status line is left out because it changes every few days.",
+  "note": "Approved by the owner on 2026-11-22 for the Phase 5 pilot. The binding rules of vision-os-desktop's AGENTS.md, restated as short entries. They become owner-stated knowledge only when the owner has read and approved each one and loads the file with brain seed. Nothing here was copied from secrets; the project's status line is left out because it changes every few days.",
   "domains": ["node-typescript", "nextjs"],
   "projects": [
     {

@@ -73,9 +73,24 @@ Before this stage, three of the six (d, f, and a in its original form) were caug
 - `docs/` prose reaches agents as tracked plans but is not reviewed by the gate.
 - The post-commit stamp is a plain file: a warning, not evidence.
 
-## Not verified yet
+## Live hook run (2026-11-22)
 
-- **Live hook run.** The hooks are not turned on in this checkout. The owner runs
-  `node scripts/install-hooks.mjs`, then one commit with a deliberately failing check must be blocked, and
-  one `--no-verify` commit must print the warning (slice 5.1.2's "done when").
-- The reviewed prose list was reviewed by the building session, not yet by the owner.
+The owner turned the hooks on with `node scripts/install-hooks.mjs` (typed yes; `core.hooksPath` is
+`scripts/hooks`, local to this checkout). The checks ran on a scratch branch `gate-live-check`, deleted
+afterwards; `phase/P0-discovery` was not touched.
+
+| # | Commit | Result |
+| --- | --- | --- |
+| 1 | Pack cap raised to 3,000, bundle not rebuilt | Blocked: `gate: commit blocked by the bundle check` (stale bundle) |
+| 2 | Pack cap raised to 3,000, bundle rebuilt and staged | Blocked: secrets, bundle and benchmark ok; `FAIL tests/limits-pin.test.ts > … keeps the pack cap the design sets`; `commit blocked by the safety check`. No commit was made |
+| 3 | A docs-only file | Passed: `gate: passed (secrets)`, no warning |
+| 4 | A code change with `--no-verify` | Committed, and the post-commit hook printed `WARNING: this commit did not pass the Project Brain gate (its tree differs from the last tree the gate passed …)` |
+
+Slice 5.1.2's "done when" is met.
+
+## Owner review
+
+- The owner read the 49 reviewed plugin sentences (`tests/fixtures/plugin-prose-reviewed.json`) and the
+  draft pilot seed (`docs/seed/vision-os-desktop-pilot.json`) on 2026-11-22 and approved both unchanged.
+- The owner reinstalled the plugin (`brain install --host claude-code`); Claude Code reports it reads the
+  plugin from this repo's `plugin` folder.
