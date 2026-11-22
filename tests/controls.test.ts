@@ -414,14 +414,16 @@ describe("brain backup", () => {
     w.propose("Pens live in the top drawer.");
     const { file } = w.service.backup();
     expect(path.dirname(file)).toBe(w.storeDir);
-    expect(path.basename(file)).toBe("brain.db.v6-2026-11-20T08-00-00-000Z.manual.bak");
+    expect(path.basename(file)).toBe(
+      `brain.db.v${String(MIGRATIONS.length)}-2026-11-20T08-00-00-000Z.manual.bak`,
+    );
     expect(fs.statSync(file).size).toBeGreaterThan(0);
 
     // Changes after the backup are not in it.
     w.service.archiveEntry({ id: "shop-deploy" });
     const copy = openDb(file, { now: w.clock });
     try {
-      expect(schemaVersion(copy)).toBe(6);
+      expect(schemaVersion(copy)).toBe(MIGRATIONS.length);
       expect(countEntries(copy)).toBe(6);
       expect(
         copy.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE status = 'open'").get(),

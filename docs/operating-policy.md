@@ -323,6 +323,36 @@ returned only when the user explicitly asks for that entry.
 - The gate shortens two latency rows of the contract test (`PB_GATE_FAST`); the full suite runs them
   whole and refuses to run with that variable set.
 
+## 8c. Pilot measurements (Phase 5)
+
+- **What a session read** (`session_file_event`): for each file a Claude Code session opens with the
+  Read tool before its first edit of a task, a 16-character hash of the project and the path inside it
+  (enough to count a file once, nothing that names it), the size, and the time. A file outside the
+  project is stored as a size only. The first `Write`, `Edit`, `MultiEdit` or `NotebookEdit` of a task is
+  stored the same way. Never content. At most 500 reads per task.
+- **The owner's verdict** (`task_outcome`): the task in a few words, the outcome, what was missing and two
+  yes-or-no answers, relayed by the session in the owner's words through `report_task_outcome`. Accepted
+  only for a host session of a registered project (the one Project Brain named to the session at its
+  start, or the one its server was adopted into), never for a stand-in, and only after a prompt from the
+  owner has reached the session since its previous verdict. At most 15 a session a day.
+- **Kept:** verdicts until their session is deleted; the reads of a session with a verdict as long as the
+  verdict; other reads for 90 days, like traces. A session with a verdict is never pruned. Both are
+  removed by `brain session delete` and `brain project remove`.
+- **Not measured:** reading through Bash (`cat`, `sed`, `rg`), Grep or Glob, and edits made through Bash.
+  "Read at start" is therefore a lower bound when a session reads through the shell, and a Read of part of
+  a file counts the whole file.
+- **Trust:** a session can skew its own figures (record a verdict the owner did not give, or run the hook
+  by hand with made-up input); it cannot write another session's. The report says when a session's tasks
+  show no reads and no packs.
+- **Only where switched on:** measured only in projects listed by `brain pilot start --project <id>`
+  (`~/.config/project-brain/pilot.json`; `brain pilot stop` removes one). A Read anywhere else runs only
+  `plugin/server/read-hook.mjs`, which checks that list and exits: about 0.1 s on this PC, against 0.2 s
+  when the event is measured.
+- **Cost and upgrades:** the hook never creates, and never migrates, a store: when the store is not at the
+  plugin's schema it does nothing.
+  After an update that migrates the store, restart open Claude Code sessions so their servers run the new
+  code.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.

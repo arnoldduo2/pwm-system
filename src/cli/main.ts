@@ -34,6 +34,7 @@ import {
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { runBenchmark } from "../service/benchmark.js";
+import { pilotListFile, setPiloted } from "../config/pilot-list.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
@@ -132,6 +133,7 @@ const VALUE_FLAGS = new Set([
   "phase",
   "project",
   "since",
+  "baseline-kb",
   "title",
   "section",
   "area",
@@ -273,7 +275,9 @@ const HELP = [
   "                    [--purpose <text>] [--private]",
   "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
-  "  brain pilot report --project <id> [--since <date>] [--json]   the pilot's numbers, read-only",
+  "  brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json]",
+  "                                  the pilot's numbers and targets, read-only",
+  "  brain pilot start|stop --project <id>   measure (or stop measuring) a project's sessions",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -672,7 +676,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   if (command === "hook") {
     // A hook must never fail or block the host's session, whatever happens.
     try {
-      const adapter = createClaudeCodeAdapter(service, cwd);
+      const adapter = createClaudeCodeAdapter(service, cwd, { home: io.home });
       const text = adapter.handle(rest[0] ?? "", await io.readStdin());
       if (text !== "") io.out(text);
     } catch {
@@ -814,11 +818,37 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         return 0;
       case "pilot": {
         const project = flag("project") ?? "";
+        if ((rest[0] === "start" || rest[0] === "stop") && project !== "") {
+          const found = service.listProjects().find((p) => p.id === project);
+          if (found === undefined) {
+            io.err(`Project ${project} is not registered. See brain projects.`);
+            return 1;
+          }
+          const on = rest[0] === "start";
+          const list = setPiloted({ id: found.id, roots: found.roots }, on, io.home);
+          io.out(
+            [
+              on
+                ? `Measuring ${found.id}: sessions there now record what they read before their first edit (names hashed, sizes only), and ask for your verdict at the end of a task.`
+                : `Stopped measuring ${found.id}.`,
+              `Piloted now: ${list.map((p) => p.id).join(", ") || "none"} (${pilotListFile(io.home)}).`,
+            ].join("\n"),
+          );
+          return 0;
+        }
         if (rest[0] !== "report" || project === "") {
-          io.err("Usage: brain pilot report --project <id> [--since <date>] [--json]");
+          io.err(
+            "Usage: brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json] | brain pilot start --project <id> | brain pilot stop --project <id>",
+          );
           return 2;
         }
-        const report = service.pilotReport({ project, since: flag("since") });
+        const rawBaseline = flag("baseline-kb");
+        const baselineKb = rawBaseline === undefined ? undefined : Number(rawBaseline);
+        if (baselineKb !== undefined && !(Number.isFinite(baselineKb) && baselineKb > 0)) {
+          io.err("--baseline-kb must be a positive number of KB.");
+          return 2;
+        }
+        const report = service.pilotReport({ project, since: flag("since"), baselineKb });
         io.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
         return 0;
       }

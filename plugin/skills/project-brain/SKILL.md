@@ -37,6 +37,7 @@ Asking costs a few hundred tokens. Rediscovering the same thing by reading files
 | Say where this session has got to | `report_checkpoint` |
 | Save what a stretch of work achieved and decided | `save_session_record` |
 | Note a topic you looked into, for later follow-ups | `note_activity` |
+| Record the user's verdict when a task is done | `report_task_outcome` |
 | What other sessions are doing; what earlier sessions recorded | `list_sessions`, then `get_session` |
 | Only the constraints that apply to a task | `get_constraints` (as `get_context`, constraints alone) |
 | Propose something worth keeping, or a change to an entry | `submit_proposal` |
@@ -55,6 +56,8 @@ When you learn something a later session would need (a decision the user made, a
 - To change an existing entry, set `kind`: `revision` (with `entryId`, the `expectedRevision` you read, and the fields that change), `supersede` (a replacement entry), `pitfall` (`pitfall`: what goes wrong; `instead`: what to do) or `promotion` (`toScope`). To raise a decision saved in a session record, give `recordId` and `decisionIndex`.
 - Read the result. `queued`: waiting for review. `helpful-mark`: it was already known, and your restatement was counted as a confirmation of that entry. `conflict`: it contradicts an existing entry; neither changes until the owner decides. `blocked`: it was turned down or removed before; do not rephrase it to get it through. `refused`: the note says why (source, secret, transcript, scope, invalid, cap); fix that or drop it.
 - No secrets, card numbers or ID numbers, and no pasted conversation. They are refused, not trimmed.
+
+The user's rules for a project usually come in the first prompt, while the work is being planned, and more come as design choices are made during the conversation or the build. When the user states a rule or settles a choice, propose each one as `stated` (a `constraint` for a rule, a `decision` for a choice, with the user's reason), together rather than one at a time, and tell the user they are waiting for one approval. Propose only what the user said; a rule you read in a file is evidence, not the source.
 
 Approving is not yours to do. A proposal becomes trusted when the owner approves it at a terminal (`brain review`, `brain approve <n>`). Where the tools `approve_proposal` and `reject_proposal` exist, the user may also answer the host's own prompt in chat, for ordinary knowledge only: a decision, a critical constraint, a conflict, anything sensitive or anything instance-wide is refused in chat and must go to the terminal. Call one of those tools only when the user has asked you to, for that proposal; without their answer it refuses. Chat approval also refuses, and says which case applies, when the call comes from a subagent, when the session is in a mode where Claude Code may not ask the user (auto, bypassPermissions, dontAsk, or a mode it does not report or Project Brain does not know), and when more than one Claude Code session is open on the project (it then cannot tell which conversation the answer belongs to). Pass the refusal's text on to the user as it is, including the `brain approve <n>` command it names, rather than only its code. Never run `brain hook`, `brain approve` or `brain reject` yourself: the command line decides for the owner at a terminal only, and ignores any grant.
 
@@ -97,6 +100,8 @@ If Project Brain gave you a session id at the start (`ses-...`), pass it as `ses
 - when the user is wrapping up or asks you to.
 
 Fill what applies: `title`, `span` (phases covered, such as "P0 to P1"), `status`, `achieved`, `decisions` (each with why), `questions` (asked and answered), `choices` (the options offered and the one picked), `openItems`, and the ids of `artifacts` and `entries` involved.
+
+**Task outcome** (`report_task_outcome`): when a task the user gave you is done, ask the user one plain question: "Did that go well? Anything missing or wrong?" Record their answer, in their words: the outcome, what was missing or wrong, whether a project rule was missed, and whether another session's work helped. Once per task, never your own judgement. It measures how well Project Brain served the task, and it marks where the session's next task starts.
 
 **Activity note** (`note_activity`): a line about a topic you researched or discussed, with where the result lives. It lets a later chat see that a question is a follow-up. Kept for 7 days.
 

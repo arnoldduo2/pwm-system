@@ -1,3 +1,4 @@
+import { isPiloted, readPilotList } from "../../config/pilot-list.js";
 import { renderPack, renderSessionStart } from "../../render/pack-text.js";
 import { estimateTokens } from "../../retrieval/tokens.js";
 import type { BrainService } from "../../service/brain-service.js";
@@ -18,6 +19,8 @@ export const CLAUDE_CODE_EVENTS = [
 export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
 
 const HOST = "claude-code";
+/** Tools whose first use in a task ends the task's "read at start" (pilot measurement). */
+const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 /** What this adapter provides today: every event by hook, except the two that are tools. */
 export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
@@ -88,7 +91,11 @@ function writtenFile(input: Json): string | undefined {
  * The session id and folder come from the host's own hook input, so they are trusted in a way
  * that an id or folder typed by the agent is not.
  */
-export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: string): HostAdapter {
+export function createClaudeCodeAdapter(
+  service: BrainService,
+  fallbackCwd: string,
+  options: { home?: string | undefined } = {},
+): HostAdapter {
   return {
     hostId: HOST,
     advertisement: CLAUDE_CODE_ADVERTISEMENT,
@@ -157,8 +164,35 @@ export function createClaudeCodeAdapter(service: BrainService, fallbackCwd: stri
         }
 
         if (event === "post-tool-use") {
-          // Quietly track a plan or similar document the session just wrote. Nothing is printed.
+          // Quietly track a plan or similar document the session just wrote, and note, by name
+          // and size, what the session read before its first edit of a task (the pilot's
+          // "read at start"). Nothing is printed, and a failure here never reaches the session.
+          const tool = str(input, "tool_name");
+          const read =
+            tool === "Read" ? str(asRecord(input["tool_input"]), "file_path") : undefined;
           const file = writtenFile(input);
+          // Measured only in a project being piloted (`brain pilot start`).
+          if (hostSessionId !== undefined && isPiloted(cwd, readPilotList(options.home))) {
+            try {
+              if (read !== undefined) {
+                service.recordFileEvent({ host: HOST, hostSessionId, kind: "read", file: read });
+              } else if (tool !== undefined && EDIT_TOOLS.has(tool)) {
+                const edited =
+                  str(asRecord(input["tool_input"]), "file_path") ??
+                  str(asRecord(input["tool_input"]), "notebook_path");
+                if (edited !== undefined) {
+                  service.recordFileEvent({
+                    host: HOST,
+                    hostSessionId,
+                    kind: "edit",
+                    file: edited,
+                  });
+                }
+              }
+            } catch {
+              // The measurement is a convenience; the artifact capture below still runs.
+            }
+          }
           if (file !== undefined) {
             service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
           }

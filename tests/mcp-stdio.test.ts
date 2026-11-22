@@ -36,6 +36,7 @@ const ORDINARY_TOOLS = [
   "propose_decision",
   "register_session",
   "report_checkpoint",
+  "report_task_outcome",
   "save_session_record",
   "search_memory",
   "submit_finding",

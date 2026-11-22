@@ -121,6 +121,7 @@ const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   track_artifact: { path: "plan.md" },
   report_checkpoint: { kind: "start", summary: "Starting the migration." },
   save_session_record: { title: "Migration work" },
+  report_task_outcome: { task: "Migration work", outcome: "done-from-pack" },
   note_activity: { topic: "sqlite", asked: "How WAL works." },
   list_sessions: {},
   get_session: { id: "ses-1" },

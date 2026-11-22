@@ -355,6 +355,7 @@ const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
   track_artifact: { path: "plan.md" },
   report_checkpoint: { kind: "start", summary: "Starting." },
   save_session_record: { title: "Work" },
+  report_task_outcome: { task: "Work", outcome: "done-from-pack" },
   note_activity: { topic: "sqlite", asked: "How WAL works." },
   list_sessions: {},
   get_session: { id: "ses-1" },

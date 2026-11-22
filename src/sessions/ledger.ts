@@ -214,12 +214,22 @@ export function pruneWorkingMemory(db: BrainDb): void {
   run(db, "DELETE FROM checkpoint WHERE created_at < ?", before(KEEP_MS.checkpoint));
   run(db, "DELETE FROM activity_note WHERE created_at < ?", before(KEEP_MS.activity));
   run(db, "DELETE FROM retrieval_trace WHERE at < ?", before(KEEP_MS.trace));
+  // Reads behind a recorded task outcome are kept as long as the outcome, so the report stays
+  // right for old tasks; the rest expire with the traces.
+  run(
+    db,
+    `DELETE FROM session_file_event WHERE at < ?
+       AND session_id NOT IN (SELECT session_id FROM task_outcome)`,
+    before(KEEP_MS.trace),
+  );
   run(
     db,
     `DELETE FROM session WHERE last_seen_at < ?
        AND id NOT IN (SELECT session_id FROM session_record)
        AND id NOT IN (SELECT session_id FROM checkpoint)
-       AND id NOT IN (SELECT session_id FROM activity_note)`,
+       AND id NOT IN (SELECT session_id FROM activity_note)
+       AND id NOT IN (SELECT session_id FROM session_file_event)
+       AND id NOT IN (SELECT session_id FROM task_outcome)`,
     before(KEEP_MS.idleSession),
   );
 }
@@ -275,6 +285,8 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
     run(db, "DELETE FROM session_record WHERE session_id = ?", id);
     run(db, "DELETE FROM checkpoint WHERE session_id = ?", id);
     run(db, "DELETE FROM activity_note WHERE session_id = ?", id);
+    run(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
+    run(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
     run(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
@@ -321,9 +333,12 @@ export function heartbeat(db: BrainDb, id: string, countPrompt: boolean): Sessio
   run(
     db,
     `UPDATE session SET last_seen_at = ?, ended_at = NULL,
-       prompts_since_record = prompts_since_record + ? WHERE id = ?`,
+       prompts_since_record = prompts_since_record + ?,
+       last_prompt_at = CASE WHEN ? = 1 THEN ? ELSE last_prompt_at END WHERE id = ?`,
     iso(db),
     countPrompt ? 1 : 0,
+    countPrompt ? 1 : 0,
+    iso(db),
     id,
   );
   return getSession(db, id);

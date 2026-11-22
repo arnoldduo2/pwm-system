@@ -446,4 +446,50 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE review_item ADD COLUMN raised_process_id TEXT;
   ALTER TABLE review_assessment ADD COLUMN process_session_id TEXT;
   `,
+  // v7: the pilot records itself (Phase 5, slice 5.2.2).
+  // - `session_file_event`: what a session read before its first edit of a task, and that edit.
+  //   A path relative to the project root and a size; never content. A file outside the
+  //   project has no path, only its size.
+  // - `task_outcome`: the owner's answer, relayed by the session, to one question at the end of
+  //   a task. It also marks where the session's next task starts.
+  `
+  CREATE TABLE session_file_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    kind TEXT NOT NULL CHECK (kind IN ('read', 'edit')),
+    path TEXT,
+    bytes INTEGER NOT NULL CHECK (bytes >= 0),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX session_file_event_session ON session_file_event (session_id, at);
+  CREATE TABLE task_outcome (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    task TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('done-from-pack', 'needed-extra-reading', 'misled')),
+    missing TEXT NOT NULL DEFAULT '',
+    rule_missed INTEGER NOT NULL CHECK (rule_missed IN (0, 1)),
+    other_session_helped INTEGER NOT NULL CHECK (other_session_helped IN (0, 1)),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX task_outcome_session ON task_outcome (session_id, created_at);
+  CREATE INDEX task_outcome_project ON task_outcome (project_id, created_at);
+  `,
+  // v8: review fixes to the pilot's records. v7 already reached a live store, so these are a
+  // new step.
+  // - `session_file_event.after_outcome`: the id of the session's last task outcome when the event
+  //   was recorded (0 before the first). It ties each read and edit to one task exactly, where
+  //   times alone could tie in the same millisecond. Events from v7 count as before the first.
+  // - `session_file_event.path` holds a hash of the path from now on, not the path itself: the
+  //   report only needs to count a file once, and a name such as `.env` says something. Paths
+  //   written under v7 are cleared here (such a read then counts as a file outside the project).
+  // - `session.last_prompt_at`: when the owner last sent the session a prompt. A task outcome is
+  //   accepted only after a prompt that came after the previous outcome.
+  `
+  ALTER TABLE session_file_event ADD COLUMN after_outcome INTEGER NOT NULL DEFAULT 0;
+  UPDATE session_file_event SET path = NULL;
+  ALTER TABLE session ADD COLUMN last_prompt_at TEXT;
+  `,
 ];

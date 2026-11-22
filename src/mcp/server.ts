@@ -10,7 +10,12 @@ import {
   type ProposalDefaults,
 } from "../domain/learning.js";
 import { advertisementOf, findHost } from "../install/hosts.js";
-import { CHECKPOINT_KINDS, RECORD_STATUSES, RECORD_TRIGGERS } from "../sessions/validate.js";
+import {
+  CHECKPOINT_KINDS,
+  RECORD_STATUSES,
+  RECORD_TRIGGERS,
+  TASK_OUTCOMES,
+} from "../sessions/validate.js";
 import { NotSetUpError, StoreMissingError, type BrainService } from "../service/brain-service.js";
 import { WORKING_NOTE } from "../service/session-ops.js";
 
@@ -367,6 +372,40 @@ export function createMcpServer(
     },
     ({ kind, summary, area, session, cwd }) =>
       guarded(() => service.reportCheckpoint({ ...where(cwd, session), kind, summary, area })),
+  );
+
+  server.registerTool(
+    "report_task_outcome",
+    {
+      description:
+        'When a task the user gave you is done, ask the user one plain question: "Did that go well? Anything missing or wrong?" Then record their answer here, in their words: the outcome, what was missing or wrong, whether a project rule was missed, and whether another session\'s work helped. Record only what the user said, never your own judgement, and only once per task. It is a measurement of how well Project Brain served the task; it is not knowledge and changes nothing else.',
+      inputSchema: z.object({
+        task: z.string().describe("The task in a few words, at most 120 characters."),
+        outcome: z
+          .enum(TASK_OUTCOMES)
+          .describe(
+            "done-from-pack: the work went without reading the project's notes beyond what the context pointed to. needed-extra-reading: the user said more reading or explaining was needed. misled: something in the context was wrong or out of date and was acted on.",
+          ),
+        missing: z
+          .string()
+          .optional()
+          .describe("What the user said was missing, wrong or stale, at most 300 characters."),
+        ruleMissed: z
+          .boolean()
+          .optional()
+          .describe(
+            "True if the user said a project rule that applied was not followed or had to be repeated.",
+          ),
+        otherSessionHelped: z
+          .boolean()
+          .optional()
+          .describe("True if the user said another session's work helped this task."),
+        session: Session,
+        cwd: Cwd,
+      }),
+    },
+    ({ cwd, session, ...outcome }) =>
+      guarded(() => service.reportTaskOutcome({ ...where(cwd, session), ...outcome })),
   );
 
   server.registerTool(

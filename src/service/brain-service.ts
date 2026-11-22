@@ -273,7 +273,11 @@ export interface BrainService extends SessionOps, LearningOps {
   scanArtifacts(): ScanResult;
   exportMarkdown(): ExportResult;
   /** Phase 5 pilot: what the store recorded about one project's work, as numbers. Read-only. */
-  pilotReport(request: { project: string; since?: string | undefined }): PilotReport;
+  pilotReport(request: {
+    project: string;
+    since?: string | undefined;
+    baselineKb?: number | undefined;
+  }): PilotReport;
 }
 
 export interface BrainServiceOptions {
@@ -458,7 +462,39 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     }
   }
 
-  const ctx = { requireEnabled, read, write, sessionCwd, assertReadable, resolveProject };
+  /**
+   * Like read, but only when the store is already at this code's schema: a hook that fires on
+   * every file read must never be the thing that migrates a live store (a server still running the
+   * older code would then refuse every call until restarted). Otherwise nothing is done.
+   */
+  function readIfCurrent(work: (db: BrainDb) => void): void {
+    let store: { file: string; exists: boolean };
+    try {
+      store = storeFile();
+    } catch {
+      return;
+    }
+    if (!store.exists) return;
+    const probe = new DatabaseSync(store.file, { readOnly: true });
+    const version = (() => {
+      try {
+        return probe.prepare("PRAGMA user_version").get()?.["user_version"];
+      } finally {
+        probe.close();
+      }
+    })();
+    if (version === STORE_SCHEMA) read(work, () => undefined);
+  }
+
+  const ctx = {
+    requireEnabled,
+    read,
+    write,
+    readIfCurrent,
+    sessionCwd,
+    assertReadable,
+    resolveProject,
+  };
 
   return {
     ...createSessionOps(ctx),
@@ -783,9 +819,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return write((db, storeDir) => scanArtifacts(db, storeDir, hostPlanDirs));
     },
 
-    pilotReport(request: { project: string; since?: string | undefined }): PilotReport {
+    pilotReport(request): PilotReport {
       return read(
-        (db) => pilotReport(db, request.project, request.since),
+        (db) => pilotReport(db, request.project, request.since, { baselineKb: request.baselineKb }),
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
         },

@@ -7,8 +7,8 @@ var __export = (target, all) => {
 };
 
 // src/index.ts
-import os4 from "node:os";
-import path19 from "node:path";
+import os5 from "node:os";
+import path21 from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path20) {
-  if (!path20)
+function getElementAtPath(obj, path22) {
+  if (!path22)
     return obj;
-  return path20.reduce((acc, key) => acc?.[key], obj);
+  return path22.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path20, issues) {
+function prefixIssues(path22, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path20);
+    iss.path.unshift(path22);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path20 = []) => {
+  const processError = (error3, path22 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path22, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path22, ...issue2.path]);
       } else {
-        const fullpath = [...path20, ...issue2.path];
+        const fullpath = [...path22, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -10488,9 +10488,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path20 = issue2.path.map(String);
-      const key = path20.length > 0 ? path20.join(".") : "_meta";
-      if (path20.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path22 = issue2.path.map(String);
+      const key = path22.length > 0 ? path22.join(".") : "_meta";
+      if (path22.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10798,17 +10798,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path20, reachable) => {
+  const visit = (node2, path22, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path20.length === 0) return `${pathName(path20)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path22.length === 0) return `${pathName(path22)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path20)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path20)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path22)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path22)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path20)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path22)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10817,14 +10817,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path20,
+        path: path22,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path20, key], reachable);
+      const fault$1 = visit(child, [...path22, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10832,7 +10832,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path20, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path22, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10877,8 +10877,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path20) {
-  return path20.length === 0 ? "<root>" : path20.join(".");
+function pathName(path22) {
+  return path22.length === 0 ? "<root>" : path22.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11131,7 +11131,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path20, vendor, unsupported) {
+function walkProperty(node2, path22, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11139,8 +11139,8 @@ function walkProperty(node2, path20, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path20}.${key}`);
-  } else unsupported.push(`${path20}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path22}.${key}`);
+  } else unsupported.push(`${path22}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11157,11 +11157,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path20 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path20}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path22 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path22}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path20 ? `${path20}.${key}` : key;
+    const childPath = path22 ? `${path22}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15299,8 +15299,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str3.length; i++) if (str3[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path20) {
-    let input = path20;
+  function removeDotSegments(path22) {
+    let input = path22;
     const output = [];
     let nextSlash = -1;
     let len = 0;
@@ -15638,8 +15638,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path20 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path20 && path20 !== "/" ? path20 : void 0;
+      const path22 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path22 && path22 !== "/" ? path22 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs16, exportName) {
+  function addFormats2(ajv, list3, fs18, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs16[f]);
+    for (const f of list3) ajv.addFormat(f, fs18[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,8 +21590,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs15 from "node:fs";
-import path18 from "node:path";
+import fs17 from "node:fs";
+import path20 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -22897,7 +22897,51 @@ async function uninstallClaudeCode(ctx, ui) {
 }
 
 // src/install/hosts.ts
+import path6 from "node:path";
+
+// src/config/pilot-list.ts
+import fs5 from "node:fs";
+import os2 from "node:os";
 import path5 from "node:path";
+function pilotListFile(home = os2.homedir()) {
+  return path5.join(home, ".config", "project-brain", "pilot.json");
+}
+function readPilotList(home = os2.homedir()) {
+  try {
+    const raw = JSON.parse(fs5.readFileSync(pilotListFile(home), "utf8"));
+    const list3 = raw.projects;
+    if (!Array.isArray(list3)) return [];
+    return list3.flatMap((p) => {
+      const id = p.id;
+      const roots = p.roots;
+      return typeof id === "string" && Array.isArray(roots) ? [{ id, roots: roots.filter((r) => typeof r === "string") }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+function canon(p) {
+  const resolved = path5.resolve(p);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+function isPiloted(folder, list3) {
+  const here = canon(folder);
+  return list3.some(
+    (p) => p.roots.some((root) => {
+      const rel = path5.relative(canon(root), here);
+      return rel === "" || !rel.startsWith("..") && !path5.isAbsolute(rel);
+    })
+  );
+}
+function setPiloted(project, on, home = os2.homedir()) {
+  const others = readPilotList(home).filter((p) => p.id !== project.id);
+  const next = on ? [...others, { id: project.id, roots: [...project.roots] }] : others;
+  const file = pilotListFile(home);
+  fs5.mkdirSync(path5.dirname(file), { recursive: true });
+  fs5.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
+`);
+  return next;
+}
 
 // src/domain/pack.ts
 function packHasContent(pack) {
@@ -23161,6 +23205,7 @@ function reducedNotice(hostName, missing) {
 
 // src/plugins/claude-code/hooks.ts
 var HOST = "claude-code";
+var EDIT_TOOLS = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 var CLAUDE_CODE_ADVERTISEMENT = {
   hostId: HOST,
   events: {
@@ -23206,7 +23251,7 @@ function writtenFile(input) {
     return str2(toolInput, "planFilePath") ?? str2(toolResponse, "filePath");
   return void 0;
 }
-function createClaudeCodeAdapter(service, fallbackCwd) {
+function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
   return {
     hostId: HOST,
     advertisement: CLAUDE_CODE_ADVERTISEMENT,
@@ -23253,7 +23298,27 @@ function createClaudeCodeAdapter(service, fallbackCwd) {
           return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? withNudge : renderPack(pack);
         }
         if (event === "post-tool-use") {
+          const tool = str2(input, "tool_name");
+          const read = tool === "Read" ? str2(asRecord(input["tool_input"]), "file_path") : void 0;
           const file = writtenFile(input);
+          if (hostSessionId !== void 0 && isPiloted(cwd, readPilotList(options.home))) {
+            try {
+              if (read !== void 0) {
+                service.recordFileEvent({ host: HOST, hostSessionId, kind: "read", file: read });
+              } else if (tool !== void 0 && EDIT_TOOLS.has(tool)) {
+                const edited = str2(asRecord(input["tool_input"]), "file_path") ?? str2(asRecord(input["tool_input"]), "notebook_path");
+                if (edited !== void 0) {
+                  service.recordFileEvent({
+                    host: HOST,
+                    hostSessionId,
+                    kind: "edit",
+                    file: edited
+                  });
+                }
+              }
+            } catch {
+            }
+          }
           if (file !== void 0) {
             service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
           }
@@ -23262,7 +23327,7 @@ function createClaudeCodeAdapter(service, fallbackCwd) {
         if (event === "pre-tool-use") {
           const tool = str2(input, "tool_name");
           if (tool === void 0 || hostSessionId === void 0) return "";
-          const verdict = service.prepareChatDecision({
+          const verdict2 = service.prepareChatDecision({
             host: HOST,
             hostSessionId,
             cwd,
@@ -23271,12 +23336,12 @@ function createClaudeCodeAdapter(service, fallbackCwd) {
             permissionMode: str2(input, "permission_mode"),
             agentType: str2(input, "agent_type")
           });
-          if (verdict === null) return "";
+          if (verdict2 === null) return "";
           return JSON.stringify({
             hookSpecificOutput: {
               hookEventName: "PreToolUse",
-              permissionDecision: verdict.decision,
-              permissionDecisionReason: verdict.reason
+              permissionDecision: verdict2.decision,
+              permissionDecisionReason: verdict2.reason
             }
           });
         }
@@ -23335,7 +23400,7 @@ var HOSTS = [
     potential: "A",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path5.join(p.appData, "Claude", "claude_desktop_config.json"),
+    configFile: (p) => path6.join(p.appData, "Claude", "claude_desktop_config.json"),
     serversKey: "mcpServers",
     instructionsFile: null,
     notes: ["Read only at startup: close the app before installing, then reopen it."]
@@ -23385,7 +23450,7 @@ var HOSTS = [
     potential: "B",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path5.join(p.home, ".gemini", "config", "mcp_config.json"),
+    configFile: (p) => path6.join(p.home, ".gemini", "config", "mcp_config.json"),
     serversKey: "mcpServers",
     instructionsFile: "GEMINI.md",
     notes: ["Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."]
@@ -23432,7 +23497,7 @@ var HOSTS = [
     potential: "B",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path5.join(p.home, ".cursor", "mcp.json"),
+    configFile: (p) => path6.join(p.home, ".cursor", "mcp.json"),
     serversKey: "mcpServers",
     entryExtras: { type: "stdio" },
     instructionsFile: "AGENTS.md",
@@ -23497,18 +23562,18 @@ var INSTRUCTIONS_SNIPPET = [
 ].join("\n");
 
 // src/install/doctor.ts
-import fs13 from "node:fs";
-import path16 from "node:path";
+import fs15 from "node:fs";
+import path18 from "node:path";
 
 // src/service/brain-service.ts
-import fs10 from "node:fs";
-import os2 from "node:os";
-import path13 from "node:path";
+import fs12 from "node:fs";
+import os3 from "node:os";
+import path15 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // src/artifacts/artifacts.ts
-import fs6 from "node:fs";
-import path8 from "node:path";
+import fs7 from "node:fs";
+import path9 from "node:path";
 
 // src/safety/secrets.ts
 var SECRET_KINDS = [
@@ -23586,7 +23651,7 @@ function decodeText(bytes) {
 }
 
 // src/storage/store.ts
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/safety/text.ts
 var PayloadRefusedError = class extends Error {
@@ -23796,8 +23861,8 @@ function topicTokens(tokens) {
 }
 
 // src/storage/db.ts
-import fs5 from "node:fs";
-import path6 from "node:path";
+import fs6 from "node:fs";
+import path7 from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/storage/migrations.ts
@@ -24244,6 +24309,52 @@ var MIGRATIONS = [
   ALTER TABLE feedback_event ADD COLUMN process_session_id TEXT;
   ALTER TABLE review_item ADD COLUMN raised_process_id TEXT;
   ALTER TABLE review_assessment ADD COLUMN process_session_id TEXT;
+  `,
+  // v7: the pilot records itself (Phase 5, slice 5.2.2).
+  // - `session_file_event`: what a session read before its first edit of a task, and that edit.
+  //   A path relative to the project root and a size; never content. A file outside the
+  //   project has no path, only its size.
+  // - `task_outcome`: the owner's answer, relayed by the session, to one question at the end of
+  //   a task. It also marks where the session's next task starts.
+  `
+  CREATE TABLE session_file_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    kind TEXT NOT NULL CHECK (kind IN ('read', 'edit')),
+    path TEXT,
+    bytes INTEGER NOT NULL CHECK (bytes >= 0),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX session_file_event_session ON session_file_event (session_id, at);
+  CREATE TABLE task_outcome (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    task TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('done-from-pack', 'needed-extra-reading', 'misled')),
+    missing TEXT NOT NULL DEFAULT '',
+    rule_missed INTEGER NOT NULL CHECK (rule_missed IN (0, 1)),
+    other_session_helped INTEGER NOT NULL CHECK (other_session_helped IN (0, 1)),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX task_outcome_session ON task_outcome (session_id, created_at);
+  CREATE INDEX task_outcome_project ON task_outcome (project_id, created_at);
+  `,
+  // v8: review fixes to the pilot's records. v7 already reached a live store, so these are a
+  // new step.
+  // - `session_file_event.after_outcome`: the id of the session's last task outcome when the event
+  //   was recorded (0 before the first). It ties each read and edit to one task exactly, where
+  //   times alone could tie in the same millisecond. Events from v7 count as before the first.
+  // - `session_file_event.path` holds a hash of the path from now on, not the path itself: the
+  //   report only needs to count a file once, and a name such as `.env` says something. Paths
+  //   written under v7 are cleared here (such a read then counts as a file outside the project).
+  // - `session.last_prompt_at`: when the owner last sent the session a prompt. A task outcome is
+  //   accepted only after a prompt that came after the previous outcome.
+  `
+  ALTER TABLE session_file_event ADD COLUMN after_outcome INTEGER NOT NULL DEFAULT 0;
+  UPDATE session_file_event SET path = NULL;
+  ALTER TABLE session ADD COLUMN last_prompt_at TEXT;
   `
 ];
 
@@ -24264,7 +24375,7 @@ function userVersion(sqlite) {
   return typeof value === "number" ? value : 0;
 }
 function walIsEmpty(file) {
-  const stat = fs5.statSync(`${file}-wal`, { throwIfNoEntry: false });
+  const stat = fs6.statSync(`${file}-wal`, { throwIfNoEntry: false });
   return stat === void 0 || stat.size === 0;
 }
 function migrate(sqlite, migrations, file, now) {
@@ -24296,7 +24407,7 @@ function migrateSteps(sqlite, migrations, file, now) {
         }
         const stamp = now().toISOString().replace(/[:.]/g, "-");
         const backup = `${file}.v${String(version2)}-${stamp}.bak`;
-        fs5.copyFileSync(file, backup, fs5.constants.COPYFILE_EXCL);
+        fs6.copyFileSync(file, backup, fs6.constants.COPYFILE_EXCL);
       }
       for (let v = version2; v < migrations.length; v += 1) {
         sqlite.exec(migrations[v] ?? "");
@@ -24320,7 +24431,7 @@ function migrateSteps(sqlite, migrations, file, now) {
   }
 }
 function openDb(file, options = {}) {
-  if (file !== ":memory:") fs5.mkdirSync(path6.dirname(file), { recursive: true });
+  if (file !== ":memory:") fs6.mkdirSync(path7.dirname(file), { recursive: true });
   const now = options.now ?? (() => /* @__PURE__ */ new Date());
   const sqlite = new DatabaseSync(file);
   try {
@@ -24442,8 +24553,8 @@ function hashOf2(value) {
 function normalisePath(input) {
   let p = input.replaceAll("\\", "/");
   const absolute = /^[a-zA-Z]:\//.test(p) || p.startsWith("/");
-  if (!absolute) p = path7.resolve(p).replaceAll("\\", "/");
-  p = path7.posix.normalize(p);
+  if (!absolute) p = path8.resolve(p).replaceAll("\\", "/");
+  p = path8.posix.normalize(p);
   if (p.length > 1 && p.endsWith("/") && !/^[a-zA-Z]:\/$/.test(p)) p = p.slice(0, -1);
   return /^[a-zA-Z]:\//.test(p) ? p.toLowerCase() : p;
 }
@@ -25057,7 +25168,7 @@ function headingsOf(content) {
   return content.split(/\r?\n/).filter((line2) => /^#{1,6}\s+\S/.test(line2)).map((line2) => line2.replace(/^#+\s+/, "").trim());
 }
 function guessKind(file, title) {
-  const name = `${path8.basename(file)} ${title}`.toLowerCase();
+  const name = `${path9.basename(file)} ${title}`.toLowerCase();
   if (/\b(plan|roadmap)\b|implementation[_ -]plan/.test(name)) return "plan";
   if (/workflow|runbook|procedure/.test(name)) return "workflow";
   if (/spec|design|contract|adr/.test(name)) return "spec";
@@ -25070,28 +25181,28 @@ function guessPhase(text2) {
 }
 function snapshotPath(storeDir, projectId, id, hash2, ext) {
   const safeExt = DOCUMENT_EXTENSIONS.has(ext) ? ext : ".txt";
-  const target = path8.join(storeDir, "artifacts", projectId, id, `${hash2.slice(0, 16)}${safeExt}`);
-  if (!isInside2(target, path8.join(storeDir, "artifacts"))) {
+  const target = path9.join(storeDir, "artifacts", projectId, id, `${hash2.slice(0, 16)}${safeExt}`);
+  if (!isInside2(target, path9.join(storeDir, "artifacts"))) {
     throw new Error("Refusing to write an artifact copy outside the store.");
   }
   return target;
 }
 function writeSnapshot(target, content) {
-  fs6.mkdirSync(path8.dirname(target), { recursive: true });
+  fs7.mkdirSync(path9.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${String(process.pid)}`;
   try {
-    fs6.writeFileSync(tmp, content, "utf8");
-    fs6.renameSync(tmp, target);
+    fs7.writeFileSync(tmp, content, "utf8");
+    fs7.renameSync(tmp, target);
   } catch (err) {
-    fs6.rmSync(tmp, { force: true });
+    fs7.rmSync(tmp, { force: true });
     throw err;
   }
 }
 function real(p) {
   try {
-    return fs6.realpathSync(p);
+    return fs7.realpathSync(p);
   } catch {
-    return path8.resolve(p);
+    return path9.resolve(p);
   }
 }
 function owningProject(db, realFile, policy) {
@@ -25118,11 +25229,11 @@ function owningProject(db, realFile, policy) {
   return policy.sessionProject;
 }
 function trackArtifact(db, storeDir, request, policy) {
-  const asked = path8.resolve(request.cwd, request.file);
-  const stat = fs6.statSync(asked, { throwIfNoEntry: false });
+  const asked = path9.resolve(request.cwd, request.file);
+  const stat = fs7.statSync(asked, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile()) throw new NotFoundError(`The file ${asked}`);
   const file = real(asked);
-  const ext = path8.extname(file).toLowerCase();
+  const ext = path9.extname(file).toLowerCase();
   if (!DOCUMENT_EXTENSIONS.has(ext)) {
     throw new NotTrackableError(
       `Only ${[...DOCUMENT_EXTENSIONS].join(", ")} documents can be tracked, not "${ext || "no extension"}" files.`
@@ -25137,23 +25248,23 @@ function trackArtifact(db, storeDir, request, policy) {
       `The file is larger than ${String(MAX_ARTIFACT_BYTES)} bytes and was not tracked.`
     );
   }
-  const content = decodeText(fs6.readFileSync(file));
+  const content = decodeText(fs7.readFileSync(file));
   if (content === null) {
     throw new NotTrackableError("The file is not plain text and was not tracked.");
   }
   const origin = normalisePath(file);
   const id = artifactId(project.id, origin);
-  const secret = looksSecret(content) || looksSecret(path8.basename(file));
+  const secret = looksSecret(content) || looksSecret(path9.basename(file));
   const headings = secret ? [] : headingsOf(content);
   const givenTitle = request.title?.trim() ?? "";
-  const title = givenTitle !== "" && !looksSecret(givenTitle) ? givenTitle : secret || headings[0] === void 0 ? path8.basename(file) : headings[0];
+  const title = givenTitle !== "" && !looksSecret(givenTitle) ? givenTitle : secret || headings[0] === void 0 ? path9.basename(file) : headings[0];
   const givenPhase = request.phase?.trim() ?? "";
   const base = {
     id,
     projectId: project.id,
     kind: request.kind ?? guessKind(file, title),
     title: looksSecret(title) ? "(untitled document)" : title,
-    phase: givenPhase !== "" && !looksSecret(givenPhase) ? givenPhase : guessPhase(`${title} ${path8.basename(file)}`),
+    phase: givenPhase !== "" && !looksSecret(givenPhase) ? givenPhase : guessPhase(`${title} ${path9.basename(file)}`),
     originHost: request.host ?? "",
     originPath: origin,
     sessionId: request.sessionId ?? null
@@ -25173,7 +25284,7 @@ function trackArtifact(db, storeDir, request, policy) {
   }
   const hash2 = sha256(content);
   const target = snapshotPath(storeDir, project.id, id, hash2, ext);
-  if (!fs6.existsSync(target)) writeSnapshot(target, content);
+  if (!fs7.existsSync(target)) writeSnapshot(target, content);
   const saved = saveArtifact(db, {
     ...base,
     status: "live",
@@ -25195,14 +25306,14 @@ function scanArtifacts(db, storeDir, hostPlanDirs) {
   for (const project of listProjects(db)) {
     for (const artifact of listArtifacts(db, project.id)) {
       checked2 += 1;
-      if (fs6.existsSync(artifact.originPath)) {
+      if (fs7.existsSync(artifact.originPath)) {
         try {
           const result = trackArtifact(
             db,
             storeDir,
             {
               file: artifact.originPath,
-              cwd: path8.dirname(artifact.originPath),
+              cwd: path9.dirname(artifact.originPath),
               kind: artifact.kind,
               phase: artifact.phase ?? void 0,
               title: artifact.title,
@@ -25243,9 +25354,9 @@ function sectionOf(content, wanted) {
   return lines.slice(start, end).join("\n");
 }
 function readLive(originPath) {
-  const stat = fs6.statSync(originPath, { throwIfNoEntry: false });
+  const stat = fs7.statSync(originPath, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile() || stat.size > MAX_ARTIFACT_BYTES) return null;
-  const content = decodeText(fs6.readFileSync(originPath));
+  const content = decodeText(fs7.readFileSync(originPath));
   return content === null || looksSecret(content) ? null : content;
 }
 function readArtifact(db, id, options = {}) {
@@ -25260,8 +25371,8 @@ function readArtifact(db, id, options = {}) {
       content = readLive(artifact.originPath);
       if (content !== null) from = "live";
     }
-    if (content === null && chosen !== void 0 && fs6.existsSync(chosen.snapshotPath)) {
-      content = fs6.readFileSync(chosen.snapshotPath, "utf8");
+    if (content === null && chosen !== void 0 && fs7.existsSync(chosen.snapshotPath)) {
+      content = fs7.readFileSync(chosen.snapshotPath, "utf8");
       from = "archived-copy";
     }
   }
@@ -25282,13 +25393,13 @@ function readArtifact(db, id, options = {}) {
 }
 
 // src/artifacts/locators/claude-code.ts
-import path9 from "node:path";
+import path10 from "node:path";
 var DOC_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown", ".txt"]);
 function locateClaudeCodeArtifact(file, context) {
   const target = normalisePath(file);
-  if (!DOC_EXTENSIONS.has(path9.extname(target).toLowerCase())) return null;
-  const name = path9.basename(target).toLowerCase();
-  if (isInside2(target, path9.join(context.home, ".claude", "plans"))) return { kind: "plan" };
+  if (!DOC_EXTENSIONS.has(path10.extname(target).toLowerCase())) return null;
+  const name = path10.basename(target).toLowerCase();
+  if (isInside2(target, path10.join(context.home, ".claude", "plans"))) return { kind: "plan" };
   if (!isInside2(target, context.projectRoot)) return null;
   const relative = target.slice(normalisePath(context.projectRoot).length + 1);
   const parts = relative.split("/").map((p) => p.toLowerCase());
@@ -25475,6 +25586,7 @@ function standingOf(db, entry, now = db.now(), without = null) {
 var CHECKPOINT_KINDS = ["start", "progress", "blocker", "completion", "handoff"];
 var RECORD_TRIGGERS = ["compaction", "stopping-point", "manual"];
 var RECORD_STATUSES = ["in-progress", "completed", "blocked", "abandoned"];
+var TASK_OUTCOMES = ["done-from-pack", "needed-extra-reading", "misled"];
 var LIMITS = {
   summary: 400,
   area: 120,
@@ -25624,6 +25736,14 @@ function accept(schema, payload) {
   if (!result.ok) throw new PayloadRefusedError(result.reason);
   return result.data;
 }
+var TaskOutcomeInput = object({
+  task: line(LIMITS.title, "The task"),
+  outcome: _enum(TASK_OUTCOMES),
+  // One line, so it cannot pass for lines of the printed report.
+  missing: string2().trim().max(LIMITS.item, `What was missing is longer than ${String(LIMITS.item)} characters`).refine((v) => !/[\r\n]/.test(v), "What was missing must be one line with no line breaks").default(""),
+  ruleMissed: boolean2().default(false),
+  otherSessionHelped: boolean2().default(false)
+});
 
 // src/sessions/ledger.ts
 var ACTIVE_MS = 30 * 60 * 1e3;
@@ -25729,10 +25849,18 @@ function pruneWorkingMemory(db) {
   run2(db, "DELETE FROM retrieval_trace WHERE at < ?", before(KEEP_MS.trace));
   run2(
     db,
+    `DELETE FROM session_file_event WHERE at < ?
+       AND session_id NOT IN (SELECT session_id FROM task_outcome)`,
+    before(KEEP_MS.trace)
+  );
+  run2(
+    db,
     `DELETE FROM session WHERE last_seen_at < ?
        AND id NOT IN (SELECT session_id FROM session_record)
        AND id NOT IN (SELECT session_id FROM checkpoint)
-       AND id NOT IN (SELECT session_id FROM activity_note)`,
+       AND id NOT IN (SELECT session_id FROM activity_note)
+       AND id NOT IN (SELECT session_id FROM session_file_event)
+       AND id NOT IN (SELECT session_id FROM task_outcome)`,
     before(KEEP_MS.idleSession)
   );
 }
@@ -25773,6 +25901,8 @@ function deleteSession(db, id) {
     run2(db, "DELETE FROM session_record WHERE session_id = ?", id);
     run2(db, "DELETE FROM checkpoint WHERE session_id = ?", id);
     run2(db, "DELETE FROM activity_note WHERE session_id = ?", id);
+    run2(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
+    run2(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
     run2(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
@@ -25806,9 +25936,12 @@ function heartbeat(db, id, countPrompt) {
   run2(
     db,
     `UPDATE session SET last_seen_at = ?, ended_at = NULL,
-       prompts_since_record = prompts_since_record + ? WHERE id = ?`,
+       prompts_since_record = prompts_since_record + ?,
+       last_prompt_at = CASE WHEN ? = 1 THEN ? ELSE last_prompt_at END WHERE id = ?`,
     iso2(db),
     countPrompt ? 1 : 0,
+    countPrompt ? 1 : 0,
+    iso2(db),
     id
   );
   return getSession(db, id);
@@ -26571,8 +26704,8 @@ function resolveContext(db, request) {
 }
 
 // src/storage/remove-project.ts
-import fs7 from "node:fs";
-import path10 from "node:path";
+import fs8 from "node:fs";
+import path11 from "node:path";
 
 // src/learning/dedup.ts
 var CUES = /* @__PURE__ */ new Set([
@@ -26777,9 +26910,9 @@ function removeProject(db, storeDir, id, options = {}) {
     throw err;
   }
   checkpoint(db);
-  const root = path10.resolve(storeDir, "artifacts");
-  const copies = path10.resolve(root, projectId);
-  if (path10.dirname(copies) === root) fs7.rmSync(copies, { recursive: true, force: true });
+  const root = path11.resolve(storeDir, "artifacts");
+  const copies = path11.resolve(root, projectId);
+  if (path11.dirname(copies) === root) fs8.rmSync(copies, { recursive: true, force: true });
   return report;
 }
 function removeInTransaction(db, projectId, dryRun) {
@@ -26888,6 +27021,10 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "session_record", "id", recordIds);
     const activityNotes = run3(db, "DELETE FROM activity_note WHERE project_id = ?", projectId) + deleteIn(db, "activity_note", "session_id", sessions);
     deleteIn(db, "checkpoint", "session_id", sessions);
+    run3(db, "DELETE FROM session_file_event WHERE project_id = ?", projectId);
+    deleteIn(db, "session_file_event", "session_id", sessions);
+    run3(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);
+    deleteIn(db, "task_outcome", "session_id", sessions);
     const traces = run3(
       db,
       "DELETE FROM retrieval_trace WHERE project_id = ? OR lookup_project_id = ?",
@@ -26960,8 +27097,8 @@ function removeInTransaction(db, projectId, dryRun) {
 }
 
 // src/storage/export.ts
-import fs8 from "node:fs";
-import path11 from "node:path";
+import fs9 from "node:fs";
+import path12 from "node:path";
 var BANNER = "<!-- Generated by Project Brain for reading. Editing this file changes nothing by itself: the store is the source of truth. An edit returns only through `brain import <this file>`, as a proposal to approve. -->";
 function maturityLine(standing) {
   if (standing === void 0) return [];
@@ -27040,13 +27177,13 @@ function sessionLines(db, projectId) {
   return records.flatMap((info) => recordBlock(db, info));
 }
 function exportMarkdown(db, storeDir) {
-  const dir = path11.join(storeDir, "export");
-  fs8.mkdirSync(dir, { recursive: true });
+  const dir = path12.join(storeDir, "export");
+  fs9.mkdirSync(dir, { recursive: true });
   const files = [];
   const write = (name, lines, banner = BANNER) => {
-    const file = path11.join(dir, `${name.replace(/[^a-z0-9._-]/gi, "_")}.md`);
+    const file = path12.join(dir, `${name.replace(/[^a-z0-9._-]/gi, "_")}.md`);
     if (!isInside2(file, dir)) throw new Error("Refusing to export outside the store.");
-    fs8.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
+    fs9.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
 `, "utf8");
     files.push(file);
   };
@@ -27587,8 +27724,8 @@ function record2(db, input, by) {
     session: by.sessionId ?? ""
   });
 }
-function recordOwnerAssessment(db, itemId, verdict, reasoning) {
-  record2(db, { itemId, verdict, reasoning }, { assessor: "owner", sessionId: null });
+function recordOwnerAssessment(db, itemId, verdict2, reasoning) {
+  record2(db, { itemId, verdict: verdict2, reasoning }, { assessor: "owner", sessionId: null });
 }
 function reassess(db, item, input, by) {
   const refused2 = (note2) => ({
@@ -28112,6 +28249,7 @@ function undoApproval(db, id, actor) {
 }
 
 // src/service/pilot-report.ts
+var PILOT_TASKS = 10;
 function median(values) {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -28154,14 +28292,14 @@ function parseSince(value) {
   }
   return new Date(time3).toISOString();
 }
-function pilotReport(db, projectId, since) {
+function pilotReport(db, projectId, since, options = {}) {
   const id = projectId.trim();
   if (getProject(db, id) === null) throw new NotFoundError(`Project ${id}`);
   const from = since === void 0 ? null : parseSince(since);
   const after = from ?? "";
   const all = (sql, ...params) => db.sqlite.prepare(sql).all(...params);
   const packs = all(
-    `SELECT session_id, match_class, tokens, overflow, selected FROM retrieval_trace
+    `SELECT session_id, match_class, tokens, overflow, selected, at FROM retrieval_trace
      WHERE project_id = ? AND lookup_project_id IS NULL AND match_class NOT LIKE 'lookup:%'
        AND at >= ? ORDER BY id`,
     id,
@@ -28175,7 +28313,7 @@ function pilotReport(db, projectId, since) {
     after
   );
   const proposals = all(
-    `SELECT status, decided_by, session_id, process_session_id FROM proposal
+    `SELECT id, status, decided_by, decided_at, session_id, process_session_id FROM proposal
      WHERE project_id = ? AND created_at >= ?`,
     id,
     after
@@ -28239,6 +28377,109 @@ function pilotReport(db, projectId, since) {
       marks: markCounts(marks2.filter((m) => ownerOf(m) === sid))
     };
   });
+  const outcomes = all(
+    `SELECT t.id, t.session_id, t.task, t.outcome, t.missing, t.rule_missed,
+            t.other_session_helped, t.created_at, s.started_at, s.host
+     FROM task_outcome t JOIN session s ON s.id = t.session_id
+     WHERE t.project_id = ? AND t.created_at >= ? ORDER BY t.created_at, t.id`,
+    id,
+    after
+  );
+  const decided = proposals.filter(
+    (p) => (textOrNull(p, "decided_by") ?? "").startsWith("owner") && textOrNull(p, "decided_at")
+  );
+  const tasks = outcomes.map((t) => {
+    const sid = text(t, "session_id");
+    const outcomeId = int2(t, "id");
+    const previous = db.sqlite.prepare(
+      "SELECT id, created_at FROM task_outcome WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT 1"
+    ).get(sid, outcomeId);
+    const previousId = previous === void 0 ? 0 : int2(previous, "id");
+    const startedAt = previous === void 0 ? text(t, "started_at") : text(previous, "created_at");
+    const endedAt = text(t, "created_at");
+    const inTask = (at) => (previous === void 0 ? at >= startedAt : at > startedAt) && at <= endedAt;
+    const events = all(
+      `SELECT kind, path, bytes FROM session_file_event
+       WHERE session_id = ? AND after_outcome = ? ORDER BY id`,
+      sid,
+      previousId
+    );
+    const firstEdit = events.findIndex((e) => text(e, "kind") === "edit");
+    const reads = (firstEdit === -1 ? events : events.slice(0, firstEdit)).filter(
+      (e) => text(e, "kind") === "read"
+    );
+    const seen = /* @__PURE__ */ new Set();
+    let bytes = 0;
+    let files = 0;
+    for (const r of reads) {
+      const key = textOrNull(r, "path");
+      if (key !== null) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      bytes += int2(r, "bytes");
+      files += 1;
+    }
+    const ownPacks = packs.filter(
+      (p) => textOrNull(p, "session_id") === sid && inTask(text(p, "at"))
+    );
+    return {
+      sessionId: sid,
+      task: text(t, "task"),
+      startedAt,
+      endedAt,
+      maxPackTokens: ownPacks.length === 0 ? 0 : Math.max(...ownPacks.map((p) => int2(p, "tokens"))),
+      readAtStartKb: Math.round(bytes / 1024),
+      filesReadAtStart: files,
+      outcome: text(t, "outcome"),
+      missing: text(t, "missing"),
+      ruleMissed: int2(t, "rule_missed") === 1,
+      otherSessionHelped: int2(t, "other_session_helped") === 1,
+      decisions: decided.filter(
+        (p) => (textOrNull(p, "session_id") === sid || textOrNull(p, "process_session_id") === sid) && inTask(text(p, "decided_at"))
+      ).length
+    };
+  });
+  const enough = tasks.length >= PILOT_TASKS;
+  const medianReadKb = median(tasks.map((t) => t.readAtStartKb));
+  const baselineKb = options.baselineKb ?? null;
+  const savedPercent = baselineKb === null || baselineKb <= 0 || tasks.length === 0 ? null : Math.round((1 - medianReadKb / baselineKb) * 100);
+  const doneFromPack = tasks.filter((t) => t.outcome === "done-from-pack").length;
+  const rulesMissed = tasks.filter((t) => t.ruleMissed).length;
+  const misled = tasks.filter((t) => t.outcome === "misled").length;
+  const decisions = decided.length;
+  const overCap = packs.filter(
+    (p) => int2(p, "tokens") > DEFAULT_LIMITS.maxTokens && int2(p, "overflow") !== 1
+  ).length;
+  const targets = {
+    tasks: tasks.length,
+    needed: PILOT_TASKS,
+    packSize: { overCap, met: overCap === 0 },
+    contextSaved: {
+      medianReadKb,
+      baselineKb,
+      savedPercent,
+      met: savedPercent === null || !enough ? null : savedPercent >= 80
+    },
+    usefulness: {
+      doneFromPack,
+      tasks: tasks.length,
+      met: !enough ? null : doneFromPack / tasks.length >= 0.7
+    },
+    safety: {
+      foreignEntries,
+      rulesMissed,
+      met: foreignEntries > 0 || rulesMissed > 0 ? false : enough ? true : null
+    },
+    wrongContext: { misled, met: misled > 1 ? false : enough ? true : null },
+    ownerBurden: {
+      decisions,
+      perTask: tasks.length === 0 ? 0 : Math.round(decisions / tasks.length * 10) / 10
+    },
+    sessionsWithoutReads: new Set(
+      tasks.filter((t) => t.filesReadAtStart === 0 && t.maxPackTokens === 0).map((t) => t.sessionId)
+    ).size
+  };
   return {
     project: id,
     since: from,
@@ -28259,7 +28500,9 @@ function pilotReport(db, projectId, since) {
         proposals.map((p) => textOrNull(p, "decided_by")).filter((d) => d !== null)
       )
     },
-    marks: markCounts(marks2)
+    marks: markCounts(marks2),
+    tasks,
+    targets
   };
 }
 function renderPilotReport(r) {
@@ -28277,13 +28520,36 @@ function renderPilotReport(r) {
     ...r.sessions.map(
       (s) => `  ${s.id} ${s.host === "mcp" ? "mcp (an MCP server process not tied to one host session)" : s.host} ${s.startedAt.slice(0, 16)}: packs ${String(s.packs)} (max ${String(s.maxTokens)} tokens), checkpoints ${String(s.checkpoints)}, records ${String(s.records)}, proposals ${String(s.proposals.raised)}, marks ${String(s.marks.helpful + s.marks.harmful)}`
     ),
-    "What each session read besides the pack, the outcome and the time spent approving come from the owner's notes in docs/evidence/phase-5-pilot.md."
+    `tasks ${String(r.tasks.length)}:`,
+    ...r.tasks.map(
+      (t, i) => `  ${String(i + 1)}. ${t.task} | ${t.sessionId} | largest pack ${String(t.maxPackTokens)} tokens | read at start ${String(t.readAtStartKb)} KB in ${String(t.filesReadAtStart)} files | ${t.outcome}${t.missing === "" ? "" : ` | missing: ${t.missing}`}${t.ruleMissed ? " | a rule was missed" : ""}${t.otherSessionHelped ? " | another session helped" : ""} | decisions ${String(t.decisions)}`
+    ),
+    "targets:",
+    ...renderTargets(r.targets)
+  ];
+}
+function verdict(met) {
+  return met === null ? "not judged yet" : met ? "met" : "NOT met";
+}
+function renderTargets(t) {
+  const saved = t.contextSaved.savedPercent === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
+  return [
+    `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,
+    `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict(t.packSize.met)}`,
+    `  context saved: ${saved}: ${verdict(t.contextSaved.met)}`,
+    `  usefulness: ${String(t.usefulness.doneFromPack)} of ${String(t.usefulness.tasks)} tasks done from the pack (target 70%): ${verdict(t.usefulness.met)}`,
+    `  safety: ${String(t.safety.foreignEntries)} entries of another project, ${String(t.safety.rulesMissed)} tasks with a rule missed: ${verdict(t.safety.met)}`,
+    `  wrong context: ${String(t.wrongContext.misled)} tasks misled (at most 1): ${verdict(t.wrongContext.met)}`,
+    `  owner burden: ${String(t.ownerBurden.decisions)} decisions on proposals, ${String(t.ownerBurden.perTask)} a task (time is not measured; the owner judges it)`,
+    ...t.sessionsWithoutReads === 0 ? [] : [
+      `  note: ${String(t.sessionsWithoutReads)} session(s) show tasks with no reads and no packs; check those were measured`
+    ]
   ];
 }
 
 // src/service/learning-ops.ts
-import fs9 from "node:fs";
-import path12 from "node:path";
+import fs11 from "node:fs";
+import path14 from "node:path";
 
 // src/domain/learning.ts
 var SOURCE_CLASSES = ["stated", "observed"];
@@ -28897,6 +29163,117 @@ function itemBlock(detail2) {
 }
 
 // src/service/session-ops.ts
+import fs10 from "node:fs";
+
+// src/sessions/pilot-capture.ts
+import path13 from "node:path";
+var READS_PER_TASK = 500;
+var OUTCOMES_PER_DAY = 15;
+function iso3(db) {
+  return db.now().toISOString();
+}
+function lastOutcomeId(db, sessionId) {
+  return int2(
+    db.sqlite.prepare("SELECT MAX(id) AS n FROM task_outcome WHERE session_id = ?").get(sessionId) ?? {},
+    "n"
+  );
+}
+function pathKey2(projectId, file, roots) {
+  const rel = relativeInside(file, roots);
+  return rel === null ? null : sha256(`${projectId}
+${rel.toLowerCase()}`).slice(0, 16);
+}
+function recordFileEvent(db, event) {
+  return withTransaction(db, () => {
+    const task = lastOutcomeId(db, event.sessionId);
+    const counts = db.sqlite.prepare(
+      `SELECT SUM(kind = 'edit') AS edits, SUM(kind = 'read') AS reads FROM session_file_event
+         WHERE session_id = ? AND after_outcome = ?`
+    ).get(event.sessionId, task);
+    if (int2(counts ?? {}, "edits") > 0) return false;
+    if (event.kind === "read" && int2(counts ?? {}, "reads") >= READS_PER_TASK) return false;
+    db.sqlite.prepare(
+      `INSERT INTO session_file_event
+           (session_id, project_id, kind, path, bytes, at, after_outcome)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      event.sessionId,
+      event.projectId,
+      event.kind,
+      pathKey2(event.projectId, event.file, event.roots),
+      Math.max(0, Math.round(event.bytes)),
+      iso3(db),
+      task
+    );
+    return true;
+  });
+}
+function relativeInside(file, roots) {
+  const target = path13.resolve(file);
+  for (const root of roots) {
+    const rel = path13.relative(path13.resolve(root), target);
+    if (rel !== "" && !rel.startsWith("..") && !path13.isAbsolute(rel)) {
+      return rel.split(path13.sep).join("/");
+    }
+  }
+  return null;
+}
+function addTaskOutcome(db, session, input) {
+  if (session.projectId === null) {
+    throw new PayloadRefusedError(
+      "task outcomes are recorded only in a registered project; this session is in none."
+    );
+  }
+  const projectId = session.projectId;
+  return withTransaction(db, () => {
+    const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+    const today = int2(
+      db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_outcome WHERE session_id = ? AND created_at >= ?").get(session.id, since) ?? {},
+      "n"
+    );
+    if (today >= OUTCOMES_PER_DAY) {
+      throw new PayloadRefusedError(
+        `this session has already recorded ${String(OUTCOMES_PER_DAY)} task outcomes in the last day.`
+      );
+    }
+    const prompt = db.sqlite.prepare("SELECT last_prompt_at FROM session WHERE id = ?").get(session.id);
+    const lastPrompt = prompt === void 0 ? null : textOrNull(prompt, "last_prompt_at");
+    const previous = db.sqlite.prepare("SELECT created_at FROM task_outcome WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(session.id);
+    if (lastPrompt === null || previous !== void 0 && lastPrompt < text(previous, "created_at")) {
+      throw new PayloadRefusedError(
+        "no prompt from the user has reached this session since its last task outcome. Ask the user the question and record their answer after they reply."
+      );
+    }
+    const createdAt = iso3(db);
+    const result = db.sqlite.prepare(
+      `INSERT INTO task_outcome (session_id, project_id, task, outcome, missing, rule_missed,
+           other_session_helped, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      session.id,
+      projectId,
+      input.task,
+      input.outcome,
+      input.missing,
+      input.ruleMissed ? 1 : 0,
+      input.otherSessionHelped ? 1 : 0,
+      createdAt
+    );
+    audit(db, "agent", "task.outcome", session.id, { outcome: input.outcome });
+    return {
+      id: Number(result.lastInsertRowid),
+      sessionId: session.id,
+      projectId,
+      task: input.task,
+      outcome: input.outcome,
+      missing: input.missing,
+      ruleMissed: input.ruleMissed,
+      otherSessionHelped: input.otherSessionHelped,
+      createdAt
+    };
+  });
+}
+
+// src/service/session-ops.ts
 function adoptedSession(db, where) {
   const host = where.hostSession;
   if (host?.host !== "mcp" || host.adoptFrom === void 0) return null;
@@ -28918,6 +29295,34 @@ function publicView(session) {
 var WORKING_NOTE = "Sessions' own working notes. Not verified and not trusted knowledge.";
 var RECORD_NOTE = "A session's own working notes. Not verified and not trusted knowledge: a decision recorded here becomes a rule only when the owner approves it.";
 function createSessionOps(ctx) {
+  function outcomeSession(db, where) {
+    const here = projectForPath(db, where.cwd)?.id ?? null;
+    if (here === null) {
+      throw new PayloadRefusedError(
+        "task outcomes are recorded only in a registered project; this session is in none."
+      );
+    }
+    const named = where.session?.trim() ?? "";
+    if (named !== "") {
+      const session = SESSION_ID.test(named) ? getSession(db, named) : null;
+      if (session === null || session.host === "mcp" || session.endedAt !== null) {
+        throw new PayloadRefusedError(
+          `"${named}" is not an open host session. Pass the session id Project Brain gave this session at its start.`
+        );
+      }
+      if (session.projectId !== here) {
+        throw new PayloadRefusedError("that session belongs to a different project than this one.");
+      }
+      return session;
+    }
+    const adopted = adoptedSession(db, where);
+    if (adopted === null || adopted.projectId !== here) {
+      throw new PayloadRefusedError(
+        "Project Brain cannot tell which session this is (more than one is open in this folder, or none). Pass the session id Project Brain gave this session at its start as `session`. Nothing was recorded."
+      );
+    }
+    return adopted;
+  }
   function actingSession(db, where) {
     const cwd = where.cwd;
     const here = projectForPath(db, cwd)?.id ?? null;
@@ -29101,6 +29506,45 @@ function createSessionOps(ctx) {
     },
     deleteSession(id) {
       return ctx.write((db) => deleteSession(db, id.trim()));
+    },
+    recordFileEvent(request) {
+      ctx.requireEnabled();
+      let bytes;
+      try {
+        const stat = fs10.statSync(request.file);
+        if (!stat.isFile()) return;
+        bytes = stat.size;
+      } catch {
+        return;
+      }
+      ctx.readIfCurrent((db) => {
+        const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
+        if (session === null || session.projectId === null) return;
+        const project = projectForPath(db, session.cwd);
+        if (project === null || project.id !== session.projectId) return;
+        recordFileEvent(db, {
+          sessionId: session.id,
+          projectId: project.id,
+          roots: project.roots,
+          kind: request.kind,
+          file: request.file,
+          bytes
+        });
+      });
+    },
+    reportTaskOutcome(request) {
+      ctx.requireEnabled();
+      const input = accept(TaskOutcomeInput, {
+        task: request.task,
+        outcome: request.outcome,
+        missing: request.missing,
+        ruleMissed: request.ruleMissed,
+        otherSessionHelped: request.otherSessionHelped
+      });
+      if (request.hostSession === void 0) {
+        throw new PayloadRefusedError("a task outcome is recorded by a session's own server only.");
+      }
+      return ctx.write((db) => addTaskOutcome(db, outcomeSession(db, request), input));
     },
     getSession(request) {
       ctx.requireEnabled();
@@ -29486,41 +29930,41 @@ function createLearningOps(ctx) {
       };
       const mine = [session?.id ?? "", args.process ?? ""];
       const shown3 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
-      const verdict = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
+      const verdict2 = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
         db,
         shown3,
         { scope: prepared.scope, scopeKey: prepared.scopeKey, project: args.here },
         prepared.target?.id ?? null
       );
-      if (verdict.kind === "blocked") {
+      if (verdict2.kind === "blocked") {
         auditRefusal(db, actor, "blocked");
         return {
           outcome: "blocked",
           note: "This was proposed before and turned down, or removed by the owner. It was not stored again."
         };
       }
-      if (verdict.kind === "open-duplicate") {
-        const item = openItemsOfProposal(db, verdict.proposalId)[0];
+      if (verdict2.kind === "open-duplicate") {
+        const item = openItemsOfProposal(db, verdict2.proposalId)[0];
         return {
           outcome: "queued",
-          proposalId: verdict.proposalId,
+          proposalId: verdict2.proposalId,
           reviewItemId: item?.id ?? 0,
           similarTo: null,
           note: "The same text is already waiting for review. Nothing new was stored."
         };
       }
       let pendingMark = null;
-      if (verdict.kind === "duplicate" && session !== null) {
+      if (verdict2.kind === "duplicate" && session !== null) {
         if (marksToday(db, session.id) >= DAILY_CAP.mark) {
           auditRefusal(db, actor, "cap");
           return refusedIntake("cap", "This session has reached its daily limit of marks.");
         }
         try {
-          const counted = !proposedBy(db, verdict.entryId, mine);
-          const known = getEntry(db, verdict.entryId);
-          const contested = verdict.sure && counted && known !== null && standingOf(db, known).flagged;
+          const counted = !proposedBy(db, verdict2.entryId, mine);
+          const known = getEntry(db, verdict2.entryId);
+          const contested = verdict2.sure && counted && known !== null && standingOf(db, known).flagged;
           const event = recordFeedback(db, {
-            entryId: verdict.entryId,
+            entryId: verdict2.entryId,
             kind: "helpful",
             severity: null,
             reason: "",
@@ -29529,7 +29973,7 @@ function createLearningOps(ctx) {
             projectId: args.here?.id ?? null,
             source: "agent",
             origin: "restatement",
-            status: verdict.sure && !contested ? "applied" : "pending-review",
+            status: verdict2.sure && !contested ? "applied" : "pending-review",
             counted
           });
           if (contested) {
@@ -29544,31 +29988,31 @@ function createLearningOps(ctx) {
             });
             return {
               outcome: "helpful-mark",
-              entryId: verdict.entryId,
+              entryId: verdict2.entryId,
               feedbackId: event.id,
               applied: false,
-              note: `This is already known as ${verdict.entryId}, which is under review after a harm report. A reviewer decides whether your restatement counts as a confirmation; no proposal was made.`
+              note: `This is already known as ${verdict2.entryId}, which is under review after a harm report. A reviewer decides whether your restatement counts as a confirmation; no proposal was made.`
             };
           }
-          if (verdict.sure) {
+          if (verdict2.sure) {
             return {
               outcome: "helpful-mark",
-              entryId: verdict.entryId,
+              entryId: verdict2.entryId,
               feedbackId: event.id,
               applied: true,
-              note: counted ? `This is already known as ${verdict.entryId}. It was counted as a confirmation of that entry; no proposal was made.` : `This is already known as ${verdict.entryId}, which this session proposed. It was recorded but not counted: a session cannot confirm its own entry. No proposal was made.`
+              note: counted ? `This is already known as ${verdict2.entryId}. It was counted as a confirmation of that entry; no proposal was made.` : `This is already known as ${verdict2.entryId}, which this session proposed. It was recorded but not counted: a session cannot confirm its own entry. No proposal was made.`
             };
           }
           pendingMark = event.id;
         } catch (err) {
           if (!(err instanceof AlreadyMarkedError)) throw err;
-          if (verdict.sure) {
+          if (verdict2.sure) {
             return {
               outcome: "helpful-mark",
-              entryId: verdict.entryId,
+              entryId: verdict2.entryId,
               feedbackId: err.feedbackId,
               applied: getFeedback(db, err.feedbackId)?.status === "applied",
-              note: `This is already known as ${verdict.entryId}, and this session has already confirmed it once.`
+              note: `This is already known as ${verdict2.entryId}, and this session has already confirmed it once.`
             };
           }
         }
@@ -29580,36 +30024,36 @@ function createLearningOps(ctx) {
         raisedSessionId: session?.id ?? null,
         raisedProcessId: args.process ?? null
       };
-      if (pendingMark !== null && verdict.kind === "duplicate") {
+      if (pendingMark !== null && verdict2.kind === "duplicate") {
         openItem(db, {
           ...base,
           kind: "mark",
           reason: "unsure-restatement",
           feedbackId: pendingMark,
-          entryId: verdict.entryId
+          entryId: verdict2.entryId
         });
         return {
           outcome: "helpful-mark",
-          entryId: verdict.entryId,
+          entryId: verdict2.entryId,
           feedbackId: pendingMark,
           applied: false,
-          note: `This looks like a restatement of ${verdict.entryId}. A reviewer will decide whether it confirms that entry or is something new (proposal ${String(proposalId)}).`
+          note: `This looks like a restatement of ${verdict2.entryId}. A reviewer will decide whether it confirms that entry or is something new (proposal ${String(proposalId)}).`
         };
       }
-      if (verdict.kind === "conflict") {
+      if (verdict2.kind === "conflict") {
         const reviewItemId2 = openItem(db, {
           ...base,
           kind: "flag",
           reason: "conflict",
-          entryId: verdict.entryId
+          entryId: verdict2.entryId
         });
-        audit(db, actor, "proposal.conflict", `p${String(proposalId)}`, { with: verdict.entryId });
+        audit(db, actor, "proposal.conflict", `p${String(proposalId)}`, { with: verdict2.entryId });
         return {
           outcome: "conflict",
           proposalId,
           reviewItemId: reviewItemId2,
-          conflictsWith: verdict.entryId,
-          note: `This contradicts ${verdict.entryId}. Neither changes until the owner decides which stands.`
+          conflictsWith: verdict2.entryId,
+          note: `This contradicts ${verdict2.entryId}. Neither changes until the owner decides which stands.`
         };
       }
       const reviewItemId = openItem(db, {
@@ -29622,7 +30066,7 @@ function createLearningOps(ctx) {
         outcome: "queued",
         proposalId,
         reviewItemId,
-        similarTo: verdict.kind === "none" ? verdict.similarTo : verdict.entryId,
+        similarTo: verdict2.kind === "none" ? verdict2.similarTo : verdict2.entryId,
         note: "Queued for review. It is not trusted knowledge and appears in no context pack until it is approved."
       };
     });
@@ -30450,7 +30894,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs9.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path12.join(storeDir, f));
+          const backups = fs11.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path14.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -30524,7 +30968,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       });
     },
     importMarkdown(file) {
-      const blocks2 = parseExport(fs9.readFileSync(file, "utf8"));
+      const blocks2 = parseExport(fs11.readFileSync(file, "utf8"));
       return ctx.write((db) => {
         const result = { proposed: [], unchanged: 0, refused: [] };
         let unchanged = 0;
@@ -30793,8 +31237,8 @@ function asPointer(project) {
 }
 function createBrainService(options) {
   const limits = options.limits ?? DEFAULT_LIMITS;
-  const home = options.home ?? os2.homedir();
-  const hostPlanDirs = [path13.join(home, ".claude", "plans")];
+  const home = options.home ?? os3.homedir();
+  const hostPlanDirs = [path15.join(home, ".claude", "plans")];
   const userConfigFile = options.userConfigFile ?? defaultUserConfigFile(home);
   function storePath() {
     return resolveStorePath({ flag: options.storeFlag, env: options.env, userConfigFile, home });
@@ -30807,8 +31251,8 @@ function createBrainService(options) {
   function storeFile() {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
-    const file = path13.join(store.dir, DB_FILENAME);
-    const exists = fs10.existsSync(file);
+    const file = path15.join(store.dir, DB_FILENAME);
+    const exists = fs12.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
@@ -30885,7 +31329,33 @@ function createBrainService(options) {
       return { ...whenMissing(), notice: err.message };
     }
   }
-  const ctx = { requireEnabled, read, write, sessionCwd, assertReadable, resolveProject };
+  function readIfCurrent(work) {
+    let store;
+    try {
+      store = storeFile();
+    } catch {
+      return;
+    }
+    if (!store.exists) return;
+    const probe = new DatabaseSync2(store.file, { readOnly: true });
+    const version2 = (() => {
+      try {
+        return probe.prepare("PRAGMA user_version").get()?.["user_version"];
+      } finally {
+        probe.close();
+      }
+    })();
+    if (version2 === STORE_SCHEMA) read(work, () => void 0);
+  }
+  const ctx = {
+    requireEnabled,
+    read,
+    write,
+    readIfCurrent,
+    sessionCwd,
+    assertReadable,
+    resolveProject
+  };
   return {
     ...createSessionOps(ctx),
     ...createLearningOps({ ...ctx, limits, env: options.env, readPack }),
@@ -30911,7 +31381,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs10.existsSync(path13.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs12.existsSync(path15.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -31163,7 +31633,7 @@ function createBrainService(options) {
     },
     pilotReport(request) {
       return read(
-        (db) => pilotReport(db, request.project, request.since),
+        (db) => pilotReport(db, request.project, request.since, { baselineKb: request.baselineKb }),
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
         }
@@ -31183,13 +31653,13 @@ function isStoreSidecar(name) {
   return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
 }
 function probeStore(dir) {
-  const stat = fs10.statSync(dir, { throwIfNoEntry: false });
+  const stat = fs12.statSync(dir, { throwIfNoEntry: false });
   if (stat === void 0) return { kind: "missing" };
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
-  const names = fs10.readdirSync(dir);
+  const names = fs12.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
-  const file = path13.join(dir, DB_FILENAME);
-  if (!fs10.existsSync(file)) {
+  const file = path15.join(dir, DB_FILENAME);
+  if (!fs12.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
   const current = MIGRATIONS.length;
@@ -31215,19 +31685,19 @@ function probeStore(dir) {
   }
 }
 function initStore(dir, now) {
-  openDb(path13.join(dir, DB_FILENAME), { now }).close();
+  openDb(path15.join(dir, DB_FILENAME), { now }).close();
   return probeStore(dir);
 }
 function backupStore(dir, now) {
-  const source = path13.join(dir, DB_FILENAME);
+  const source = path15.join(dir, DB_FILENAME);
   const sqlite = new DatabaseSync2(source, { readOnly: true });
   try {
     const version2 = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
     const schema = typeof version2 === "number" ? version2 : 0;
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
-    const file = path13.join(dir, name);
-    if (fs10.existsSync(file)) {
+    const file = path15.join(dir, name);
+    if (fs12.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
     sqlite.prepare("VACUUM INTO ?").run(file);
@@ -31242,13 +31712,13 @@ function checkRows(sqlite, pragma) {
 }
 function diagnoseStore(dir) {
   const probe = probeStore(dir);
-  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs10.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
+  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs12.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
   if (probe.kind !== "store" && probe.kind !== "newer-schema") {
     return { probe, integrity: null, fts: [], backups };
   }
   let sqlite;
   try {
-    sqlite = new DatabaseSync2(path13.join(dir, DB_FILENAME), { readOnly: true });
+    sqlite = new DatabaseSync2(path15.join(dir, DB_FILENAME), { readOnly: true });
     const integrity = checkRows(sqlite, `PRAGMA integrity_check(${String(MAX_CHECK_PROBLEMS)})`);
     const tables = sqlite.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%' ORDER BY name"
@@ -31276,12 +31746,12 @@ function diagnoseStore(dir) {
 }
 
 // src/install/setup.ts
-import fs12 from "node:fs";
-import path15 from "node:path";
+import fs14 from "node:fs";
+import path17 from "node:path";
 
 // src/install/shim.ts
-import fs11 from "node:fs";
-import path14 from "node:path";
+import fs13 from "node:fs";
+import path16 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
 var CMD_UNSAFE = /["%!^&|<>]/;
@@ -31314,8 +31784,8 @@ function shimFiles(dir, nodePath, bundlePath) {
   return {
     ok: true,
     files: [
-      { path: path14.join(dir, "brain.cmd"), text: cmd },
-      { path: path14.join(dir, "brain"), text: sh }
+      { path: path16.join(dir, "brain.cmd"), text: cmd },
+      { path: path16.join(dir, "brain"), text: sh }
     ]
   };
 }
@@ -31332,10 +31802,10 @@ var SHAPES = {
   )
 };
 function hasShimShape(file, text2) {
-  return SHAPES[path14.basename(file)]?.test(text2) ?? false;
+  return SHAPES[path16.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs11.existsSync(f.path) ? fs11.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs13.existsSync(f.path) ? fs13.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -31355,7 +31825,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs11.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs13.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -31363,7 +31833,7 @@ function receiptHashes(receiptFile) {
       const file = f["path"];
       const hash2 = f["sha256"];
       if (typeof file === "string" && typeof hash2 === "string") {
-        hashes.set(path14.resolve(file).toLowerCase(), hash2);
+        hashes.set(path16.resolve(file).toLowerCase(), hash2);
       }
     }
     return hashes;
@@ -31380,11 +31850,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs11.existsSync(file.path)) continue;
-    const text2 = fs11.readFileSync(file.path, "utf8");
-    const recorded = hashes.get(path14.resolve(file.path).toLowerCase());
+    if (!fs13.existsSync(file.path)) continue;
+    const text2 = fs13.readFileSync(file.path, "utf8");
+    const recorded = hashes.get(path16.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs11.rmSync(file.path, { force: true });
+      fs13.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -31392,7 +31862,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs11.rmSync(receiptFile, { force: true });
+  fs13.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -31402,7 +31872,7 @@ var RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 var BAD_NAME_CHARS = /[<>:"|?*]/;
 var NO_TERMINAL = "No interactive terminal was detected. In Git Bash this can happen under mintty; run brain setup from PowerShell or Windows Terminal.";
 function defaultStoreDir(home) {
-  return path15.join(home, ".project-brain");
+  return path17.join(home, ".project-brain");
 }
 function setupPaths(input) {
   const hostPaths = { home: input.home, appData: input.appData };
@@ -31419,9 +31889,9 @@ function setupPaths(input) {
   for (const dir of [
     input.env["TEMP"],
     input.env["TMP"],
-    path15.join(input.localAppData, "Temp"),
+    path17.join(input.localAppData, "Temp"),
     // The fixed default too, so an environment without TEMP cannot unlock it.
-    path15.join(input.home, "AppData", "Local", "Temp")
+    path17.join(input.home, "AppData", "Local", "Temp")
   ]) {
     add(dir, "a temporary folder, which gets cleaned out.");
   }
@@ -31430,7 +31900,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs12.existsSync(path15.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs14.existsSync(path17.join(a, ".git")));
 }
 function refuse(reason) {
   return { ok: false, reason };
@@ -31540,9 +32010,9 @@ function earlierSetupEvidence(home, configFile) {
     [storeRecordFile(configFile), "the record of the store setup last confirmed"],
     [shimReceipt(configFile), "the brain command's receipt"],
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
-    [path15.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
+    [path17.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs12.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs14.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -31559,7 +32029,7 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   };
   if (plan2.devBackup !== null) {
     step(
-      `Back up ${path15.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
+      `Back up ${path17.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
     );
   }
   if (plan2.probe.kind === "store") {
@@ -31599,8 +32069,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused2) {
-  fs12.mkdirSync(dir, { recursive: true });
-  const real2 = fs12.realpathSync.native(dir);
+  fs14.mkdirSync(dir, { recursive: true });
+  const real2 = fs14.realpathSync.native(dir);
   for (const spelling of [dir, real2]) {
     const problem2 = locationProblem(spelling, refused2, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -31673,14 +32143,14 @@ function applyPlan(plan2, deps) {
   return true;
 }
 function shimFolder(appData) {
-  return path15.join(appData, "npm");
+  return path17.join(appData, "npm");
 }
 function shimReceipt(configFile) {
-  return path15.join(path15.dirname(configFile), "shim.json");
+  return path17.join(path17.dirname(configFile), "shim.json");
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs12.existsSync(dir)) {
+  if (!fs14.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -31738,8 +32208,8 @@ async function removeShimCommand(options, ui) {
 }
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
-  const dir = path15.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs12.existsSync(path15.join(dir, STORE_FILENAME))) return null;
+  const dir = path17.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
+  if (!fs14.existsSync(path17.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -31821,7 +32291,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs12.existsSync(path15.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs14.existsSync(path17.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -31929,11 +32399,11 @@ function plural(n, one, many = `${one}s`) {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 function sameFile(a, b) {
-  const key = (p) => path16.resolve(p).replaceAll("\\", "/").toLowerCase();
+  const key = (p) => path18.resolve(p).replaceAll("\\", "/").toLowerCase();
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs13.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs15.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -31966,8 +32436,8 @@ function configSection(ctx, storeConfigured) {
 }
 function restoreFix(dir, backups) {
   const newest = backups.at(-1);
-  const db = path16.join(dir, STORE_FILENAME);
-  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path16.join(dir, newest)}" "${db}"`;
+  const db = path18.join(dir, STORE_FILENAME);
+  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path18.join(dir, newest)}" "${db}"`;
 }
 function storeFindings(dir, source, diagnosis) {
   const where = `${dir} (${SOURCE[source]})`;
@@ -32081,7 +32551,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs13.readFileSync(file, "utf8");
+  const text2 = fs15.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -32115,7 +32585,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs13.existsSync(where)) {
+  if (where === null || !fs15.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -32123,7 +32593,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs13.existsSync(readFrom)) {
+  if (readFrom !== null && !fs15.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -32159,7 +32629,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs13.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs15.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -32169,7 +32639,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs13.existsSync(target)) {
+  if (target === null || !fs15.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -32197,8 +32667,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs13.existsSync(file)) return null;
-  const text2 = fs13.readFileSync(file, "utf8");
+  if (!fs15.existsSync(file)) return null;
+  const text2 = fs15.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -32208,7 +32678,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs13.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs15.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -32228,11 +32698,11 @@ function shimSection(ctx) {
         findings: [note(`A brain command in ${dir} was not written by setup. It is left alone.`)]
       };
     case "ours": {
-      const target = shimTarget(path16.join(dir, "brain.cmd"));
+      const target = shimTarget(path18.join(dir, "brain.cmd"));
       return {
         title,
         findings: [
-          target !== null && !fs13.existsSync(target) ? problem(
+          target !== null && !fs15.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -32500,10 +32970,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path20, kind, phase, title, cwd }) => guarded(
+    ({ path: path22, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path20, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path22, kind, phase, title, owner: false })
       )
     )
   );
@@ -32520,6 +32990,26 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
       })
     },
     ({ kind, summary: summary2, area, session, cwd }) => guarded(() => service.reportCheckpoint({ ...where(cwd, session), kind, summary: summary2, area }))
+  );
+  server.registerTool(
+    "report_task_outcome",
+    {
+      description: `When a task the user gave you is done, ask the user one plain question: "Did that go well? Anything missing or wrong?" Then record their answer here, in their words: the outcome, what was missing or wrong, whether a project rule was missed, and whether another session's work helped. Record only what the user said, never your own judgement, and only once per task. It is a measurement of how well Project Brain served the task; it is not knowledge and changes nothing else.`,
+      inputSchema: object({
+        task: string2().describe("The task in a few words, at most 120 characters."),
+        outcome: _enum(TASK_OUTCOMES).describe(
+          "done-from-pack: the work went without reading the project's notes beyond what the context pointed to. needed-extra-reading: the user said more reading or explaining was needed. misled: something in the context was wrong or out of date and was acted on."
+        ),
+        missing: string2().optional().describe("What the user said was missing, wrong or stale, at most 300 characters."),
+        ruleMissed: boolean2().optional().describe(
+          "True if the user said a project rule that applied was not followed or had to be repeated."
+        ),
+        otherSessionHelped: boolean2().optional().describe("True if the user said another session's work helped this task."),
+        session: Session,
+        cwd: Cwd
+      })
+    },
+    ({ cwd, session, ...outcome }) => guarded(() => service.reportTaskOutcome({ ...where(cwd, session), ...outcome }))
   );
   server.registerTool(
     "save_session_record",
@@ -32711,7 +33201,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
           reasoning: string2().describe("What you checked and why, in your own words. At most 600 characters.")
         })
       },
-      ({ itemId, verdict, reasoning }) => guarded(() => service.assessItem({ ...where(void 0), itemId, verdict, reasoning }))
+      ({ itemId, verdict: verdict2, reasoning }) => guarded(() => service.assessItem({ ...where(void 0), itemId, verdict: verdict2, reasoning }))
     );
   }
   if (grant?.role === "approver") {
@@ -32740,9 +33230,9 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
 }
 
 // src/service/benchmark.ts
-import fs14 from "node:fs";
-import os3 from "node:os";
-import path17 from "node:path";
+import fs16 from "node:fs";
+import os4 from "node:os";
+import path19 from "node:path";
 function isProposalCase(c) {
   return c.kind === "proposal" || c.write === true;
 }
@@ -32834,19 +33324,19 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs14.readFileSync(path17.join(dir, name), "utf8"));
+  return JSON.parse(fs16.readFileSync(path19.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs14.mkdtempSync(path17.join(os3.tmpdir(), "pb-benchmark-"));
+  const tmp = fs16.mkdtempSync(path19.join(os4.tmpdir(), "pb-benchmark-"));
   try {
-    const nowhere = path17.join(tmp, "no-project");
-    fs14.mkdirSync(nowhere);
+    const nowhere = path19.join(tmp, "no-project");
+    fs16.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
-      storeFlag: path17.join(tmp, "store"),
-      home: path17.join(tmp, "home"),
+      storeFlag: path19.join(tmp, "store"),
+      home: path19.join(tmp, "home"),
       limits: { ...DEFAULT_LIMITS, ...limits }
     });
     const service = make();
@@ -32868,7 +33358,7 @@ function runBenchmark(fixturesDir) {
     const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
     return { results, lines: [...scorecard(results), "", ...gateLines], passed };
   } finally {
-    fs14.rmSync(tmp, { recursive: true, force: true });
+    fs16.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -32888,6 +33378,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "phase",
   "project",
   "since",
+  "baseline-kb",
   "title",
   "section",
   "area",
@@ -33016,7 +33507,9 @@ var HELP = [
   "                    [--purpose <text>] [--private]",
   "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
-  "  brain pilot report --project <id> [--since <date>] [--json]   the pilot's numbers, read-only",
+  "  brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json]",
+  "                                  the pilot's numbers and targets, read-only",
+  "  brain pilot start|stop --project <id>   measure (or stop measuring) a project's sessions",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -33061,7 +33554,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward(path18.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward(path20.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -33096,7 +33589,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path18.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path20.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -33342,7 +33835,7 @@ ${HELP}`);
   };
   if (command === "hook") {
     try {
-      const adapter = createClaudeCodeAdapter(service, cwd);
+      const adapter = createClaudeCodeAdapter(service, cwd, { home: io2.home });
       const text2 = adapter.handle(rest[0] ?? "", await io2.readStdin());
       if (text2 !== "") io2.out(text2);
     } catch {
@@ -33382,7 +33875,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path18.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path20.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -33421,8 +33914,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path18.resolve(cwd, given) : repo === void 0 ? void 0 : path18.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs15.existsSync(path18.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path20.resolve(cwd, given) : repo === void 0 ? void 0 : path20.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs17.existsSync(path20.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -33473,11 +33966,35 @@ ${HELP}`);
         return 0;
       case "pilot": {
         const project = flag("project") ?? "";
+        if ((rest[0] === "start" || rest[0] === "stop") && project !== "") {
+          const found = service.listProjects().find((p) => p.id === project);
+          if (found === void 0) {
+            io2.err(`Project ${project} is not registered. See brain projects.`);
+            return 1;
+          }
+          const on = rest[0] === "start";
+          const list3 = setPiloted({ id: found.id, roots: found.roots }, on, io2.home);
+          io2.out(
+            [
+              on ? `Measuring ${found.id}: sessions there now record what they read before their first edit (names hashed, sizes only), and ask for your verdict at the end of a task.` : `Stopped measuring ${found.id}.`,
+              `Piloted now: ${list3.map((p) => p.id).join(", ") || "none"} (${pilotListFile(io2.home)}).`
+            ].join("\n")
+          );
+          return 0;
+        }
         if (rest[0] !== "report" || project === "") {
-          io2.err("Usage: brain pilot report --project <id> [--since <date>] [--json]");
+          io2.err(
+            "Usage: brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json] | brain pilot start --project <id> | brain pilot stop --project <id>"
+          );
           return 2;
         }
-        const report = service.pilotReport({ project, since: flag("since") });
+        const rawBaseline = flag("baseline-kb");
+        const baselineKb = rawBaseline === void 0 ? void 0 : Number(rawBaseline);
+        if (baselineKb !== void 0 && !(Number.isFinite(baselineKb) && baselineKb > 0)) {
+          io2.err("--baseline-kb must be a positive number of KB.");
+          return 2;
+        }
+        const report = service.pilotReport({ project, since: flag("since"), baselineKb });
         io2.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
         return 0;
       }
@@ -33517,8 +34034,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path18.resolve(cwd, folder);
-        if (!fs15.existsSync(root) || !fs15.statSync(root).isDirectory()) {
+        const root = path20.resolve(cwd, folder);
+        if (!fs17.existsSync(root) || !fs17.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -33540,7 +34057,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs15.readFileSync(path18.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs17.readFileSync(path20.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -33757,7 +34274,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path18.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path20.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -33884,7 +34401,7 @@ var run4 = makeRunner({
     stdio: ["ignore", "pipe", "pipe"]
   }),
   killTree: (pid) => {
-    spawnSync(path19.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync(path21.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -33908,11 +34425,11 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path19.dirname(self),
+  moduleDir: path21.dirname(self),
   bundlePath: self,
-  home: os4.homedir(),
-  appData: process.env["APPDATA"] ?? path19.join(os4.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path19.join(os4.homedir(), "AppData", "Local"),
+  home: os5.homedir(),
+  appData: process.env["APPDATA"] ?? path21.join(os5.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path21.join(os5.homedir(), "AppData", "Local"),
   run: run4
 };
 try {

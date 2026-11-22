@@ -20,6 +20,10 @@ export type RecordTrigger = (typeof RECORD_TRIGGERS)[number];
 export const RECORD_STATUSES = ["in-progress", "completed", "blocked", "abandoned"] as const;
 export type RecordStatus = (typeof RECORD_STATUSES)[number];
 
+/** The owner's verdict at the end of a task (Phase 5 pilot). */
+export const TASK_OUTCOMES = ["done-from-pack", "needed-extra-reading", "misled"] as const;
+export type TaskOutcomeKind = (typeof TASK_OUTCOMES)[number];
+
 export const LIMITS = {
   summary: 400,
   area: 120,
@@ -219,3 +223,19 @@ export function accept<S extends z.ZodType>(schema: S, payload: unknown): z.outp
   if (!result.ok) throw new PayloadRefusedError(result.reason);
   return result.data;
 }
+
+export const TaskOutcomeInput = z.object({
+  task: line(LIMITS.title, "The task"),
+  outcome: z.enum(TASK_OUTCOMES),
+  // One line, so it cannot pass for lines of the printed report.
+  missing: z
+    .string()
+    .trim()
+    .max(LIMITS.item, `What was missing is longer than ${String(LIMITS.item)} characters`)
+    .refine((v) => !/[\r\n]/.test(v), "What was missing must be one line with no line breaks")
+    .default(""),
+  ruleMissed: z.boolean().default(false),
+  otherSessionHelped: z.boolean().default(false),
+});
+export type TaskOutcomeInput = z.input<typeof TaskOutcomeInput>;
+export type ParsedTaskOutcome = z.output<typeof TaskOutcomeInput>;

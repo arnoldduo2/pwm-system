@@ -600,7 +600,7 @@ describe("code review fixes", () => {
     old.close();
     const db = openDb(file);
     try {
-      expect(schemaVersion(db)).toBe(6);
+      expect(schemaVersion(db)).toBe(MIGRATIONS.length);
       expect(db.sqlite.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
       expect(db.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       const rows = db.sqlite.prepare("SELECT * FROM proposal ORDER BY id").all();

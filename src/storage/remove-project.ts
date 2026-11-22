@@ -247,6 +247,10 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
       run(db, "DELETE FROM activity_note WHERE project_id = ?", projectId) +
       deleteIn(db, "activity_note", "session_id", sessions);
     deleteIn(db, "checkpoint", "session_id", sessions);
+    run(db, "DELETE FROM session_file_event WHERE project_id = ?", projectId);
+    deleteIn(db, "session_file_event", "session_id", sessions);
+    run(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);
+    deleteIn(db, "task_outcome", "session_id", sessions);
     const traces = run(
       db,
       "DELETE FROM retrieval_trace WHERE project_id = ? OR lookup_project_id = ?",

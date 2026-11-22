@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { ProjectRecord } from "../domain/entry.js";
 import type { SessionItem } from "../domain/pack.js";
 import { capabilityFor } from "../install/hosts.js";
@@ -32,6 +33,12 @@ import {
   SessionRecordInput,
   accept,
 } from "../sessions/validate.js";
+import {
+  TaskOutcomeInput,
+  addTaskOutcome,
+  recordFileEvent,
+  type TaskOutcomeInfo,
+} from "../sessions/pilot-capture.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, audit, getArtifact, getEntry, projectForPath } from "../storage/store.js";
 
@@ -151,12 +158,29 @@ export interface SessionOps {
   getSession(request: SessionWhere & { id: string }): SessionDetail;
   /** Owner only (CLI): remove a session and everything it wrote. */
   deleteSession(id: string): { records: number };
+  /**
+   * Hook only: note that the host session read or edited a file, by name and size, until its
+   * first edit of a task. Silent and best effort; it never creates a store or a session.
+   */
+  recordFileEvent(request: {
+    host: string;
+    hostSessionId: string;
+    kind: "read" | "edit";
+    file: string;
+  }): void;
+  /**
+   * The owner's answer, relayed by the session, to one question at the end of a task. Only the
+   * session's own server process may record it: there is no session id to name.
+   */
+  reportTaskOutcome(request: SessionWhere & TaskOutcomeInput): TaskOutcomeInfo;
 }
 
 export interface SessionOpsContext {
   requireEnabled(): void;
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
   write<T>(work: (db: BrainDb, storeDir: string) => T): T;
+  /** Read only if the store is already at the current schema; never migrates. */
+  readIfCurrent(work: (db: BrainDb) => void): void;
   sessionCwd(db: BrainDb, where: SessionWhere): string;
   assertReadable(db: BrainDb, cwd: string, projectId: string | null): void;
   resolveProject(db: BrainDb, cwd: string, named: string | undefined): ProjectRecord | null;
@@ -190,6 +214,41 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
    * project as the folder the request comes from, so one project's agent cannot write into
    * another project's session.
    */
+  /**
+   * The host session a task outcome belongs to: the one Project Brain named to this session at
+   * its start (passed as `session`), if it is a host session of this project; otherwise the one
+   * host session this server was adopted into. Never a stand-in "mcp" session, whose reads and
+   * packs would be empty: with no host session to file under, the outcome is refused.
+   */
+  function outcomeSession(db: BrainDb, where: SessionWhere): SessionInfo {
+    const here = projectForPath(db, where.cwd)?.id ?? null;
+    if (here === null) {
+      throw new PayloadRefusedError(
+        "task outcomes are recorded only in a registered project; this session is in none.",
+      );
+    }
+    const named = where.session?.trim() ?? "";
+    if (named !== "") {
+      const session = SESSION_ID.test(named) ? getSession(db, named) : null;
+      if (session === null || session.host === "mcp" || session.endedAt !== null) {
+        throw new PayloadRefusedError(
+          `"${named}" is not an open host session. Pass the session id Project Brain gave this session at its start.`,
+        );
+      }
+      if (session.projectId !== here) {
+        throw new PayloadRefusedError("that session belongs to a different project than this one.");
+      }
+      return session;
+    }
+    const adopted = adoptedSession(db, where);
+    if (adopted === null || adopted.projectId !== here) {
+      throw new PayloadRefusedError(
+        "Project Brain cannot tell which session this is (more than one is open in this folder, or none). Pass the session id Project Brain gave this session at its start as `session`. Nothing was recorded.",
+      );
+    }
+    return adopted;
+  }
+
   function actingSession(db: BrainDb, where: SessionWhere): SessionInfo {
     // Writes are filed by the folder the HOST reports. A folder the agent merely names is
     // ignored here, so a session can never write into a project it was not started in.
@@ -399,6 +458,49 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
 
     deleteSession(id) {
       return ctx.write((db) => deleteSession(db, id.trim()));
+    },
+
+    recordFileEvent(request) {
+      ctx.requireEnabled();
+      let bytes: number;
+      try {
+        const stat = fs.statSync(request.file);
+        if (!stat.isFile()) return;
+        bytes = stat.size;
+      } catch {
+        return;
+      }
+      // This writes (a file event) through a read-path open: a hook must never create or
+      // migrate the store, only add to one that is already set up and current.
+      ctx.readIfCurrent((db) => {
+        const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
+        if (session === null || session.projectId === null) return;
+        const project = projectForPath(db, session.cwd);
+        if (project === null || project.id !== session.projectId) return;
+        recordFileEvent(db, {
+          sessionId: session.id,
+          projectId: project.id,
+          roots: project.roots,
+          kind: request.kind,
+          file: request.file,
+          bytes,
+        });
+      });
+    },
+
+    reportTaskOutcome(request) {
+      ctx.requireEnabled();
+      const input = accept(TaskOutcomeInput, {
+        task: request.task,
+        outcome: request.outcome,
+        missing: request.missing,
+        ruleMissed: request.ruleMissed,
+        otherSessionHelped: request.otherSessionHelped,
+      });
+      if (request.hostSession === undefined) {
+        throw new PayloadRefusedError("a task outcome is recorded by a session's own server only.");
+      }
+      return ctx.write((db) => addTaskOutcome(db, outcomeSession(db, request), input));
     },
 
     getSession(request) {
