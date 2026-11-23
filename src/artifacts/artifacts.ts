@@ -54,6 +54,11 @@ export interface TrackPolicy {
    * tracked. False for agents: only files of the session's own project or a host plan folder.
    */
   readonly owner: boolean;
+  /**
+   * True only for a project's memory files found automatically (stage 5.3): `.json` task lists
+   * and journals are accepted too. Never for `brain track` or an agent.
+   */
+  readonly dataFiles?: boolean;
 }
 
 export interface TrackResult {
@@ -63,7 +68,8 @@ export interface TrackResult {
   readonly note: string | null;
 }
 
-function artifactId(projectId: string, originPath: string): string {
+/** The id a tracked document of `projectId` at `originPath` has, or will have. */
+export function artifactId(projectId: string, originPath: string): string {
   return `art-${sha256(`${projectId}\n${originPath}`).slice(0, 12)}`;
 }
 
@@ -175,7 +181,7 @@ export function trackArtifact(
   if (stat === undefined || !stat.isFile()) throw new NotFoundError(`The file ${asked}`);
   const file = real(asked);
   const ext = path.extname(file).toLowerCase();
-  if (!DOCUMENT_EXTENSIONS.has(ext)) {
+  if (!DOCUMENT_EXTENSIONS.has(ext) && !(policy.dataFiles === true && ext === ".json")) {
     throw new NotTrackableError(
       `Only ${[...DOCUMENT_EXTENSIONS].join(", ")} documents can be tracked, not "${ext || "no extension"}" files.`,
     );

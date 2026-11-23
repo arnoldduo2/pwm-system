@@ -35,6 +35,8 @@ import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
+import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
+import { inline } from "../render/pack-text.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
@@ -109,6 +111,7 @@ export const CLI_COMMANDS = [
   "import",
   "promote",
   "pilot",
+  "files",
   "grant",
   "grants",
   "revoke",
@@ -156,6 +159,8 @@ const SWITCHES = new Set([
   "remove-shim",
   "backup-dev",
   "json",
+  "all",
+  "refresh",
 ]);
 
 interface ParsedArgs {
@@ -275,6 +280,8 @@ const HELP = [
   "                    [--purpose <text>] [--private]",
   "  brain project remove <id>       remove a project and everything it holds (backup first)",
   "  brain projects",
+  "  brain files --project <id> [--all] [--refresh]   a project's memory files: role and why",
+  "  brain files include <file> [--role <role>] | brain files exclude <file>",
   "  brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json]",
   "                                  the pilot's numbers and targets, read-only",
   "  brain pilot start|stop --project <id>   measure (or stop measuring) a project's sessions",
@@ -816,6 +823,59 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "find":
         io.out(json(service.findProject(words)));
         return 0;
+      case "files": {
+        if (rest[0] === "include" || rest[0] === "exclude") {
+          const target = need(rest[1] ?? "", `brain files ${rest[0]} <file>`);
+          if (target === null) return 2;
+          const role = flag("role");
+          if (role !== undefined && !(MEMORY_ROLES as readonly string[]).includes(role)) {
+            io.err(`--role must be one of: ${MEMORY_ROLES.join(", ")}.`);
+            return 2;
+          }
+          const done = service.setMemoryOverride({
+            file: path.resolve(cwd, target),
+            choice: rest[0],
+            role: role as MemoryRole | undefined,
+          });
+          const refreshed = service.refreshMemoryFiles({ project: done.project });
+          io.out(
+            `${rest[0] === "include" ? "Included" : "Excluded"} ${done.path} in ${done.project}.`,
+          );
+          if (refreshed !== null) io.out(renderRefresh(refreshed));
+          return 0;
+        }
+        const project = flag("project") ?? "";
+        if (project === "") {
+          io.err(
+            "Usage: brain files --project <id> [--all] [--refresh] | brain files include <file> [--role <role>] | brain files exclude <file>",
+          );
+          return 2;
+        }
+        if (args.switches.has("refresh")) {
+          const refreshed = service.refreshMemoryFiles({ project });
+          if (refreshed !== null) io.out(renderRefresh(refreshed));
+        }
+        const rows = service
+          .listMemoryFiles(project)
+          .filter((r) => args.switches.has("all") || (r.role !== "skipped" && !r.missing));
+        if (args.switches.has("json")) {
+          io.out(json(rows));
+          return 0;
+        }
+        io.out(
+          [
+            `Memory files of ${project}${args.switches.has("all") ? " (all candidates)" : ""}:`,
+            ...rows.map(
+              (r) =>
+                `  ${r.role.padEnd(9)} ${inline(r.path)}${r.missing ? " [gone; archived copy kept]" : ""} - ${inline(r.reason)}${r.override === null ? "" : ` (${r.override}d by you)`}${r.summary === "" ? "" : ` | ${inline(r.summary)}`}`,
+            ),
+            rows.length === 0 ? "  none yet: run brain files --project <id> --refresh" : "",
+          ]
+            .filter((l) => l !== "")
+            .join("\n"),
+        );
+        return 0;
+      }
       case "pilot": {
         const project = flag("project") ?? "";
         if ((rest[0] === "start" || rest[0] === "stop") && project !== "") {
@@ -897,19 +957,18 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           io.err(`${root} is not a folder.`);
           return 1;
         }
-        io.out(
-          json(
-            service.saveProject({
-              id,
-              name,
-              root,
-              aliases: list(flag("alias")),
-              domains: list(flag("domain")),
-              purpose: flag("purpose") ?? "",
-              visibility: args.switches.has("private") ? "private" : "shared-on-request",
-            }),
-          ),
-        );
+        const saved = service.saveProject({
+          id,
+          name,
+          root,
+          aliases: list(flag("alias")),
+          domains: list(flag("domain")),
+          purpose: flag("purpose") ?? "",
+          visibility: args.switches.has("private") ? "private" : "shared-on-request",
+        });
+        io.out(json(saved));
+        const found = service.refreshMemoryFiles({ project: saved.id });
+        if (found !== null) io.out(renderRefresh(found));
         return 0;
       }
       case "seed": {
@@ -1223,4 +1282,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     io.err(err instanceof Error ? err.message : String(err));
     return 1;
   }
+}
+
+/** What a memory-file refresh found, in one or two lines. */
+function renderRefresh(r: RefreshResult): string {
+  const roles = Object.entries(r.memory)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k} ${String(v)}`)
+    .join(", ");
+  const total = Object.values(r.memory).reduce((n, v) => n + v, 0);
+  return [
+    `${String(total)} memory files in ${r.project}${roles === "" ? "" : `: ${roles}`}; ${String(r.skipped)} skipped (see brain files --project ${r.project} --all).`,
+    `Read ${String(r.read)} new or changed, ${String(r.changed)} with new content, ${String(r.archived)} gone${r.complete ? "" : "; time ran out, the rest follows next time"}.`,
+  ].join("\n");
 }

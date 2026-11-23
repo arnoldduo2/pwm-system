@@ -269,6 +269,7 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
     const artifacts = rows(db, "SELECT id FROM artifact WHERE project_id = ?", projectId).map((r) =>
       text(r, "id"),
     );
+    run(db, "DELETE FROM memory_file WHERE project_id = ?", projectId);
     deleteIn(db, "artifact_fts", "artifact_id", artifacts);
     deleteIn(db, "artifact_version", "artifact_id", artifacts);
     deleteIn(db, "artifact", "id", artifacts);

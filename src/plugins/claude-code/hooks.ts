@@ -21,6 +21,8 @@ export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
 const HOST = "claude-code";
 /** Tools whose first use in a task ends the task's "read at start" (pilot measurement). */
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+/** How long session start may spend reading new or changed memory files; the rest waits. */
+const MEMORY_REFRESH_MS = 300;
 
 /** What this adapter provides today: every event by hook, except the two that are tools. */
 export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
@@ -125,6 +127,8 @@ export function createClaudeCodeAdapter(
                   transcriptPointer: str(input, "transcript_path"),
                 }),
           );
+          // Like git status: notice new and changed memory files, briefly (stage 5.3).
+          quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
           return renderSessionStart(status, {
             sessionId: session?.id ?? null,
             compacted: str(input, "source") === "compact",

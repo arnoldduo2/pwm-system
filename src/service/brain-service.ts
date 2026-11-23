@@ -70,6 +70,15 @@ import { countSessionRecords, heartbeat, sessionIdFor } from "../sessions/ledger
 import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
+import {
+  excludedArtifactIds,
+  listMemoryFiles,
+  refreshMemoryFiles,
+  setMemoryOverride,
+  type MemoryFileRow,
+  type MemoryRole,
+  type RefreshResult,
+} from "../artifacts/memory-files.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -272,6 +281,24 @@ export interface BrainService extends SessionOps, LearningOps {
   seed(data: unknown): SeedResult;
   scanArtifacts(): ScanResult;
   exportMarkdown(): ExportResult;
+  /**
+   * Bring a project's memory files up to date (stage 5.3). From a hook (`cwd`, with a time
+   * budget) it never creates or migrates the store and returns null when there is nothing to do;
+   * from the owner's CLI (`project`) it runs in full.
+   */
+  refreshMemoryFiles(request: {
+    cwd?: string | undefined;
+    project?: string | undefined;
+    budgetMs?: number | undefined;
+  }): RefreshResult | null;
+  /** Owner: a project's memory files, with role and reason. */
+  listMemoryFiles(project: string): MemoryFileRow[];
+  /** Owner: include or exclude one file of a project. Returns its path inside the project. */
+  setMemoryOverride(request: {
+    file: string;
+    choice: "include" | "exclude";
+    role?: MemoryRole | undefined;
+  }): { project: string; path: string };
   /** Phase 5 pilot: what the store recorded about one project's work, as numbers. Read-only. */
   pilotReport(request: {
     project: string;
@@ -467,7 +494,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
    * every file read must never be the thing that migrates a live store (a server still running the
    * older code would then refuse every call until restarted). Otherwise nothing is done.
    */
-  function readIfCurrent(work: (db: BrainDb) => void): void {
+  function readIfCurrent(work: (db: BrainDb, storeDir: string) => void): void {
     let store: { file: string; exists: boolean };
     try {
       store = storeFile();
@@ -713,7 +740,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const project = resolveProject(db, cwd, request.project);
           if (project === null) return [];
           traceLookup(db, cwd, project.id, "list_artifacts");
-          return listArtifacts(db, project.id);
+          // Memory files the owner excluded, or that are no longer memory, are not listed.
+          const excluded = excludedArtifactIds(db, project.id);
+          return listArtifacts(db, project.id).filter((a) => !excluded.has(a.id));
         },
         () => [],
       );
@@ -817,6 +846,53 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     scanArtifacts(): ScanResult {
       return write((db, storeDir) => scanArtifacts(db, storeDir, hostPlanDirs));
+    },
+
+    refreshMemoryFiles(request): RefreshResult | null {
+      requireEnabled();
+      if (request.project !== undefined) {
+        const id = request.project.trim();
+        return write((db, dir) => {
+          const project = getProject(db, id);
+          if (project === null) throw new NotFoundError(`Project ${id}`);
+          return refreshMemoryFiles(db, dir, project, { budgetMs: request.budgetMs });
+        });
+      }
+      const cwd = request.cwd;
+      if (cwd === undefined) return null;
+      let result: RefreshResult | null = null;
+      readIfCurrent((db, dir) => {
+        const project = projectForPath(db, cwd);
+        if (project === null) return;
+        result = refreshMemoryFiles(db, dir, project, { budgetMs: request.budgetMs });
+      });
+      return result;
+    },
+
+    listMemoryFiles(project: string): MemoryFileRow[] {
+      return read(
+        (db) => {
+          const found = getProject(db, project.trim());
+          if (found === null) throw new NotFoundError(`Project ${project.trim()}`);
+          return listMemoryFiles(db, found.id);
+        },
+        () => {
+          throw new NotFoundError(`Project ${project.trim()}`);
+        },
+      );
+    },
+
+    setMemoryOverride(request): { project: string; path: string } {
+      return write((db) => {
+        const project = projectForPath(db, request.file);
+        if (project === null) {
+          throw new Error(
+            `${request.file} is not inside a registered project. Use brain track for it.`,
+          );
+        }
+        const rel = setMemoryOverride(db, project, request.file, request.choice, request.role);
+        return { project: project.id, path: rel };
+      });
     },
 
     pilotReport(request): PilotReport {

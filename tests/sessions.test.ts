@@ -702,7 +702,9 @@ describe("Claude Code hooks for sessions", () => {
     expect(count({ PROJECT_BRAIN_NUDGE_PROMPTS: "3" })).toBe(4);
     expect(count({ PROJECT_BRAIN_NUDGE_PROMPTS: "0" })).toBe(0);
     expect(count({ PROJECT_BRAIN_NUDGE_PROMPTS: "nonsense" })).toBe(1);
-  });
+    // 36 prompts and three session starts, each opening the store: about a second alone, past
+    // the 5 s default under a full parallel run.
+  }, 30_000);
 
   it("marks the session ended at session end, quickly and silently", () => {
     const w = world();

@@ -130,7 +130,14 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
       ...pack.artifacts.map((a) => {
         const phase = a.phase === null ? "" : `, ${inline(a.phase)}`;
         const state = a.status === undefined || a.status === "live" ? "" : ` [${inline(a.status)}]`;
-        return `- ${inline(a.kind)}${phase}: ${inline(a.title)}${state} -> ${inline(a.path)} (${inline(a.id)})`;
+        const label = a.role === undefined ? inline(a.kind) : inline(a.role);
+        const summary =
+          a.summary === undefined || a.summary === "" ? "" : ` | ${inline(a.summary)}`;
+        const changed =
+          a.changedAt === undefined || a.changedAt === null
+            ? ""
+            : ` (changed ${inline(a.changedAt.slice(0, 10))})`;
+        return `- ${label}${phase}: ${inline(a.title)}${state} -> ${inline(a.path)} (${inline(a.id)})${summary}${changed}`;
       }),
     );
   }

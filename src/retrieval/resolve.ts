@@ -11,6 +11,11 @@ import type {
   TaskFrame,
 } from "../domain/pack.js";
 import { isStale, standingFor, type Standing } from "../learning/standing.js";
+import {
+  excludedArtifactIds,
+  memoryRolesByArtifact,
+  type MemoryRole,
+} from "../artifacts/memory-files.js";
 import type { BrainDb } from "../storage/db.js";
 import {
   addTraceBestEffort,
@@ -225,15 +230,75 @@ function boundedFrame(request: ResolveRequest): TaskFrame {
   return { ...frame, text: frame.text.slice(0, TUNING.maxEchoChars) };
 }
 
+/**
+ * What a question is about, for choosing a project's memory files by role (stage 5.3): roles in
+ * the order they are preferred. Empty when the task is not one of these kinds of question.
+ */
+export function wantedRoles(taskText: string): MemoryRole[] {
+  const t = taskText.toLowerCase().trim();
+  // Only a question about the project, not a piece of work: "fix the status bar" or "plan the
+  // refactor" are tasks, "what is the status" and "tell me the plan" are questions.
+  const question =
+    t.endsWith("?") ||
+    /^(what|where|which|when|who|why|how|is|are|do|does|did|can|could|should|tell me|show me|give me|list|summari[sz]e|remind me|status of|any)\b/.test(
+      t,
+    );
+  if (!question) return [];
+  const wanted: MemoryRole[] = [];
+  const add = (...roles: MemoryRole[]) => {
+    for (const r of roles) if (!wanted.includes(r)) wanted.push(r);
+  };
+  if (
+    /\b(status|progress|pending|remaining|outstanding|what'?s left|where (are|is) we|next steps?|current state|so far|to-?do|open tasks?)\b/.test(
+      t,
+    )
+  ) {
+    add("status", "tasks");
+  }
+  if (/\b(tasks?|backlog)\b/.test(t)) add("tasks", "status");
+  if (/\b(flags?|risks?|open issues?|known issues?|blockers?|gaps?|discoveries)\b/.test(t))
+    add("flags");
+  if (/\b(decisions?|decided|why did we|owner q&a)\b/.test(t)) add("decisions");
+  if (/\b(plans?|roadmap|milestones?)\b/.test(t)) add("plan");
+  if (/\b(rules?|conventions?|guidelines?|binding|agents\.md|claude\.md)\b/.test(t)) add("rules");
+  if (/\b(spec|specification|requirements|design doc)\b/.test(t)) add("spec");
+  return wanted;
+}
+
 function findArtifacts(
   db: BrainDb,
   project: ProjectRecord,
   task: readonly string[],
   limit: number,
+  taskText = "",
 ): ArtifactPointer[] {
   const topic = new Set(topicTokens([...task]));
   const asked = askedPhase(task);
-  const scored = listArtifacts(db, project.id)
+  const roles = memoryRolesByArtifact(db, project.id);
+  const excluded = excludedArtifactIds(db, project.id);
+  const all = listArtifacts(db, project.id).filter((a) => !excluded.has(a.id));
+  const wanted = wantedRoles(taskText);
+  const byRole = wanted.flatMap((role) => all.filter((a) => roles.get(a.id)?.role === role));
+  // Memory files for the kind of question first, newest change first within a role.
+  const roleRank = (id: string) => wanted.indexOf(roles.get(id)?.role ?? "reference");
+  const picked = [...byRole]
+    .sort(
+      (a, b) =>
+        roleRank(a.id) - roleRank(b.id) ||
+        (roles.get(b.id)?.changedAt ?? "").localeCompare(roles.get(a.id)?.changedAt ?? "") ||
+        a.id.localeCompare(b.id),
+    )
+    .filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i);
+  // The newest file of each wanted role first (a status question gets the log and the task
+  // list), then further files of those roles.
+  const firstOfRole = picked.filter(
+    (a, i) => picked.findIndex((x) => roles.get(x.id)?.role === roles.get(a.id)?.role) === i,
+  );
+  const byRoleOrder = [...firstOfRole, ...picked.filter((a) => !firstOfRole.includes(a))].slice(
+    0,
+    limit,
+  );
+  const scored = all
     .map((artifact) => {
       const search = artifactSearchText(db, artifact.id);
       const title = new Set(tokenize(search.title));
@@ -251,7 +316,13 @@ function findArtifacts(
         b.total - a.total ||
         a.artifact.id.localeCompare(b.artifact.id),
     );
-  return scored.slice(0, limit).map(({ artifact }) => ({
+  // The best title match keeps one of the slots, so a role never crowds out what was asked by name.
+  const titled = scored
+    .map((x) => x.artifact)
+    .filter((a) => !byRoleOrder.some((p) => p.id === a.id));
+  const roleSlots = titled.length > 0 ? Math.max(0, limit - 1) : limit;
+  const chosen = [...byRoleOrder.slice(0, roleSlots), ...titled].slice(0, limit);
+  return chosen.map((artifact) => ({
     id: artifact.id,
     kind: artifact.kind,
     title: artifact.title,
@@ -262,6 +333,13 @@ function findArtifacts(
         : artifact.originPath,
     status: artifact.status,
     projectId: artifact.projectId,
+    ...(roles.has(artifact.id)
+      ? {
+          role: roles.get(artifact.id)?.role,
+          summary: roles.get(artifact.id)?.summary ?? "",
+          changedAt: roles.get(artifact.id)?.changedAt ?? null,
+        }
+      : {}),
   }));
 }
 
@@ -424,7 +502,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const artifacts: ArtifactPointer[] =
     target === null
       ? []
-      : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers);
+      : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers, request.task);
 
   // Working memory: what other sessions are doing, what earlier stretches recorded, and recent
   // topics. All of it is scoped like knowledge and none of it is trusted knowledge.

@@ -85,6 +85,10 @@ export interface ArtifactPointer {
   readonly path: string;
   readonly status?: string;
   readonly projectId?: string;
+  /** For a project's memory file (stage 5.3): its role, what it holds now, and when it changed. */
+  readonly role?: string;
+  readonly summary?: string;
+  readonly changedAt?: string | null;
 }
 
 /** A directory card for a project the task mentions. A private project shows its name only. */

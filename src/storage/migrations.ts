@@ -492,4 +492,30 @@ export const MIGRATIONS: readonly string[] = [
   UPDATE session_file_event SET path = NULL;
   ALTER TABLE session ADD COLUMN last_prompt_at TEXT;
   `,
+  // v9: a project's memory files, found and kept current like git (Phase 5, stage 5.3).
+  // One row per candidate file (relative to the project's first root): the role it was given and
+  // why, the owner's override if any, the size and change time last seen (so an unchanged file is
+  // never re-read), the content hash, a one-line summary, and the tracked document holding its
+  // versions. A file with a secret-like name gets no row at all.
+  `
+  CREATE TABLE memory_file (
+    project_id TEXT NOT NULL REFERENCES project(id),
+    path TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('rules', 'status', 'tasks', 'plan', 'decisions', 'flags',
+      'spec', 'reference', 'skipped')),
+    reason TEXT NOT NULL,
+    override TEXT CHECK (override IN ('include', 'exclude')),
+    override_role TEXT,
+    size INTEGER NOT NULL,
+    mtime_ms INTEGER NOT NULL,
+    hash TEXT,
+    summary TEXT NOT NULL DEFAULT '',
+    artifact_id TEXT REFERENCES artifact(id),
+    changed_at TEXT,
+    checked_at TEXT NOT NULL,
+    missing INTEGER NOT NULL DEFAULT 0 CHECK (missing IN (0, 1)),
+    PRIMARY KEY (project_id, path)
+  );
+  CREATE INDEX memory_file_artifact ON memory_file (artifact_id);
+  `,
 ];

@@ -353,6 +353,37 @@ returned only when the user explicitly asks for that entry.
   After an update that migrates the store, restart open Claude Code sessions so their servers run the new
   code.
 
+## 8d. A project's memory files (Phase 5, stage 5.3)
+
+- **Candidates:** every `.md`, `.markdown`, `.txt` and `.json` file of the project's first root folder.
+  In a git checkout the list comes from git (`.gitignore` honoured; the project's git config cannot run
+  anything, as `core.fsmonitor` is turned off); otherwise a walk that skips dependency and build folders
+  and hidden folders other than `.claude`, `.agents` and `.github`. At most 2,000 candidates, the root,
+  `.claude`, `.agents`, `.github` and `docs` first. Only the first root of a project is scanned.
+- **Never recorded:** a file with a secret-like name (`.env*`, `*.env.*`, keys, certificates, password
+  vaults, `secrets`, `credentials`, `tokens`, `auth`, `api-keys`, `keystore`, `wallet`, service accounts),
+  a link that leads outside the project, and a file of another project registered inside this one.
+- **Roles:** rules, status, tasks, plan, decisions, flags, spec, reference, or skipped, each with a reason,
+  by place, name (whole words) and, for JSON, shape (items with a status field are a task list). Source,
+  test, editor, tool-configuration and third-party `reference/` folders are skipped.
+- **Kept current like git:** at `brain project add`, at every session start (reading for at most about
+  0.3 s, at least three files, the rest at the next start) and with `brain files --project <id> --refresh`.
+  A file is re-read only when its size or change time differs; as with git, a change that keeps both is
+  not noticed. A changed file gets a new version; a deleted one is archived with its copy kept and comes
+  back if the file returns. Nothing is ever written into the project's folder.
+- **What is kept:** memory files are tracked documents (versions and copies in the store). A file with
+  secret-like content anywhere is kept as a pointer only and never copied; its title is its file name. A
+  one-line summary (a log's latest dated entry, a task list's counts, a plan's current section) is stored
+  and shown only if that line itself passes the secret check, with card and ID numbers redacted.
+- **In packs:** a question about the project (one that asks: what, where, how far, status of, tell me...)
+  prefers files by role: status and tasks for status questions, rules, plans, flags, decisions, specs.
+  A piece of work ("fix the status bar") gets no role pointers. At most two pointers, one kept for the best
+  title match, inside the 1,500-token cap. File content is reference material and never trusted knowledge.
+- **The owner's corrections:** `brain files include <file> [--role <role>]` and `brain files exclude <file>`
+  stick across refreshes. An excluded or skipped file's document leaves packs and document lists. Only
+  files the scan can find can be included; `brain track` remains for a document anywhere else. `brain scan`
+  does not re-read `.json` memory files; the refresh does.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.

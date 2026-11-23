@@ -180,7 +180,7 @@ export interface SessionOpsContext {
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
   write<T>(work: (db: BrainDb, storeDir: string) => T): T;
   /** Read only if the store is already at the current schema; never migrates. */
-  readIfCurrent(work: (db: BrainDb) => void): void;
+  readIfCurrent(work: (db: BrainDb, storeDir: string) => void): void;
   sessionCwd(db: BrainDb, where: SessionWhere): string;
   assertReadable(db: BrainDb, cwd: string, projectId: string | null): void;
   resolveProject(db: BrainDb, cwd: string, named: string | undefined): ProjectRecord | null;
