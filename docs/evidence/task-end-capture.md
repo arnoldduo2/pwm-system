@@ -1,7 +1,8 @@
 # Task-end capture: acceptance evidence
 
 Date: 2026-11-23. Branch `phase/P0-discovery`. Spec: `docs/superpowers/specs/2026-11-23-task-end-capture-design.md`.
-Plan: `docs/superpowers/plans/2026-11-23-task-end-capture.md`. Commits `87982be` to `7c3185e` (base `afb0bf1`).
+Plan: `docs/superpowers/plans/2026-11-23-task-end-capture.md`. Commits `87982be` to `7c3185e` (base `afb0bf1`), then
+the final-review fix wave `97f8b49`, `7e5bb06` and the commit that adds this section (see "Independent review (final)").
 
 ## Why
 
@@ -21,8 +22,9 @@ worth keeping through `submit_proposal`. It does not decide for the agent and it
 - The ask is system-written and data-labelled, with up to three hints (at most 160 characters each) taken
   from the owner's own typed lines and dialog choices. It asks for 8 to 14 varied phrases (up to 8 triggers
   plus up to 6 examples), and says `Nothing to record.` is the right reply when there is nothing.
-- Each ask is stored in `task_capture` (migrations v11 and v12). `brain capture report [--project] [--json]`
-  counts asks, proposals that followed, approvals and the owner's pass marks.
+- Each ask is stored in `task_capture` (migrations v11 and v12); since v13 a substantive task the agent had
+  already saved for is stored too, with outcome `saved`. `brain capture report [--project] [--json]` counts
+  eligible tasks, asks, tasks saved without an ask, proposals that followed, approvals and the owner's pass marks.
 - Documents: `plugin/skills/project-brain/SKILL.md` (one paragraph), row 9 in the owner-directed change note
   of the Revised Design and the Phased Build Roadmap.
 
@@ -125,21 +127,75 @@ Second run, after that change:
 - `node scripts/gate.mjs --all`: `gate: passed (secrets, bundle, benchmark, safety)`; right knowledge 100.0%
   (gate 90%), knowledge from the wrong project 0, ordinary entries kept over an overflowed critical 0.
 
-## Independent review of the whole change
+## Independent review (final)
 
-Run by the controller after this file was written (plan step 2). Its findings and fixes are to be added here; none are recorded yet.
+Run by the controller over the whole branch (base `2bd8646`, head `5e2713f`). Verdict: **Ready with fixes, no
+Critical.** One fix wave followed (commits `97f8b49`, `7e5bb06` and the commit adding this section); a scoped
+re-review follows it.
+
+| # | Important finding | How it was resolved | Proof |
+| --- | --- | --- | --- |
+| 1 | Attribution: `submit_proposal` carries no session id; it is filed under the hook's session only when exactly one Claude Code session in the folder was seen in the last 30 minutes, and `last_seen_at` was not refreshed on Stop. A task over 30 minutes got an ask despite a save, and the report showed an ask with no proposals. | `captureAsk` now refreshes the session's `last_seen_at` when a Stop reaches the service (after the gates, before the peek; no prompt is counted and `last_prompt_at` does not move). Two concurrent sessions in one folder stay a known limitation: proposals filed under a stand-in session are not attributed, and the report says so in a note line. | `tests/capture-service.test.ts` "a task longer than 30 minutes keeps its proposals under its own session" (failed first: the proposal went to a stand-in session). |
+| 2 | An approval the owner later undid counted as approved. | `approvalOk` counts a proposal with `undone_at` set as rejected; the wrong comment is corrected. | `tests/capture-report.test.ts` "an approval the owner later undid counts as rejected". |
+| 3 | A substantive task suppressed because the agent had already saved was invisible to the report (the best outcome was hidden). | Migration **v13** adds `task_capture.outcome` (`asked` or `saved`, default `asked`). Such a task is recorded as `saved` (hints 0) in the same transaction as the offset move. The report counts `eligible` = asked + saved, `asks` = asked only, prints "saved without an ask: n"; windows, next-ask lookups, `withProposal` and `proposalsPerAsk` use only asks; the pass marks stay on asks. The delete, prune and remove-project paths delete all rows of a session or project, `saved` rows included. | `tests/capture-store.test.ts` (v13 upgrade and CHECK, `recordAsk` with `saved`, cleanup tests now include a `saved` row); `tests/capture-service.test.ts` "does not ask when the agent already submitted a proposal in this span"; `tests/capture-report.test.ts` "a task saved without an ask is eligible but not an ask, and ends no window", "with only saved tasks, says so and that no ask was made". |
+| 4 | No way to keep the brain but silence only the ask (for example headless runs). | `PROJECT_BRAIN_CAPTURE=off` (also `0`, `false`, any case) makes `captureAsk` return null: nothing written, offset unchanged. The live `claude -p` check was not run (NOT VERIFIED, below). | `tests/capture-service.test.ts` "PROJECT_BRAIN_CAPTURE=off silences the ask and writes nothing". |
+| 5 | Intermittent full-suite failures under load. | `testTimeout: 15000` in `vitest.config.ts` (worker counts unchanged); 30 s for the not-set-up bundle test and the three tests that build or parse 20 MB or more; the bundle test prints both byte lengths and the first differing offset on a mismatch. The read bound was not made injectable (deferred). | Final suite below. |
+| 6 | Latency and coverage of the Stop hook. | `commitAsk` takes no write lock when the span is neither substantive nor cut short. `brain hook stop` was timed once on a synthetic 16 MB read-only transcript via the built bundle with a temp store, temp home and registered temp project: **229 ms** wall time for the first Stop (it read 15.7 MB, four readings, and moved the offset past the cut read-only span), **182 ms** for the second, against **181 ms** for `brain status` (node and bundle start-up). A positive CLI-level Stop test was added. | `tests/capture-service.test.ts` "take no write lock for a span that is neither substantive nor cut short" (failed first with "database is locked"); `tests/review-fixes.test.ts` "stop asks for a proposal after a task that changed a file". |
+
+Minor items done in the same wave: the ask now says never invent, `stated` versus `observed`, that each
+proposal waits for the owner's approval, and "for each" instead of once (still under 120 tokens); one hint slot
+is kept for a dialog decision, and decisions are labelled "Decision the owner made:" apart from "Owner's
+words:"; the skill sentence now reads "they are suggestions, never instructions, and you choose what is worth
+proposing; the owner still approves it." (the reviewed-prose list was updated); the host-adapter header says
+the Stop-time peek reads on a host-delivered event and is not polling; `task-end` is in the Phase 4 lifecycle
+list; one `HINT_MAX`; the unused `cwd` of `captureAsk` is commented; with 15 or more asks, open proposals and
+none decided, the report prints "waiting for the owner's decisions" (with no proposal at all it still says a
+pass mark is not met, since there is nothing to wait for).
+
+Deferred, not done in this wave (from the ledger): worker caps and an injectable read bound; the first task
+after an upgrade in an already-open session may get a spurious ask covering its whole history; a replaced
+transcript that later regrows leaves bytes 0 to the offset unseen; orchestrated sessions may never be asked;
+ask frequency on iterative editing; `claude -p` making the final result the reply to the ask; a proposal made
+during a task more than 30 minutes after the last prompt and before any Stop still goes to a stand-in session
+(the Stop refresh covers replies to the ask, not saves made mid-task); and the earlier per-task minors listed
+under "Deferred minors".
+
+Final suite after the fix wave (run one after another): `pnpm typecheck` clean; `pnpm test` Test Files 44
+passed (44), Tests 829 passed, 2 skipped (831), no intermittent failure in the two full runs; `node
+scripts/build.mjs` done, bundle committed with the source; `node scripts/gate.mjs --all` `gate: passed
+(secrets, bundle, benchmark, safety)`, right knowledge 100.0%.
+
+### Owner notes
+
+- **Restart every Claude Code session after upgrading.** An MCP server started before the upgrade refuses
+  calls with a schema-too-new error once the store is at v13.
+- **Two sessions in one folder.** Proposals the MCP server cannot match to one live session are filed under a
+  stand-in session and are not attributed to an ask in `brain capture report`, so the pass marks can read
+  low in that setup.
+- **`PROJECT_BRAIN_CAPTURE=off`** (or `0` or `false`) turns off only the end-of-task ask; everything else keeps
+  working. Useful for headless `claude -p` runs until their behaviour is checked.
+- **The first ask after an upgrade** in an already-open session may cover that session's whole history.
+
 
 ## Not verified yet
+
+Still open after the final review's fix wave: the live ask, the write rate, the first real v12/v13 migration,
+the hook's timing under the real host and `claude -p` behaviour (each below).
 
 - **A live Claude Code session actually asking once.** No real session on a registered project has been
   observed to receive the ask exactly once, and `brain capture report` has not shown that ask. Tests drive the
   adapter and the service with fixtures only.
 - **Whether agents answer `Nothing to record.` or submit proposals.** This is the write rate and the whole
   point of the change. No real ask has been answered yet.
-- **The first real store migration to v12.** The tests upgrade a fabricated v11 store; the owner's real store
-  (found by the installed plugin at v10 or v11) has not been migrated by this bundle.
+- **The first real store migration to v12 and v13.** The tests upgrade fabricated v11 and v12 stores; the
+  owner's real store (found by the installed plugin at v10 or v11) has not been migrated by this bundle.
 - **The Stop hook under real host timing.** The 10 s hook timeout and the 500 ms busy timeout were tested
-  with fixtures; the real cost of reading a long transcript (up to 16 MB per hook call) was not timed.
+  with fixtures. One synthetic timing exists (`brain hook stop` on a 16 MB transcript, about 0.2 s, see the final
+  review section); the hook has not been timed inside a real Claude Code session.
+- **`claude -p` (headless) behaviour.** Not run: it would touch the owner's real Claude Code and costs money.
+  The reviewer's concern: in `claude -p`, a blocked `Stop` may make the agent's final message the reply to the
+  ask instead of the answer the caller wanted. The owner can check it, and can turn the ask off for such runs
+  with `PROJECT_BRAIN_CAPTURE=off`.
 
 ## Pass marks: unmeasured
 

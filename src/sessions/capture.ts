@@ -1,3 +1,4 @@
+import { HINT_MAX } from "../config/limits.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
 import {
   getCaptureOffset,
@@ -21,8 +22,13 @@ const MAX_READINGS = 4;
 const RULE_WORDS =
   /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
 
-const HINT_MAX = 160;
 const CHOICE_HINTS = 2;
+
+/** One hint for the ask: a rule-like line the owner typed, or an answer they gave in a dialog. */
+export interface OwnerHint {
+  readonly kind: "words" | "choice";
+  readonly text: string;
+}
 
 /**
  * Read the session's transcript from its capture offset and say what it shows. Read-only: it
@@ -78,26 +84,35 @@ export function substantive(o: Observation): boolean {
 }
 
 /**
- * Up to `max` lines the owner typed that read like a standing rule, then up to two of their dialog
- * answers. Each is one clean line of at most 160 characters; what `cleanLine` rejects is dropped.
- * They are data for the caller to label, never instructions.
+ * Up to `max` hints: lines the owner typed that read like a standing rule, then up to two of their
+ * dialog answers. When there is a dialog answer, one slot is kept for it, so rule-like prose
+ * cannot crowd out every decision. Each is one clean line of at most `HINT_MAX` characters; what
+ * `cleanLine` rejects is dropped. They are data for the caller to label, never instructions.
  */
-export function ownerRules(o: Observation, max = 3): string[] {
-  const out: string[] = [];
-  const add = (value: string): boolean => {
-    if (out.length >= max) return false;
-    const line = cleanLine(value, HINT_MAX);
-    if (line === null || out.includes(line)) return false;
-    out.push(line);
-    return true;
+export function ownerRules(o: Observation, max = 3): OwnerHint[] {
+  const collect = (values: Iterable<string>, limit: number): string[] => {
+    const out: string[] = [];
+    for (const value of values) {
+      if (out.length >= limit) break;
+      const line = cleanLine(value, HINT_MAX);
+      if (line !== null && !out.includes(line)) out.push(line);
+    }
+    return out;
   };
-  for (const a of o.asked) if (RULE_WORDS.test(a)) add(a);
-  let choices = 0;
-  for (const c of o.choices) {
-    if (choices >= CHOICE_HINTS) break;
-    if (add(`${c.question} -> ${c.chosen}`)) choices += 1;
-  }
-  return out;
+  const choices = collect(
+    o.choices.map((c) => `${c.question} -> ${c.chosen}`),
+    CHOICE_HINTS,
+  );
+  const words = collect(
+    o.asked.filter((a) => RULE_WORDS.test(a)),
+    choices.length > 0 ? max - 1 : max,
+  );
+  return [
+    ...words.map((text) => ({ kind: "words" as const, text })),
+    ...choices
+      .slice(0, Math.max(0, max - words.length))
+      .map((text) => ({ kind: "choice" as const, text })),
+  ];
 }
 
 /**
@@ -115,7 +130,7 @@ export function commitAsk(
   db: BrainDb,
   session: { id: string; projectId: string | null; startedAt: string },
   span: { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean },
-): { hints: string[] } | null {
+): { hints: OwnerHint[] } | null {
   // Nothing would be written, so the write lock is not taken: most Stops end here.
   if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {

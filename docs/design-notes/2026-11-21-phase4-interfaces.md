@@ -30,7 +30,8 @@ CLI **2.1.330** (not 2.1.329). Nothing was installed, added or removed.
 Host-neutral names, with the Claude Code source today: `session-start` (`SessionStart`), `task-start`
 (`UserPromptSubmit`), `context-refresh` (`SessionStart` with `source: "compact"`), `checkpoint` (the
 `report_checkpoint` tool; no hook), `artifact-written` (`PostToolUse` on `Write|Edit|ExitPlanMode`),
-`approval-prompt` (`PreToolUse` on the approval tools), `session-close` (`SessionEnd`), `command` (plugin
+`approval-prompt` (`PreToolUse` on the approval tools), `task-end` (`Stop`; added with the task-end
+capture ask), `session-close` (`SessionEnd`), `command` (plugin
 commands, prompt files that call tools). `artifact-written` and `approval-prompt` are not in the plan's list;
 they exist today and must be in the contract or the harness cannot cover them.
 

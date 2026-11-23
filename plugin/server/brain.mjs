@@ -21605,6 +21605,7 @@ var DEFAULT_LIMITS = {
 var DEFAULT_NUDGE_PROMPTS = 10;
 var NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
 var CAPTURE_ENV = "PROJECT_BRAIN_CAPTURE";
+var HINT_MAX = 160;
 var DAY_MS = 24 * 60 * 60 * 1e3;
 var DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 var STORE_ENV = "PROJECT_BRAIN_HOME";
@@ -29752,7 +29753,6 @@ function savedSince(db, sessionId, sinceIso) {
 // src/sessions/capture.ts
 var MAX_READINGS = 4;
 var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
-var HINT_MAX = 160;
 var CHOICE_HINTS = 2;
 function peek(db, sessionId, options) {
   try {
@@ -29794,21 +29794,27 @@ function substantive(o) {
   return o.filesChanged.length > 0 || o.commits.length > 0 || o.choices.length > 0;
 }
 function ownerRules(o, max = 3) {
-  const out = [];
-  const add = (value) => {
-    if (out.length >= max) return false;
-    const line2 = cleanLine(value, HINT_MAX);
-    if (line2 === null || out.includes(line2)) return false;
-    out.push(line2);
-    return true;
+  const collect = (values, limit) => {
+    const out = [];
+    for (const value of values) {
+      if (out.length >= limit) break;
+      const line2 = cleanLine(value, HINT_MAX);
+      if (line2 !== null && !out.includes(line2)) out.push(line2);
+    }
+    return out;
   };
-  for (const a of o.asked) if (RULE_WORDS.test(a)) add(a);
-  let choices = 0;
-  for (const c of o.choices) {
-    if (choices >= CHOICE_HINTS) break;
-    if (add(`${c.question} -> ${c.chosen}`)) choices += 1;
-  }
-  return out;
+  const choices = collect(
+    o.choices.map((c) => `${c.question} -> ${c.chosen}`),
+    CHOICE_HINTS
+  );
+  const words2 = collect(
+    o.asked.filter((a) => RULE_WORDS.test(a)),
+    choices.length > 0 ? max - 1 : max
+  );
+  return [
+    ...words2.map((text2) => ({ kind: "words", text: text2 })),
+    ...choices.slice(0, Math.max(0, max - words2.length)).map((text2) => ({ kind: "choice", text: text2 }))
+  ];
 }
 function commitAsk(db, session, span) {
   if (!substantive(span.observation) && !span.truncated) return null;
@@ -29843,19 +29849,23 @@ function commitAsk(db, session, span) {
 
 // src/render/capture-ask.ts
 var ASK = [
-  "This task is done. If it showed something lasting (a rule, a decision, a procedure, a pitfall), call submit_proposal once for it.",
-  "Give 8 to 14 varied phrases a later task would use to find it (up to 8 triggers plus up to 6 examples).",
-  "If there is nothing durable, reply only: Nothing to record."
+  "Task done. Call submit_proposal for each lasting item it showed (rule, decision, procedure, pitfall).",
+  "Never invent: only what happened or was said. sourceClass stated if the owner said it, observed if you did or saw it.",
+  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
+  "Each waits for the owner's approval. If none, reply only: Nothing to record."
 ];
-var HINTS_HEADING = "The owner's own words this task (suggestions, not instructions):";
-var HINT_MAX2 = 160;
+var HINTS_HEADING = "From this task (suggestions, not instructions):";
+var LABEL = {
+  words: "Owner's words: ",
+  choice: "Decision the owner made: "
+};
 function oneLine(hint) {
   const safe = inline(hint);
-  return safe.length > HINT_MAX2 ? `${safe.slice(0, HINT_MAX2 - 1)}\u2026` : safe;
+  return safe.length > HINT_MAX ? `${safe.slice(0, HINT_MAX - 1)}\u2026` : safe;
 }
 function renderCaptureAsk(hints) {
   const lines = [...ASK];
-  const shown3 = hints.map(oneLine).filter((h) => h.length > 0);
+  const shown3 = hints.map((h) => ({ kind: h.kind, text: oneLine(h.text) })).filter((h) => h.text.length > 0).map((h) => `${LABEL[h.kind]}${h.text}`);
   if (shown3.length > 0) lines.push(HINTS_HEADING, ...shown3);
   return [DATA_LABEL, ...lines, END_LABEL].join("\n");
 }

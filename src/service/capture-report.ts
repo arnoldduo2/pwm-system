@@ -95,7 +95,8 @@ export function captureReport(db: BrainDb, projectId?: string): CaptureReport {
     if (rows.length > 0) withProposal += 1;
     for (const row of rows) {
       const kept = text(row, "status");
-      const status = kept === "approved" && typeof row["undone_at"] === "string" ? "rejected" : kept;
+      const status =
+        kept === "approved" && typeof row["undone_at"] === "string" ? "rejected" : kept;
       if (status === "open" || status === "approved" || status === "rejected") {
         count[status] += 1;
         proposals += 1;

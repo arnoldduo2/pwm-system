@@ -99,7 +99,11 @@ describe("hook process", () => {
     const store = h.io.env["PROJECT_BRAIN_HOME"] ?? "";
     const project = tmp();
     const service = createBrainService({ env: {}, storeFlag: store, home: h.io.home });
-    service.seed({ version: 1, projects: [{ id: "shop", name: "Shop", root: project }], entries: [] });
+    service.seed({
+      version: 1,
+      projects: [{ id: "shop", name: "Shop", root: project }],
+      entries: [],
+    });
     const transcript = path.join(h.io.home, ".claude", "projects", "shop", "cli-stop.jsonl");
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
     fs.writeFileSync(transcript, "");

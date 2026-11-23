@@ -16,8 +16,10 @@
  * Each adapter advertises, per event, how it is delivered: `hook` (the host runs our code),
  * `tool` (only if the agent calls a tool) or `none`. The advertisement is the single source of
  * truth; `HostCapabilities` is derived from it. Fallback rule: a capability is delivered by the
- * host or reported missing, never simulated (no transcript polling, no disk scans). A pack served
- * where something is missing says so in one line (see `reducedNotice`).
+ * host or reported missing, never simulated (no transcript polling, no disk scans). The
+ * Stop-time transcript peek reads only on a host-delivered event, as the session watcher does: it
+ * is not polling. A pack served where something is missing says so in one line (see
+ * `reducedNotice`).
  */
 export const LIFECYCLE_EVENTS = [
   "session-start",

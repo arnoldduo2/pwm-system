@@ -27,6 +27,9 @@ export const NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
 /** `off`, `0` or `false` (any case) turns off only the end-of-task capture ask. */
 export const CAPTURE_ENV = "PROJECT_BRAIN_CAPTURE";
 
+/** The longest hint from the owner's own words that the capture ask carries, in characters. */
+export const HINT_MAX = 160;
+
 /** One day. Daily caps count what a session wrote in the last `DAY_MS`. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
