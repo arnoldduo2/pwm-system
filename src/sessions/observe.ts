@@ -392,41 +392,18 @@ export function observeSession(
     const offsetRow = db.sqlite
       .prepare("SELECT transcript_offset FROM session WHERE id = ?")
       .get(sessionId);
-    let offset = offsetRow === undefined ? 0 : int(offsetRow, "transcript_offset");
-    const size = fs.statSync(file).size;
-    if (size < offset) offset = 0; // the file was replaced: start again
-    if (size === offset) return none;
-    const fd = fs.openSync(file, "r");
-    let buffer: Buffer;
-    let nextOffset: number;
-    try {
-      const length = Math.min(size - offset, MAX_READ_BYTES);
-      buffer = Buffer.alloc(length);
-      fs.readSync(fd, buffer, 0, length, offset);
-      const lastNewline = buffer.lastIndexOf(0x0a);
-      if (lastNewline === -1) {
-        // A line still being written: next time. A single line longer than a whole reading
-        // (a pasted image, a huge tool result) is skipped, so it cannot stall the watcher.
-        if (length < MAX_READ_BYTES) return { record: null, bytesRead: 0, more: true };
-        const end = nextNewline(fd, offset + length, size);
-        const skipTo = end === -1 ? offset : end + 1;
-        db.sqlite
-          .prepare("UPDATE session SET transcript_offset = ? WHERE id = ?")
-          .run(skipTo, sessionId);
-        return { record: null, bytesRead: skipTo - offset, more: skipTo < size };
-      }
-      buffer = buffer.subarray(0, lastNewline + 1);
-      nextOffset = offset + lastNewline + 1;
-    } finally {
-      fs.closeSync(fd);
+    const offset = offsetRow === undefined ? 0 : int(offsetRow, "transcript_offset");
+    const chunk = readNewLines(file, offset);
+    if (chunk === null) return none;
+    if (chunk.skipped) {
+      db.sqlite
+        .prepare("UPDATE session SET transcript_offset = ? WHERE id = ?")
+        .run(chunk.next, sessionId);
+      return { record: null, bytesRead: chunk.next - chunk.from, more: chunk.more };
     }
-    const observation = extract(
-      buffer
-        .toString("utf8")
-        .split("\n")
-        .filter((l) => l.trim() !== ""),
-      options.projectRoot,
-    );
+    if (chunk.next === chunk.from) return { record: null, bytesRead: 0, more: true };
+    const nextOffset = chunk.next;
+    const observation = extract(chunk.lines, options.projectRoot);
     let record: SessionRecordInfo | null = null;
     if (!isEmpty(observation)) {
       record = addSessionRecord(db, sessionId, accept(SessionRecordInput, recordOf(observation)), {
@@ -436,8 +413,48 @@ export function observeSession(
     db.sqlite
       .prepare("UPDATE session SET transcript_offset = ? WHERE id = ?")
       .run(nextOffset, sessionId);
-    return { record, bytesRead: nextOffset - offset, more: nextOffset < size };
+    return { record, bytesRead: nextOffset - chunk.from, more: chunk.more };
   });
+}
+
+/**
+ * The complete lines in the transcript after `offset`, at most one reading's worth. `next` is the
+ * offset just after them. A file smaller than `offset` was replaced, so reading starts again at
+ * 0 (`from`). Null when there is nothing new. With no complete line yet (one still being written)
+ * `next` stays at `from`; a single line longer than a whole reading (a pasted image, a huge tool
+ * result) is skipped, so it cannot stall the reader: `skipped` is true and `next` is past it.
+ */
+export function readNewLines(
+  file: string,
+  offset: number,
+): { lines: string[]; from: number; next: number; more: boolean; skipped: boolean } | null {
+  const size = fs.statSync(file).size;
+  const from = size < offset ? 0 : offset;
+  if (size === from) return null;
+  const fd = fs.openSync(file, "r");
+  try {
+    const length = Math.min(size - from, MAX_READ_BYTES);
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, from);
+    const lastNewline = buffer.lastIndexOf(0x0a);
+    if (lastNewline === -1) {
+      if (length < MAX_READ_BYTES) {
+        return { lines: [], from, next: from, more: true, skipped: false };
+      }
+      const end = nextNewline(fd, from + length, size);
+      const next = end === -1 ? from : end + 1;
+      return { lines: [], from, next, more: next < size, skipped: true };
+    }
+    const next = from + lastNewline + 1;
+    const lines = buffer
+      .subarray(0, lastNewline + 1)
+      .toString("utf8")
+      .split("\n")
+      .filter((l) => l.trim() !== "");
+    return { lines, from, next, more: next < size, skipped: false };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** Where the next line break after `from` is, reading in 1 MB pieces; -1 when there is none. */

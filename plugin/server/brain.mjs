@@ -29522,34 +29522,16 @@ function observeSession(db, sessionId, options) {
     );
     if (today >= OBSERVED_PER_DAY) return none;
     const offsetRow = db.sqlite.prepare("SELECT transcript_offset FROM session WHERE id = ?").get(sessionId);
-    let offset = offsetRow === void 0 ? 0 : int2(offsetRow, "transcript_offset");
-    const size = fs11.statSync(file).size;
-    if (size < offset) offset = 0;
-    if (size === offset) return none;
-    const fd = fs11.openSync(file, "r");
-    let buffer;
-    let nextOffset;
-    try {
-      const length = Math.min(size - offset, MAX_READ_BYTES);
-      buffer = Buffer.alloc(length);
-      fs11.readSync(fd, buffer, 0, length, offset);
-      const lastNewline = buffer.lastIndexOf(10);
-      if (lastNewline === -1) {
-        if (length < MAX_READ_BYTES) return { record: null, bytesRead: 0, more: true };
-        const end = nextNewline(fd, offset + length, size);
-        const skipTo = end === -1 ? offset : end + 1;
-        db.sqlite.prepare("UPDATE session SET transcript_offset = ? WHERE id = ?").run(skipTo, sessionId);
-        return { record: null, bytesRead: skipTo - offset, more: skipTo < size };
-      }
-      buffer = buffer.subarray(0, lastNewline + 1);
-      nextOffset = offset + lastNewline + 1;
-    } finally {
-      fs11.closeSync(fd);
+    const offset = offsetRow === void 0 ? 0 : int2(offsetRow, "transcript_offset");
+    const chunk = readNewLines(file, offset);
+    if (chunk === null) return none;
+    if (chunk.skipped) {
+      db.sqlite.prepare("UPDATE session SET transcript_offset = ? WHERE id = ?").run(chunk.next, sessionId);
+      return { record: null, bytesRead: chunk.next - chunk.from, more: chunk.more };
     }
-    const observation = extract(
-      buffer.toString("utf8").split("\n").filter((l) => l.trim() !== ""),
-      options.projectRoot
-    );
+    if (chunk.next === chunk.from) return { record: null, bytesRead: 0, more: true };
+    const nextOffset = chunk.next;
+    const observation = extract(chunk.lines, options.projectRoot);
     let record3 = null;
     if (!isEmpty(observation)) {
       record3 = addSessionRecord(db, sessionId, accept(SessionRecordInput, recordOf(observation)), {
@@ -29557,8 +29539,33 @@ function observeSession(db, sessionId, options) {
       });
     }
     db.sqlite.prepare("UPDATE session SET transcript_offset = ? WHERE id = ?").run(nextOffset, sessionId);
-    return { record: record3, bytesRead: nextOffset - offset, more: nextOffset < size };
+    return { record: record3, bytesRead: nextOffset - chunk.from, more: chunk.more };
   });
+}
+function readNewLines(file, offset) {
+  const size = fs11.statSync(file).size;
+  const from = size < offset ? 0 : offset;
+  if (size === from) return null;
+  const fd = fs11.openSync(file, "r");
+  try {
+    const length = Math.min(size - from, MAX_READ_BYTES);
+    const buffer = Buffer.alloc(length);
+    fs11.readSync(fd, buffer, 0, length, from);
+    const lastNewline = buffer.lastIndexOf(10);
+    if (lastNewline === -1) {
+      if (length < MAX_READ_BYTES) {
+        return { lines: [], from, next: from, more: true, skipped: false };
+      }
+      const end = nextNewline(fd, from + length, size);
+      const next2 = end === -1 ? from : end + 1;
+      return { lines: [], from, next: next2, more: next2 < size, skipped: true };
+    }
+    const next = from + lastNewline + 1;
+    const lines = buffer.subarray(0, lastNewline + 1).toString("utf8").split("\n").filter((l) => l.trim() !== "");
+    return { lines, from, next, more: next < size, skipped: false };
+  } finally {
+    fs11.closeSync(fd);
+  }
 }
 function nextNewline(fd, from, size) {
   const piece = Buffer.alloc(1024 * 1024);
