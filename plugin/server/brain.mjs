@@ -28992,6 +28992,82 @@ function undoApproval(db, id, actor) {
   });
 }
 
+// src/service/capture-report.ts
+var CAPTURE_ASKS_NEEDED = 15;
+var CAPTURE_PROPOSALS_PER_ASK = 1 / 3;
+var WINDOW_MS = 24 * 36e5;
+var EMPTY_CAPTURE_REPORT = {
+  asks: 0,
+  withProposal: 0,
+  proposalsPerAsk: 0,
+  proposals: { open: 0, approved: 0, rejected: 0 },
+  verdict: { enough: false, proposalsPerAskOk: false, approvalOk: false }
+};
+function captureReport(db, projectId) {
+  const asks = db.sqlite.prepare(
+    `SELECT id, session_id, asked_at FROM task_capture
+       WHERE ? IS NULL OR project_id = ? ORDER BY session_id, asked_at, id`
+  ).all(projectId ?? null, projectId ?? null);
+  const inWindow = db.sqlite.prepare(
+    `SELECT status FROM proposal
+     WHERE session_id = ? AND created_at >= ? AND created_at < ? AND status <> 'withdrawn'`
+  );
+  const nextAsk = db.sqlite.prepare(
+    `SELECT asked_at FROM task_capture WHERE session_id = ? AND (asked_at > ? OR (asked_at = ? AND id > ?))
+     ORDER BY asked_at, id LIMIT 1`
+  );
+  const count = { open: 0, approved: 0, rejected: 0 };
+  let withProposal = 0;
+  let proposals = 0;
+  for (const ask2 of asks) {
+    const session = text(ask2, "session_id");
+    const from = text(ask2, "asked_at");
+    const next = nextAsk.get(session, from, from, int2(ask2, "id"));
+    const until = next === void 0 ? new Date(Date.parse(from) + WINDOW_MS).toISOString() : text(next, "asked_at");
+    const rows4 = inWindow.all(session, from, until);
+    if (rows4.length > 0) withProposal += 1;
+    for (const row3 of rows4) {
+      const status = text(row3, "status");
+      if (status === "open" || status === "approved" || status === "rejected") {
+        count[status] += 1;
+        proposals += 1;
+      }
+    }
+  }
+  const total = asks.length;
+  const decided = count.approved + count.rejected;
+  const perAsk = total === 0 ? 0 : proposals / total;
+  return {
+    asks: total,
+    withProposal,
+    proposalsPerAsk: perAsk,
+    proposals: count,
+    verdict: {
+      enough: total >= CAPTURE_ASKS_NEEDED,
+      proposalsPerAskOk: total > 0 && perAsk >= CAPTURE_PROPOSALS_PER_ASK,
+      approvalOk: decided > 0 && count.approved * 2 >= decided
+    }
+  };
+}
+function mark(ok2) {
+  return ok2 ? "met" : "NOT met";
+}
+function renderCaptureReport(r, scope) {
+  if (r.asks === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
+  const judged = r.verdict.enough;
+  const decided = r.proposals.approved + r.proposals.rejected;
+  const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
+  return [
+    `Capture report: ${scope}`,
+    `asks ${String(r.asks)}`,
+    `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,
+    `proposals per ask ${r.proposalsPerAsk.toFixed(2)} (pass mark 0.33 or more)${note2(r.verdict.proposalsPerAskOk)}`,
+    `proposals: open ${String(r.proposals.open)}, approved ${String(r.proposals.approved)}, rejected ${String(r.proposals.rejected)}`,
+    decided === 0 ? "approved of decided: nothing decided yet" : `approved ${String(r.proposals.approved)} of ${String(decided)} decided (pass mark half or more)${note2(r.verdict.approvalOk)}`,
+    judged ? `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)` : `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})`
+  ];
+}
+
 // src/service/pilot-report.ts
 var PILOT_TASKS = 10;
 function median(values) {
@@ -30260,7 +30336,7 @@ function boundedItem(detail2) {
   };
   const orNull = (value, max) => value === null ? null : take(value, max);
   const hidden = detail2.entry?.sensitive === true;
-  const mark = detail2.mark === null ? null : { ...detail2.mark, reason: take(detail2.mark.reason, 300) };
+  const mark2 = detail2.mark === null ? null : { ...detail2.mark, reason: take(detail2.mark.reason, 300) };
   const view = detail2.proposal;
   const proposal = view === null ? null : {
     ...view,
@@ -30314,7 +30390,7 @@ function boundedItem(detail2) {
     ...detail2,
     headline: hidden ? `${detail2.reason} on ${inline(detail2.entryId ?? "")}` : take(detail2.headline, 160),
     proposal,
-    mark,
+    mark: mark2,
     entry,
     evidence,
     history,
@@ -30334,11 +30410,11 @@ function itemBlock(detail2) {
       `Entry ${inline(entry.id)} (${inline(entry.type)}, ${inline(where)}, ${inline(entry.state)}${entry.critical ? ", critical" : ""}): ${entry.sensitive ? WITHHELD_AT_TERMINAL : `"${inline(entry.text)}"`}`
     );
   }
-  const mark = detail2.mark;
-  if (mark !== null) {
-    const from = mark.sessionId === null ? "the owner" : `session ${inline(mark.sessionId)}`;
+  const mark2 = detail2.mark;
+  if (mark2 !== null) {
+    const from = mark2.sessionId === null ? "the owner" : `session ${inline(mark2.sessionId)}`;
     lines.push(
-      `Mark: ${inline(mark.kind)}${mark.severity === null ? "" : `, severity ${String(mark.severity)}`}, ${inline(mark.status)}, from ${from} on ${inline(mark.createdAt.slice(0, 10))}${mark.reason === "" ? "" : `: "${inline(mark.reason)}"`}`
+      `Mark: ${inline(mark2.kind)}${mark2.severity === null ? "" : `, severity ${String(mark2.severity)}`}, ${inline(mark2.status)}, from ${from} on ${inline(mark2.createdAt.slice(0, 10))}${mark2.reason === "" ? "" : `: "${inline(mark2.reason)}"`}`
     );
   }
   if (detail2.standing !== null) {
@@ -31443,18 +31519,18 @@ function createLearningOps(ctx) {
     }
     return { ok: true, mark: checked2.data };
   }
-  function applyMark(db, mark, entry, by) {
+  function applyMark(db, mark2, entry, by) {
     const session = by.actor?.session ?? null;
     const counted = by.actor === null || !proposedBy(db, entry.id, idsOf(by.actor));
     const before = standingOf(db, entry);
-    const contested = session !== null && counted && mark.kind === "helpful" && before.flagged;
+    const contested = session !== null && counted && mark2.kind === "helpful" && before.flagged;
     let event;
     try {
       event = recordFeedback(db, {
         entryId: entry.id,
-        kind: mark.kind,
-        severity: mark.kind === "harmful" ? mark.severity ?? null : null,
-        reason: mark.reason ?? "",
+        kind: mark2.kind,
+        severity: mark2.kind === "harmful" ? mark2.severity ?? null : null,
+        reason: mark2.reason ?? "",
         sessionId: session?.id ?? null,
         processSessionId: by.actor?.process ?? null,
         projectId: by.projectId,
@@ -31472,7 +31548,7 @@ function createLearningOps(ctx) {
       );
     }
     let reviewItemId = null;
-    if (session !== null && (mark.kind === "harmful" || contested)) {
+    if (session !== null && (mark2.kind === "harmful" || contested)) {
       const base = {
         // The item belongs to whoever owns the entry: its project, or nobody for the instance
         // and domain rungs.
@@ -31492,7 +31568,7 @@ function createLearningOps(ctx) {
     }
     const standing = standingOf(db, entry);
     const outcome = !counted ? "not-counted" : contested ? "pending-review" : "applied";
-    const note2 = !counted ? `Recorded, but not counted: this session proposed ${entry.id}, and a session cannot change the standing of its own entry.` : contested ? `Recorded. ${entry.id} is under review after a harm report, so a reviewer decides whether this counts.` : mark.kind === "helpful" ? `Counted as a confirmation of ${entry.id}.` : session === null ? `Recorded against ${entry.id}. To take it out of use, archive it or approve a pitfall.` : standing.suppressed ? `Recorded. ${entry.id} is out of automatic context packs until the reports against it are reviewed.` : `Recorded against ${entry.id} and queued for review. The entry stays in use, marked as reported, until that is settled.`;
+    const note2 = !counted ? `Recorded, but not counted: this session proposed ${entry.id}, and a session cannot change the standing of its own entry.` : contested ? `Recorded. ${entry.id} is under review after a harm report, so a reviewer decides whether this counts.` : mark2.kind === "helpful" ? `Counted as a confirmation of ${entry.id}.` : session === null ? `Recorded against ${entry.id}. To take it out of use, archive it or approve a pitfall.` : standing.suppressed ? `Recorded. ${entry.id} is out of automatic context packs until the reports against it are reviewed.` : `Recorded against ${entry.id} and queued for review. The entry stays in use, marked as reported, until that is settled.`;
     return { outcome, feedbackId: event.id, reviewItemId, standing, note: note2 };
   }
   function presentedGrant(db) {
@@ -31585,10 +31661,10 @@ function createLearningOps(ctx) {
       return ctx.write((db) => {
         const check = acceptedMark(db, request, "agent");
         if (!check.ok) return check.result;
-        const mark = check.mark;
+        const mark2 = check.mark;
         return withTransaction(db, () => {
           const refuse2 = (why2, note2) => {
-            audit(db, "agent", "feedback.refused", mark.entryId, { why: why2 });
+            audit(db, "agent", "feedback.refused", mark2.entryId, { why: why2 });
             return refusedMark(why2, note2);
           };
           const actor = actorOf(db, request);
@@ -31596,8 +31672,8 @@ function createLearningOps(ctx) {
             return refuse2("invalid", "Not saved: the host did not say which session this is.");
           }
           const session = actor.session;
-          const entry = getEntry(db, mark.entryId);
-          if (entry === null) throw new NotFoundError(`Entry ${mark.entryId}`);
+          const entry = getEntry(db, mark2.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${mark2.entryId}`);
           ctx.assertReadable(db, request.cwd, entry.projectId);
           const here = projectForPath(db, request.cwd);
           const claimed = request.claimedCwd?.trim() ?? "";
@@ -31616,7 +31692,7 @@ function createLearningOps(ctx) {
           if (marksToday(db, session.id) >= DAILY_CAP.mark) {
             return refuse2("cap", "This session has reached its daily limit of marks.");
           }
-          return applyMark(db, mark, entry, { actor, projectId: here?.id ?? null });
+          return applyMark(db, mark2, entry, { actor, projectId: here?.id ?? null });
         });
       });
     },
@@ -31956,7 +32032,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
             throw new NotFoundError(`Review item ${String(checked2.data.itemId)}`);
           }
           const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
-          const mark = item.feedbackId === null ? null : getFeedback(db, item.feedbackId);
+          const mark2 = item.feedbackId === null ? null : getFeedback(db, item.feedbackId);
           const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
           const own2 = isOwn(
             actor,
@@ -31964,8 +32040,8 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
             item.raisedProcessId,
             proposal?.sessionId,
             proposal?.processSessionId,
-            mark?.sessionId,
-            mark?.processSessionId
+            mark2?.sessionId,
+            mark2?.processSessionId
           ) || entryId !== null && proposedBy(db, entryId, idsOf(actor));
           if (own2) {
             return refuse2(
@@ -32922,6 +32998,17 @@ function createBrainService(options) {
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
         }
+      );
+    },
+    captureReport(request) {
+      requireEnabled();
+      const named = request.project !== void 0 && request.project.trim() !== "";
+      return read(
+        (db) => {
+          const project = named ? resolveProject(db, sessionCwd(db, request), request.project) : null;
+          return captureReport(db, project?.id);
+        },
+        () => EMPTY_CAPTURE_REPORT
       );
     },
     exportMarkdown() {
@@ -34805,6 +34892,9 @@ var HELP = [
   "  brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json]",
   "                                  the pilot's numbers and targets, read-only",
   "  brain pilot start|stop --project <id>   measure (or stop measuring) a project's sessions",
+  "  brain capture report [--project <id>] [--json]",
+  "                                  how often the end-of-task ask led to proposals, and how many",
+  "                                  were approved, against the pass marks; counts only",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -35339,6 +35429,17 @@ ${HELP}`);
         }
         const report = service.pilotReport({ project, since: flag("since"), baselineKb });
         io2.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
+        return 0;
+      }
+      case "capture": {
+        if (rest[0] !== "report") {
+          io2.err("Usage: brain capture report [--project <id>] [--json]");
+          return 2;
+        }
+        const report = service.captureReport({ ...reader, project: flag("project") });
+        io2.out(
+          args.switches.has("json") ? json(report) : renderCaptureReport(report, flag("project")?.trim() ?? "all projects").join("\n")
+        );
         return 0;
       }
       case "projects":

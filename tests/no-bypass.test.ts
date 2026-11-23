@@ -443,6 +443,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     find: [{ argv: ["find", "shop"], expects: ["findProject"] }],
     projects: [{ argv: ["projects"], expects: ["listProjects"] }],
     pilot: [{ argv: ["pilot", "report", "--project", "p"], expects: ["pilotReport"] }],
+    capture: [{ argv: ["capture", "report"], expects: ["captureReport"] }],
     files: [
       { argv: ["files", "--project", "p"], expects: ["listMemoryFiles"] },
       { argv: ["files", "exclude", "notes.md"], expects: ["setMemoryOverride"] },

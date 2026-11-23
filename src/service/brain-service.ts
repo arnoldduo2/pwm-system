@@ -75,6 +75,7 @@ import {
 } from "../sessions/ledger.js";
 import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
+import { EMPTY_CAPTURE_REPORT, captureReport, type CaptureReport } from "./capture-report.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
 import { observeSession } from "../sessions/observe.js";
 import { commitAsk, peek } from "../sessions/capture.js";
@@ -333,6 +334,8 @@ export interface BrainService extends SessionOps, LearningOps {
     since?: string | undefined;
     baselineKb?: number | undefined;
   }): PilotReport;
+  /** Owner: how often the end-of-task ask led to proposals, as counts. Read-only. */
+  captureReport(request: Where & { project?: string | undefined }): CaptureReport;
 }
 
 export interface BrainServiceOptions {
@@ -973,6 +976,20 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
         },
+      );
+    },
+
+    captureReport(request): CaptureReport {
+      requireEnabled();
+      const named = request.project !== undefined && request.project.trim() !== "";
+      return read(
+        (db) => {
+          const project = named
+            ? resolveProject(db, sessionCwd(db, request), request.project)
+            : null;
+          return captureReport(db, project?.id);
+        },
+        () => EMPTY_CAPTURE_REPORT,
       );
     },
 

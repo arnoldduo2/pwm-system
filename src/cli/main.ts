@@ -37,6 +37,7 @@ import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
 import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
 import { inline } from "../render/pack-text.js";
+import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
@@ -111,6 +112,7 @@ export const CLI_COMMANDS = [
   "import",
   "promote",
   "pilot",
+  "capture",
   "files",
   "grant",
   "grants",
@@ -285,6 +287,9 @@ const HELP = [
   "  brain pilot report --project <id> [--since <date>] [--baseline-kb <n>] [--json]",
   "                                  the pilot's numbers and targets, read-only",
   "  brain pilot start|stop --project <id>   measure (or stop measuring) a project's sessions",
+  "  brain capture report [--project <id>] [--json]",
+  "                                  how often the end-of-task ask led to proposals, and how many",
+  "                                  were approved, against the pass marks; counts only",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -910,6 +915,19 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         }
         const report = service.pilotReport({ project, since: flag("since"), baselineKb });
         io.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
+        return 0;
+      }
+      case "capture": {
+        if (rest[0] !== "report") {
+          io.err("Usage: brain capture report [--project <id>] [--json]");
+          return 2;
+        }
+        const report = service.captureReport({ ...reader, project: flag("project") });
+        io.out(
+          args.switches.has("json")
+            ? json(report)
+            : renderCaptureReport(report, flag("project")?.trim() ?? "all projects").join("\n"),
+        );
         return 0;
       }
       case "projects":
