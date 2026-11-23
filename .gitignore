@@ -7,3 +7,6 @@ coverage/
 .env.*
 # Temporary files of the atomic bundle build and writeAtomic, left only by a crash.
 *.tmp
+
+# Scratch for the subagent-driven build (briefs, reports, review packages).
+.superpowers/
