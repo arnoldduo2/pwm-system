@@ -3,7 +3,7 @@ import { DEFAULT_LIMITS } from "../src/config/limits.js";
 import { capabilityLevel } from "../src/plugins/contract/host-adapter.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
-import type { BrainService } from "../src/service/brain-service.js";
+import { createBrainService, type BrainService } from "../src/service/brain-service.js";
 import { cleanup, loadFixture, testBrain, tmpDir } from "./helpers.js";
 
 afterEach(cleanup);
@@ -83,6 +83,26 @@ describe("Claude Code hook adapter", () => {
     ).toBe("");
   });
 
+  it("stop prints nothing without a store, with the kill switch, and when stop_hook_active is true", () => {
+    const input = (extra: Record<string, unknown>) =>
+      JSON.stringify({ session_id: "s1", cwd: PWM_ROOT, ...extra });
+    const notSetUp = createClaudeCodeAdapter(
+      createBrainService({ env: {}, home: tmpDir("pb-empty-home-") }),
+      ".",
+    );
+    expect(notSetUp.handle("stop", input({ stop_hook_active: false }))).toBe("");
+
+    const off = seeded().with({ env: { PROJECT_BRAIN_DISABLED: "1" } });
+    expect(
+      createClaudeCodeAdapter(off, ".").handle("stop", input({ stop_hook_active: false })),
+    ).toBe("");
+
+    const adapter = createClaudeCodeAdapter(seeded().service, ".");
+    expect(adapter.handle("stop", input({ stop_hook_active: true }))).toBe("");
+    expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
+    expect(adapter.handle("stop", "{ not json")).toBe("");
+  });
+
   it("asks for context as Claude Code through its hook, so its packs are full", () => {
     const brain = seeded();
     const seen: unknown[] = [];
@@ -114,6 +134,7 @@ describe("Claude Code hook adapter", () => {
       "context-refresh": "SessionStart",
       "artifact-written": "PostToolUse",
       "approval-prompt": "PreToolUse",
+      "task-end": "Stop",
       "session-close": "SessionEnd",
     });
     expect(adapter.advertisement.events.checkpoint).toBe("tool");

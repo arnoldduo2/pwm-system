@@ -57,6 +57,8 @@ function claudeCodeInput(event: string, c: EventContext) {
           tool_input: { id: 1 },
         }),
       };
+    case "task-end":
+      return { hostEvent: "stop", raw: JSON.stringify({ ...base, stop_hook_active: false }) };
     case "session-close":
       return { hostEvent: "session-end", raw: JSON.stringify(base) };
     default:

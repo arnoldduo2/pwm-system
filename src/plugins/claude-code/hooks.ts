@@ -15,6 +15,7 @@ export const CLAUDE_CODE_EVENTS = [
   "post-tool-use",
   "pre-tool-use",
   "pre-compact",
+  "stop",
   "session-end",
 ] as const;
 export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
@@ -37,6 +38,7 @@ export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
     checkpoint: "tool",
     "artifact-written": "hook",
     "approval-prompt": "hook",
+    "task-end": "hook",
     "session-close": "hook",
     command: "tool",
   },
@@ -49,6 +51,7 @@ export const CLAUDE_CODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, str
   "context-refresh": "SessionStart",
   "artifact-written": "PostToolUse",
   "approval-prompt": "PreToolUse",
+  "task-end": "Stop",
   "session-close": "SessionEnd",
 };
 
@@ -253,6 +256,12 @@ export function createClaudeCodeAdapter(
           if (hostSessionId !== undefined) {
             quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
           }
+          return "";
+        }
+
+        if (event === "stop") {
+          // The agent's reply to an ask ends in another Stop: never ask while one is in flight.
+          if (input["stop_hook_active"] === true) return "";
           return "";
         }
 

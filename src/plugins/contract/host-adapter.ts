@@ -9,6 +9,7 @@
  * - `checkpoint` (the report_checkpoint tool; no hook): where the session has got to.
  * - `artifact-written` (PostToolUse on Write, Edit, ExitPlanMode): a plan or document was written.
  * - `approval-prompt` (PreToolUse on the approval tools): the host shows a decision to a person.
+ * - `task-end` (Stop): the agent has finished replying; it may be asked once to submit knowledge.
  * - `session-close` (SessionEnd): the session ends.
  * - `command` (plugin commands): prompt files that call tools.
  *
@@ -25,6 +26,7 @@ export const LIFECYCLE_EVENTS = [
   "checkpoint",
   "artifact-written",
   "approval-prompt",
+  "task-end",
   "session-close",
   "command",
 ] as const;

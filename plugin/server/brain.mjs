@@ -23220,6 +23220,7 @@ var CLAUDE_CODE_ADVERTISEMENT = {
     checkpoint: "tool",
     "artifact-written": "hook",
     "approval-prompt": "hook",
+    "task-end": "hook",
     "session-close": "hook",
     command: "tool"
   }
@@ -23230,6 +23231,7 @@ var CLAUDE_CODE_HOOK_NAMES = {
   "context-refresh": "SessionStart",
   "artifact-written": "PostToolUse",
   "approval-prompt": "PreToolUse",
+  "task-end": "Stop",
   "session-close": "SessionEnd"
 };
 var CHANNEL = { host: HOST, via: "hook" };
@@ -23367,6 +23369,10 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
           }
           return "";
         }
+        if (event === "stop") {
+          if (input["stop_hook_active"] === true) return "";
+          return "";
+        }
         if (event === "session-end") {
           if (hostSessionId !== void 0) {
             quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
@@ -23390,6 +23396,7 @@ var MCP_ONLY_EVENTS = {
   checkpoint: "tool",
   "artifact-written": "none",
   "approval-prompt": "none",
+  "task-end": "none",
   "session-close": "tool",
   command: "none"
 };
