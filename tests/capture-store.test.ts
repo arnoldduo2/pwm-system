@@ -1,7 +1,13 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { pruneWorkingMemory } from "../src/sessions/ledger.js";
-import { getCaptureOffset, recordAsk, savedSince } from "../src/sessions/capture-store.js";
+import {
+  getCaptureOffset,
+  lastAskAt,
+  recordAsk,
+  savedSince,
+  setCaptureOffset,
+} from "../src/sessions/capture-store.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
 import { cleanup, tmpDir } from "./helpers.js";
@@ -83,6 +89,35 @@ describe("capture store", () => {
 
     recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 400, spanTo: 900, hints: 0 });
     expect(getCaptureOffset(db, "s1")).toBe(900);
+    db.close();
+  });
+
+  it("the offset never moves back, by an ask or by setCaptureOffset", () => {
+    const db = store();
+    addSession(db, "s1");
+    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 400, hints: 0 });
+    // A smaller transcript replaced the first: its ask must not pull the offset back.
+    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 90, hints: 0 });
+    expect(getCaptureOffset(db, "s1")).toBe(400);
+    expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 2 });
+
+    setCaptureOffset(db, "s1", 50);
+    expect(getCaptureOffset(db, "s1")).toBe(400);
+    setCaptureOffset(db, "s1", 700);
+    expect(getCaptureOffset(db, "s1")).toBe(700);
+    setCaptureOffset(db, "nobody", 10);
+    expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 2 });
+    db.close();
+  });
+
+  it("lastAskAt is the latest ask of that session, or null", () => {
+    const db = store();
+    addSession(db, "s1");
+    addSession(db, "s2");
+    expect(lastAskAt(db, "s1")).toBeNull();
+    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 5, hints: 0 });
+    expect(lastAskAt(db, "s1")).toBe(T1);
+    expect(lastAskAt(db, "s2")).toBeNull();
     db.close();
   });
 

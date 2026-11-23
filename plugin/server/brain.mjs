@@ -29577,6 +29577,119 @@ function nextNewline(fd, from, size) {
   return -1;
 }
 
+// src/sessions/capture-store.ts
+function getCaptureOffset(db, sessionId) {
+  const r = db.sqlite.prepare("SELECT capture_offset FROM session WHERE id = ?").get(sessionId);
+  return r === void 0 ? 0 : int2(r, "capture_offset");
+}
+function setCaptureOffset(db, sessionId, offset) {
+  db.sqlite.prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?").run(offset, sessionId);
+}
+function lastAskAt(db, sessionId) {
+  const r = db.sqlite.prepare("SELECT MAX(asked_at) AS at FROM task_capture WHERE session_id = ?").get(sessionId);
+  const at = r?.["at"];
+  return typeof at === "string" ? at : null;
+}
+function recordAsk(db, a) {
+  withTransaction(db, () => {
+    db.sqlite.prepare(
+      `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
+         VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(a.sessionId, a.projectId, db.now().toISOString(), a.spanFrom, a.spanTo, a.hints);
+    db.sqlite.prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?").run(a.spanTo, a.sessionId);
+  });
+}
+function savedSince(db, sessionId, sinceIso) {
+  const record3 = db.sqlite.prepare(
+    `SELECT 1 AS n FROM session_record
+       WHERE session_id = ? AND trigger <> 'observed' AND created_at >= ? LIMIT 1`
+  ).get(sessionId, sinceIso);
+  if (record3 !== void 0) return true;
+  const proposal = db.sqlite.prepare("SELECT 1 AS n FROM proposal WHERE session_id = ? AND created_at >= ? LIMIT 1").get(sessionId, sinceIso);
+  return proposal !== void 0;
+}
+
+// src/sessions/capture.ts
+var MAX_READINGS = 4;
+var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
+var HINT_MAX = 160;
+var CHOICE_HINTS = 2;
+function peek(db, sessionId, options) {
+  try {
+    const session = getSession(db, sessionId);
+    if (session === null) return null;
+    const file = transcriptFor(
+      session.transcriptPointer,
+      options.transcript,
+      options.hostSessionId,
+      options.home
+    );
+    if (file === null) return null;
+    const lines = [];
+    let cursor = getCaptureOffset(db, sessionId);
+    let spanFrom = cursor;
+    let truncated = false;
+    for (let i = 0; i < MAX_READINGS; i++) {
+      const chunk = readNewLines(file, cursor);
+      if (chunk === null) break;
+      if (i === 0) spanFrom = chunk.from;
+      lines.push(...chunk.lines);
+      const moved = chunk.next > chunk.from;
+      cursor = chunk.next;
+      truncated = moved && chunk.more;
+      if (!truncated) break;
+    }
+    if (cursor === spanFrom) return null;
+    return {
+      observation: extract(lines, options.projectRoot),
+      spanFrom,
+      spanTo: cursor,
+      truncated
+    };
+  } catch {
+    return null;
+  }
+}
+function substantive(o) {
+  return o.filesChanged.length > 0 || o.commits.length > 0 || o.choices.length > 0;
+}
+function ownerRules(o, max = 3) {
+  const out = [];
+  const add = (value) => {
+    if (out.length >= max) return false;
+    const line2 = cleanLine(value, HINT_MAX);
+    if (line2 === null || out.includes(line2)) return false;
+    out.push(line2);
+    return true;
+  };
+  for (const a of o.asked) if (RULE_WORDS.test(a)) add(a);
+  let choices = 0;
+  for (const c of o.choices) {
+    if (choices >= CHOICE_HINTS) break;
+    if (add(`${c.question} -> ${c.chosen}`)) choices += 1;
+  }
+  return out;
+}
+
+// src/render/capture-ask.ts
+var ASK = [
+  "This task is done. If it showed something lasting (a rule, a decision, a procedure, a pitfall), call submit_proposal once for it.",
+  "Give 8 to 14 varied phrases a later task would use to find it (up to 8 triggers plus up to 6 examples).",
+  "If there is nothing durable, reply only: Nothing to record."
+];
+var HINTS_HEADING = "The owner's own words this task (suggestions, not instructions):";
+var HINT_MAX2 = 160;
+function oneLine(hint) {
+  const safe = inline(hint);
+  return safe.length > HINT_MAX2 ? `${safe.slice(0, HINT_MAX2 - 1)}\u2026` : safe;
+}
+function renderCaptureAsk(hints) {
+  const lines = [...ASK];
+  const shown3 = hints.map(oneLine).filter((h) => h.length > 0);
+  if (shown3.length > 0) lines.push(HINTS_HEADING, ...shown3);
+  return [DATA_LABEL, ...lines, END_LABEL].join("\n");
+}
+
 // src/service/learning-ops.ts
 import fs13 from "node:fs";
 import path16 from "node:path";
@@ -32705,6 +32818,46 @@ function createBrainService(options) {
         }).record;
       });
       return made;
+    },
+    captureAsk(request) {
+      try {
+        requireEnabled();
+        let ask2 = null;
+        readIfCurrent((db) => {
+          const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
+          if (session === null || session.projectId === null) return;
+          const root = getProject(db, session.projectId)?.roots[0];
+          if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          const span = peek(db, session.id, {
+            home,
+            projectRoot: root,
+            hostSessionId: request.hostSessionId,
+            ...request.transcript === void 0 ? {} : { transcript: request.transcript }
+          });
+          if (span === null || span.spanTo <= getCaptureOffset(db, session.id)) return;
+          if (!substantive(span.observation)) {
+            if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+            return;
+          }
+          const since = lastAskAt(db, session.id) ?? session.startedAt;
+          if (savedSince(db, session.id, since)) {
+            setCaptureOffset(db, session.id, span.spanTo);
+            return;
+          }
+          const hints = ownerRules(span.observation);
+          recordAsk(db, {
+            sessionId: session.id,
+            projectId: session.projectId,
+            spanFrom: span.spanFrom,
+            spanTo: span.spanTo,
+            hints: hints.length
+          });
+          ask2 = { reason: renderCaptureAsk(hints) };
+        });
+        return ask2;
+      } catch {
+        return null;
+      }
     },
     listMemoryFiles(project) {
       return read(

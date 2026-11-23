@@ -77,6 +77,15 @@ import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
 import { observeSession } from "../sessions/observe.js";
+import { ownerRules, peek, substantive } from "../sessions/capture.js";
+import {
+  getCaptureOffset,
+  lastAskAt,
+  recordAsk,
+  savedSince,
+  setCaptureOffset,
+} from "../sessions/capture-store.js";
+import { renderCaptureAsk } from "../render/capture-ask.js";
 import {
   excludedArtifactIds,
   listMemoryFiles,
@@ -307,6 +316,16 @@ export interface BrainService extends SessionOps, LearningOps {
     hostSessionId: string;
     transcript?: string | undefined;
   }): SessionRecordInfo | null;
+  /**
+   * Hook only: at the end of a task, decide whether to ask the agent for durable knowledge and
+   * return the ask. Null (never an error) when it should stay silent. Asking is recorded.
+   */
+  captureAsk(request: {
+    host: string;
+    hostSessionId: string;
+    cwd: string;
+    transcript?: string | undefined;
+  }): { reason: string } | null;
   /** Owner: a project's memory files, with role and reason. */
   listMemoryFiles(project: string): MemoryFileRow[];
   /** Owner: include or exclude one file of a project. Returns its path inside the project. */
@@ -902,6 +921,49 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         }).record;
       });
       return made;
+    },
+
+    captureAsk(request): { reason: string } | null {
+      try {
+        requireEnabled();
+        let ask: { reason: string } | null = null;
+        readIfCurrent((db) => {
+          const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
+          if (session === null || session.projectId === null) return;
+          const root = getProject(db, session.projectId)?.roots[0];
+          if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          const span = peek(db, session.id, {
+            home,
+            projectRoot: root,
+            hostSessionId: request.hostSessionId,
+            ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
+          });
+          // A replaced, smaller transcript starts over at 0 but ends before what was already covered.
+          if (span === null || span.spanTo <= getCaptureOffset(db, session.id)) return;
+          if (!substantive(span.observation)) {
+            // Cut short by the reading bound and still uninteresting: move on rather than re-read it.
+            if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+            return;
+          }
+          const since = lastAskAt(db, session.id) ?? session.startedAt;
+          if (savedSince(db, session.id, since)) {
+            setCaptureOffset(db, session.id, span.spanTo);
+            return;
+          }
+          const hints = ownerRules(span.observation);
+          recordAsk(db, {
+            sessionId: session.id,
+            projectId: session.projectId,
+            spanFrom: span.spanFrom,
+            spanTo: span.spanTo,
+            hints: hints.length,
+          });
+          ask = { reason: renderCaptureAsk(hints) };
+        });
+        return ask;
+      } catch {
+        return null;
+      }
     },
 
     listMemoryFiles(project: string): MemoryFileRow[] {
