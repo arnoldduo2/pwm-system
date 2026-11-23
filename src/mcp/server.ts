@@ -112,7 +112,9 @@ const ProposalShape = z.object({
     .array(Line)
     .max(20)
     .optional()
-    .describe("One to eight short phrases a future task would contain when this applies."),
+    .describe(
+      "Eight to fourteen short phrases a future task would contain when this applies. Matching is by wording, so vary them: synonyms, the user's underlying intent, what goes wrong when it is ignored, and questions asking for the fact. Not just the entry text reworded.",
+    ),
   examples: z.array(Line).max(20).optional(),
   scope: z.enum(SCOPES).optional().describe("Default project: this session's project."),
   area: Line.optional().describe("For scope area: a folder path inside the project."),

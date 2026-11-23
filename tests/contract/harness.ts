@@ -393,7 +393,9 @@ export function runContract(fixture: ContractFixture): void {
           const out = await d.send(event, { file: plan });
           const took = Date.now() - started;
           if (d.delivery(event) === "hook") {
-            expect(took, event).toBeLessThan(2000);
+            // Far below the 15 to 30 s lock wait; the margin covers process start-up when the
+            // whole suite runs in parallel (2.0 to 2.5 s was measured there).
+            expect(took, event).toBeLessThan(5000);
             expect(wellFormed(out), event).toBe(true);
           } else {
             // The MCP server waits up to its production busy timeout, then answers.

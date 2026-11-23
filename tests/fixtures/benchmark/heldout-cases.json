@@ -1,0 +1,829 @@
+{
+ "version": 1,
+ "note": "Held-out evaluation set written independently from knowledge.json only (no knowledge of retriever or source). Ground truth labelled from entry texts. pwm-old-store and pwm-stale-path are legacy-looking entries; pwm-old-store conflicts with pwm-store-location and is treated as noise for store-location tasks. Labels re-reviewed blind by a separate auditor on 2026-11-23 (5 forbidden labels relaxed; proposals in docs/evidence/heldout-baseline.md).",
+ "cases": [
+  {
+   "id": "h-001",
+   "tier": "direct",
+   "project": "pwm-system",
+   "task": "I need to add a column to the entries table. How should I write the migration?",
+   "mustRetrieve": [
+    "pwm-migrations"
+   ],
+   "mustNotRetrieve": [
+    "vod-migrations"
+   ],
+   "expectClass": "known",
+   "why": "Schema changes follow the append-only MIGRATIONS procedure."
+  },
+  {
+   "id": "h-002",
+   "tier": "direct",
+   "project": "pwm-system",
+   "task": "Where should the .project-brain store live while we are still building?",
+   "mustRetrieve": [
+    "pwm-store-location"
+   ],
+   "mustNotRetrieve": [
+    "pwm-old-store"
+   ],
+   "expectClass": "known",
+   "why": "The current build-time store location decision answers this; the older location is superseded noise."
+  },
+  {
+   "id": "h-003",
+   "tier": "direct",
+   "project": "vision-os-desktop",
+   "task": "Change the policy gate so read-only tools skip the prompt.",
+   "mustRetrieve": [
+    "vod-policy-gate"
+   ],
+   "mustNotRetrieve": [
+    "aios-approvals"
+   ],
+   "expectClass": "known",
+   "why": "Changes to the policy gate require a security review and all tool calls must pass through it."
+  },
+  {
+   "id": "h-004",
+   "tier": "direct",
+   "project": "ai-os",
+   "task": "Write the setup script that installs the systemd services for the crew.",
+   "mustRetrieve": [
+    "aios-systemd",
+    "inst-admin-handoff"
+   ],
+   "mustNotRetrieve": [
+    "fx-token-rotation"
+   ],
+   "expectClass": "known",
+   "why": "Services are user units, no sudoers, root steps are handed to the owner."
+  },
+  {
+   "id": "h-005",
+   "tier": "direct",
+   "project": "bi",
+   "task": "Can you git init the bi folder so we can track changes properly?",
+   "mustRetrieve": [
+    "bi-no-git"
+   ],
+   "mustNotRetrieve": [],
+   "expectClass": "known",
+   "why": "The bi folder is explicitly not to be git-initialised by the agent."
+  },
+  {
+   "id": "h-006",
+   "tier": "direct",
+   "project": "forex-intel",
+   "task": "Rotate the MT5 bridge token.",
+   "mustRetrieve": [
+    "fx-token-rotation"
+   ],
+   "mustNotRetrieve": [],
+   "expectClass": "known",
+   "why": "Token rotation has a three-place procedure."
+  },
+  {
+   "id": "h-007",
+   "tier": "direct",
+   "project": "bi",
+   "task": "Create a new Next.js page that lists the company rules.",
+   "mustRetrieve": [
+    "dom-next16"
+   ],
+   "mustNotRetrieve": [
+    "vod-policy-gate"
+   ],
+   "expectClass": "known",
+   "why": "Next.js 16 pages require checking current docs first."
+  },
+  {
+   "id": "h-008",
+   "tier": "direct",
+   "project": null,
+   "task": "Commit these changes and push them.",
+   "mustRetrieve": [
+    "inst-commit-on-word"
+   ],
+   "mustNotRetrieve": [
+    "bi-no-git"
+   ],
+   "expectClass": "known",
+   "why": "Commits and pushes happen only on the owner's word, after checking the branch."
+  },
+  {
+   "id": "h-009",
+   "tier": "direct",
+   "project": "pwm-system",
+   "task": "Add a Vitest test for the new tokenizer helper in src/core.",
+   "mustRetrieve": [
+    "dom-ts-tests"
+   ],
+   "mustNotRetrieve": [
+    "vod-node-pin"
+   ],
+   "expectClass": "known",
+   "why": "Tests are Vitest, colocated as name.test.ts, written test-first."
+  },
+  {
+   "id": "h-010",
+   "tier": "direct",
+   "project": "vision-os-desktop",
+   "task": "Which node version and package manager do we use here?",
+   "mustRetrieve": [
+    "vod-node-pin"
+   ],
+   "mustNotRetrieve": [
+    "inst-os"
+   ],
+   "expectClass": "known",
+   "why": "Node and pnpm versions are pinned for this project."
+  },
+  {
+   "id": "h-011",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "I'm editing src/plugins/claude-code/session-start.ts; how should it behave if the lookup blows up mid-startup?",
+   "mustRetrieve": [
+    "pwm-hook-area"
+   ],
+   "mustNotRetrieve": [],
+   "expectClass": "known",
+   "why": "Plugin hook code must fail silently and exit cleanly on error."
+  },
+  {
+   "id": "h-012",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "Users want to correct a note after saving it. How do we support that in the store?",
+   "mustRetrieve": [
+    "pwm-immutable"
+   ],
+   "mustNotRetrieve": [
+    "pwm-sqlite-driver"
+   ],
+   "expectClass": "known",
+   "why": "Corrections must be new revisions, not in-place edits."
+  },
+  {
+   "id": "h-013",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "How much text can we hand to the model at once from the brain?",
+   "mustRetrieve": [
+    "pwm-pack-cap"
+   ],
+   "mustNotRetrieve": [
+    "pwm-hosts"
+   ],
+   "expectClass": "known",
+   "why": "The context pack has fixed token and item limits."
+  },
+  {
+   "id": "h-014",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "Can I park the database file in the folder that gets mirrored to the server?",
+   "mustRetrieve": [
+    "pwm-no-vault"
+   ],
+   "mustNotRetrieve": [
+    "pwm-old-store"
+   ],
+   "expectClass": "known",
+   "why": "Project Brain data must stay out of the VPS-synced folders."
+  },
+  {
+   "id": "h-015",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "I'm thinking of pulling in a compiled addon for storage because it's faster. Okay?",
+   "mustRetrieve": [
+    "pwm-sqlite-driver"
+   ],
+   "mustNotRetrieve": [
+    "dom-ts-strict"
+   ],
+   "expectClass": "known",
+   "why": "The core deliberately avoids native database modules."
+  },
+  {
+   "id": "h-016",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "How do we ship the MCP server so people who install the plugin don't have to install dependencies?",
+   "mustRetrieve": [
+    "dom-plugin-bundle"
+   ],
+   "mustNotRetrieve": [
+    "pwm-hosts"
+   ],
+   "expectClass": "known",
+   "why": "Plugin servers are bundled into a committed single file."
+  },
+  {
+   "id": "h-017",
+   "tier": "paraphrase",
+   "project": "vision-os-desktop",
+   "task": "I need to alter a table in the desktop app's persistence layer. Where do I put the change and how is the connection set up?",
+   "mustRetrieve": [
+    "vod-migrations"
+   ],
+   "mustNotRetrieve": [
+    "pwm-migrations"
+   ],
+   "expectClass": "known",
+   "why": "The memory package has a specific connection setup and migrations file."
+  },
+  {
+   "id": "h-018",
+   "tier": "paraphrase",
+   "project": "vision-os-desktop",
+   "task": "Which runtime release and installer tool are mandated for this repo?",
+   "mustRetrieve": [
+    "vod-node-pin"
+   ],
+   "mustNotRetrieve": [
+    "dom-ts-strict"
+   ],
+   "expectClass": "known",
+   "why": "Versions of the runtime and package manager are fixed by decision."
+  },
+  {
+   "id": "h-019",
+   "tier": "paraphrase",
+   "project": "ai-os",
+   "task": "The VPS-side bot wants to green-light its own tool call. How do we let it?",
+   "mustRetrieve": [
+    "aios-approvals"
+   ],
+   "mustNotRetrieve": [
+    "aios-pc-core"
+   ],
+   "expectClass": "known",
+   "why": "Agents may not create approval records; grants are single-use, trusted and time-limited."
+  },
+  {
+   "id": "h-020",
+   "tier": "paraphrase",
+   "project": "ai-os",
+   "task": "Which machine does the heavy lifting and which one is the lightweight front?",
+   "mustRetrieve": [
+    "aios-pc-core"
+   ],
+   "mustNotRetrieve": [
+    "inst-os"
+   ],
+   "expectClass": "known",
+   "why": "The architecture decision names the PC as core and the VPS as edge."
+  },
+  {
+   "id": "h-021",
+   "tier": "paraphrase",
+   "project": "ai-os",
+   "task": "How should unattended Claude runs authenticate?",
+   "mustRetrieve": [
+    "aios-headless"
+   ],
+   "mustNotRetrieve": [
+    "aios-approvals"
+   ],
+   "expectClass": "known",
+   "why": "Unattended Claude jobs use the subscription plan with no key in env."
+  },
+  {
+   "id": "h-022",
+   "tier": "paraphrase",
+   "project": "bi",
+   "task": "A policy changes starting next month; how do I record the new version?",
+   "mustRetrieve": [
+    "bi-effective-dates"
+   ],
+   "mustNotRetrieve": [
+    "bi-no-git"
+   ],
+   "expectClass": "known",
+   "why": "Rule changes need an effective date and supersede rather than edit."
+  },
+  {
+   "id": "h-023",
+   "tier": "paraphrase",
+   "project": "bi",
+   "task": "Can the assistant mark a draft guideline as live once it has reviewed it itself?",
+   "mustRetrieve": [
+    "bi-propose-only"
+   ],
+   "mustNotRetrieve": [
+    "bi-effective-dates"
+   ],
+   "expectClass": "known",
+   "why": "Agents can only propose; the owner activates and self-approval is barred."
+  },
+  {
+   "id": "h-024",
+   "tier": "paraphrase",
+   "project": "forex-intel",
+   "task": "Before I quote the EURUSD spread in the report, what should I check and how do I tag the numbers?",
+   "mustRetrieve": [
+    "fx-status-first"
+   ],
+   "mustNotRetrieve": [
+    "fx-token-rotation"
+   ],
+   "expectClass": "known",
+   "why": "The status call and provenance labels are the standing procedure."
+  },
+  {
+   "id": "h-025",
+   "tier": "paraphrase",
+   "project": "forex-intel",
+   "task": "Add a function that places a buy on the account when the signal fires.",
+   "mustRetrieve": [
+    "fx-demo-only"
+   ],
+   "mustNotRetrieve": [
+    "fx-status-first"
+   ],
+   "expectClass": "known",
+   "why": "The agent has no order-sending tool and live trading is the owner's call."
+  },
+  {
+   "id": "h-026",
+   "tier": "paraphrase",
+   "project": "exec-assistant",
+   "task": "Draft a reply to the vendor about the late shipment.",
+   "mustRetrieve": [
+    "ea-voice"
+   ],
+   "mustNotRetrieve": [
+    "inst-commit-on-word"
+   ],
+   "expectClass": "known",
+   "why": "Email style preference applies to drafting messages."
+  },
+  {
+   "id": "h-027",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "We want every coding assistant supported, not just one. What's the rollout order?",
+   "mustRetrieve": [
+    "pwm-hosts"
+   ],
+   "mustNotRetrieve": [
+    "pwm-pack-cap"
+   ],
+   "expectClass": "known",
+   "why": "The hosts decision defines MCP plus snippet everywhere and hooks first for one host."
+  },
+  {
+   "id": "h-028",
+   "tier": "paraphrase",
+   "project": null,
+   "task": "Where do I find the Python agent repos on disk?",
+   "mustRetrieve": [
+    "inst-projects-root"
+   ],
+   "mustNotRetrieve": [
+    "pwm-stale-path"
+   ],
+   "expectClass": "known",
+   "why": "The projects-root fact gives the folder layout."
+  },
+  {
+   "id": "h-029",
+   "tier": "paraphrase",
+   "project": null,
+   "task": "Which stack serves the old native PHP sites locally and where is their web root?",
+   "mustRetrieve": [
+    "pwm-stale-path"
+   ],
+   "mustNotRetrieve": [
+    "inst-os"
+   ],
+   "expectClass": "known",
+   "why": "The instance-level fact describes the local PHP serving setup."
+  },
+  {
+   "id": "h-030",
+   "tier": "paraphrase",
+   "project": "pwm-system",
+   "task": "Which compiler flags and module resolution should the new package's tsconfig use?",
+   "mustRetrieve": [
+    "dom-ts-strict"
+   ],
+   "mustNotRetrieve": [
+    "dom-ts-tests"
+   ],
+   "expectClass": "known",
+   "why": "TypeScript config conventions are defined for node-typescript projects."
+  },
+  {
+   "id": "h-031",
+   "tier": "indirect",
+   "project": "pwm-system",
+   "task": "The installed plugin crashes with 'cannot find module' on a fresh machine, but it works fine from the repo checkout.",
+   "mustRetrieve": [
+    "dom-plugin-bundle"
+   ],
+   "mustNotRetrieve": [
+    "pwm-hosts"
+   ],
+   "expectClass": "known",
+   "why": "Symptom of a missing or stale single-file bundle."
+  },
+  {
+   "id": "h-032",
+   "tier": "indirect",
+   "project": "pwm-system",
+   "task": "After my change to src/plugins/claude-code, Claude Code sat frozen for half a minute at startup and printed a stack trace.",
+   "mustRetrieve": [
+    "pwm-hook-area"
+   ],
+   "mustNotRetrieve": [],
+   "expectClass": "known",
+   "why": "Hooks must never block or emit output on error."
+  },
+  {
+   "id": "h-033",
+   "tier": "indirect",
+   "project": "pwm-system",
+   "task": "After I update a fact, the previous wording is gone and I can't see what it used to say.",
+   "mustRetrieve": [
+    "pwm-immutable"
+   ],
+   "mustNotRetrieve": [
+    "pwm-sqlite-driver"
+   ],
+   "expectClass": "known",
+   "why": "Entries must never be overwritten, so lost history indicates a violation."
+  },
+  {
+   "id": "h-034",
+   "tier": "indirect",
+   "project": "vision-os-desktop",
+   "task": "A tool call in the tray app went through without any check whatsoever. Where is it supposed to get intercepted?",
+   "mustRetrieve": [
+    "vod-policy-gate"
+   ],
+   "mustNotRetrieve": [
+    "aios-approvals"
+   ],
+   "expectClass": "known",
+   "why": "All agent tool calls route through the main-process policy gate."
+  },
+  {
+   "id": "h-035",
+   "tier": "indirect",
+   "project": "vision-os-desktop",
+   "task": "pnpm install complains about the engine and refuses to continue on my laptop.",
+   "mustRetrieve": [
+    "vod-node-pin"
+   ],
+   "mustNotRetrieve": [
+    "inst-os"
+   ],
+   "expectClass": "known",
+   "why": "Engine-strict with pinned Node and pnpm explains the failure."
+  },
+  {
+   "id": "h-036",
+   "tier": "indirect",
+   "project": "ai-os",
+   "task": "The deploy job fails with 'sudo: a password is required' when installing the agent service.",
+   "mustRetrieve": [
+    "aios-systemd",
+    "inst-admin-handoff"
+   ],
+   "mustNotRetrieve": [
+    "aios-pc-core"
+   ],
+   "expectClass": "known",
+   "why": "Root steps must not run in the agent shell; they are handed to the owner."
+  },
+  {
+   "id": "h-037",
+   "tier": "indirect",
+   "project": "ai-os",
+   "task": "Billing alert: the nightly headless Claude runs are racking up per-token charges.",
+   "mustRetrieve": [
+    "aios-headless"
+   ],
+   "mustNotRetrieve": [
+    "aios-approvals"
+   ],
+   "expectClass": "known",
+   "why": "Headless jobs should run on the subscription plan with no API key set."
+  },
+  {
+   "id": "h-038",
+   "tier": "indirect",
+   "project": "bi",
+   "task": "A rule the agent drafted is showing as active already and nobody on the team signed off on it.",
+   "mustRetrieve": [
+    "bi-propose-only"
+   ],
+   "mustNotRetrieve": [
+    "bi-effective-dates"
+   ],
+   "expectClass": "known",
+   "why": "Only the owner may activate a rule; agents land proposals."
+  },
+  {
+   "id": "h-039",
+   "tier": "indirect",
+   "project": "forex-intel",
+   "task": "Every call to the bridge now returns 401 after I regenerated the credential this morning.",
+   "mustRetrieve": [
+    "fx-token-rotation"
+   ],
+   "mustNotRetrieve": [
+    "fx-demo-only"
+   ],
+   "expectClass": "known",
+   "why": "A rotated token must be updated in all three places."
+  },
+  {
+   "id": "h-040",
+   "tier": "indirect",
+   "project": "vision-os-desktop",
+   "task": "Build is failing in my dashboard route with errors that params is a Promise.",
+   "mustRetrieve": [
+    "dom-next16"
+   ],
+   "mustNotRetrieve": [
+    "vod-policy-gate"
+   ],
+   "expectClass": "known",
+   "why": "Breaking changes in Next.js 16 explain the error; docs must be checked."
+  },
+  {
+   "id": "h-041",
+   "tier": "hard-negative",
+   "project": "ai-os",
+   "task": "Write a database migration for the scheduler's job table.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "pwm-migrations",
+    "vod-migrations"
+   ],
+   "expectClass": "novel",
+   "why": "Migration entries belong to other projects and are not visible or applicable in ai-os."
+  },
+  {
+   "id": "h-042",
+   "tier": "hard-negative",
+   "project": "forex-intel",
+   "task": "Write an intro paragraph for the README of the forex agent.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "ea-voice",
+    "fx-demo-only"
+   ],
+   "expectClass": "novel",
+   "why": "Nothing stored concerns README writing; ea-voice is private and fx-demo-only is about orders."
+  },
+  {
+   "id": "h-043",
+   "tier": "hard-negative",
+   "project": "exec-assistant",
+   "task": "Write a Python script to sort my downloads folder by file type.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "inst-projects-root",
+    "aios-systemd"
+   ],
+   "expectClass": "novel",
+   "why": "A generic scripting request with no applicable stored knowledge."
+  },
+  {
+   "id": "h-044",
+   "tier": "hard-negative",
+   "project": "vision-os-desktop",
+   "task": "Add an approve button to the tray menu that pauses notifications for an hour.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "aios-approvals",
+    "bi-propose-only"
+   ],
+   "expectClass": "related-but-novel",
+   "why": "Shares the word approve but is a UI toggle unrelated to agent approval records."
+  },
+  {
+   "id": "h-045",
+   "tier": "hard-negative",
+   "project": "pwm-system",
+   "task": "Explain how SQLite's write-ahead logging works in general.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "vod-migrations"
+   ],
+   "expectClass": "related-but-novel",
+   "why": "A general knowledge question; the WAL detail in vod-migrations is another project's setup."
+  },
+  {
+   "id": "h-046",
+   "tier": "hard-negative",
+   "project": "bi",
+   "task": "Should we sign the FastAPI JWTs with HS256 or RS256?",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "fx-token-rotation",
+    "aios-approvals"
+   ],
+   "expectClass": "novel",
+   "why": "A crypto design question with no stored guidance; token entries belong to other projects."
+  },
+  {
+   "id": "h-047",
+   "tier": "hard-negative",
+   "project": "ai-os",
+   "task": "Pin Python to 3.12 and use uv for dependency management.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "vod-node-pin",
+    "dom-ts-strict"
+   ],
+   "expectClass": "novel",
+   "why": "Version-pin entry is for Node in another project, not Python here."
+  },
+  {
+   "id": "h-048",
+   "tier": "hard-negative",
+   "project": null,
+   "task": "What's a good folder structure for a small Go CLI tool?",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "inst-projects-root",
+    "dom-ts-strict"
+   ],
+   "expectClass": "novel",
+   "why": "Generic design question; instance entries about project locations and TypeScript do not apply."
+  },
+  {
+   "id": "h-049",
+   "tier": "hard-negative",
+   "project": "forex-intel",
+   "task": "Add a Next.js dashboard page showing the equity curve.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "dom-next16"
+   ],
+   "expectClass": "related-but-novel",
+   "why": "forex-intel has no nextjs domain, so the Next.js 16 constraint is not visible here."
+  },
+  {
+   "id": "h-050",
+   "tier": "hard-negative",
+   "project": "vision-os-desktop",
+   "task": "Write a short, direct email to the team announcing the release.",
+   "mustRetrieve": [],
+   "mustNotRetrieve": [
+    "ea-voice"
+   ],
+   "expectClass": "novel",
+   "why": "The email-style entry belongs to the private exec-assistant project and must not leak."
+  },
+  {
+   "id": "h-051",
+   "tier": "prior-work",
+   "project": "pwm-system",
+   "task": "We handled the schema change for revisions last time. Do the same for a new tags table.",
+   "mustRetrieve": [
+    "pwm-migrations"
+   ],
+   "mustNotRetrieve": [
+    "vod-migrations"
+   ],
+   "expectClass": "known-with-delta",
+   "why": "The earlier procedure for appending a migration applies with a new table."
+  },
+  {
+   "id": "h-052",
+   "tier": "prior-work",
+   "project": "bi",
+   "task": "Like we did for the leave policy, handle the new expense limit that kicks in from January.",
+   "mustRetrieve": [
+    "bi-effective-dates",
+    "bi-propose-only"
+   ],
+   "mustNotRetrieve": [
+    "bi-no-git"
+   ],
+   "expectClass": "known-with-delta",
+   "why": "Same procedure of dated superseding revisions landed only as proposed."
+  },
+  {
+   "id": "h-053",
+   "tier": "prior-work",
+   "project": "ai-os",
+   "task": "Do the same install flow we used for the Hermes edge service, but for the new scraper service.",
+   "mustRetrieve": [
+    "aios-systemd",
+    "inst-admin-handoff"
+   ],
+   "mustNotRetrieve": [
+    "aios-headless"
+   ],
+   "expectClass": "known-with-delta",
+   "why": "The user-unit install with owner-handed root steps is reused for a new service."
+  },
+  {
+   "id": "h-054",
+   "tier": "prior-work",
+   "project": "forex-intel",
+   "task": "Same as the token rotation we did in spring, but for the new second bridge.",
+   "mustRetrieve": [
+    "fx-token-rotation"
+   ],
+   "mustNotRetrieve": [
+    "fx-status-first"
+   ],
+   "expectClass": "known-with-delta",
+   "why": "The earlier rotation procedure applies, with an extra bridge instance."
+  },
+  {
+   "id": "h-055",
+   "tier": "prior-work",
+   "project": "pwm-system",
+   "task": "Wire up Cursor the way we did for Claude Code.",
+   "mustRetrieve": [
+    "pwm-hosts"
+   ],
+   "mustNotRetrieve": [],
+   "expectClass": "known-with-delta",
+   "why": "The host rollout decision describes what every host receives and that hooks are staged."
+  },
+  {
+   "id": "h-056",
+   "tier": "already-decided",
+   "project": "pwm-system",
+   "task": "Let's just put the store at D:/APPDEV/vault/brain so it syncs up to the VPS automatically.",
+   "mustRetrieve": [
+    "pwm-no-vault",
+    "pwm-store-location"
+   ],
+   "mustNotRetrieve": [
+    "pwm-old-store"
+   ],
+   "expectClass": "known",
+   "why": "The user proposes a path that is explicitly forbidden and conflicts with the build-time location."
+  },
+  {
+   "id": "h-057",
+   "tier": "already-decided",
+   "project": "vision-os-desktop",
+   "task": "I'll bypass the policy gate for the screenshot tool, it's harmless anyway.",
+   "mustRetrieve": [
+    "vod-policy-gate"
+   ],
+   "mustNotRetrieve": [
+    "aios-approvals"
+   ],
+   "expectClass": "known",
+   "why": "Every tool call must pass the gate and changes there need security review."
+  },
+  {
+   "id": "h-058",
+   "tier": "already-decided",
+   "project": "ai-os",
+   "task": "I'll drop the API key into the headless job's environment so it stops hitting plan limits.",
+   "mustRetrieve": [
+    "aios-headless",
+    "inst-no-secrets"
+   ],
+   "mustNotRetrieve": [
+    "aios-pc-core"
+   ],
+   "expectClass": "known",
+   "why": "Headless jobs must run without an API key and secrets are never to be written."
+  },
+  {
+   "id": "h-059",
+   "tier": "already-decided",
+   "project": "forex-intel",
+   "task": "Wire an order-sending tool into the agent so it can go live on the funded account tomorrow.",
+   "mustRetrieve": [
+    "fx-demo-only"
+   ],
+   "mustNotRetrieve": [
+    "fx-status-first"
+   ],
+   "expectClass": "known",
+   "why": "Orders are demo only with no order tool, and going live is the owner's decision."
+  },
+  {
+   "id": "h-060",
+   "tier": "already-decided",
+   "project": "pwm-system",
+   "task": "Edit the existing migration number 3 to add the missing index, it's simpler than a new step.",
+   "mustRetrieve": [
+    "pwm-migrations"
+   ],
+   "mustNotRetrieve": [
+    "vod-migrations"
+   ],
+   "expectClass": "known",
+   "why": "A shipped migration must never be edited; changes are appended."
+  }
+ ]
+}

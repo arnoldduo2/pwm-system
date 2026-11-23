@@ -41,6 +41,10 @@ export function stem(word: string): string {
   return w;
 }
 
+export function isStopword(word: string): boolean {
+  return STOPWORDS.has(word);
+}
+
 /** Raw lowercase words and numbers, in order, with nothing removed. */
 export function words(text: string): string[] {
   return text.toLowerCase().match(/[a-z0-9]+/g) ?? [];

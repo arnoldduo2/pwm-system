@@ -23871,6 +23871,9 @@ function stem(word) {
   if (w.length > 4 && w.endsWith("e")) w = w.slice(0, -1);
   return w;
 }
+function isStopword(word) {
+  return STOPWORDS.has(word);
+}
 function words(text2) {
   return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 }
@@ -25038,7 +25041,9 @@ function revisionHistory(db, id) {
   }));
 }
 function searchEntries(db, query, filter, limit = 60) {
-  const terms = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
+  const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
+  const content = all.filter((w) => !isStopword(w));
+  const terms = content.length > 0 ? content : all;
   if (terms.length === 0) return [];
   const match = terms.map((t) => `"${t}"`).join(" OR ");
   const project = filter.project;
@@ -27209,7 +27214,7 @@ function emptyPack(request, project, notice) {
     denied: null
   };
 }
-var NOTHING_KNOWN = "Project Brain holds nothing that matches this task. Work normally.";
+var NOTHING_KNOWN = "Project Brain matched nothing by wording. Matching is by wording, so this does not prove that nothing applies: if the task touches this project's decisions, constraints or procedures, call search_memory with other words before acting. Otherwise work normally.";
 var NO_STORE = "Project Brain is connected but holds no knowledge yet, so nothing is known about this task. Work normally.";
 function packWithoutStore(request) {
   return emptyPack(request, null, NO_STORE);
@@ -27245,7 +27250,7 @@ function resolveContext(db, request) {
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
   const now = db.now();
-  const candidates = searchEntries(db, request.task, { project: target }).filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter(
+  const candidates = searchEntries(db, request.task, { project: target }, 500).filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter(
     (e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd)
   );
   const standing = standingFor(db, candidates, now);
@@ -33861,7 +33866,9 @@ var ProposalShape = object({
   reason: Line.optional().describe("Why this is worth keeping, in one sentence."),
   text: Line.optional().describe("The knowledge itself: one line, at most 600 characters."),
   type: _enum(ENTRY_TYPES).optional(),
-  triggers: array(Line).max(20).optional().describe("One to eight short phrases a future task would contain when this applies."),
+  triggers: array(Line).max(20).optional().describe(
+    "Eight to fourteen short phrases a future task would contain when this applies. Matching is by wording, so vary them: synonyms, the user's underlying intent, what goes wrong when it is ignored, and questions asking for the fact. Not just the entry text reworded."
+  ),
   examples: array(Line).max(20).optional(),
   scope: _enum(SCOPES).optional().describe("Default project: this session's project."),
   area: Line.optional().describe("For scope area: a folder path inside the project."),

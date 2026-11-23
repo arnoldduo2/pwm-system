@@ -399,7 +399,8 @@ function emptyPack(
   };
 }
 
-export const NOTHING_KNOWN = "Project Brain holds nothing that matches this task. Work normally.";
+export const NOTHING_KNOWN =
+  "Project Brain matched nothing by wording. Matching is by wording, so this does not prove that nothing applies: if the task touches this project's decisions, constraints or procedures, call search_memory with other words before acting. Otherwise work normally.";
 export const NO_STORE =
   "Project Brain is connected but holds no knowledge yet, so nothing is known about this task. Work normally.";
 
@@ -452,7 +453,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const taskSet = new Set(taskTokens);
   const now = db.now();
 
-  const candidates = searchEntries(db, request.task, { project: target })
+  // Scoring is cheap and in memory, so the candidate limit is generous: the right entry must not
+  // be cut by the full-text rank before phrase coverage has looked at it.
+  const candidates = searchEntries(db, request.task, { project: target }, 500)
     .filter((e) => !e.sensitive)
     .filter((e) => request.only === undefined || request.only.includes(e.type))
     .filter((e) => lookup === null || e.projectId === target?.id)

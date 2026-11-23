@@ -19,7 +19,7 @@ import {
 } from "../domain/entry.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable } from "../safety/redact.js";
-import { tokenize, words } from "../text/tokens.js";
+import { isStopword, tokenize, words } from "../text/tokens.js";
 import {
   checkpoint,
   int,
@@ -626,7 +626,10 @@ export function searchEntries(
   filter: ScopeFilter,
   limit = 60,
 ): EntryRecord[] {
-  const terms = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
+  const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
+  // Stopwords match nearly every entry and crowd real matches out of the candidate limit.
+  const content = all.filter((w) => !isStopword(w));
+  const terms = content.length > 0 ? content : all;
   if (terms.length === 0) return [];
   const match = terms.map((t) => `"${t}"`).join(" OR ");
   const project = filter.project;
