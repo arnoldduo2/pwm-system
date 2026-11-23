@@ -113,9 +113,15 @@ const ProposalShape = z.object({
     .max(20)
     .optional()
     .describe(
-      "Eight to fourteen short phrases a future task would contain when this applies. Matching is by wording, so vary them: synonyms, the user's underlying intent, what goes wrong when it is ignored, and questions asking for the fact. Not just the entry text reworded.",
+      "Up to eight short phrases a future task would contain when this applies. Matching is by wording, so vary them: synonyms, the user's underlying intent, what goes wrong when it is ignored, and questions asking for the fact. Not just the entry text reworded.",
     ),
-  examples: z.array(Line).max(20).optional(),
+  examples: z
+    .array(Line)
+    .max(20)
+    .optional()
+    .describe(
+      "Up to six more phrases, matched like triggers: further wordings, symptoms or questions. Triggers plus examples should reach eight to fourteen varied phrases.",
+    ),
   scope: z.enum(SCOPES).optional().describe("Default project: this session's project."),
   area: Line.optional().describe("For scope area: a folder path inside the project."),
   domain: Line.optional().describe("For scope domain: one of this project's domains."),
