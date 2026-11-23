@@ -79,6 +79,20 @@ describe("hook process", () => {
     expect(h.out).toEqual([]);
     expect(h.err).toEqual([]);
   });
+
+  it("routes stop to the adapter and stays silent with an empty store or bad input", async () => {
+    for (const stdin of [
+      JSON.stringify({ session_id: "s1", cwd: root, stop_hook_active: true }),
+      JSON.stringify({ session_id: "s1", cwd: root, stop_hook_active: false }),
+      "{ not json",
+    ]) {
+      const h = harness();
+      h.io.readStdin = () => Promise.resolve(stdin);
+      expect(await runCli(["hook", "stop"], h.io)).toBe(0);
+      expect(h.out).toEqual([]);
+      expect(h.err).toEqual([]);
+    }
+  });
 });
 
 describe("CLI option parsing", () => {

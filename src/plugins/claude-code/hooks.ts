@@ -262,7 +262,11 @@ export function createClaudeCodeAdapter(
         if (event === "stop") {
           // The agent's reply to an ask ends in another Stop: never ask while one is in flight.
           if (input["stop_hook_active"] === true) return "";
-          return "";
+          if (hostSessionId === undefined) return "";
+          const ask = quietly(() =>
+            service.captureAsk({ host: HOST, hostSessionId, cwd, transcript }),
+          );
+          return ask === null ? "" : JSON.stringify({ decision: "block", reason: ask.reason });
         }
 
         if (event === "session-end") {

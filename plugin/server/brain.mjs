@@ -23371,7 +23371,11 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
         }
         if (event === "stop") {
           if (input["stop_hook_active"] === true) return "";
-          return "";
+          if (hostSessionId === void 0) return "";
+          const ask2 = quietly(
+            () => service.captureAsk({ host: HOST, hostSessionId, cwd, transcript })
+          );
+          return ask2 === null ? "" : JSON.stringify({ decision: "block", reason: ask2.reason });
         }
         if (event === "session-end") {
           if (hostSessionId !== void 0) {

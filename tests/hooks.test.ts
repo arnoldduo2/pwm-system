@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/config/limits.js";
 import { capabilityLevel } from "../src/plugins/contract/host-adapter.js";
@@ -5,6 +7,7 @@ import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
 import { createBrainService, type BrainService } from "../src/service/brain-service.js";
 import { cleanup, loadFixture, testBrain, tmpDir } from "./helpers.js";
+import { learningWorld, type LearningWorld } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -83,24 +86,126 @@ describe("Claude Code hook adapter", () => {
     ).toBe("");
   });
 
-  it("stop prints nothing without a store, with the kill switch, and when stop_hook_active is true", () => {
-    const input = (extra: Record<string, unknown>) =>
-      JSON.stringify({ session_id: "s1", cwd: PWM_ROOT, ...extra });
-    const notSetUp = createClaudeCodeAdapter(
-      createBrainService({ env: {}, home: tmpDir("pb-empty-home-") }),
-      ".",
-    );
-    expect(notSetUp.handle("stop", input({ stop_hook_active: false }))).toBe("");
+  describe("stop (the end-of-task ask)", () => {
+    /** A service that counts the calls to `captureAsk`, or replaces it. */
+    function watched(service: BrainService, replace?: () => never) {
+      const calls: unknown[] = [];
+      const proxy = new Proxy(service, {
+        get(target, name, receiver) {
+          const value: unknown = Reflect.get(target, name, receiver);
+          if (name !== "captureAsk" || typeof value !== "function") return value;
+          return (request: unknown) => {
+            calls.push(request);
+            if (replace !== undefined) return replace();
+            return (value as (r: unknown) => unknown).call(target, request);
+          };
+        },
+      });
+      return { service: proxy, calls };
+    }
 
-    const off = seeded().with({ env: { PROJECT_BRAIN_DISABLED: "1" } });
-    expect(
-      createClaudeCodeAdapter(off, ".").handle("stop", input({ stop_hook_active: false })),
-    ).toBe("");
+    /** A shop session whose transcript shows a changed file, opened through the adapter. */
+    function task(w: LearningWorld, options: { edit?: boolean } = {}) {
+      const file = path.join(w.home, ".claude", "projects", "shop", "stop-1.jsonl");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const events: unknown[] = [
+        { type: "user", message: { role: "user", content: "Fix the scanner" } },
+      ];
+      if (options.edit !== false) {
+        events.push({
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: "e1",
+                name: "Edit",
+                input: { file_path: path.join(w.shop, "src", "a.ts") },
+              },
+            ],
+          },
+        });
+      }
+      fs.writeFileSync(file, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+      const input = (extra: Record<string, unknown> = {}) =>
+        JSON.stringify({ session_id: "stop-1", cwd: w.shop, transcript_path: file, ...extra });
+      return { file, input };
+    }
 
-    const adapter = createClaudeCodeAdapter(seeded().service, ".");
-    expect(adapter.handle("stop", input({ stop_hook_active: true }))).toBe("");
-    expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
-    expect(adapter.handle("stop", "{ not json")).toBe("");
+    it("asks once after a task that changed a file, as block JSON in the data label", () => {
+      const w = learningWorld();
+      const { input } = task(w);
+      const adapter = createClaudeCodeAdapter(w.service, ".");
+      adapter.handle("session-start", input({ source: "startup" }));
+
+      const out = adapter.handle("stop", input({ stop_hook_active: false }));
+      const parsed = JSON.parse(out) as { decision: string; reason: string };
+      expect(Object.keys(parsed).sort()).toEqual(["decision", "reason"]);
+      expect(parsed.decision).toBe("block");
+      expect(parsed.reason).toContain("submit_proposal");
+      expect(parsed.reason.startsWith(DATA_LABEL)).toBe(true);
+      expect(parsed.reason.endsWith(END_LABEL)).toBe(true);
+    });
+
+    it("the second stop for the same task prints nothing", () => {
+      const w = learningWorld();
+      const { input } = task(w);
+      const adapter = createClaudeCodeAdapter(w.service, ".");
+      adapter.handle("session-start", input({ source: "startup" }));
+      expect(adapter.handle("stop", input({ stop_hook_active: false }))).not.toBe("");
+      expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
+      expect(adapter.handle("stop", input())).toBe("");
+    });
+
+    it("a task that only read files is not asked", () => {
+      const w = learningWorld();
+      const { input } = task(w, { edit: false });
+      const adapter = createClaudeCodeAdapter(w.service, ".");
+      adapter.handle("session-start", input({ source: "startup" }));
+      expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
+    });
+
+    it("never reaches the service while stop_hook_active is true", () => {
+      const w = learningWorld();
+      const { input } = task(w);
+      const spy = watched(w.service);
+      const adapter = createClaudeCodeAdapter(spy.service, ".");
+      adapter.handle("session-start", input({ source: "startup" }));
+
+      expect(adapter.handle("stop", input({ stop_hook_active: true }))).toBe("");
+      expect(spy.calls).toEqual([]);
+      // The span was not spent by the silent stop: the next one asks.
+      expect(adapter.handle("stop", input({ stop_hook_active: false }))).not.toBe("");
+      expect(spy.calls).toEqual([
+        { host: "claude-code", hostSessionId: "stop-1", cwd: w.shop, transcript: expect.any(String) },
+      ]);
+    });
+
+    it("prints nothing, and never asks the service, with the kill switch or without a store", () => {
+      const input = JSON.stringify({ session_id: "s1", cwd: PWM_ROOT, stop_hook_active: false });
+      const unset = watched(createBrainService({ env: {}, home: tmpDir("pb-empty-home-") }));
+      expect(createClaudeCodeAdapter(unset.service, ".").handle("stop", input)).toBe("");
+      expect(unset.calls).toEqual([]);
+
+      const off = watched(seeded().with({ env: { PROJECT_BRAIN_DISABLED: "1" } }));
+      expect(createClaudeCodeAdapter(off.service, ".").handle("stop", input)).toBe("");
+      expect(off.calls).toEqual([]);
+
+      expect(createClaudeCodeAdapter(seeded().service, ".").handle("stop", "{ not json")).toBe("");
+    });
+
+    it("prints nothing when the service throws", () => {
+      const w = learningWorld();
+      const { input } = task(w);
+      const spy = watched(w.service, () => {
+        throw new Error("store locked");
+      });
+      const adapter = createClaudeCodeAdapter(spy.service, ".");
+      adapter.handle("session-start", input({ source: "startup" }));
+      expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
+      expect(spy.calls).toHaveLength(1);
+    });
   });
 
   it("asks for context as Claude Code through its hook, so its packs are full", () => {
