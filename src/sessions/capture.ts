@@ -1,5 +1,11 @@
-import type { BrainDb } from "../storage/db.js";
-import { getCaptureOffset } from "./capture-store.js";
+import { withTransaction, type BrainDb } from "../storage/db.js";
+import {
+  getCaptureOffset,
+  recordAsk,
+  saveWindowStart,
+  savedSince,
+  setCaptureOffset,
+} from "./capture-store.js";
 import { getSession } from "./ledger.js";
 import { cleanLine, extract, readNewLines, transcriptFor, type Observation } from "./observe.js";
 
@@ -92,4 +98,42 @@ export function ownerRules(o: Observation, max = 3): string[] {
     if (add(`${c.question} -> ${c.chosen}`)) choices += 1;
   }
   return out;
+}
+
+/**
+ * Decide and write for one peeked span: store the ask and move the offset, or move past the span
+ * without asking, or do nothing. Returns the hints to put in the ask, or null when none is to be
+ * made.
+ *
+ * The span was peeked outside this call; the offset is read again here, under the write lock, and
+ * the span is dropped unless it still starts exactly there. So a second Stop for the same session
+ * (a hook registered twice) that peeked the same span finds the offset already moved and makes no
+ * second ask. A replaced, smaller transcript starts over at 0, which also fails that check.
+ */
+export function commitAsk(
+  db: BrainDb,
+  session: { id: string; projectId: string | null; startedAt: string },
+  span: { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean },
+): { hints: string[] } | null {
+  return withTransaction(db, () => {
+    if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    if (!substantive(span.observation)) {
+      // Cut short by the reading bound and still uninteresting: move on rather than re-read it.
+      if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+      return null;
+    }
+    if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
+      setCaptureOffset(db, session.id, span.spanTo);
+      return null;
+    }
+    const hints = ownerRules(span.observation);
+    recordAsk(db, {
+      sessionId: session.id,
+      projectId: session.projectId,
+      spanFrom: span.spanFrom,
+      spanTo: span.spanTo,
+      hints: hints.length,
+    });
+    return { hints };
+  });
 }

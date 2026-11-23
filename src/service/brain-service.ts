@@ -77,14 +77,7 @@ import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
 import { observeSession } from "../sessions/observe.js";
-import { ownerRules, peek, substantive } from "../sessions/capture.js";
-import {
-  captureMovedAt,
-  getCaptureOffset,
-  recordAsk,
-  savedSince,
-  setCaptureOffset,
-} from "../sessions/capture-store.js";
+import { commitAsk, peek } from "../sessions/capture.js";
 import { renderCaptureAsk } from "../render/capture-ask.js";
 import {
   excludedArtifactIds,
@@ -938,27 +931,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             hostSessionId: request.hostSessionId,
             ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
           });
-          // A replaced, smaller transcript starts over at 0 but ends before what was already covered.
-          if (span === null || span.spanTo <= getCaptureOffset(db, session.id)) return;
-          if (!substantive(span.observation)) {
-            // Cut short by the reading bound and still uninteresting: move on rather than re-read it.
-            if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
-            return;
-          }
-          const since = captureMovedAt(db, session.id) ?? session.startedAt;
-          if (savedSince(db, session.id, since)) {
-            setCaptureOffset(db, session.id, span.spanTo);
-            return;
-          }
-          const hints = ownerRules(span.observation);
-          recordAsk(db, {
-            sessionId: session.id,
-            projectId: session.projectId,
-            spanFrom: span.spanFrom,
-            spanTo: span.spanTo,
-            hints: hints.length,
-          });
-          ask = { reason: renderCaptureAsk(hints) };
+          if (span === null) return;
+          const made = commitAsk(db, session, span);
+          if (made !== null) ask = { reason: renderCaptureAsk(made.hints) };
         });
         return ask;
       } catch {

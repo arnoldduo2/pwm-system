@@ -29594,6 +29594,14 @@ function captureMovedAt(db, sessionId) {
   const at = r?.["at"];
   return typeof at === "string" ? at : null;
 }
+function saveWindowStart(db, sessionId, startedAt) {
+  const r = db.sqlite.prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?").get(sessionId);
+  const prompt = r?.["at"];
+  const marks2 = [captureMovedAt(db, sessionId), typeof prompt === "string" ? prompt : null].filter(
+    (m) => m !== null
+  );
+  return marks2.length === 0 ? startedAt : marks2.reduce((a, b) => a >= b ? a : b);
+}
 function moveOffset(db, sessionId, offset) {
   db.sqlite.prepare(
     `UPDATE session
@@ -29684,6 +29692,28 @@ function ownerRules(o, max = 3) {
     if (add(`${c.question} -> ${c.chosen}`)) choices += 1;
   }
   return out;
+}
+function commitAsk(db, session, span) {
+  return withTransaction(db, () => {
+    if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    if (!substantive(span.observation)) {
+      if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+      return null;
+    }
+    if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
+      setCaptureOffset(db, session.id, span.spanTo);
+      return null;
+    }
+    const hints = ownerRules(span.observation);
+    recordAsk(db, {
+      sessionId: session.id,
+      projectId: session.projectId,
+      spanFrom: span.spanFrom,
+      spanTo: span.spanTo,
+      hints: hints.length
+    });
+    return { hints };
+  });
 }
 
 // src/render/capture-ask.ts
@@ -32849,25 +32879,9 @@ function createBrainService(options) {
             hostSessionId: request.hostSessionId,
             ...request.transcript === void 0 ? {} : { transcript: request.transcript }
           });
-          if (span === null || span.spanTo <= getCaptureOffset(db, session.id)) return;
-          if (!substantive(span.observation)) {
-            if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
-            return;
-          }
-          const since = captureMovedAt(db, session.id) ?? session.startedAt;
-          if (savedSince(db, session.id, since)) {
-            setCaptureOffset(db, session.id, span.spanTo);
-            return;
-          }
-          const hints = ownerRules(span.observation);
-          recordAsk(db, {
-            sessionId: session.id,
-            projectId: session.projectId,
-            spanFrom: span.spanFrom,
-            spanTo: span.spanTo,
-            hints: hints.length
-          });
-          ask2 = { reason: renderCaptureAsk(hints) };
+          if (span === null) return;
+          const made = commitAsk(db, session, span);
+          if (made !== null) ask2 = { reason: renderCaptureAsk(made.hints) };
         });
         return ask2;
       } catch {

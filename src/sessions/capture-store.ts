@@ -21,6 +21,21 @@ export function captureMovedAt(db: BrainDb, sessionId: string): string | null {
 }
 
 /**
+ * Where "the agent saved something for this task" starts looking: the later of the owner's latest
+ * prompt and the last offset move, else the session's start. A task begins at the owner's
+ * prompt, so a save made in reply to an ask (always before the next prompt) never counts for the
+ * next task, and a save in an earlier task is behind the move that closed it.
+ */
+export function saveWindowStart(db: BrainDb, sessionId: string, startedAt: string): string {
+  const r = db.sqlite.prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?").get(sessionId);
+  const prompt = r?.["at"];
+  const marks = [captureMovedAt(db, sessionId), typeof prompt === "string" ? prompt : null].filter(
+    (m): m is string => m !== null,
+  );
+  return marks.length === 0 ? startedAt : marks.reduce((a, b) => (a >= b ? a : b));
+}
+
+/**
  * Move the offset forward and stamp the moment, only when it really moves: it never goes back (a
  * replaced, smaller transcript leaves it) and the stamp stays when it does not.
  */
