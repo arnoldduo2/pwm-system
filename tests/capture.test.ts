@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { peek, ownerRules, substantive } from "../src/sessions/capture.js";
 import { extract, MAX_READ_BYTES, type Observation } from "../src/sessions/observe.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
@@ -143,6 +143,67 @@ describe("peeking at a task's transcript", () => {
     fs.rmSync(w.transcript);
     expect(peek(w.db, "s1", w.options)).toBeNull();
   });
+
+  it("peek never throws: a store that fails, or a file that vanishes after the check", () => {
+    const w = world();
+    fs.writeFileSync(w.transcript, jsonl([t.prompt("Fix the scanner")]));
+    expect(peek(w.db, "s1", w.options)).not.toBeNull();
+
+    const real = fs.realpathSync;
+    let calls = 0;
+    const spy = vi.spyOn(fs, "realpathSync").mockImplementation((p: fs.PathLike) => {
+      calls += 1;
+      if (calls > 1) throw new Error("ENOENT: gone after the check");
+      return real(p);
+    });
+    try {
+      expect(peek(w.db, "s1", w.options)).toBeNull();
+      expect(calls).toBeGreaterThan(1);
+    } finally {
+      spy.mockRestore();
+    }
+
+    opened.splice(opened.indexOf(w.db), 1);
+    w.db.close();
+    expect(peek(w.db, "s1", w.options)).toBeNull();
+  });
+
+  it("peek says when the bound cut the span short, and not when it read to the end", () => {
+    const w = world();
+    const small = jsonl([
+      t.prompt("Look"),
+      t.use("r", "Read", { file_path: path.join(w.root, "a.ts") }),
+    ]);
+    fs.writeFileSync(w.transcript, small);
+    const whole = peek(w.db, "s1", w.options);
+    expect(whole?.truncated).toBe(false);
+    expect(whole?.spanTo).toBe(Buffer.byteLength(small));
+
+    // A half-written last line is not a cut: the span ends before it, nothing more to read.
+    fs.appendFileSync(w.transcript, '{"type":"user","message":{"content":"half');
+    expect(peek(w.db, "s1", w.options)?.truncated).toBe(false);
+
+    // Only reads, and more of them than four readings can take.
+    const big = jsonl([
+      t.use("r", "Read", { file_path: path.join(w.root, "a.ts") }),
+      ...Array.from({ length: 20 }, () => t.result("r", "y".repeat(1024 * 1024))),
+    ]);
+    fs.writeFileSync(w.transcript, big);
+    const cut = peek(w.db, "s1", w.options);
+    expect(cut?.truncated).toBe(true);
+    expect(cut?.spanFrom).toBe(0);
+    expect(cut?.spanTo).toBeGreaterThan(0);
+    expect(cut?.spanTo).toBeLessThan(fs.statSync(w.transcript).size);
+    expect(substantive(cut?.observation ?? none)).toBe(false);
+
+    // From the new place the rest is read, and the end is reached.
+    w.db.sqlite
+      .prepare("UPDATE session SET capture_offset = ? WHERE id = 's1'")
+      .run(cut?.spanTo ?? 0);
+    const rest = peek(w.db, "s1", w.options);
+    expect(rest?.spanFrom).toBe(cut?.spanTo);
+    expect(rest?.spanTo).toBeLessThanOrEqual(fs.statSync(w.transcript).size);
+  });
 });
 
 describe("substantive", () => {
@@ -161,6 +222,34 @@ describe("substantive", () => {
     expect(readsOnly.commandsRun).toBe(1);
     expect(substantive(readsOnly)).toBe(false);
     expect(substantive(none)).toBe(false);
+  });
+
+  it("does not count a subagent's dialog answers as the owner's decisions", () => {
+    const root = tmpDir("pb-cap-root-");
+    const question = {
+      questions: [{ question: "Which store?", options: [{ label: "SQLite" }] }],
+    };
+    const answer = 'The user answered: "Which store?"="SQLite". Continue.';
+    const side = (e: Record<string, unknown>) => ({ ...e, isSidechain: true });
+    const o = extract(
+      [
+        side(t.use("q", "AskUserQuestion", question)),
+        side(t.result("q", answer)),
+        t.use("p", "AskUserQuestion", question),
+        t.result("p", answer),
+      ].map((e) => JSON.stringify(e)),
+      root,
+    );
+    expect(o.choices).toHaveLength(1);
+    const onlySide = extract(
+      [side(t.use("q", "AskUserQuestion", question)), side(t.result("q", answer))].map((e) =>
+        JSON.stringify(e),
+      ),
+      root,
+    );
+    expect(onlySide.choices).toEqual([]);
+    expect(substantive(onlySide)).toBe(false);
+    expect(ownerRules(onlySide)).toEqual([]);
   });
 
   it("is true for a changed file, a commit or a dialog decision", () => {

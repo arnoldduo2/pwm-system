@@ -190,8 +190,9 @@ export function extract(lines: readonly string[], projectRoot: string): Observat
                   : cleanLine(`${made[1] ?? ""} ${made[2] ?? ""}`, LIMITS.item - 10);
               if (commit !== null) commits.push(commit);
             }
-          } else if (use.name === "AskUserQuestion") {
-            // The owner's answers, as the host records them: "question"="answer".
+          } else if (use.name === "AskUserQuestion" && !sidechain) {
+            // The owner's answers, as the host records them: "question"="answer". A subagent's
+            // dialog is not the owner's decision.
             const questions = Array.isArray(use.input["questions"])
               ? use.input["questions"].map(asRecord)
               : [];

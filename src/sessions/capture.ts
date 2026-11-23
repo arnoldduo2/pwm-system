@@ -20,27 +20,30 @@ const CHOICE_HINTS = 2;
 
 /**
  * Read the session's transcript from its capture offset and say what it shows. Read-only: it
- * writes nothing and moves no offset. Null when there is no valid transcript, it cannot be read,
- * or nothing complete is new.
+ * writes nothing and moves no offset, and it never throws. Null when there is no valid transcript,
+ * it cannot be read, or nothing complete is new. `truncated` is true when the span stops short
+ * of the transcript's end because of the reading bound, so a caller that finds the span
+ * uninteresting can move past it instead of reading it again.
  */
 export function peek(
   db: BrainDb,
   sessionId: string,
   options: { home: string; projectRoot: string; hostSessionId: string; transcript?: string },
-): { observation: Observation; spanFrom: number; spanTo: number } | null {
-  const session = getSession(db, sessionId);
-  if (session === null) return null;
-  const file = transcriptFor(
-    session.transcriptPointer,
-    options.transcript,
-    options.hostSessionId,
-    options.home,
-  );
-  if (file === null) return null;
+): { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean } | null {
   try {
+    const session = getSession(db, sessionId);
+    if (session === null) return null;
+    const file = transcriptFor(
+      session.transcriptPointer,
+      options.transcript,
+      options.hostSessionId,
+      options.home,
+    );
+    if (file === null) return null;
     const lines: string[] = [];
     let cursor = getCaptureOffset(db, sessionId);
     let spanFrom = cursor;
+    let truncated = false;
     for (let i = 0; i < MAX_READINGS; i++) {
       const chunk = readNewLines(file, cursor);
       if (chunk === null) break;
@@ -48,15 +51,21 @@ export function peek(
       lines.push(...chunk.lines);
       const moved = chunk.next > chunk.from;
       cursor = chunk.next;
-      if (!moved || !chunk.more) break;
+      // More complete transcript lies beyond what was read; a half-written last line is not that.
+      truncated = moved && chunk.more;
+      if (!truncated) break;
     }
-    if (lines.length === 0) return null;
-    return { observation: extract(lines, options.projectRoot), spanFrom, spanTo: cursor };
+    if (cursor === spanFrom) return null;
+    return {
+      observation: extract(lines, options.projectRoot),
+      spanFrom,
+      spanTo: cursor,
+      truncated,
+    };
   } catch {
     return null;
   }
 }
-
 /** True when the span shows a changed file, a commit or a dialog decision. */
 export function substantive(o: Observation): boolean {
   return o.filesChanged.length > 0 || o.commits.length > 0 || o.choices.length > 0;

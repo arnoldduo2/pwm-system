@@ -29391,7 +29391,7 @@ function extract(lines, projectRoot) {
               const commit = made === null ? null : cleanLine(`${made[1] ?? ""} ${made[2] ?? ""}`, LIMITS.item - 10);
               if (commit !== null) commits.push(commit);
             }
-          } else if (use.name === "AskUserQuestion") {
+          } else if (use.name === "AskUserQuestion" && !sidechain) {
             const questions = Array.isArray(use.input["questions"]) ? use.input["questions"].map(asRecord2) : [];
             for (const m of output.matchAll(/"([^"]{1,600})"="([^"]{0,600})"/g)) {
               const asked_ = m[1] ?? "";
