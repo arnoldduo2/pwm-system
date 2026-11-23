@@ -165,7 +165,7 @@ export function createClaudeCodeAdapter(
           const pilot =
             session !== null && isPiloted(cwd, readPilotList(options.home))
               ? [
-                  `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words, and do not ask again for that task.`,
+                  `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`,
                 ]
               : [];
           const withNudge = renderPack(pack, [...pilot, ...nudge]);

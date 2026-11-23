@@ -389,7 +389,9 @@ export function createMcpServer(
         missing: z
           .string()
           .optional()
-          .describe("What the user said was missing, wrong or stale, at most 300 characters."),
+          .describe(
+            "Only what the user said was missing, wrong or stale, at most 300 characters. Leave it out when they reported nothing; never their yes, and never your own comment.",
+          ),
         ruleMissed: z
           .boolean()
           .optional()

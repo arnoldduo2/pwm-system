@@ -23300,7 +23300,7 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
             `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${session.id}) with what was achieved, decided and left open.`
           ] : [];
           const pilot = session !== null && isPiloted(cwd, readPilotList(options.home)) ? [
-            `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words, and do not ask again for that task.`
+            `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
           ] : [];
           const withNudge = renderPack(pack, [...pilot, ...nudge]);
           return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? withNudge : renderPack(pack);
@@ -33678,7 +33678,9 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
         outcome: _enum(TASK_OUTCOMES).describe(
           "done-from-pack: the work went without reading the project's notes beyond what the context pointed to. needed-extra-reading: the user said more reading or explaining was needed. misled: something in the context was wrong or out of date and was acted on."
         ),
-        missing: string2().optional().describe("What the user said was missing, wrong or stale, at most 300 characters."),
+        missing: string2().optional().describe(
+          "Only what the user said was missing, wrong or stale, at most 300 characters. Leave it out when they reported nothing; never their yes, and never your own comment."
+        ),
         ruleMissed: boolean2().optional().describe(
           "True if the user said a project rule that applied was not followed or had to be repeated."
         ),

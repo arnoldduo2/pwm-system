@@ -101,7 +101,7 @@ If Project Brain gave you a session id at the start (`ses-...`), pass it as `ses
 
 Fill what applies: `title`, `span` (phases covered, such as "P0 to P1"), `status`, `achieved`, `decisions` (each with why), `questions` (asked and answered), `choices` (the options offered and the one picked), `openItems`, and the ids of `artifacts` and `entries` involved.
 
-**Task outcome** (`report_task_outcome`): when a task the user gave you is done, ask the user one plain question: "Did that go well? Anything missing or wrong?" Record their answer, in their words: the outcome, what was missing or wrong, whether a project rule was missed, and whether another session's work helped. Once per task, never your own judgement. It measures how well Project Brain served the task, and it marks where the session's next task starts.
+**Task outcome** (`report_task_outcome`): when a task the user gave you is done, ask the user one plain question: "Did that go well? Anything missing or wrong?" Record their answer, in their words: the outcome, what was missing or wrong, whether a project rule was missed, and whether another session's work helped. Leave `missing` empty when they reported nothing missing or wrong. Once per task, never your own judgement. It measures how well Project Brain served the task, and it marks where the session's next task starts.
 
 **Activity note** (`note_activity`): a line about a topic you researched or discussed, with where the result lives. It lets a later chat see that a question is a follow-up. Kept for 7 days.
 
