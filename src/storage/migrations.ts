@@ -546,4 +546,23 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE session_record_v10 RENAME TO session_record;
   CREATE INDEX session_record_project ON session_record (project_id, created_at);
   `,
+  // v11: the end-of-task capture ask (the Stop hook).
+  // - `session.capture_offset`: how far into the transcript the last ask covered. It is the
+  //   session's own place, apart from `transcript_offset`, so asking never changes what is
+  //   observed and observing never changes what is asked.
+  // - `task_capture`: one row per ask, so a report can count asks against the proposals and
+  //   approvals that followed.
+  `
+  ALTER TABLE session ADD COLUMN capture_offset INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE task_capture (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    project_id TEXT REFERENCES project(id),
+    asked_at TEXT NOT NULL,
+    span_from INTEGER NOT NULL,
+    span_to INTEGER NOT NULL,
+    hints INTEGER NOT NULL CHECK (hints >= 0)
+  );
+  CREATE INDEX task_capture_session ON task_capture (session_id, asked_at);
+  `,
 ];
