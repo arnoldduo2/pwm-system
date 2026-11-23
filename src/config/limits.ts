@@ -24,6 +24,9 @@ export const DEFAULT_LIMITS: PackLimits = {
 export const DEFAULT_NUDGE_PROMPTS = 10;
 export const NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
 
+/** `off`, `0` or `false` (any case) turns off only the end-of-task capture ask. */
+export const CAPTURE_ENV = "PROJECT_BRAIN_CAPTURE";
+
 /** One day. Daily caps count what a session wrote in the last `DAY_MS`. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -2,7 +2,8 @@ import { int, withTransaction, type BrainDb } from "../storage/db.js";
 
 /**
  * The end-of-task capture ask keeps its place in the session (`capture_offset`) and one row per
- * ask (`task_capture`). Nothing here reads a transcript or decides whether to ask.
+ * substantive task (`task_capture`: asked, or saved for without an ask). Nothing here reads a
+ * transcript or decides whether to ask.
  */
 
 /** Where the last ask ended in the session's transcript; 0 before the first ask. */
@@ -55,7 +56,11 @@ export function setCaptureOffset(db: BrainDb, sessionId: string, offset: number)
   moveOffset(db, sessionId, offset);
 }
 
-/** Store one ask and move the session's capture offset to the end of its span (never back), together. */
+/**
+ * Store one task and move the session's capture offset to the end of its span (never back),
+ * together. The outcome is 'asked' unless told 'saved': the agent had already saved for the task,
+ * so no ask was made.
+ */
 export function recordAsk(
   db: BrainDb,
   a: {
@@ -64,15 +69,24 @@ export function recordAsk(
     spanFrom: number;
     spanTo: number;
     hints: number;
+    outcome?: "asked" | "saved";
   },
 ): void {
   withTransaction(db, () => {
     db.sqlite
       .prepare(
-        `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints, outcome)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(a.sessionId, a.projectId, db.now().toISOString(), a.spanFrom, a.spanTo, a.hints);
+      .run(
+        a.sessionId,
+        a.projectId,
+        db.now().toISOString(),
+        a.spanFrom,
+        a.spanTo,
+        a.hints,
+        a.outcome ?? "asked",
+      );
     moveOffset(db, a.sessionId, a.spanTo);
   });
 }

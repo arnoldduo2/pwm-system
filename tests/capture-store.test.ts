@@ -80,6 +80,7 @@ describe("capture store", () => {
         span_from: 0,
         span_to: 400,
         hints: 2,
+        outcome: "asked",
       },
     ]);
 
@@ -185,13 +186,57 @@ describe("capture store", () => {
       .run(T0);
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(12);
     expect(getCaptureOffset(db, "s1")).toBe(250);
     expect(movedAt(db, "s1")).toBeNull();
     expect(db.sqlite.prepare("SELECT id, host_session_id FROM session").all()).toEqual([
       { id: "s1", host_session_id: "s1" },
     ]);
     expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 1 });
+    db.close();
+  });
+
+  it("migration v13 marks every earlier row as an ask and accepts only asked or saved", () => {
+    const file = path.join(tmpDir(), DB_FILENAME);
+    const old = openDb(file, { migrations: MIGRATIONS.slice(0, 12) });
+    addSession(old, "s1");
+    old.sqlite
+      .prepare(
+        `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
+         VALUES ('s1', NULL, ?, 0, 250, 1)`,
+      )
+      .run(T0);
+    old.close();
+    const db = openDb(file);
+    expect(MIGRATIONS).toHaveLength(13);
+    expect(db.sqlite.prepare("SELECT outcome FROM task_capture").all()).toEqual([
+      { outcome: "asked" },
+    ]);
+    expect(() =>
+      db.sqlite
+        .prepare(
+          `INSERT INTO task_capture (session_id, asked_at, span_from, span_to, hints, outcome)
+           VALUES ('s1', ?, 250, 300, 0, 'skipped')`,
+        )
+        .run(T1),
+    ).toThrow();
+    db.close();
+  });
+
+  it("recordAsk can record a task the agent saved for, without an ask", () => {
+    const db = store();
+    addSession(db, "s1");
+    recordAsk(db, {
+      sessionId: "s1",
+      projectId: null,
+      spanFrom: 0,
+      spanTo: 400,
+      hints: 0,
+      outcome: "saved",
+    });
+    expect(getCaptureOffset(db, "s1")).toBe(400);
+    expect(db.sqlite.prepare("SELECT outcome, hints FROM task_capture").all()).toEqual([
+      { outcome: "saved", hints: 0 },
+    ]);
     db.close();
   });
 });
@@ -208,6 +253,15 @@ function askedSession(w: LearningWorld, hostId: string) {
       spanTo: 100,
       hints: 1,
     });
+    // A later task the agent saved for: its row must go with the session too.
+    recordAsk(db, {
+      sessionId: opened.id,
+      projectId: "shop",
+      spanFrom: 100,
+      spanTo: 200,
+      hints: 0,
+      outcome: "saved",
+    });
   });
   return opened.id;
 }
@@ -222,7 +276,7 @@ describe("capture state is cleaned up with its session and project", () => {
   it("deleting a session removes its asks", () => {
     const w = learningWorld();
     const id = askedSession(w, "ask-1");
-    expect(asks(w)).toBe(1);
+    expect(asks(w)).toBe(2);
     w.service.deleteSession(id);
     expect(asks(w)).toBe(0);
   });
@@ -239,7 +293,7 @@ describe("capture state is cleaned up with its session and project", () => {
       w.withDb((db) => db.sqlite.prepare("SELECT id FROM session").all().map((r) => r["id"])),
     ).toEqual([recent]);
     expect(idle).not.toBe(recent);
-    expect(asks(w)).toBe(1);
+    expect(asks(w)).toBe(2);
   });
 
   it("removing the project removes its asks", () => {

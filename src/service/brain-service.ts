@@ -13,6 +13,7 @@ import {
 } from "../artifacts/artifacts.js";
 import { locateClaudeCodeArtifact } from "../artifacts/locators/claude-code.js";
 import {
+  CAPTURE_ENV,
   DEFAULT_LIMITS,
   DEFAULT_NUDGE_PROMPTS,
   DISABLE_ENV,
@@ -506,6 +507,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_NUDGE_PROMPTS;
   })();
 
+  const captureOff = /^(off|0|false)$/i.test(options.env[CAPTURE_ENV]?.trim() ?? "");
+
   /** `read` for a pack: without a usable store, the empty pack that says why. */
   function readPack(
     work: (db: BrainDb) => ContextPack,
@@ -919,7 +922,10 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return made;
     },
 
+    // `request.cwd` is part of the host's request but not used for the decision: the session's own
+    // cwd is.
     captureAsk(request): { reason: string } | null {
+      if (captureOff) return null;
       try {
         requireEnabled();
         let ask: { reason: string } | null = null;
@@ -928,6 +934,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           if (session === null || session.projectId === null) return;
           const root = getProject(db, session.projectId)?.roots[0];
           if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          // The session is alive at the end of a task, however long it ran: an MCP call made in
+          // reply to the ask is then matched to it. Not a prompt, so no prompt is counted.
+          heartbeat(db, session.id, false);
           const span = peek(db, session.id, {
             home,
             projectRoot: root,

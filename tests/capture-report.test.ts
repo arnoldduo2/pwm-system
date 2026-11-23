@@ -33,6 +33,16 @@ function addAsk(db: BrainDb, sessionId: string, when: string, projectId: string 
     .run(sessionId, projectId, when);
 }
 
+/** A task the agent saved for on its own, so it was not asked. */
+function addSaved(db: BrainDb, sessionId: string, when: string, projectId: string | null = "shop") {
+  db.sqlite
+    .prepare(
+      `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints, outcome)
+       VALUES (?, ?, ?, 0, 100, 0, 'saved')`,
+    )
+    .run(sessionId, projectId, when);
+}
+
 function addProposal(
   db: BrainDb,
   sessionId: string | null,
@@ -64,7 +74,9 @@ describe("captureReport", () => {
       addProposal(db, "s1", at(5.5), "open");
 
       expect(captureReport(db)).toEqual({
+        eligible: 3,
         asks: 3,
+        savedWithoutAsk: 0,
         withProposal: 2,
         proposalsPerAsk: 1,
         proposals: { open: 1, approved: 1, rejected: 1 },
@@ -116,11 +128,55 @@ describe("captureReport", () => {
     });
   });
 
+  it("a task saved without an ask is eligible but not an ask, and ends no window", () => {
+    const w = learningWorld();
+    w.withDb((db) => {
+      addSession(db, "s1");
+      addAsk(db, "s1", at(1));
+      addSaved(db, "s1", at(2));
+      addAsk(db, "s1", at(3));
+      // After the saved task, still inside the first ask's window: that ask ends at the next ask.
+      addProposal(db, "s1", at(2.5), "approved");
+      // Before any ask: a saved row opens no window of its own.
+      addSaved(db, "s1", at(0.5));
+      addProposal(db, "s1", at(0.6), "approved");
+
+      const r = captureReport(db);
+      expect(r).toMatchObject({ eligible: 4, asks: 2, savedWithoutAsk: 2, withProposal: 1 });
+      expect(r.proposals).toEqual({ open: 0, approved: 1, rejected: 0 });
+      expect(r.proposalsPerAsk).toBe(0.5);
+
+      // Saved tasks do not count towards the asks a verdict needs.
+      for (let i = 0; i < 13; i += 1) addSaved(db, "s1", at(10 + i));
+      expect(captureReport(db).verdict.enough).toBe(false);
+    });
+  });
+
+  it("an approval the owner later undid counts as rejected", () => {
+    const w = learningWorld();
+    w.withDb((db) => {
+      addSession(db, "s1");
+      addAsk(db, "s1", at(1));
+      addProposal(db, "s1", at(1.5), "approved");
+      addProposal(db, "s1", at(2), "approved");
+      db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = 2").run(at(3));
+
+      const r = captureReport(db);
+      expect(r.proposals).toEqual({ open: 0, approved: 1, rejected: 1 });
+      expect(r.verdict.approvalOk).toBe(true);
+      db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = 1").run(at(3));
+      expect(captureReport(db).proposals).toEqual({ open: 0, approved: 0, rejected: 2 });
+      expect(captureReport(db).verdict.approvalOk).toBe(false);
+    });
+  });
+
   it("is all zeros with nothing recorded", () => {
     const w = learningWorld();
     w.withDb((db) => {
       expect(captureReport(db)).toEqual({
+        eligible: 0,
         asks: 0,
+        savedWithoutAsk: 0,
         withProposal: 0,
         proposalsPerAsk: 0,
         proposals: { open: 0, approved: 0, rejected: 0 },
@@ -211,12 +267,16 @@ describe("brain capture report", () => {
       addProposal(db, "s1", at(0.5), "approved");
       addProposal(db, "s1", at(1.5), "rejected");
       addProposal(db, "s1", at(2.5), "open");
+      addSaved(db, "s1", at(3.5));
     });
     const small = cli(w);
     expect(await runCli(["capture", "report", "--project", "shop"], small.io)).toBe(0);
     const printed = small.out.join("\n");
     expect(printed).toMatch(/Capture report: shop/);
+    expect(printed).toMatch(/eligible tasks 5/);
     expect(printed).toMatch(/asks 4/);
+    expect(printed).toMatch(/saved without an ask: 1/);
+    expect(printed).toMatch(/stand-in session .*not attributed/);
     expect(printed).toMatch(/with a proposal 3 of 4/);
     expect(printed).toMatch(/open 1, approved 1, rejected 1/);
     expect(printed).toMatch(/too few asks to judge \(4 of 15\)/);
@@ -246,6 +306,33 @@ describe("brain capture report", () => {
     const c = cli(w);
     expect(await runCli(["capture", "report"], c.io)).toBe(0);
     expect(c.out.join("\n")).toMatch(/nothing decided yet/);
+    // Enough asks but no decision: the owner has not judged yet, which is not a failed mark.
+    expect(c.out.join("\n")).toMatch(/verdict: waiting for the owner's decisions/);
+    expect(c.out.join("\n")).not.toMatch(/a pass mark is NOT met/);
+
+    // With no proposal at all there is nothing to wait for: the proposals mark is not met.
+    const bare = learningWorld();
+    bare.withDb((db) => {
+      addSession(db, "s1");
+      for (let i = 0; i < 15; i += 1) addAsk(db, "s1", at(i));
+    });
+    const b = cli(bare);
+    expect(await runCli(["capture", "report"], b.io)).toBe(0);
+    expect(b.out.join("\n")).toMatch(/verdict: a pass mark is NOT met/);
+  });
+
+  it("with only saved tasks, says so and that no ask was made", async () => {
+    const w = learningWorld();
+    w.withDb((db) => {
+      addSession(db, "s1");
+      addSaved(db, "s1", at(1));
+    });
+    const c = cli(w);
+    expect(await runCli(["capture", "report"], c.io)).toBe(0);
+    const printed = c.out.join("\n");
+    expect(printed).toMatch(/eligible tasks 1/);
+    expect(printed).toMatch(/saved without an ask: 1/);
+    expect(printed).toMatch(/no asks recorded yet/);
   });
 
   it("needs the report word, and a known project", async () => {

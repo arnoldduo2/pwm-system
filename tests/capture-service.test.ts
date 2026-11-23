@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
 import { renderCaptureAsk } from "../src/render/capture-ask.js";
+import { captureReport } from "../src/service/capture-report.js";
 import { estimateTokens } from "../src/retrieval/tokens.js";
 import { commitAsk, peek } from "../src/sessions/capture.js";
 import { getCaptureOffset } from "../src/sessions/capture-store.js";
@@ -61,9 +62,19 @@ function session(w: LearningWorld, hostId = "cap-1") {
   };
 }
 
+function outcomes(w: LearningWorld) {
+  return w.withDb((db) =>
+    db.sqlite.prepare("SELECT outcome, hints FROM task_capture ORDER BY id").all(),
+  );
+}
+
 function counts(w: LearningWorld) {
   return w.withDb((db) => ({
-    asks: Number(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()?.["n"]),
+    asks: Number(
+      db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture WHERE outcome = 'asked'").get()?.[
+        "n"
+      ],
+    ),
     records: Number(db.sqlite.prepare("SELECT COUNT(*) AS n FROM session_record").get()?.["n"]),
   }));
 }
@@ -100,6 +111,8 @@ describe("deciding whether to ask at the end of a task", () => {
     });
     expect(s.ask()).toBeNull();
     expect(counts(w).asks).toBe(0);
+    // The task is still recorded, as one the agent saved for: eligible, but not an ask.
+    expect(outcomes(w)).toEqual([{ outcome: "saved", hints: 0 }]);
     // The span is spent, so a later read-only stretch is not made substantive by it.
     s.append(t.prompt("Look around"), read(w, "c"));
     expect(s.ask()).toBeNull();
@@ -127,6 +140,37 @@ describe("deciding whether to ask at the end of a task", () => {
     w.advance(1_000);
     expect(s.ask()).not.toBeNull();
     expect(counts(w).asks).toBe(2);
+  });
+
+  it("a task longer than 30 minutes keeps its proposals under its own session", () => {
+    const w = learningWorld();
+    const s = session(w);
+    w.advance(1_000);
+    s.prompt();
+    s.append(t.prompt("Fix the scanner"), edit(w, "a"));
+    // The task runs past the 30 minutes in which an MCP call is matched to the live session.
+    w.advance(31 * 60_000);
+    expect(s.ask()).not.toBeNull();
+
+    w.advance(1_000);
+    w.propose("The scanner skips dotfiles on purpose.", {
+      session: "cap-1",
+      triggers: ["dotfiles"],
+    });
+    const filedUnder = w.withDb((db) =>
+      db.sqlite.prepare("SELECT session_id AS s FROM proposal").all().map((r) => r["s"]),
+    );
+    expect(filedUnder).toEqual([s.id]);
+
+    // The agent goes on in the same task; the next Stop sees the save and does not ask.
+    s.append(edit(w, "b"));
+    w.advance(1_000);
+    expect(s.ask()).toBeNull();
+    const report = w.withDb((db) => captureReport(db));
+    expect(report.asks).toBe(1);
+    expect(report.eligible).toBe(2);
+    expect(report.withProposal).toBe(1);
+    expect(report.proposals.open).toBe(1);
   });
 
   it("a proposal made in the same turn as the owner's prompt silences that task only", () => {
@@ -313,6 +357,28 @@ describe("deciding whether to ask at the end of a task", () => {
 
     // The same session still asks once the switch is off.
     expect(s.ask()).not.toBeNull();
+  });
+
+  it("PROJECT_BRAIN_CAPTURE=off silences the ask and writes nothing", () => {
+    const w = learningWorld();
+    const s = session(w);
+    s.append(t.prompt("Fix the scanner"), edit(w, "a"));
+    const seen = () =>
+      w.withDb((db) => db.sqlite.prepare("SELECT last_seen_at AS at FROM session").get()?.["at"]);
+    const before = seen();
+    w.advance(60_000);
+    for (const value of ["off", "OFF", "0", "false", " False "]) {
+      const off = w.with({ env: { PROJECT_BRAIN_CAPTURE: value }, now: w.clock });
+      expect(s.ask(off), value).toBeNull();
+    }
+    expect(counts(w).asks).toBe(0);
+    expect(outcomes(w)).toEqual([]);
+    expect(s.offset()).toBe(0);
+    expect(seen()).toBe(before);
+
+    // Any other value leaves the ask on.
+    const on = w.with({ env: { PROJECT_BRAIN_CAPTURE: "on" }, now: w.clock });
+    expect(s.ask(on)).not.toBeNull();
   });
 
   it("returns null, not an error, when the store is gone", () => {

@@ -572,4 +572,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE session ADD COLUMN capture_moved_at TEXT;
   `,
+  // v13: a substantive task the agent had already saved for is not asked, but it is still a task
+  // the ask was for. `task_capture.outcome` tells it ('saved') from an ask ('asked'), so the
+  // report can count both; every earlier row was an ask.
+  `
+  ALTER TABLE task_capture ADD COLUMN outcome TEXT NOT NULL DEFAULT 'asked'
+    CHECK (outcome IN ('asked', 'saved'));
+  `,
 ];

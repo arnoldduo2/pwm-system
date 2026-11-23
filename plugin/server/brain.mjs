@@ -21604,6 +21604,7 @@ var DEFAULT_LIMITS = {
 };
 var DEFAULT_NUDGE_PROMPTS = 10;
 var NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
+var CAPTURE_ENV = "PROJECT_BRAIN_CAPTURE";
 var DAY_MS = 24 * 60 * 60 * 1e3;
 var DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 var STORE_ENV = "PROJECT_BRAIN_HOME";
@@ -24474,6 +24475,13 @@ var MIGRATIONS = [
   // session's start time stands in. Appended, not folded into v11: a store may already be at v11.
   `
   ALTER TABLE session ADD COLUMN capture_moved_at TEXT;
+  `,
+  // v13: a substantive task the agent had already saved for is not asked, but it is still a task
+  // the ask was for. `task_capture.outcome` tells it ('saved') from an ask ('asked'), so the
+  // report can count both; every earlier row was an ask.
+  `
+  ALTER TABLE task_capture ADD COLUMN outcome TEXT NOT NULL DEFAULT 'asked'
+    CHECK (outcome IN ('asked', 'saved'));
   `
 ];
 
@@ -28997,7 +29005,9 @@ var CAPTURE_ASKS_NEEDED = 15;
 var CAPTURE_PROPOSALS_PER_ASK = 1 / 3;
 var WINDOW_MS = 24 * 36e5;
 var EMPTY_CAPTURE_REPORT = {
+  eligible: 0,
   asks: 0,
+  savedWithoutAsk: 0,
   withProposal: 0,
   proposalsPerAsk: 0,
   proposals: { open: 0, approved: 0, rejected: 0 },
@@ -29006,14 +29016,21 @@ var EMPTY_CAPTURE_REPORT = {
 function captureReport(db, projectId) {
   const asks = db.sqlite.prepare(
     `SELECT id, session_id, asked_at FROM task_capture
-       WHERE ? IS NULL OR project_id = ? ORDER BY session_id, asked_at, id`
+       WHERE outcome = 'asked' AND (? IS NULL OR project_id = ?) ORDER BY session_id, asked_at, id`
   ).all(projectId ?? null, projectId ?? null);
+  const saved = Number(
+    db.sqlite.prepare(
+      `SELECT COUNT(*) AS n FROM task_capture
+         WHERE outcome = 'saved' AND (? IS NULL OR project_id = ?)`
+    ).get(projectId ?? null, projectId ?? null)?.["n"] ?? 0
+  );
   const inWindow = db.sqlite.prepare(
-    `SELECT status FROM proposal
+    `SELECT status, undone_at FROM proposal
      WHERE session_id = ? AND created_at >= ? AND created_at < ? AND status <> 'withdrawn'`
   );
   const nextAsk = db.sqlite.prepare(
-    `SELECT asked_at FROM task_capture WHERE session_id = ? AND (asked_at > ? OR (asked_at = ? AND id > ?))
+    `SELECT asked_at FROM task_capture
+     WHERE session_id = ? AND outcome = 'asked' AND (asked_at > ? OR (asked_at = ? AND id > ?))
      ORDER BY asked_at, id LIMIT 1`
   );
   const count = { open: 0, approved: 0, rejected: 0 };
@@ -29027,7 +29044,8 @@ function captureReport(db, projectId) {
     const rows4 = inWindow.all(session, from, until);
     if (rows4.length > 0) withProposal += 1;
     for (const row3 of rows4) {
-      const status = text(row3, "status");
+      const kept = text(row3, "status");
+      const status = kept === "approved" && typeof row3["undone_at"] === "string" ? "rejected" : kept;
       if (status === "open" || status === "approved" || status === "rejected") {
         count[status] += 1;
         proposals += 1;
@@ -29038,7 +29056,9 @@ function captureReport(db, projectId) {
   const decided = count.approved + count.rejected;
   const perAsk = total === 0 ? 0 : proposals / total;
   return {
+    eligible: total + saved,
     asks: total,
+    savedWithoutAsk: saved,
     withProposal,
     proposalsPerAsk: perAsk,
     proposals: count,
@@ -29052,19 +29072,28 @@ function captureReport(db, projectId) {
 function mark(ok2) {
   return ok2 ? "met" : "NOT met";
 }
+var STAND_IN_NOTE = "note: with two sessions open in one folder, proposals filed under a stand-in session are not attributed to an ask";
 function renderCaptureReport(r, scope) {
-  if (r.asks === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
+  if (r.eligible === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
+  const tasks = [
+    `Capture report: ${scope}`,
+    `eligible tasks ${String(r.eligible)}`,
+    `asks ${String(r.asks)}`,
+    `saved without an ask: ${String(r.savedWithoutAsk)}`
+  ];
+  if (r.asks === 0) return [...tasks, "no asks recorded yet"];
   const judged = r.verdict.enough;
   const decided = r.proposals.approved + r.proposals.rejected;
   const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
+  const verdict2 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
   return [
-    `Capture report: ${scope}`,
-    `asks ${String(r.asks)}`,
+    ...tasks,
     `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,
     `proposals per ask ${r.proposalsPerAsk.toFixed(2)} (pass mark 0.33 or more)${note2(r.verdict.proposalsPerAskOk)}`,
     `proposals: open ${String(r.proposals.open)}, approved ${String(r.proposals.approved)}, rejected ${String(r.proposals.rejected)}`,
     decided === 0 ? "approved of decided: nothing decided yet" : `approved ${String(r.proposals.approved)} of ${String(decided)} decided (pass mark half or more)${note2(r.verdict.approvalOk)}`,
-    judged ? `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)` : `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})`
+    verdict2,
+    STAND_IN_NOTE
   ];
 }
 
@@ -29696,9 +29725,17 @@ function setCaptureOffset(db, sessionId, offset) {
 function recordAsk(db, a) {
   withTransaction(db, () => {
     db.sqlite.prepare(
-      `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
-         VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(a.sessionId, a.projectId, db.now().toISOString(), a.spanFrom, a.spanTo, a.hints);
+      `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints, outcome)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      a.sessionId,
+      a.projectId,
+      db.now().toISOString(),
+      a.spanFrom,
+      a.spanTo,
+      a.hints,
+      a.outcome ?? "asked"
+    );
     moveOffset(db, a.sessionId, a.spanTo);
   });
 }
@@ -29781,7 +29818,14 @@ function commitAsk(db, session, span) {
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
-      setCaptureOffset(db, session.id, span.spanTo);
+      recordAsk(db, {
+        sessionId: session.id,
+        projectId: session.projectId,
+        spanFrom: span.spanFrom,
+        spanTo: span.spanTo,
+        hints: 0,
+        outcome: "saved"
+      });
       return null;
     }
     const hints = ownerRules(span.observation);
@@ -32595,6 +32639,7 @@ function createBrainService(options) {
     const raw = options.env[NUDGE_ENV]?.trim() ?? "";
     return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_NUDGE_PROMPTS;
   })();
+  const captureOff = /^(off|0|false)$/i.test(options.env[CAPTURE_ENV]?.trim() ?? "");
   function readPack(work, whenMissing) {
     try {
       return read(work, whenMissing);
@@ -32944,7 +32989,10 @@ function createBrainService(options) {
       });
       return made;
     },
+    // `request.cwd` is part of the host's request but not used for the decision: the session's own
+    // cwd is.
     captureAsk(request) {
+      if (captureOff) return null;
       try {
         requireEnabled();
         let ask2 = null;
@@ -32953,6 +33001,7 @@ function createBrainService(options) {
           if (session === null || session.projectId === null) return;
           const root = getProject(db, session.projectId)?.roots[0];
           if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          heartbeat(db, session.id, false);
           const span = peek(db, session.id, {
             home,
             projectRoot: root,

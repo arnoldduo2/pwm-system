@@ -101,8 +101,9 @@ export function ownerRules(o: Observation, max = 3): string[] {
 }
 
 /**
- * Decide and write for one peeked span: store the ask and move the offset, or move past the span
- * without asking, or do nothing. Returns the hints to put in the ask, or null when none is to be
+ * Decide and write for one peeked span: store the ask and move the offset, or store the task as
+ * one the agent saved for and move past it without asking, or move past an uninteresting span the
+ * reading bound cut short, or do nothing. Returns the hints to put in the ask, or null when none is to be
  * made.
  *
  * The span was peeked outside this call; the offset is read again here, under the write lock, and
@@ -123,7 +124,15 @@ export function commitAsk(
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
-      setCaptureOffset(db, session.id, span.spanTo);
+      // Not asked, but still a task the ask was for: the report counts it as saved.
+      recordAsk(db, {
+        sessionId: session.id,
+        projectId: session.projectId,
+        spanFrom: span.spanFrom,
+        spanTo: span.spanTo,
+        hints: 0,
+        outcome: "saved",
+      });
       return null;
     }
     const hints = ownerRules(span.observation);
