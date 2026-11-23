@@ -26513,16 +26513,18 @@ function pruneWorkingMemory(db) {
        AND session_id NOT IN (SELECT session_id FROM task_outcome)`,
     before(KEEP_MS.trace)
   );
-  run2(
-    db,
-    `DELETE FROM session WHERE last_seen_at < ?
+  const idle = `last_seen_at < ?
        AND id NOT IN (SELECT session_id FROM session_record)
        AND id NOT IN (SELECT session_id FROM checkpoint)
        AND id NOT IN (SELECT session_id FROM activity_note)
        AND id NOT IN (SELECT session_id FROM session_file_event)
-       AND id NOT IN (SELECT session_id FROM task_outcome)`,
+       AND id NOT IN (SELECT session_id FROM task_outcome)`;
+  run2(
+    db,
+    `DELETE FROM task_capture WHERE session_id IN (SELECT id FROM session WHERE ${idle})`,
     before(KEEP_MS.idleSession)
   );
+  run2(db, `DELETE FROM session WHERE ${idle}`, before(KEEP_MS.idleSession));
 }
 var DAILY_CAP = {
   checkpoint: 60,
@@ -26563,6 +26565,7 @@ function deleteSession(db, id) {
     run2(db, "DELETE FROM activity_note WHERE session_id = ?", id);
     run2(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
     run2(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
+    run2(db, "DELETE FROM task_capture WHERE session_id = ?", id);
     run2(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
@@ -27752,6 +27755,8 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "session_file_event", "session_id", sessions);
     run3(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);
     deleteIn(db, "task_outcome", "session_id", sessions);
+    run3(db, "DELETE FROM task_capture WHERE project_id = ?", projectId);
+    deleteIn(db, "task_capture", "session_id", sessions);
     const traces = run3(
       db,
       "DELETE FROM retrieval_trace WHERE project_id = ? OR lookup_project_id = ?",

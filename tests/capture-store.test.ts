@@ -1,9 +1,11 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { pruneWorkingMemory } from "../src/sessions/ledger.js";
 import { getCaptureOffset, recordAsk, savedSince } from "../src/sessions/capture-store.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
 import { cleanup, tmpDir } from "./helpers.js";
+import { learningWorld, type LearningWorld } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -121,5 +123,59 @@ describe("capture store", () => {
     ]);
     expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 0 });
     db.close();
+  });
+});
+
+/** An open shop session with one ask recorded against it. */
+function askedSession(w: LearningWorld, hostId: string) {
+  const opened = w.service.openSession({ host: "claude-code", hostSessionId: hostId, cwd: w.shop });
+  if (opened === null) throw new Error("no session");
+  w.withDb((db) => {
+    recordAsk(db, {
+      sessionId: opened.id,
+      projectId: "shop",
+      spanFrom: 0,
+      spanTo: 100,
+      hints: 1,
+    });
+  });
+  return opened.id;
+}
+
+function asks(w: LearningWorld): number {
+  return w.withDb((db) =>
+    Number(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()?.["n"]),
+  );
+}
+
+describe("capture state is cleaned up with its session and project", () => {
+  it("deleting a session removes its asks", () => {
+    const w = learningWorld();
+    const id = askedSession(w, "ask-1");
+    expect(asks(w)).toBe(1);
+    w.service.deleteSession(id);
+    expect(asks(w)).toBe(0);
+  });
+
+  it("pruning an idle session removes it with its asks and keeps a recent one", () => {
+    const w = learningWorld();
+    const idle = askedSession(w, "ask-idle");
+    w.advance(40 * 24 * 60 * 60 * 1000);
+    const recent = askedSession(w, "ask-recent");
+    w.withDb((db) => {
+      pruneWorkingMemory(db);
+    });
+    expect(
+      w.withDb((db) => db.sqlite.prepare("SELECT id FROM session").all().map((r) => r["id"])),
+    ).toEqual([recent]);
+    expect(idle).not.toBe(recent);
+    expect(asks(w)).toBe(1);
+  });
+
+  it("removing the project removes its asks", () => {
+    const w = learningWorld();
+    askedSession(w, "ask-2");
+    w.service.removeProject("shop");
+    expect(asks(w)).toBe(0);
   });
 });

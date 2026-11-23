@@ -222,16 +222,19 @@ export function pruneWorkingMemory(db: BrainDb): void {
        AND session_id NOT IN (SELECT session_id FROM task_outcome)`,
     before(KEEP_MS.trace),
   );
-  run(
-    db,
-    `DELETE FROM session WHERE last_seen_at < ?
+  // An idle session's capture asks go with it; they are only counted while the session lives.
+  const idle = `last_seen_at < ?
        AND id NOT IN (SELECT session_id FROM session_record)
        AND id NOT IN (SELECT session_id FROM checkpoint)
        AND id NOT IN (SELECT session_id FROM activity_note)
        AND id NOT IN (SELECT session_id FROM session_file_event)
-       AND id NOT IN (SELECT session_id FROM task_outcome)`,
+       AND id NOT IN (SELECT session_id FROM task_outcome)`;
+  run(
+    db,
+    `DELETE FROM task_capture WHERE session_id IN (SELECT id FROM session WHERE ${idle})`,
     before(KEEP_MS.idleSession),
   );
+  run(db, `DELETE FROM session WHERE ${idle}`, before(KEEP_MS.idleSession));
 }
 
 /** How many of each kind one session may write in a day. Beyond this, writes are refused. */
@@ -287,6 +290,7 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
     run(db, "DELETE FROM activity_note WHERE session_id = ?", id);
     run(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
     run(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
+    run(db, "DELETE FROM task_capture WHERE session_id = ?", id);
     run(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
