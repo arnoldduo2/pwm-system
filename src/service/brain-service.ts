@@ -66,10 +66,17 @@ import {
 import { countOpenProposals } from "../learning/proposals.js";
 import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
-import { countSessionRecords, heartbeat, sessionIdFor } from "../sessions/ledger.js";
+import {
+  countSessionRecords,
+  getSession,
+  heartbeat,
+  sessionIdFor,
+  type SessionRecordInfo,
+} from "../sessions/ledger.js";
 import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
+import { observeSession } from "../sessions/observe.js";
 import {
   excludedArtifactIds,
   listMemoryFiles,
@@ -291,6 +298,15 @@ export interface BrainService extends SessionOps, LearningOps {
     project?: string | undefined;
     budgetMs?: number | undefined;
   }): RefreshResult | null;
+  /**
+   * Hook only: record what a host session did, from the new part of its own transcript (stage
+   * 5.4). Silent and best effort; returns the record made, if any.
+   */
+  observeSession(request: {
+    host: string;
+    hostSessionId: string;
+    transcript?: string | undefined;
+  }): SessionRecordInfo | null;
   /** Owner: a project's memory files, with role and reason. */
   listMemoryFiles(project: string): MemoryFileRow[];
   /** Owner: include or exclude one file of a project. Returns its path inside the project. */
@@ -867,6 +883,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         result = refreshMemoryFiles(db, dir, project, { budgetMs: request.budgetMs });
       });
       return result;
+    },
+
+    observeSession(request): SessionRecordInfo | null {
+      requireEnabled();
+      let made: SessionRecordInfo | null = null;
+      readIfCurrent((db) => {
+        const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
+        if (session === null || session.projectId === null) return;
+        const project = getProject(db, session.projectId);
+        const root = project?.roots[0];
+        if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+        made = observeSession(db, session.id, {
+          home,
+          projectRoot: root,
+          hostSessionId: request.hostSessionId,
+          ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
+        }).record;
+      });
+      return made;
     },
 
     listMemoryFiles(project: string): MemoryFileRow[] {

@@ -61,6 +61,18 @@
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "hook", "pre-compact"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -68,7 +80,7 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "hook", "session-end"],
-            "timeout": 5
+            "timeout": 10
           }
         ]
       }

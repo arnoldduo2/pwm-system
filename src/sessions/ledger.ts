@@ -59,7 +59,7 @@ export interface SessionRecordInfo {
   readonly sessionId: string;
   readonly seq: number;
   readonly projectId: string | null;
-  readonly trigger: RecordTrigger;
+  readonly trigger: RecordTrigger | "observed";
   readonly status: RecordStatus;
   readonly title: string;
   readonly span: string;
@@ -450,7 +450,7 @@ function recordFromRow(r: Row): SessionRecordInfo {
     sessionId: text(r, "session_id"),
     seq: int(r, "seq"),
     projectId: textOrNull(r, "project_id"),
-    trigger: text(r, "trigger") as RecordTrigger,
+    trigger: text(r, "trigger") as RecordTrigger | "observed",
     status: text(r, "status") as RecordStatus,
     title: text(r, "title"),
     span: text(r, "span"),
@@ -478,10 +478,14 @@ export function addSessionRecord(
   db: BrainDb,
   sessionId: string,
   record: ParsedSessionRecord,
+  options: { observed?: boolean } = {},
 ): SessionRecordInfo {
+  // An observed record is made by the plugin from the transcript, not by the agent: it is not
+  // counted against the agent's daily cap, and it does not stop the agent being asked for its own.
+  const observed = options.observed === true;
   return withTransaction(db, () => {
     const session = mustSession(db, sessionId);
-    enforceCap(db, "record", sessionId);
+    if (!observed) enforceCap(db, "record", sessionId);
     const last = row(
       db,
       "SELECT MAX(seq) AS n FROM session_record WHERE session_id = ?",
@@ -506,7 +510,7 @@ export function addSessionRecord(
       sessionId,
       seq,
       session.projectId,
-      record.trigger,
+      observed ? "observed" : record.trigger,
       record.status,
       record.title,
       record.span,
@@ -521,13 +525,18 @@ export function addSessionRecord(
       `${record.title} ${record.span}`,
       searchableText(record),
     );
-    run(
-      db,
-      "UPDATE session SET prompts_since_record = 0, last_seen_at = ?, ended_at = NULL WHERE id = ?",
-      iso(db),
-      sessionId,
-    );
-    audit(db, "session", "session.record", id, { trigger: record.trigger, seq });
+    if (!observed) {
+      run(
+        db,
+        "UPDATE session SET prompts_since_record = 0, last_seen_at = ?, ended_at = NULL WHERE id = ?",
+        iso(db),
+        sessionId,
+      );
+    }
+    audit(db, observed ? "plugin" : "session", "session.record", id, {
+      trigger: observed ? "observed" : record.trigger,
+      seq,
+    });
     return recordFromRow(row(db, "SELECT * FROM session_record WHERE id = ?", id) ?? {});
   });
 }

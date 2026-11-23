@@ -384,6 +384,32 @@ returned only when the user explicitly asks for that entry.
   files the scan can find can be included; `brain track` remains for a document anywhere else. `brain scan`
   does not re-read `.json` memory files; the refresh does.
 
+## 8e. Session watching (Phase 5, stage 5.4)
+
+- **What is read:** only the session's own Claude Code transcript, a `.jsonl` file inside the host's
+  `~/.claude/projects` folder, at the path the host gives in its hook input. Only the part not read before
+  (the offset is kept per session), at most 4 MB a time, complete lines only. On this PC, by plain code; no
+  AI reads it and nothing is sent anywhere.
+- **When:** every 10 prompts, before a compaction (`PreCompact` hook) and at session end; only for sessions
+  in a registered project; never from a store that is not at the plugin's schema.
+- **What is kept:** one **observed session record** per reading with something in it: the first line of each
+  prompt the owner typed (hook, system and subagent text left out), decisions taken in dialogs (question,
+  options, answer), files changed inside the project, commits (hash and message), tests and commands with
+  pass or fail, and task ids mentioned. Each item is plain text, secret-checked and redacted; one that looks
+  like a secret or a pasted conversation is left out.
+- **What it is:** working notes, unverified, like every session record. It never becomes trusted knowledge.
+  The owner reads it with `brain session <rec-id>` and removes it with `brain session delete` (or
+  `brain project remove`). It does not count against the agent's daily record cap and does not stop the
+  agent being asked for its own record.
+- **Status questions** get the most recent session records of the project, observed or written.
+- **Kept** until the owner deletes them (owner decision 2026-11-23), like records sessions write. They are
+  included in `brain export`. At most 48 observed records a session a day.
+- **Only the session's own transcript:** the one the host named at session start; a different path is refused,
+  so one session cannot have another's transcript recorded under it. Commands are kept as their program and
+  subcommand only (`pnpm test`), never their arguments. A line longer than one reading is skipped.
+- **Not covered:** a session longer than its readings can hold between triggers is read in 4 MB steps and may
+  lag; a change Claude Code makes to its transcript format would need the extractor updated.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.

@@ -514,7 +514,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     own,
     request.limits.maxSessionItems,
   );
-  const sessionRecords = matchingRecords(db, target, taskTokens, request.limits.maxRecordPointers);
+  const sessionRecords = matchingRecords(db, target, taskTokens, request.limits.maxRecordPointers, {
+    recent: wantedRoles(request.task).includes("status"),
+  });
   const recentActivity = matchingActivity(
     db,
     target?.id ?? null,

@@ -518,4 +518,32 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX memory_file_artifact ON memory_file (artifact_id);
   `,
+  // v10: Project Brain records what sessions did, from their transcripts (Phase 5, stage 5.4).
+  // - `session.transcript_offset`: how far into the session's transcript has been read, so each
+  //   reading starts where the last one stopped.
+  // - `session_record.trigger` gains `observed`: a record the plugin made from the transcript,
+  //   not one the agent wrote. SQLite cannot change a CHECK, so the table is rebuilt; its search
+  //   index refers to records by id and is unaffected.
+  `
+  ALTER TABLE session ADD COLUMN transcript_offset INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE session_record_v10 (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    seq INTEGER NOT NULL,
+    project_id TEXT REFERENCES project(id),
+    trigger TEXT NOT NULL CHECK (trigger IN ('compaction', 'stopping-point', 'manual', 'observed')),
+    status TEXT NOT NULL CHECK (status IN ('in-progress', 'completed', 'blocked', 'abandoned')),
+    title TEXT NOT NULL,
+    span TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    transcript_pointer TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (session_id, seq)
+  );
+  INSERT INTO session_record_v10 SELECT id, session_id, seq, project_id, trigger, status, title,
+    span, body, transcript_pointer, created_at FROM session_record;
+  DROP TABLE session_record;
+  ALTER TABLE session_record_v10 RENAME TO session_record;
+  CREATE INDEX session_record_project ON session_record (project_id, created_at);
+  `,
 ];

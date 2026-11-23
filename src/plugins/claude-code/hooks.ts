@@ -14,6 +14,7 @@ export const CLAUDE_CODE_EVENTS = [
   "user-prompt-submit",
   "post-tool-use",
   "pre-tool-use",
+  "pre-compact",
   "session-end",
 ] as const;
 export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
@@ -21,6 +22,8 @@ export type ClaudeCodeEvent = (typeof CLAUDE_CODE_EVENTS)[number];
 const HOST = "claude-code";
 /** Tools whose first use in a task ends the task's "read at start" (pilot measurement). */
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+/** Every this many prompts, the session's transcript is read and what it did is recorded. */
+const OBSERVE_EVERY = 10;
 /** How long session start may spend reading new or changed memory files; the rest waits. */
 const MEMORY_REFRESH_MS = 300;
 
@@ -110,6 +113,8 @@ export function createClaudeCodeAdapter(
         const input = asRecord(rawInput.trim() === "" ? {} : JSON.parse(rawInput));
         const cwd = str(input, "cwd") ?? fallbackCwd;
         const hostSessionId = str(input, "session_id");
+        // Where Claude Code keeps this session's transcript; read only by the session watcher.
+        const transcript = str(input, "transcript_path");
         const hostSession =
           hostSessionId === undefined ? undefined : { host: HOST, id: hostSessionId };
 
@@ -151,6 +156,13 @@ export function createClaudeCodeAdapter(
               ? null
               : service.touchSession({ host: HOST, hostSessionId, cwd, countPrompt: true }),
           );
+          // Every few prompts, record what the session has done since, from its transcript.
+          if (hostSessionId !== undefined && session !== null) {
+            const prompts = session.promptsSinceRecord;
+            if (prompts > 0 && prompts % OBSERVE_EVERY === 0) {
+              quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
+            }
+          }
           const pack = service.getContext({ task: prompt, cwd, hostSession, channel: CHANNEL });
           const every = service.nudgeEvery();
           const count = session?.promptsSinceRecord ?? 0;
@@ -236,9 +248,20 @@ export function createClaudeCodeAdapter(
           });
         }
 
+        if (event === "pre-compact") {
+          // Before the conversation is compacted: record what the session did, from its transcript.
+          if (hostSessionId !== undefined) {
+            quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
+          }
+          return "";
+        }
+
         if (event === "session-end") {
-          // One small write. Nothing can be asked of the agent once a session has ended.
-          if (hostSessionId !== undefined) service.closeSession({ host: HOST, hostSessionId });
+          // Record what the session did, then mark it ended. Nothing can be asked of the agent now.
+          if (hostSessionId !== undefined) {
+            quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
+            service.closeSession({ host: HOST, hostSessionId });
+          }
           return "";
         }
         return "";

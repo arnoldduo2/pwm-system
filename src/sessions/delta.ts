@@ -126,8 +126,24 @@ export function matchingRecords(
   project: ProjectRecord | null,
   taskTokens: readonly string[],
   limit: number,
+  options: { recent?: boolean } = {},
 ): RecordPointer[] {
   if (limit <= 0) return [];
+  // A question about where the project stands: the latest records, observed or written.
+  if (options.recent === true) {
+    return recordsOfProject(db, project?.id ?? null, SESSION_TUNING.recordWindow)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      .slice(0, limit)
+      .map((record) => ({
+        id: record.id,
+        sessionId: record.sessionId,
+        title: record.title,
+        span: record.span === "" ? null : record.span,
+        status: record.status,
+        when: record.createdAt,
+        projectId: record.projectId,
+      }));
+  }
   const topic = topicSet(taskTokens);
   const asked = askedPhase(taskTokens);
   const scored = recordsOfProject(db, project?.id ?? null, SESSION_TUNING.recordWindow)

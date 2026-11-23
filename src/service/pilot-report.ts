@@ -277,7 +277,7 @@ export function pilotReport(
         "SELECT COUNT(*) AS n FROM checkpoint WHERE session_id = ? AND created_at >= ?",
       ),
       records: count(
-        "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ?",
+        "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ? AND trigger <> 'observed'",
       ),
       proposals: proposalCounts(proposals.filter((p) => ownerOf(p) === sid)),
       marks: markCounts(marks.filter((m) => ownerOf(m) === sid)),
