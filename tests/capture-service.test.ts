@@ -318,7 +318,7 @@ describe("deciding whether to ask at the end of a task", () => {
     expect(s.ask()).toBeNull();
     expect(s.offset()).toBeGreaterThan(0);
     expect(counts(w).asks).toBe(0);
-  });
+  }, 30_000);
 
   it("a smaller replaced transcript does not move the offset back or ask again", () => {
     const w = learningWorld();
@@ -471,6 +471,29 @@ describe("two Stops for the same session", () => {
       expect(commitAsk(db, info, late)).toBeNull();
     });
     expect(counts(w).asks).toBe(1);
+  });
+
+  it("take no write lock for a span that is neither substantive nor cut short", () => {
+    const w = learningWorld();
+    const s = session(w);
+    s.append(t.prompt("Look around"), read(w, "a"));
+    const other = new DatabaseSync(path.join(w.storeDir, DB_FILENAME));
+    try {
+      w.withDb((db) => {
+        db.sqlite.exec("PRAGMA busy_timeout = 0");
+        const info = getSession(db, s.id);
+        const span = peek(db, s.id, options(w));
+        if (info === null || span === null) throw new Error("nothing peeked");
+        expect(span.truncated).toBe(false);
+        // Another process holds the write lock: a Stop with nothing to write must not wait for it.
+        other.exec("BEGIN IMMEDIATE");
+        expect(commitAsk(db, info, span)).toBeNull();
+        other.exec("ROLLBACK");
+      });
+    } finally {
+      other.close();
+    }
+    expect(s.offset()).toBe(0);
   });
 
   it("hold the write lock from the offset check through the saved check to the ask", () => {

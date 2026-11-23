@@ -29811,10 +29811,11 @@ function ownerRules(o, max = 3) {
   return out;
 }
 function commitAsk(db, session, span) {
+  if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {
     if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
     if (!substantive(span.observation)) {
-      if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+      setCaptureOffset(db, session.id, span.spanTo);
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {

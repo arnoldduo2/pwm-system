@@ -93,6 +93,61 @@ describe("hook process", () => {
       expect(h.err).toEqual([]);
     }
   });
+
+  it("stop asks for a proposal after a task that changed a file", async () => {
+    const h = harness();
+    const store = h.io.env["PROJECT_BRAIN_HOME"] ?? "";
+    const project = tmp();
+    const service = createBrainService({ env: {}, storeFlag: store, home: h.io.home });
+    service.seed({ version: 1, projects: [{ id: "shop", name: "Shop", root: project }], entries: [] });
+    const transcript = path.join(h.io.home, ".claude", "projects", "shop", "cli-stop.jsonl");
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    fs.writeFileSync(transcript, "");
+    service.openSession({
+      host: "claude-code",
+      hostSessionId: "cli-stop",
+      cwd: project,
+      transcriptPointer: transcript,
+    });
+    const events = [
+      { type: "user", message: { role: "user", content: "Fix the scanner" } },
+      {
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "e1",
+              name: "Edit",
+              input: { file_path: path.join(project, "scanner.ts") },
+            },
+          ],
+        },
+      },
+    ];
+    fs.writeFileSync(transcript, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const io: CliIo = {
+      ...h.io,
+      cwd: project,
+      readStdin: () =>
+        Promise.resolve(
+          JSON.stringify({
+            session_id: "cli-stop",
+            cwd: project,
+            stop_hook_active: false,
+            transcript_path: transcript,
+          }),
+        ),
+    };
+    expect(await runCli(["hook", "stop"], io)).toBe(0);
+    expect(h.err).toEqual([]);
+    expect(h.out).toHaveLength(1);
+    const reply = JSON.parse(h.out[0] ?? "") as { decision: string; reason: string };
+    expect(reply.decision).toBe("block");
+    expect(reply.reason).toContain("submit_proposal");
+  });
 });
 
 describe("CLI option parsing", () => {

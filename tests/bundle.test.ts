@@ -22,7 +22,22 @@ describe("committed bundle", () => {
     await build({ ...buildOptions, outfile, logLevel: "silent" });
     const fresh = fs.readFileSync(outfile);
     const committed = fs.readFileSync(path.join(root, "plugin", "server", "brain.mjs"));
-    expect(committed.equals(fresh)).toBe(true);
+    // On a mismatch, say how: a stale bundle differs early or in length, a race shows up otherwise.
+    let firstDiff = -1;
+    if (!committed.equals(fresh)) {
+      const shorter = Math.min(committed.length, fresh.length);
+      firstDiff = shorter;
+      for (let i = 0; i < shorter; i += 1) {
+        if (committed[i] !== fresh[i]) {
+          firstDiff = i;
+          break;
+        }
+      }
+    }
+    expect(
+      committed.equals(fresh),
+      `committed ${String(committed.length)} bytes, fresh build ${String(fresh.length)} bytes, first difference at byte ${String(firstDiff)}`,
+    ).toBe(true);
   }, 60_000);
 
   it("the atomic build retries a rename Windows reports busy, and only that (C12)", async () => {

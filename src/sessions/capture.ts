@@ -116,11 +116,13 @@ export function commitAsk(
   session: { id: string; projectId: string | null; startedAt: string },
   span: { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean },
 ): { hints: string[] } | null {
+  // Nothing would be written, so the write lock is not taken: most Stops end here.
+  if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {
     if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
     if (!substantive(span.observation)) {
       // Cut short by the reading bound and still uninteresting: move on rather than re-read it.
-      if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
+      setCaptureOffset(db, session.id, span.spanTo);
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {

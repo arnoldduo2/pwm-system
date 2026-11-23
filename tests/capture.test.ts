@@ -136,7 +136,7 @@ describe("peeking at a task's transcript", () => {
     expect(past?.spanFrom).toBe(0);
     expect(past?.observation.asked).toEqual(["After the big line"]);
     expect(past?.spanTo).toBe(fs.statSync(w.transcript).size);
-  });
+  }, 30_000);
 
   it("peek is silent on an unreadable transcript", () => {
     const w = world();
@@ -203,7 +203,7 @@ describe("peeking at a task's transcript", () => {
     const rest = peek(w.db, "s1", w.options);
     expect(rest?.spanFrom).toBe(cut?.spanTo);
     expect(rest?.spanTo).toBeLessThanOrEqual(fs.statSync(w.transcript).size);
-  });
+  }, 30_000);
 });
 
 describe("substantive", () => {

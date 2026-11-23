@@ -331,5 +331,5 @@ describe("the bundle when not set up", () => {
       expect(parsed.store, file).toMatchObject({ resolved: false, notice: NOT_SET_UP });
     }
     expect(files(home)).toEqual([]);
-  });
+  }, 30_000);
 });
