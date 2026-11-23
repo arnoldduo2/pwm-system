@@ -127,7 +127,7 @@ function mark(ok: boolean): string {
 }
 
 const STAND_IN_NOTE =
-  "note: with two sessions open in one folder, proposals filed under a stand-in session are not attributed to an ask";
+  "note: with two sessions open in one folder, or a proposal made over 30 minutes after the last prompt and before any Stop, proposals filed under a stand-in session are not attributed to an ask";
 
 /** The table `brain capture report` prints. `scope` names the project, or "all projects". */
 export function renderCaptureReport(r: CaptureReport, scope: string): string[] {
@@ -145,7 +145,9 @@ export function renderCaptureReport(r: CaptureReport, scope: string): string[] {
   const verdict = !judged
     ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})`
     : decided === 0 && r.proposals.open > 0
-      ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)`
+      ? r.verdict.proposalsPerAskOk
+        ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)`
+        : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)`
       : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
   return [
     ...tasks,

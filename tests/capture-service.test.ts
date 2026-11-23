@@ -50,7 +50,9 @@ function session(w: LearningWorld, hostId = "cap-1") {
     file,
     ask: (service = w.service) =>
       service.captureAsk({ host: "claude-code", hostSessionId: hostId, cwd: w.shop }),
-    append: (...events: unknown[]) => fs.appendFileSync(file, jsonl(events)),
+    append: (...events: unknown[]) => {
+      fs.appendFileSync(file, jsonl(events));
+    },
     /** The owner sends a prompt: what the hook's `touchSession` notes. */
     prompt: () =>
       w.service.touchSession({
@@ -543,7 +545,9 @@ describe("two Stops for the same session", () => {
             get(target, prop) {
               const value: unknown = Reflect.get(target, prop);
               if (prop !== "prepare" || typeof value !== "function") {
-                return typeof value === "function" ? value.bind(target) : value;
+                return typeof value === "function"
+                  ? (value as (...args: unknown[]) => unknown).bind(target)
+                  : value;
               }
               return (sql: string) => {
                 if (lockedAtWrite === null && sql.includes("FROM session_record")) {

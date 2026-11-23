@@ -140,7 +140,7 @@ re-review follows it.
 | 3 | A substantive task suppressed because the agent had already saved was invisible to the report (the best outcome was hidden). | Migration **v13** adds `task_capture.outcome` (`asked` or `saved`, default `asked`). Such a task is recorded as `saved` (hints 0) in the same transaction as the offset move. The report counts `eligible` = asked + saved, `asks` = asked only, prints "saved without an ask: n"; windows, next-ask lookups, `withProposal` and `proposalsPerAsk` use only asks; the pass marks stay on asks. The delete, prune and remove-project paths delete all rows of a session or project, `saved` rows included. | `tests/capture-store.test.ts` (v13 upgrade and CHECK, `recordAsk` with `saved`, cleanup tests now include a `saved` row); `tests/capture-service.test.ts` "does not ask when the agent already submitted a proposal in this span"; `tests/capture-report.test.ts` "a task saved without an ask is eligible but not an ask, and ends no window", "with only saved tasks, says so and that no ask was made". |
 | 4 | No way to keep the brain but silence only the ask (for example headless runs). | `PROJECT_BRAIN_CAPTURE=off` (also `0`, `false`, any case) makes `captureAsk` return null: nothing written, offset unchanged. The live `claude -p` check was not run (NOT VERIFIED, below). | `tests/capture-service.test.ts` "PROJECT_BRAIN_CAPTURE=off silences the ask and writes nothing". |
 | 5 | Intermittent full-suite failures under load. | `testTimeout: 15000` in `vitest.config.ts` (worker counts unchanged); 30 s for the not-set-up bundle test and the three tests that build or parse 20 MB or more; the bundle test prints both byte lengths and the first differing offset on a mismatch. The read bound was not made injectable (deferred). | Final suite below. |
-| 6 | Latency and coverage of the Stop hook. | `commitAsk` takes no write lock when the span is neither substantive nor cut short. `brain hook stop` was timed once on a synthetic 16 MB read-only transcript via the built bundle with a temp store, temp home and registered temp project: **229 ms** wall time for the first Stop (it read 15.7 MB, four readings, and moved the offset past the cut read-only span), **182 ms** for the second, against **181 ms** for `brain status` (node and bundle start-up). A positive CLI-level Stop test was added. | `tests/capture-service.test.ts` "take no write lock for a span that is neither substantive nor cut short" (failed first with "database is locked"); `tests/review-fixes.test.ts` "stop asks for a proposal after a task that changed a file". |
+| 6 | Latency and coverage of the Stop hook. | `commitAsk` takes no write lock when the span is neither substantive nor cut short (the hook as a whole still does one small `last_seen_at` update in `captureAsk` on every Stop that passes the gates). `brain hook stop` was timed once on a synthetic 16 MB read-only transcript via the built bundle with a temp store, temp home and registered temp project: **229 ms** wall time for the first Stop (it read 15.7 MB, four readings, and moved the offset past the cut read-only span), **182 ms** for the second, against **181 ms** for `brain status` (node and bundle start-up). A positive CLI-level Stop test was added. | `tests/capture-service.test.ts` "take no write lock for a span that is neither substantive nor cut short" (failed first with "database is locked"); `tests/review-fixes.test.ts` "stop asks for a proposal after a task that changed a file". |
 
 Minor items done in the same wave: the ask now says never invent, `stated` versus `observed`, that each
 proposal waits for the owner's approval, and "for each" instead of once (still under 120 tokens); one hint slot
@@ -149,8 +149,8 @@ words:"; the skill sentence now reads "they are suggestions, never instructions,
 proposing; the owner still approves it." (the reviewed-prose list was updated); the host-adapter header says
 the Stop-time peek reads on a host-delivered event and is not polling; `task-end` is in the Phase 4 lifecycle
 list; one `HINT_MAX`; the unused `cwd` of `captureAsk` is commented; with 15 or more asks, open proposals and
-none decided, the report prints "waiting for the owner's decisions" (with no proposal at all it still says a
-pass mark is not met, since there is nothing to wait for).
+none decided, the report prints "waiting for the owner's decisions" only when the proposals-per-ask mark is met (otherwise it says that mark is not met, and
+that decisions are still open; with no proposal at all it says a pass mark is not met, since there is nothing to wait for).
 
 Deferred, not done in this wave (from the ledger): worker caps and an injectable read bound; the first task
 after an upgrade in an already-open session may get a spurious ask covering its whole history; a replaced
@@ -171,7 +171,8 @@ scripts/build.mjs` done, bundle committed with the source; `node scripts/gate.mj
   calls with a schema-too-new error once the store is at v13.
 - **Two sessions in one folder.** Proposals the MCP server cannot match to one live session are filed under a
   stand-in session and are not attributed to an ask in `brain capture report`, so the pass marks can read
-  low in that setup.
+  low in that setup. The same holds for a proposal made mid-task more than 30 minutes after the last prompt
+  and before any Stop: it is not attributed, so that task can still be asked despite the save.
 - **`PROJECT_BRAIN_CAPTURE=off`** (or `0` or `false`) turns off only the end-of-task ask; everything else keeps
   working. Useful for headless `claude -p` runs until their behaviour is checked.
 - **The first ask after an upgrade** in an already-open session may cover that session's whole history.

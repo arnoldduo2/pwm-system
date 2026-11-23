@@ -306,9 +306,24 @@ describe("brain capture report", () => {
     const c = cli(w);
     expect(await runCli(["capture", "report"], c.io)).toBe(0);
     expect(c.out.join("\n")).toMatch(/nothing decided yet/);
-    // Enough asks but no decision: the owner has not judged yet, which is not a failed mark.
-    expect(c.out.join("\n")).toMatch(/verdict: waiting for the owner's decisions/);
-    expect(c.out.join("\n")).not.toMatch(/a pass mark is NOT met/);
+    // Enough asks but no decision, and too few proposals: that mark is missed whatever the owner decides.
+    expect(c.out.join("\n")).toMatch(
+      /verdict: the proposals-per-ask mark is NOT met, and decisions are still open/,
+    );
+    expect(c.out.join("\n")).not.toMatch(/waiting for the owner's decisions/);
+
+    // With enough proposals per ask and none decided, only the owner's decisions are missing.
+    const rich = learningWorld();
+    rich.withDb((db) => {
+      addSession(db, "s1");
+      for (let i = 0; i < 15; i += 1) addAsk(db, "s1", at(i));
+      for (let i = 0; i < 5; i += 1) addProposal(db, "s1", at(i + 0.5), "open");
+    });
+    const r = cli(rich);
+    expect(await runCli(["capture", "report"], r.io)).toBe(0);
+    expect(r.out.join("\n")).toMatch(/proposals per ask 0\.33 .*: met/);
+    expect(r.out.join("\n")).toMatch(/verdict: waiting for the owner's decisions/);
+    expect(r.out.join("\n")).not.toMatch(/a pass mark is NOT met/);
 
     // With no proposal at all there is nothing to wait for: the proposals mark is not met.
     const bare = learningWorld();

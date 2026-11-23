@@ -131,7 +131,8 @@ export function commitAsk(
   session: { id: string; projectId: string | null; startedAt: string },
   span: { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean },
 ): { hints: OwnerHint[] } | null {
-  // Nothing would be written, so the write lock is not taken: most Stops end here.
+  // Nothing would be written here, so this call takes no write lock: most Stops end here. (The hook as a
+  // whole still does one small `last_seen_at` update in `captureAsk` on every Stop that passes the gates.)
   if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {
     if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;

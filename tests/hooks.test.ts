@@ -178,7 +178,7 @@ describe("Claude Code hook adapter", () => {
       // The span was not spent by the silent stop: the next one asks.
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).not.toBe("");
       expect(spy.calls).toEqual([
-        { host: "claude-code", hostSessionId: "stop-1", cwd: w.shop, transcript: expect.any(String) },
+        { host: "claude-code", hostSessionId: "stop-1", cwd: w.shop, transcript: expect.any(String) as string },
       ]);
     });
 

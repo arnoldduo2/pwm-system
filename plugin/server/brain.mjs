@@ -29073,7 +29073,7 @@ function captureReport(db, projectId) {
 function mark(ok2) {
   return ok2 ? "met" : "NOT met";
 }
-var STAND_IN_NOTE = "note: with two sessions open in one folder, proposals filed under a stand-in session are not attributed to an ask";
+var STAND_IN_NOTE = "note: with two sessions open in one folder, or a proposal made over 30 minutes after the last prompt and before any Stop, proposals filed under a stand-in session are not attributed to an ask";
 function renderCaptureReport(r, scope) {
   if (r.eligible === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
   const tasks = [
@@ -29086,7 +29086,7 @@ function renderCaptureReport(r, scope) {
   const judged = r.verdict.enough;
   const decided = r.proposals.approved + r.proposals.rejected;
   const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
-  const verdict2 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
+  const verdict2 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? r.verdict.proposalsPerAskOk ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
   return [
     ...tasks,
     `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,

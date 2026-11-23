@@ -85,9 +85,9 @@ describe("capture store", () => {
     ]);
 
     // A failing insert must leave the offset where it was.
-    expect(() =>
-      recordAsk(db, { sessionId: "s1", projectId: "p", spanFrom: 400, spanTo: 900, hints: -1 }),
-    ).toThrow();
+    expect(() => {
+      recordAsk(db, { sessionId: "s1", projectId: "p", spanFrom: 400, spanTo: 900, hints: -1 });
+    }).toThrow();
     expect(getCaptureOffset(db, "s1")).toBe(400);
     expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 1 });
 
