@@ -565,4 +565,11 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX task_capture_session ON task_capture (session_id, asked_at);
   `,
+  // v12: when the capture offset last moved forward. Whether the agent has already saved
+  // something for a task is judged from this moment, so a save in one task (which moves the
+  // offset without an ask) cannot silence the tasks after it. Null until the first move; the
+  // session's start time stands in. Appended, not folded into v11: a store may already be at v11.
+  `
+  ALTER TABLE session ADD COLUMN capture_moved_at TEXT;
+  `,
 ];

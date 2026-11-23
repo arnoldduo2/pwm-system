@@ -79,8 +79,8 @@ import { pilotReport, type PilotReport } from "./pilot-report.js";
 import { observeSession } from "../sessions/observe.js";
 import { ownerRules, peek, substantive } from "../sessions/capture.js";
 import {
+  captureMovedAt,
   getCaptureOffset,
-  lastAskAt,
   recordAsk,
   savedSince,
   setCaptureOffset,
@@ -945,7 +945,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
             return;
           }
-          const since = lastAskAt(db, session.id) ?? session.startedAt;
+          const since = captureMovedAt(db, session.id) ?? session.startedAt;
           if (savedSince(db, session.id, since)) {
             setCaptureOffset(db, session.id, span.spanTo);
             return;

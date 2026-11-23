@@ -11,20 +11,33 @@ export function getCaptureOffset(db: BrainDb, sessionId: string): number {
   return r === undefined ? 0 : int(r, "capture_offset");
 }
 
-/** Move the capture offset forward without asking. It never moves back: a replaced, smaller transcript leaves it. */
-export function setCaptureOffset(db: BrainDb, sessionId: string, offset: number): void {
-  db.sqlite
-    .prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?")
-    .run(offset, sessionId);
-}
-
-/** When the session was last asked, or null if it never was. */
-export function lastAskAt(db: BrainDb, sessionId: string): string | null {
+/** When the offset last moved forward, or null if it never has. */
+export function captureMovedAt(db: BrainDb, sessionId: string): string | null {
   const r = db.sqlite
-    .prepare("SELECT MAX(asked_at) AS at FROM task_capture WHERE session_id = ?")
+    .prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?")
     .get(sessionId);
   const at = r?.["at"];
   return typeof at === "string" ? at : null;
+}
+
+/**
+ * Move the offset forward and stamp the moment, only when it really moves: it never goes back (a
+ * replaced, smaller transcript leaves it) and the stamp stays when it does not.
+ */
+function moveOffset(db: BrainDb, sessionId: string, offset: number): void {
+  db.sqlite
+    .prepare(
+      `UPDATE session
+       SET capture_moved_at = CASE WHEN ? > capture_offset THEN ? ELSE capture_moved_at END,
+           capture_offset = MAX(capture_offset, ?)
+       WHERE id = ?`,
+    )
+    .run(offset, db.now().toISOString(), offset, sessionId);
+}
+
+/** Move the capture offset forward without asking. */
+export function setCaptureOffset(db: BrainDb, sessionId: string, offset: number): void {
+  moveOffset(db, sessionId, offset);
 }
 
 /** Store one ask and move the session's capture offset to the end of its span (never back), together. */
@@ -45,9 +58,7 @@ export function recordAsk(
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(a.sessionId, a.projectId, db.now().toISOString(), a.spanFrom, a.spanTo, a.hints);
-    db.sqlite
-      .prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?")
-      .run(a.spanTo, a.sessionId);
+    moveOffset(db, a.sessionId, a.spanTo);
   });
 }
 

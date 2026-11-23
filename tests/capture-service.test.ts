@@ -93,6 +93,54 @@ describe("deciding whether to ask at the end of a task", () => {
     expect(s.ask()).toBeNull();
   });
 
+  it("a save in task A silences only task A: task B is asked again", () => {
+    const w = learningWorld();
+    const s = session(w);
+    s.append(t.prompt("Fix the scanner"), edit(w, "a"));
+    w.advance(60_000);
+    w.propose("The scanner skips dotfiles on purpose.", {
+      session: "cap-1",
+      triggers: ["dotfiles"],
+    });
+    w.advance(60_000);
+    expect(s.ask()).toBeNull();
+    expect(counts(w).asks).toBe(0);
+    expect(s.offset()).toBeGreaterThan(0);
+
+    w.advance(60_000);
+    s.append(t.prompt("Now the report"), edit(w, "b"));
+    expect(s.ask()).not.toBeNull();
+    expect(counts(w).asks).toBe(1);
+
+    // A save made after that move silences the task it belongs to, and no other.
+    w.advance(60_000);
+    s.append(t.prompt("And the summary"), edit(w, "c"));
+    w.advance(60_000);
+    w.propose("Reports are written in British English.", {
+      session: "cap-1",
+      triggers: ["report language"],
+    });
+    w.advance(60_000);
+    expect(s.ask()).toBeNull();
+    expect(counts(w).asks).toBe(1);
+  });
+
+  it("an ask in task A leaves task B to be asked once, and not twice for the same span", () => {
+    const w = learningWorld();
+    const s = session(w);
+    s.append(t.prompt("Fix the scanner"), edit(w, "a"));
+    expect(s.ask()).not.toBeNull();
+    w.advance(60_000);
+    s.append(t.prompt("Now the report"), edit(w, "b"));
+    expect(s.ask()).not.toBeNull();
+    expect(s.ask()).toBeNull();
+    expect(counts(w).asks).toBe(2);
+    const spans = w.withDb((db) =>
+      db.sqlite.prepare("SELECT span_from, span_to FROM task_capture ORDER BY id").all(),
+    );
+    expect(spans[1]?.["span_from"]).toBe(spans[0]?.["span_to"]);
+  });
+
   it("does not ask when the agent saved a record in this span", () => {
     const w = learningWorld();
     const s = session(w);

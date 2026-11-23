@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { pruneWorkingMemory } from "../src/sessions/ledger.js";
 import {
   getCaptureOffset,
-  lastAskAt,
   recordAsk,
   savedSince,
   setCaptureOffset,
@@ -30,6 +29,10 @@ function addSession(db: BrainDb, id: string, projectId: string | null = null): v
        VALUES (?, 'claude-code', ?, ?, '/x', ?, ?)`,
     )
     .run(id, id, projectId, T0, T0);
+}
+
+function movedAt(db: BrainDb, id: string): unknown {
+  return db.sqlite.prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?").get(id)?.["at"];
 }
 
 function addRecord(db: BrainDb, sessionId: string, seq: number, trigger: string, at: string): void {
@@ -110,14 +113,23 @@ describe("capture store", () => {
     db.close();
   });
 
-  it("lastAskAt is the latest ask of that session, or null", () => {
-    const db = store();
+  it("capture_moved_at is set when the offset moves forward, not when the guard keeps it", () => {
+    const at = { value: T1 };
+    const db = openDb(path.join(tmpDir(), DB_FILENAME), { now: () => new Date(at.value) });
     addSession(db, "s1");
-    addSession(db, "s2");
-    expect(lastAskAt(db, "s1")).toBeNull();
-    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 5, hints: 0 });
-    expect(lastAskAt(db, "s1")).toBe(T1);
-    expect(lastAskAt(db, "s2")).toBeNull();
+    expect(movedAt(db, "s1")).toBeNull();
+
+    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 400, hints: 0 });
+    expect(movedAt(db, "s1")).toBe(T1);
+
+    at.value = T2;
+    setCaptureOffset(db, "s1", 50);
+    recordAsk(db, { sessionId: "s1", projectId: null, spanFrom: 0, spanTo: 400, hints: 0 });
+    expect(movedAt(db, "s1")).toBe(T1);
+
+    setCaptureOffset(db, "s1", 700);
+    expect(movedAt(db, "s1")).toBe(T2);
+    setCaptureOffset(db, "nobody", 10);
     db.close();
   });
 
@@ -157,6 +169,29 @@ describe("capture store", () => {
       { id: "s1", host_session_id: "s1" },
     ]);
     expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it("migration v12 upgrades a v11 store and keeps its sessions", () => {
+    const file = path.join(tmpDir(), DB_FILENAME);
+    const old = openDb(file, { migrations: MIGRATIONS.slice(0, 11) });
+    addSession(old, "s1");
+    old.sqlite.prepare("UPDATE session SET capture_offset = 250 WHERE id = 's1'").run();
+    old.sqlite
+      .prepare(
+        `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
+         VALUES ('s1', NULL, ?, 0, 250, 1)`,
+      )
+      .run(T0);
+    old.close();
+    const db = openDb(file);
+    expect(MIGRATIONS).toHaveLength(12);
+    expect(getCaptureOffset(db, "s1")).toBe(250);
+    expect(movedAt(db, "s1")).toBeNull();
+    expect(db.sqlite.prepare("SELECT id, host_session_id FROM session").all()).toEqual([
+      { id: "s1", host_session_id: "s1" },
+    ]);
+    expect(db.sqlite.prepare("SELECT COUNT(*) AS n FROM task_capture").get()).toEqual({ n: 1 });
     db.close();
   });
 });

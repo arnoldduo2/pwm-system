@@ -24463,6 +24463,13 @@ var MIGRATIONS = [
     hints INTEGER NOT NULL CHECK (hints >= 0)
   );
   CREATE INDEX task_capture_session ON task_capture (session_id, asked_at);
+  `,
+  // v12: when the capture offset last moved forward. Whether the agent has already saved
+  // something for a task is judged from this moment, so a save in one task (which moves the
+  // offset without an ask) cannot silence the tasks after it. Null until the first move; the
+  // session's start time stands in. Appended, not folded into v11: a store may already be at v11.
+  `
+  ALTER TABLE session ADD COLUMN capture_moved_at TEXT;
   `
 ];
 
@@ -29582,13 +29589,21 @@ function getCaptureOffset(db, sessionId) {
   const r = db.sqlite.prepare("SELECT capture_offset FROM session WHERE id = ?").get(sessionId);
   return r === void 0 ? 0 : int2(r, "capture_offset");
 }
-function setCaptureOffset(db, sessionId, offset) {
-  db.sqlite.prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?").run(offset, sessionId);
-}
-function lastAskAt(db, sessionId) {
-  const r = db.sqlite.prepare("SELECT MAX(asked_at) AS at FROM task_capture WHERE session_id = ?").get(sessionId);
+function captureMovedAt(db, sessionId) {
+  const r = db.sqlite.prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?").get(sessionId);
   const at = r?.["at"];
   return typeof at === "string" ? at : null;
+}
+function moveOffset(db, sessionId, offset) {
+  db.sqlite.prepare(
+    `UPDATE session
+       SET capture_moved_at = CASE WHEN ? > capture_offset THEN ? ELSE capture_moved_at END,
+           capture_offset = MAX(capture_offset, ?)
+       WHERE id = ?`
+  ).run(offset, db.now().toISOString(), offset, sessionId);
+}
+function setCaptureOffset(db, sessionId, offset) {
+  moveOffset(db, sessionId, offset);
 }
 function recordAsk(db, a) {
   withTransaction(db, () => {
@@ -29596,7 +29611,7 @@ function recordAsk(db, a) {
       `INSERT INTO task_capture (session_id, project_id, asked_at, span_from, span_to, hints)
          VALUES (?, ?, ?, ?, ?, ?)`
     ).run(a.sessionId, a.projectId, db.now().toISOString(), a.spanFrom, a.spanTo, a.hints);
-    db.sqlite.prepare("UPDATE session SET capture_offset = MAX(capture_offset, ?) WHERE id = ?").run(a.spanTo, a.sessionId);
+    moveOffset(db, a.sessionId, a.spanTo);
   });
 }
 function savedSince(db, sessionId, sinceIso) {
@@ -32839,7 +32854,7 @@ function createBrainService(options) {
             if (span.truncated) setCaptureOffset(db, session.id, span.spanTo);
             return;
           }
-          const since = lastAskAt(db, session.id) ?? session.startedAt;
+          const since = captureMovedAt(db, session.id) ?? session.startedAt;
           if (savedSince(db, session.id, since)) {
             setCaptureOffset(db, session.id, span.spanTo);
             return;
