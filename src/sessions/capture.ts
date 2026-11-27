@@ -1,10 +1,12 @@
 import { HINT_MAX } from "../config/limits.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
 import {
+  getCaptureMark,
   getCaptureOffset,
   recordAsk,
   saveWindowStart,
   savedSince,
+  setCaptureMark,
   setCaptureOffset,
 } from "./capture-store.js";
 import { getSession } from "./ledger.js";
@@ -36,15 +38,43 @@ export interface OwnerHint {
  * it cannot be read, or nothing complete is new. `truncated` is true when the span stops short
  * of the transcript's end because of the reading bound, so a caller that finds the span
  * uninteresting can move past it instead of reading it again.
+ *
+ * A host that reports lines instead of a transcript file (OpenCode) may pass `lines` and an opaque
+ * `mark`; then `peek` builds one span from those lines via `extract()` instead of reading the
+ * file. `source` is recorded on the span but never stored as trusted content. The span carries
+ * `spanFrom: 0` and `spanTo: lines.length`, and `truncated` is always false for the lines source.
  */
 export function peek(
   db: BrainDb,
   sessionId: string,
-  options: { home: string; projectRoot: string; hostSessionId: string; transcript?: string },
-): { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean } | null {
+  options: {
+    home: string;
+    projectRoot: string;
+    hostSessionId: string;
+    transcript?: string;
+    lines?: string[];
+    mark?: string;
+    source?: string;
+  },
+): {
+  observation: Observation;
+  spanFrom: number;
+  spanTo: number;
+  truncated: boolean;
+  mark?: string;
+} | null {
   try {
     const session = getSession(db, sessionId);
     if (session === null) return null;
+    if (options.lines !== undefined) {
+      return {
+        observation: extract(options.lines, options.projectRoot),
+        spanFrom: 0,
+        spanTo: options.lines.length,
+        truncated: false,
+        mark: options.mark,
+      };
+    }
     const file = transcriptFor(
       session.transcriptPointer,
       options.transcript,
@@ -129,16 +159,31 @@ export function ownerRules(o: Observation, max = 3): OwnerHint[] {
 export function commitAsk(
   db: BrainDb,
   session: { id: string; projectId: string | null; startedAt: string },
-  span: { observation: Observation; spanFrom: number; spanTo: number; truncated: boolean },
+  span: {
+    observation: Observation;
+    spanFrom: number;
+    spanTo: number;
+    truncated: boolean;
+    mark?: string;
+  },
 ): { hints: OwnerHint[] } | null {
   // Nothing would be written here, so this call takes no write lock: most Stops end here. (The hook as a
   // whole still does one small `last_seen_at` update in `captureAsk` on every Stop that passes the gates.)
   if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {
-    if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    if (span.mark !== undefined) {
+      // Lines+mark source (OpenCode): the stored mark is the cursor. A repeated or already-committed
+      // mark means nothing new; a new mark proceeds and is moved forward below.
+      if (getCaptureMark(db, session.id) === span.mark) return null;
+    } else {
+      // Transcript+offset source (Claude Code): proceed only when the span still starts exactly
+      // where the stored offset is.
+      if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    }
     if (!substantive(span.observation)) {
       // Cut short by the reading bound and still uninteresting: move on rather than re-read it.
       setCaptureOffset(db, session.id, span.spanTo);
+      if (span.mark !== undefined) setCaptureMark(db, session.id, span.mark);
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
@@ -151,6 +196,7 @@ export function commitAsk(
         hints: 0,
         outcome: "saved",
       });
+      if (span.mark !== undefined) setCaptureMark(db, session.id, span.mark);
       return null;
     }
     const hints = ownerRules(span.observation);
@@ -161,6 +207,7 @@ export function commitAsk(
       spanTo: span.spanTo,
       hints: hints.length,
     });
+    if (span.mark !== undefined) setCaptureMark(db, session.id, span.mark);
     return { hints };
   });
 }

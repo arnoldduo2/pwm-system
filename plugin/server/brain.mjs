@@ -24649,6 +24649,12 @@ var MIGRATIONS = [
   `
   ALTER TABLE task_capture ADD COLUMN outcome TEXT NOT NULL DEFAULT 'asked'
     CHECK (outcome IN ('asked', 'saved'));
+  `,
+  // v14: an opaque host-reported mark (e.g. the last message id) stored beside `capture_offset`,
+  // so a host that reports lines instead of a transcript file can feed the same capture decision
+  // core. Appended, not folded into v13: a store may already be at v13.
+  `
+  ALTER TABLE session ADD COLUMN capture_mark TEXT;
   `
 ];
 
@@ -29889,6 +29895,14 @@ function moveOffset(db, sessionId, offset) {
 function setCaptureOffset(db, sessionId, offset) {
   moveOffset(db, sessionId, offset);
 }
+function getCaptureMark(db, sessionId) {
+  const r = db.sqlite.prepare("SELECT capture_mark AS m FROM session WHERE id = ?").get(sessionId);
+  const m = r?.["m"];
+  return typeof m === "string" ? m : null;
+}
+function setCaptureMark(db, sessionId, mark2) {
+  db.sqlite.prepare("UPDATE session SET capture_mark = ? WHERE id = ?").run(mark2, sessionId);
+}
 function recordAsk(db, a) {
   withTransaction(db, () => {
     db.sqlite.prepare(
@@ -29924,6 +29938,15 @@ function peek(db, sessionId, options) {
   try {
     const session = getSession(db, sessionId);
     if (session === null) return null;
+    if (options.lines !== void 0) {
+      return {
+        observation: extract(options.lines, options.projectRoot),
+        spanFrom: 0,
+        spanTo: options.lines.length,
+        truncated: false,
+        mark: options.mark
+      };
+    }
     const file = transcriptFor(
       session.transcriptPointer,
       options.transcript,
@@ -29985,9 +30008,14 @@ function ownerRules(o, max = 3) {
 function commitAsk(db, session, span) {
   if (!substantive(span.observation) && !span.truncated) return null;
   return withTransaction(db, () => {
-    if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    if (span.mark !== void 0) {
+      if (getCaptureMark(db, session.id) === span.mark) return null;
+    } else {
+      if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+    }
     if (!substantive(span.observation)) {
       setCaptureOffset(db, session.id, span.spanTo);
+      if (span.mark !== void 0) setCaptureMark(db, session.id, span.mark);
       return null;
     }
     if (savedSince(db, session.id, saveWindowStart(db, session.id, session.startedAt))) {
@@ -29999,6 +30027,7 @@ function commitAsk(db, session, span) {
         hints: 0,
         outcome: "saved"
       });
+      if (span.mark !== void 0) setCaptureMark(db, session.id, span.mark);
       return null;
     }
     const hints = ownerRules(span.observation);
@@ -30009,6 +30038,7 @@ function commitAsk(db, session, span) {
       spanTo: span.spanTo,
       hints: hints.length
     });
+    if (span.mark !== void 0) setCaptureMark(db, session.id, span.mark);
     return { hints };
   });
 }

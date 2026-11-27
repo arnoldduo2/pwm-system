@@ -579,4 +579,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE task_capture ADD COLUMN outcome TEXT NOT NULL DEFAULT 'asked'
     CHECK (outcome IN ('asked', 'saved'));
   `,
+  // v14: an opaque host-reported mark (e.g. the last message id) stored beside `capture_offset`,
+  // so a host that reports lines instead of a transcript file can feed the same capture decision
+  // core. Appended, not folded into v13: a store may already be at v13.
+  `
+  ALTER TABLE session ADD COLUMN capture_mark TEXT;
+  `,
 ];

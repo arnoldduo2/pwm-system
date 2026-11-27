@@ -28,7 +28,9 @@ export function captureMovedAt(db: BrainDb, sessionId: string): string | null {
  * next task, and a save in an earlier task is behind the move that closed it.
  */
 export function saveWindowStart(db: BrainDb, sessionId: string, startedAt: string): string {
-  const r = db.sqlite.prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?").get(sessionId);
+  const r = db.sqlite
+    .prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?")
+    .get(sessionId);
   const prompt = r?.["at"];
   const marks = [captureMovedAt(db, sessionId), typeof prompt === "string" ? prompt : null].filter(
     (m): m is string => m !== null,
@@ -54,6 +56,18 @@ function moveOffset(db: BrainDb, sessionId: string, offset: number): void {
 /** Move the capture offset forward without asking. */
 export function setCaptureOffset(db: BrainDb, sessionId: string, offset: number): void {
   moveOffset(db, sessionId, offset);
+}
+
+/** The opaque host-reported mark (e.g. the last message id); null before first use. */
+export function getCaptureMark(db: BrainDb, sessionId: string): string | null {
+  const r = db.sqlite.prepare("SELECT capture_mark AS m FROM session WHERE id = ?").get(sessionId);
+  const m = r?.["m"];
+  return typeof m === "string" ? m : null;
+}
+
+/** Store the opaque host-reported mark; never throws. */
+export function setCaptureMark(db: BrainDb, sessionId: string, mark: string): void {
+  db.sqlite.prepare("UPDATE session SET capture_mark = ? WHERE id = ?").run(mark, sessionId);
 }
 
 /**

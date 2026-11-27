@@ -2,9 +2,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { pruneWorkingMemory } from "../src/sessions/ledger.js";
 import {
+  getCaptureMark,
   getCaptureOffset,
   recordAsk,
   savedSince,
+  setCaptureMark,
   setCaptureOffset,
 } from "../src/sessions/capture-store.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
@@ -32,7 +34,9 @@ function addSession(db: BrainDb, id: string, projectId: string | null = null): v
 }
 
 function movedAt(db: BrainDb, id: string): unknown {
-  return db.sqlite.prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?").get(id)?.["at"];
+  return db.sqlite.prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?").get(id)?.[
+    "at"
+  ];
 }
 
 function addRecord(db: BrainDb, sessionId: string, seq: number, trigger: string, at: string): void {
@@ -63,10 +67,29 @@ describe("capture store", () => {
     db.close();
   });
 
+  it("a fresh session has no capture mark, and setCaptureMark stores it", () => {
+    const db = store();
+    addSession(db, "s1");
+    expect(getCaptureMark(db, "s1")).toBeNull();
+    expect(getCaptureMark(db, "unknown")).toBeNull();
+    expect(() => {
+      setCaptureMark(db, "s1", "mark-1");
+    }).not.toThrow();
+    expect(getCaptureMark(db, "s1")).toBe("mark-1");
+    // Replacing keeps the latest, never throws.
+    expect(() => {
+      setCaptureMark(db, "s1", "mark-2");
+    }).not.toThrow();
+    expect(getCaptureMark(db, "s1")).toBe("mark-2");
+    db.close();
+  });
+
   it("recordAsk stores the span and moves the offset in one step", () => {
     const db = store();
     db.sqlite
-      .prepare("INSERT INTO project (id, name, visibility, created_at) VALUES ('p', 'P', 'shared-on-request', ?)")
+      .prepare(
+        "INSERT INTO project (id, name, visibility, created_at) VALUES ('p', 'P', 'shared-on-request', ?)",
+      )
       .run(T0);
     addSession(db, "s1", "p");
     recordAsk(db, { sessionId: "s1", projectId: "p", spanFrom: 0, spanTo: 400, hints: 2 });
@@ -207,7 +230,7 @@ describe("capture store", () => {
       .run(T0);
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(13);
+    expect(MIGRATIONS).toHaveLength(14);
     expect(db.sqlite.prepare("SELECT outcome FROM task_capture").all()).toEqual([
       { outcome: "asked" },
     ]);
@@ -219,6 +242,24 @@ describe("capture store", () => {
         )
         .run(T1),
     ).toThrow();
+    db.close();
+  });
+
+  it("migration v14 appends a capture_mark column without touching shipped columns", () => {
+    const file = path.join(tmpDir(), DB_FILENAME);
+    const old = openDb(file, { migrations: MIGRATIONS.slice(0, 13) });
+    addSession(old, "s1");
+    old.sqlite.prepare("UPDATE session SET capture_offset = 250 WHERE id = 's1'").run();
+    old.close();
+    const db = openDb(file);
+    expect(MIGRATIONS).toHaveLength(14);
+    expect(getCaptureOffset(db, "s1")).toBe(250);
+    expect(getCaptureMark(db, "s1")).toBeNull();
+    expect(db.sqlite.prepare("SELECT id, capture_offset FROM session").all()).toEqual([
+      { id: "s1", capture_offset: 250 },
+    ]);
+    setCaptureMark(db, "s1", "m-1");
+    expect(getCaptureMark(db, "s1")).toBe("m-1");
     db.close();
   });
 
@@ -290,7 +331,12 @@ describe("capture state is cleaned up with its session and project", () => {
       pruneWorkingMemory(db);
     });
     expect(
-      w.withDb((db) => db.sqlite.prepare("SELECT id FROM session").all().map((r) => r["id"])),
+      w.withDb((db) =>
+        db.sqlite
+          .prepare("SELECT id FROM session")
+          .all()
+          .map((r) => r["id"]),
+      ),
     ).toEqual([recent]);
     expect(idle).not.toBe(recent);
     expect(asks(w)).toBe(2);

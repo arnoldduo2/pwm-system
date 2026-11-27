@@ -1,9 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { peek, ownerRules, substantive, type OwnerHint } from "../src/sessions/capture.js";
+import {
+  commitAsk,
+  peek,
+  ownerRules,
+  substantive,
+  type OwnerHint,
+} from "../src/sessions/capture.js";
 import { extract, MAX_READ_BYTES, type Observation } from "../src/sessions/observe.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
+import { getCaptureMark } from "../src/sessions/capture-store.js";
+import { getSession } from "../src/sessions/ledger.js";
 import { cleanup, tmpDir } from "./helpers.js";
 
 const opened: BrainDb[] = [];
@@ -204,6 +212,80 @@ describe("peeking at a task's transcript", () => {
     expect(rest?.spanFrom).toBe(cut?.spanTo);
     expect(rest?.spanTo).toBeLessThanOrEqual(fs.statSync(w.transcript).size);
   }, 30_000);
+});
+
+describe("peeking from host-reported lines and a mark", () => {
+  it("peek builds a span from lines and mark instead of the transcript file", () => {
+    const w = world();
+    const lines = [
+      JSON.stringify(t.prompt("Fix the scanner")),
+      JSON.stringify(t.use("a", "Edit", { file_path: path.join(w.root, "a.ts") })),
+    ];
+    const got = peek(w.db, "s1", {
+      ...w.options,
+      lines,
+      mark: "m-1",
+      source: "opencode",
+    });
+    expect(got).not.toBeNull();
+    expect(got?.spanFrom).toBe(0);
+    expect(got?.spanTo).toBe(lines.length);
+    expect(got?.truncated).toBe(false);
+    expect(got?.observation.filesChanged).toEqual(["a.ts"]);
+    expect(got?.observation.asked).toEqual(["Fix the scanner"]);
+  });
+
+  it("peek with neither lines nor mark still reads the transcript file", () => {
+    const w = world();
+    fs.writeFileSync(w.transcript, jsonl([t.prompt("Fix the scanner")]));
+    const got = peek(w.db, "s1", w.options);
+    expect(got).not.toBeNull();
+    expect(got?.observation.asked).toEqual(["Fix the scanner"]);
+  });
+
+  it("commitAsk drops a repeated mark", () => {
+    const w = world();
+    const span = peek(w.db, "s1", {
+      ...w.options,
+      lines: [
+        JSON.stringify(t.prompt("Fix the scanner")),
+        JSON.stringify(t.use("a", "Edit", { file_path: path.join(w.root, "a.ts") })),
+      ],
+      mark: "m-1",
+    });
+    if (span === null) throw new Error("nothing peeked");
+    const info = getSession(w.db, "s1");
+    if (info === null) throw new Error("no session");
+    expect(commitAsk(w.db, info, span)).not.toBeNull();
+    expect(commitAsk(w.db, info, span)).toBeNull();
+  });
+
+  it("commitAsk accepts a new mark and moves it", () => {
+    const w = world();
+    const info = getSession(w.db, "s1");
+    if (info === null) throw new Error("no session");
+    const first = peek(w.db, "s1", {
+      ...w.options,
+      lines: [
+        JSON.stringify(t.prompt("First")),
+        JSON.stringify(t.use("a", "Edit", { file_path: path.join(w.root, "a.ts") })),
+      ],
+      mark: "m-1",
+    });
+    if (first === null) throw new Error("nothing peeked");
+    expect(commitAsk(w.db, info, first)).not.toBeNull();
+    const second = peek(w.db, "s1", {
+      ...w.options,
+      lines: [
+        JSON.stringify(t.prompt("Second")),
+        JSON.stringify(t.use("b", "Edit", { file_path: path.join(w.root, "b.ts") })),
+      ],
+      mark: "m-2",
+    });
+    if (second === null) throw new Error("nothing peeked");
+    expect(commitAsk(w.db, info, second)).not.toBeNull();
+    expect(getCaptureMark(w.db, "s1")).toBe("m-2");
+  });
 });
 
 describe("substantive", () => {
