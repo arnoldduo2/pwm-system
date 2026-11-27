@@ -16,6 +16,7 @@ export interface HookInput {
   prompt?: string;
   tool?: string;
   toolInput?: unknown;
+  toolResponse?: unknown;
   lines?: readonly string[];
   mark?: string | null;
   transcript?: string | null;
@@ -111,6 +112,8 @@ export function parseHookInput(raw: unknown): HookInput | null {
     if (tool !== null) input.tool = tool;
 
     if (value.toolInput !== undefined) input.toolInput = value.toolInput;
+
+    if (value.toolResponse !== undefined) input.toolResponse = value.toolResponse;
 
     const lines = parseLines(value.lines);
     if (lines !== null) input.lines = lines;

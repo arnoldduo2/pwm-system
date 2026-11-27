@@ -1,0 +1,225 @@
+import { isPiloted, readPilotList } from "../config/pilot-list.js";
+import { renderPack, renderSessionStart } from "../render/pack-text.js";
+import { estimateTokens } from "../retrieval/tokens.js";
+import type { BrainService } from "../service/brain-service.js";
+import type { HookInput, HookResult } from "./contract/hook-input.js";
+
+/** Tools whose first use in a task ends the task's "read at start" (pilot measurement). */
+const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+/** Every this many prompts, the session's transcript is read and what it did is recorded. */
+const OBSERVE_EVERY = 10;
+/** How long session start may spend reading new or changed memory files; the rest waits. */
+const MEMORY_REFRESH_MS = 300;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function str(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+/** The file a tool call wrote, for the tools that write plans and documents. */
+function writtenFile(
+  tool: string | undefined,
+  toolInput: unknown,
+  toolResponse: unknown,
+): string | undefined {
+  const input = asRecord(toolInput);
+  const response = asRecord(toolResponse);
+  if (tool === "Write" || tool === "Edit") return str(input, "file_path");
+  if (tool === "ExitPlanMode") return str(input, "planFilePath") ?? str(response, "filePath");
+  return undefined;
+}
+
+/**
+ * Session bookkeeping is a convenience. If it fails (a locked store, a bad value from the host),
+ * the knowledge a hook is there to deliver must still be delivered.
+ */
+function quietly<T>(work: () => T): T | null {
+  try {
+    return work();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The capture decision core, shared by every host adapter.
+ *
+ * Keyed off `input.event`/`input.session`, mirroring the Claude Code adapter exactly. Returns a
+ * host-neutral `HookResult`; the adapter renders it into whatever the host expects.
+ */
+export function handleLifecycle(
+  service: BrainService,
+  input: HookInput,
+  options: { home?: string } = {},
+): HookResult {
+  const {
+    host,
+    event,
+    session,
+    cwd,
+    prompt,
+    tool,
+    toolInput,
+    toolResponse,
+    transcript,
+    source,
+    stopActive,
+    agentType,
+    permissionMode,
+  } = input;
+  const hostSessionId = session?.id;
+  const hostSession = session === undefined ? undefined : { host, id: session.id };
+  const channel = { host, via: "hook" } as const;
+  const transcriptPayload = transcript ?? undefined;
+
+  if (event === "session-start") {
+    // Not set up (or the configured store is gone): one labelled line, and no session row.
+    const status = service.status();
+    if (status.store.notice !== null) return { kind: "text", text: renderSessionStart(status) };
+    const sessionInfo = quietly(() =>
+      hostSessionId === undefined
+        ? null
+        : service.openSession({
+            host,
+            hostSessionId,
+            cwd,
+            transcriptPointer: transcriptPayload,
+          }),
+    );
+    // Like git status: notice new and changed memory files, briefly.
+    quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
+    return {
+      kind: "text",
+      text: renderSessionStart(status, {
+        sessionId: sessionInfo?.id ?? null,
+        compacted: source === "compact",
+        others:
+          sessionInfo === null
+            ? []
+            : (quietly(() => service.liveSessions({ cwd, hostSession })) ?? []),
+      }),
+    };
+  }
+
+  // Every other event says nothing when there is no store: the one line at session start
+  // is enough, not one per prompt.
+  if (!service.isSetUp()) return { kind: "none" };
+
+  if (event === "task-start") {
+    if (prompt === undefined) return { kind: "none" };
+    const sessionInfo = quietly(() =>
+      hostSessionId === undefined
+        ? null
+        : service.touchSession({ host, hostSessionId, cwd, countPrompt: true }),
+    );
+    // Every few prompts, record what the session has done since, from its transcript.
+    if (hostSessionId !== undefined && sessionInfo !== null) {
+      const prompts = sessionInfo.promptsSinceRecord;
+      if (prompts > 0 && prompts % OBSERVE_EVERY === 0) {
+        quietly(() =>
+          service.observeSession({ host, hostSessionId, transcript: transcriptPayload }),
+        );
+      }
+    }
+    const pack = service.getContext({ task: prompt, cwd, hostSession, channel });
+    const every = service.nudgeEvery();
+    const count = sessionInfo?.promptsSinceRecord ?? 0;
+    const nudge =
+      sessionInfo !== null && every > 0 && count > 0 && count % every === 0
+        ? [
+            `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${sessionInfo.id}) with what was achieved, decided and left open.`,
+          ]
+        : [];
+    // In a project being piloted, every prompt carries the end-of-task question.
+    const pilot =
+      sessionInfo !== null && isPiloted(cwd, readPilotList(options.home))
+        ? [
+            `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`,
+          ]
+        : [];
+    const withNudge = renderPack(pack, [...pilot, ...nudge]);
+    // The reminder never pushes the injected text over the size limit.
+    return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens
+      ? { kind: "text", text: withNudge }
+      : { kind: "text", text: renderPack(pack) };
+  }
+
+  if (event === "artifact-written") {
+    // Quietly track a plan or similar document the session just wrote, and note, by name
+    // and size, what the session read before its first edit of a task (the pilot's
+    // "read at start"). Nothing is printed, and a failure here never reaches the session.
+    const read = tool === "Read" ? str(asRecord(toolInput), "file_path") : undefined;
+    const file = writtenFile(tool, toolInput, toolResponse);
+    // Measured only in a project being piloted (`brain pilot start`).
+    if (hostSessionId !== undefined && isPiloted(cwd, readPilotList(options.home))) {
+      try {
+        if (read !== undefined) {
+          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read });
+        } else if (tool !== undefined && EDIT_TOOLS.has(tool)) {
+          const edited =
+            str(asRecord(toolInput), "file_path") ?? str(asRecord(toolInput), "notebook_path");
+          if (edited !== undefined) {
+            service.recordFileEvent({ host, hostSessionId, kind: "edit", file: edited });
+          }
+        }
+      } catch {
+        // The measurement is a convenience; the artifact capture below still runs.
+      }
+    }
+    if (file !== undefined) {
+      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
+    }
+    return { kind: "none" };
+  }
+
+  if (event === "approval-prompt") {
+    // Chat approval. On any doubt it prints nothing: no ticket is written and the tool then refuses.
+    if (tool === undefined || hostSessionId === undefined) return { kind: "none" };
+    const verdict = service.prepareChatDecision({
+      host,
+      hostSessionId,
+      cwd,
+      toolName: tool,
+      toolInput,
+      permissionMode: permissionMode ?? undefined,
+      agentType: agentType ?? undefined,
+    });
+    if (verdict === null) return { kind: "none" };
+    return { kind: "permission", decision: verdict.decision, reason: verdict.reason };
+  }
+
+  if (event === "context-refresh") {
+    // Before the conversation is compacted: record what the session did, from its transcript.
+    if (hostSessionId !== undefined) {
+      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+    }
+    return { kind: "none" };
+  }
+
+  if (event === "task-end") {
+    // The agent's reply to an ask ends in another Stop: never ask while one is in flight.
+    if (stopActive === true) return { kind: "none" };
+    if (hostSessionId === undefined) return { kind: "none" };
+    const ask = quietly(() =>
+      service.captureAsk({ host, hostSessionId, cwd, transcript: transcriptPayload }),
+    );
+    return ask === null ? { kind: "none" } : { kind: "ask", text: ask.reason };
+  }
+
+  if (event === "session-close") {
+    // Record what the session did, then mark it ended. Nothing can be asked of the agent now.
+    if (hostSessionId !== undefined) {
+      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+      service.closeSession({ host, hostSessionId });
+    }
+    return { kind: "none" };
+  }
+
+  return { kind: "none" };
+}
+
+export type { HookResult };

@@ -325,14 +325,14 @@ function promiseAllObject(promisesObj) {
 }
 function randomString(length = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz";
-  let str4 = "";
+  let str5 = "";
   for (let i = 0; i < length; i++) {
-    str4 += chars[Math.floor(Math.random() * chars.length)];
+    str5 += chars[Math.floor(Math.random() * chars.length)];
   }
-  return str4;
+  return str5;
 }
-function esc(str4) {
-  return JSON.stringify(str4);
+function esc(str5) {
+  return JSON.stringify(str5);
 }
 function slugify(input) {
   return input.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -446,8 +446,8 @@ var primitiveTypes = /* @__PURE__ */ new Set([
   "symbol",
   "undefined"
 ]);
-function escapeRegex(str4) {
-  return str4.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str5) {
+  return str5.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -713,13 +713,13 @@ function getSizableOrigin(input) {
   return "unknown";
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str4) {
-  const units = str4.length;
-  if (!highSurrogate.test(str4))
+function codePointLength(str5) {
+  const units = str5.length;
+  if (!highSurrogate.test(str5))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str4.charCodeAt(i) & 64512) === 55296 && (str4.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str5.charCodeAt(i) & 64512) === 55296 && (str5.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -12525,7 +12525,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   exports._ = _;
   const plus = new _Code("+");
-  function str4(strs, ...args) {
+  function str5(strs, ...args) {
     const expr = [safeStringify(strs[0])];
     let i = 0;
     while (i < args.length) {
@@ -12536,7 +12536,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimize(expr);
     return new _Code(expr);
   }
-  exports.str = str4;
+  exports.str = str5;
   function addCodeArg(code, arg) {
     if (arg instanceof _Code) code.push(...arg._items);
     else if (arg instanceof Name) code.push(arg);
@@ -12569,7 +12569,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     if (typeof b == "string" && b[0] === '"' && !(a instanceof Name)) return `"${a}${b.slice(1)}`;
   }
   function strConcat(c1, c2) {
-    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str4`${c1}${c2}`;
+    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str5`${c1}${c2}`;
   }
   exports.strConcat = strConcat;
   function interpolate(x) {
@@ -13448,21 +13448,21 @@ var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
     return (0, codegen_1._)`${topSchemaRef}${schemaPath}${(0, codegen_1.getProperty)(keyword)}`;
   }
   exports.schemaRefOrVal = schemaRefOrVal;
-  function unescapeFragment(str4) {
-    return unescapeJsonPointer(decodeURIComponent(str4));
+  function unescapeFragment(str5) {
+    return unescapeJsonPointer(decodeURIComponent(str5));
   }
   exports.unescapeFragment = unescapeFragment;
-  function escapeFragment(str4) {
-    return encodeURIComponent(escapeJsonPointer(str4));
+  function escapeFragment(str5) {
+    return encodeURIComponent(escapeJsonPointer(str5));
   }
   exports.escapeFragment = escapeFragment;
-  function escapeJsonPointer(str4) {
-    if (typeof str4 == "number") return `${str4}`;
-    return str4.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPointer(str5) {
+    if (typeof str5 == "number") return `${str5}`;
+    return str5.replace(/~/g, "~0").replace(/\//g, "~1");
   }
   exports.escapeJsonPointer = escapeJsonPointer;
-  function unescapeJsonPointer(str4) {
-    return str4.replace(/~1/g, "/").replace(/~0/g, "~");
+  function unescapeJsonPointer(str5) {
+    return str5.replace(/~1/g, "/").replace(/~0/g, "~");
   }
   exports.unescapeJsonPointer = unescapeJsonPointer;
   function eachItem(xs, f) {
@@ -14348,8 +14348,8 @@ var require_json_schema_traverse = /* @__PURE__ */ __commonJSMin(((exports, modu
       post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
     }
   }
-  function escapeJsonPtr(str4) {
-    return str4.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPtr(str5) {
+    return str5.replace(/~/g, "~0").replace(/\//g, "~1");
   }
 }));
 var require_resolve = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -15294,9 +15294,9 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       isIPV6: true
     };
   }
-  function findToken(str4, token) {
+  function findToken(str5, token) {
     let ind = 0;
-    for (let i = 0; i < str4.length; i++) if (str4[i] === token) ind++;
+    for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
     return ind;
   }
   function removeDotSegments(path24) {
@@ -16111,7 +16111,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
   const util_1 = require_util();
   const $dataRefSchema = require_data();
   const uri_1 = require_uri();
-  const defaultRegExp = (str4, flags) => new RegExp(str4, flags);
+  const defaultRegExp = (str5, flags) => new RegExp(str5, flags);
   defaultRegExp.code = "new RegExp";
   const META_IGNORE_OPTIONS = [
     "removeAdditional",
@@ -16817,16 +16817,16 @@ var require_multipleOf = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 var require_ucs2length = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
-  function ucs2length(str4) {
-    const len = str4.length;
+  function ucs2length(str5) {
+    const len = str5.length;
     let length = 0;
     let pos = 0;
     let value;
     while (pos < len) {
       length++;
-      value = str4.charCodeAt(pos++);
+      value = str5.charCodeAt(pos++);
       if (value >= 55296 && value <= 56319 && pos < len) {
-        value = str4.charCodeAt(pos);
+        value = str5.charCodeAt(pos);
         if ((value & 64512) === 56320) pos++;
       }
     }
@@ -19537,8 +19537,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     30,
     31
   ];
-  function date4(str4) {
-    const matches = DATE.exec(str4);
+  function date4(str5) {
+    const matches = DATE.exec(str5);
     if (!matches) return false;
     const year = +matches[1];
     const month = +matches[2];
@@ -19553,8 +19553,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
   function getTime(strictTimeZone) {
-    return function time3(str4) {
-      const matches = TIME.exec(str4);
+    return function time3(str5) {
+      const matches = TIME.exec(str5);
       if (!matches) return false;
       const hr = +matches[1];
       const min = +matches[2];
@@ -19591,8 +19591,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   const DATE_TIME_SEPARATOR = /t|\s/i;
   function getDateTime(strictTimeZone) {
     const time3 = getTime(strictTimeZone);
-    return function date_time(str4) {
-      const dateTime = str4.split(DATE_TIME_SEPARATOR);
+    return function date_time(str5) {
+      const dateTime = str5.split(DATE_TIME_SEPARATOR);
       return dateTime.length === 2 && date4(dateTime[0]) && time3(dateTime[1]);
     };
   }
@@ -19613,13 +19613,13 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const NOT_URI_FRAGMENT = /\/|:/;
   const URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-  function uri(str4) {
-    return NOT_URI_FRAGMENT.test(str4) && URI.test(str4);
+  function uri(str5) {
+    return NOT_URI_FRAGMENT.test(str5) && URI.test(str5);
   }
   const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
-  function byte(str4) {
+  function byte(str5) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str4);
+    return BYTE.test(str5);
   }
   const MIN_INT32 = -(2 ** 31);
   const MAX_INT32 = 2 ** 31 - 1;
@@ -19633,10 +19633,10 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     return true;
   }
   const Z_ANCHOR = /[^\\]\\Z/;
-  function regex(str4) {
-    if (Z_ANCHOR.test(str4)) return false;
+  function regex(str5) {
+    if (Z_ANCHOR.test(str5)) return false;
     try {
-      new RegExp(str4);
+      new RegExp(str5);
       return true;
     } catch (e) {
       return false;
@@ -22901,6 +22901,133 @@ async function uninstallClaudeCode(ctx, ui) {
 // src/install/hosts.ts
 import path6 from "node:path";
 
+// src/plugins/contract/host-adapter.ts
+var LIFECYCLE_EVENTS = [
+  "session-start",
+  "task-start",
+  "context-refresh",
+  "checkpoint",
+  "artifact-written",
+  "approval-prompt",
+  "task-end",
+  "session-close",
+  "command"
+];
+function capabilitiesOf(ad) {
+  return {
+    sessionStart: ad.events["session-start"] === "hook",
+    taskStartInjection: ad.events["task-start"] === "hook",
+    checkpoints: ad.events.checkpoint !== "none",
+    artifactCapture: ad.events["artifact-written"] === "hook",
+    commands: ad.events.command !== "none"
+  };
+}
+function missingCapabilities(ad) {
+  const missing = [];
+  if (ad.events["task-start"] !== "hook") missing.push("automatic-context");
+  if (ad.events["artifact-written"] !== "hook") missing.push("artifact-capture");
+  if (ad.events["session-start"] !== "hook" || ad.events["session-close"] !== "hook") {
+    missing.push("session-tracking");
+  }
+  if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
+  return missing;
+}
+var MISSING_WORDS = {
+  "automatic-context": "no automatic context",
+  "artifact-capture": "no plan capture",
+  "session-tracking": "no session tracking",
+  "compaction-notice": "no compaction notice"
+};
+var NAME_MAX = 28;
+function reducedNotice(hostName, missing) {
+  const name = hostName === null ? "this host" : hostName.slice(0, NAME_MAX);
+  const gaps = missing.length === 0 ? "some capabilities missing" : missing.map((m) => MISSING_WORDS[m]).join(", ");
+  return `Reduced capability on ${name}: ${gaps}. Call register_session once, then get_context at each task start.`;
+}
+
+// src/plugins/contract/hook-input.ts
+function isString(value) {
+  return typeof value === "string";
+}
+function isBoolean(value) {
+  return typeof value === "boolean";
+}
+function isPlainObject3(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parseSession(value) {
+  if (!isPlainObject3(value)) return null;
+  if (!isString(value.host) || !isString(value.id)) return null;
+  return { host: value.host, id: value.id };
+}
+function parseLines(value) {
+  if (!Array.isArray(value)) return null;
+  if (!value.every(isString)) return null;
+  return value;
+}
+function parseNullableString(value) {
+  if (value === null) return null;
+  if (!isString(value)) return null;
+  return value;
+}
+function parseNullableBoolean(value) {
+  if (value === null) return null;
+  if (!isBoolean(value)) return null;
+  return value;
+}
+function coerce(raw) {
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return raw;
+}
+function parseHookInput(raw) {
+  try {
+    const value = coerce(raw);
+    if (!isPlainObject3(value)) return null;
+    const host = value.host;
+    const event = value.event;
+    const cwd = value.cwd;
+    if (!isString(host)) return null;
+    if (!isString(event) || !LIFECYCLE_EVENTS.includes(event)) return null;
+    if (!isString(cwd)) return null;
+    const input = {
+      host,
+      event,
+      cwd
+    };
+    const session = parseSession(value.session);
+    if (session !== null) input.session = session;
+    const prompt = parseNullableString(value.prompt);
+    if (prompt !== null) input.prompt = prompt;
+    const tool = parseNullableString(value.tool);
+    if (tool !== null) input.tool = tool;
+    if (value.toolInput !== void 0) input.toolInput = value.toolInput;
+    if (value.toolResponse !== void 0) input.toolResponse = value.toolResponse;
+    const lines = parseLines(value.lines);
+    if (lines !== null) input.lines = lines;
+    const mark2 = parseNullableString(value.mark);
+    if (mark2 !== null) input.mark = mark2;
+    const transcript = parseNullableString(value.transcript);
+    if (transcript !== null) input.transcript = transcript;
+    const source = parseNullableString(value.source);
+    if (source !== null) input.source = source;
+    const stopActive = parseNullableBoolean(value.stopActive);
+    if (stopActive !== null) input.stopActive = stopActive;
+    const permissionMode = parseNullableString(value.permissionMode);
+    if (permissionMode !== null) input.permissionMode = permissionMode;
+    const agentType = parseNullableString(value.agentType);
+    if (agentType !== null) input.agentType = agentType;
+    return input;
+  } catch {
+    return null;
+  }
+}
+
 // src/config/pilot-list.ts
 import fs5 from "node:fs";
 import os2 from "node:os";
@@ -23175,44 +23302,159 @@ function estimateTokens(text2) {
   return Math.ceil(text2.length / 4);
 }
 
-// src/plugins/contract/host-adapter.ts
-function capabilitiesOf(ad) {
-  return {
-    sessionStart: ad.events["session-start"] === "hook",
-    taskStartInjection: ad.events["task-start"] === "hook",
-    checkpoints: ad.events.checkpoint !== "none",
-    artifactCapture: ad.events["artifact-written"] === "hook",
-    commands: ad.events.command !== "none"
-  };
+// src/plugins/lifecycle.ts
+var EDIT_TOOLS = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+var OBSERVE_EVERY = 10;
+var MEMORY_REFRESH_MS = 300;
+function asRecord(value) {
+  return typeof value === "object" && value !== null ? value : {};
 }
-function missingCapabilities(ad) {
-  const missing = [];
-  if (ad.events["task-start"] !== "hook") missing.push("automatic-context");
-  if (ad.events["artifact-written"] !== "hook") missing.push("artifact-capture");
-  if (ad.events["session-start"] !== "hook" || ad.events["session-close"] !== "hook") {
-    missing.push("session-tracking");
+function str2(record3, key) {
+  const value = record3[key];
+  return typeof value === "string" && value.trim() !== "" ? value : void 0;
+}
+function writtenFile(tool, toolInput, toolResponse) {
+  const input = asRecord(toolInput);
+  const response = asRecord(toolResponse);
+  if (tool === "Write" || tool === "Edit") return str2(input, "file_path");
+  if (tool === "ExitPlanMode") return str2(input, "planFilePath") ?? str2(response, "filePath");
+  return void 0;
+}
+function quietly(work) {
+  try {
+    return work();
+  } catch {
+    return null;
   }
-  if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
-  return missing;
 }
-var MISSING_WORDS = {
-  "automatic-context": "no automatic context",
-  "artifact-capture": "no plan capture",
-  "session-tracking": "no session tracking",
-  "compaction-notice": "no compaction notice"
-};
-var NAME_MAX = 28;
-function reducedNotice(hostName, missing) {
-  const name = hostName === null ? "this host" : hostName.slice(0, NAME_MAX);
-  const gaps = missing.length === 0 ? "some capabilities missing" : missing.map((m) => MISSING_WORDS[m]).join(", ");
-  return `Reduced capability on ${name}: ${gaps}. Call register_session once, then get_context at each task start.`;
+function handleLifecycle(service, input, options = {}) {
+  const {
+    host,
+    event,
+    session,
+    cwd,
+    prompt,
+    tool,
+    toolInput,
+    toolResponse,
+    transcript,
+    source,
+    stopActive,
+    agentType,
+    permissionMode
+  } = input;
+  const hostSessionId = session?.id;
+  const hostSession = session === void 0 ? void 0 : { host, id: session.id };
+  const channel = { host, via: "hook" };
+  const transcriptPayload = transcript ?? void 0;
+  if (event === "session-start") {
+    const status = service.status();
+    if (status.store.notice !== null) return { kind: "text", text: renderSessionStart(status) };
+    const sessionInfo = quietly(
+      () => hostSessionId === void 0 ? null : service.openSession({
+        host,
+        hostSessionId,
+        cwd,
+        transcriptPointer: transcriptPayload
+      })
+    );
+    quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
+    return {
+      kind: "text",
+      text: renderSessionStart(status, {
+        sessionId: sessionInfo?.id ?? null,
+        compacted: source === "compact",
+        others: sessionInfo === null ? [] : quietly(() => service.liveSessions({ cwd, hostSession })) ?? []
+      })
+    };
+  }
+  if (!service.isSetUp()) return { kind: "none" };
+  if (event === "task-start") {
+    if (prompt === void 0) return { kind: "none" };
+    const sessionInfo = quietly(
+      () => hostSessionId === void 0 ? null : service.touchSession({ host, hostSessionId, cwd, countPrompt: true })
+    );
+    if (hostSessionId !== void 0 && sessionInfo !== null) {
+      const prompts = sessionInfo.promptsSinceRecord;
+      if (prompts > 0 && prompts % OBSERVE_EVERY === 0) {
+        quietly(
+          () => service.observeSession({ host, hostSessionId, transcript: transcriptPayload })
+        );
+      }
+    }
+    const pack = service.getContext({ task: prompt, cwd, hostSession, channel });
+    const every = service.nudgeEvery();
+    const count = sessionInfo?.promptsSinceRecord ?? 0;
+    const nudge = sessionInfo !== null && every > 0 && count > 0 && count % every === 0 ? [
+      `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${sessionInfo.id}) with what was achieved, decided and left open.`
+    ] : [];
+    const pilot = sessionInfo !== null && isPiloted(cwd, readPilotList(options.home)) ? [
+      `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
+    ] : [];
+    const withNudge = renderPack(pack, [...pilot, ...nudge]);
+    return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? { kind: "text", text: withNudge } : { kind: "text", text: renderPack(pack) };
+  }
+  if (event === "artifact-written") {
+    const read = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
+    const file = writtenFile(tool, toolInput, toolResponse);
+    if (hostSessionId !== void 0 && isPiloted(cwd, readPilotList(options.home))) {
+      try {
+        if (read !== void 0) {
+          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read });
+        } else if (tool !== void 0 && EDIT_TOOLS.has(tool)) {
+          const edited = str2(asRecord(toolInput), "file_path") ?? str2(asRecord(toolInput), "notebook_path");
+          if (edited !== void 0) {
+            service.recordFileEvent({ host, hostSessionId, kind: "edit", file: edited });
+          }
+        }
+      } catch {
+      }
+    }
+    if (file !== void 0) {
+      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
+    }
+    return { kind: "none" };
+  }
+  if (event === "approval-prompt") {
+    if (tool === void 0 || hostSessionId === void 0) return { kind: "none" };
+    const verdict2 = service.prepareChatDecision({
+      host,
+      hostSessionId,
+      cwd,
+      toolName: tool,
+      toolInput,
+      permissionMode: permissionMode ?? void 0,
+      agentType: agentType ?? void 0
+    });
+    if (verdict2 === null) return { kind: "none" };
+    return { kind: "permission", decision: verdict2.decision, reason: verdict2.reason };
+  }
+  if (event === "context-refresh") {
+    if (hostSessionId !== void 0) {
+      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+    }
+    return { kind: "none" };
+  }
+  if (event === "task-end") {
+    if (stopActive === true) return { kind: "none" };
+    if (hostSessionId === void 0) return { kind: "none" };
+    const ask2 = quietly(
+      () => service.captureAsk({ host, hostSessionId, cwd, transcript: transcriptPayload })
+    );
+    return ask2 === null ? { kind: "none" } : { kind: "ask", text: ask2.reason };
+  }
+  if (event === "session-close") {
+    if (hostSessionId !== void 0) {
+      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+      service.closeSession({ host, hostSessionId });
+    }
+    return { kind: "none" };
+  }
+  return { kind: "none" };
 }
 
 // src/plugins/claude-code/hooks.ts
 var HOST = "claude-code";
-var EDIT_TOOLS = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
-var OBSERVE_EVERY = 10;
-var MEMORY_REFRESH_MS = 300;
 var CLAUDE_CODE_ADVERTISEMENT = {
   hostId: HOST,
   events: {
@@ -23236,29 +23478,50 @@ var CLAUDE_CODE_HOOK_NAMES = {
   "task-end": "Stop",
   "session-close": "SessionEnd"
 };
-var CHANNEL = { host: HOST, via: "hook" };
-function asRecord(value) {
+function claudeEvent(event) {
+  switch (event) {
+    case "session-start":
+      return "session-start";
+    case "user-prompt-submit":
+      return "task-start";
+    case "post-tool-use":
+      return "artifact-written";
+    case "pre-tool-use":
+      return "approval-prompt";
+    case "pre-compact":
+      return "context-refresh";
+    case "stop":
+      return "task-end";
+    case "session-end":
+      return "session-close";
+    default:
+      return null;
+  }
+}
+function asRecord2(value) {
   return typeof value === "object" && value !== null ? value : {};
 }
-function str2(record3, key) {
+function str3(record3, key) {
   const value = record3[key];
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
-function quietly(work) {
-  try {
-    return work();
-  } catch {
-    return null;
+function renderHookResult(result) {
+  switch (result.kind) {
+    case "none":
+      return "";
+    case "text":
+      return result.text;
+    case "ask":
+      return JSON.stringify({ decision: "block", reason: result.text });
+    case "permission":
+      return JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: result.decision,
+          permissionDecisionReason: result.reason
+        }
+      });
   }
-}
-function writtenFile(input) {
-  const tool = str2(input, "tool_name");
-  const toolInput = asRecord(input["tool_input"]);
-  const toolResponse = asRecord(input["tool_response"]);
-  if (tool === "Write" || tool === "Edit") return str2(toolInput, "file_path");
-  if (tool === "ExitPlanMode")
-    return str2(toolInput, "planFilePath") ?? str2(toolResponse, "filePath");
-  return void 0;
 }
 function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
   return {
@@ -23269,124 +23532,27 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
     handle(event, rawInput) {
       try {
         if (!service.enabled()) return "";
-        const input = asRecord(rawInput.trim() === "" ? {} : JSON.parse(rawInput));
-        const cwd = str2(input, "cwd") ?? fallbackCwd;
-        const hostSessionId = str2(input, "session_id");
-        const transcript = str2(input, "transcript_path");
-        const hostSession = hostSessionId === void 0 ? void 0 : { host: HOST, id: hostSessionId };
-        if (event === "session-start") {
-          const status = service.status();
-          if (status.store.notice !== null) return renderSessionStart(status);
-          const session = quietly(
-            () => hostSessionId === void 0 ? null : service.openSession({
-              host: HOST,
-              hostSessionId,
-              cwd,
-              transcriptPointer: str2(input, "transcript_path")
-            })
-          );
-          quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
-          return renderSessionStart(status, {
-            sessionId: session?.id ?? null,
-            compacted: str2(input, "source") === "compact",
-            others: session === null ? [] : quietly(() => service.liveSessions({ cwd, hostSession })) ?? []
-          });
-        }
-        if (!service.isSetUp()) return "";
-        if (event === "user-prompt-submit") {
-          const prompt = str2(input, "prompt");
-          if (prompt === void 0) return "";
-          const session = quietly(
-            () => hostSessionId === void 0 ? null : service.touchSession({ host: HOST, hostSessionId, cwd, countPrompt: true })
-          );
-          if (hostSessionId !== void 0 && session !== null) {
-            const prompts = session.promptsSinceRecord;
-            if (prompts > 0 && prompts % OBSERVE_EVERY === 0) {
-              quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
-            }
-          }
-          const pack = service.getContext({ task: prompt, cwd, hostSession, channel: CHANNEL });
-          const every = service.nudgeEvery();
-          const count = session?.promptsSinceRecord ?? 0;
-          const nudge = session !== null && every > 0 && count > 0 && count % every === 0 ? [
-            `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${session.id}) with what was achieved, decided and left open.`
-          ] : [];
-          const pilot = session !== null && isPiloted(cwd, readPilotList(options.home)) ? [
-            `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${session.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
-          ] : [];
-          const withNudge = renderPack(pack, [...pilot, ...nudge]);
-          return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? withNudge : renderPack(pack);
-        }
-        if (event === "post-tool-use") {
-          const tool = str2(input, "tool_name");
-          const read = tool === "Read" ? str2(asRecord(input["tool_input"]), "file_path") : void 0;
-          const file = writtenFile(input);
-          if (hostSessionId !== void 0 && isPiloted(cwd, readPilotList(options.home))) {
-            try {
-              if (read !== void 0) {
-                service.recordFileEvent({ host: HOST, hostSessionId, kind: "read", file: read });
-              } else if (tool !== void 0 && EDIT_TOOLS.has(tool)) {
-                const edited = str2(asRecord(input["tool_input"]), "file_path") ?? str2(asRecord(input["tool_input"]), "notebook_path");
-                if (edited !== void 0) {
-                  service.recordFileEvent({
-                    host: HOST,
-                    hostSessionId,
-                    kind: "edit",
-                    file: edited
-                  });
-                }
-              }
-            } catch {
-            }
-          }
-          if (file !== void 0) {
-            service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
-          }
-          return "";
-        }
-        if (event === "pre-tool-use") {
-          const tool = str2(input, "tool_name");
-          if (tool === void 0 || hostSessionId === void 0) return "";
-          const verdict2 = service.prepareChatDecision({
-            host: HOST,
-            hostSessionId,
-            cwd,
-            toolName: tool,
-            toolInput: input["tool_input"],
-            permissionMode: str2(input, "permission_mode"),
-            agentType: str2(input, "agent_type")
-          });
-          if (verdict2 === null) return "";
-          return JSON.stringify({
-            hookSpecificOutput: {
-              hookEventName: "PreToolUse",
-              permissionDecision: verdict2.decision,
-              permissionDecisionReason: verdict2.reason
-            }
-          });
-        }
-        if (event === "pre-compact") {
-          if (hostSessionId !== void 0) {
-            quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
-          }
-          return "";
-        }
-        if (event === "stop") {
-          if (input["stop_hook_active"] === true) return "";
-          if (hostSessionId === void 0) return "";
-          const ask2 = quietly(
-            () => service.captureAsk({ host: HOST, hostSessionId, cwd, transcript })
-          );
-          return ask2 === null ? "" : JSON.stringify({ decision: "block", reason: ask2.reason });
-        }
-        if (event === "session-end") {
-          if (hostSessionId !== void 0) {
-            quietly(() => service.observeSession({ host: HOST, hostSessionId, transcript }));
-            service.closeSession({ host: HOST, hostSessionId });
-          }
-          return "";
-        }
-        return "";
+        const lifecycleEvent = claudeEvent(event);
+        if (lifecycleEvent === null) return "";
+        const record3 = asRecord2(rawInput.trim() === "" ? {} : JSON.parse(rawInput));
+        const hostSessionId = str3(record3, "session_id");
+        const input = parseHookInput({
+          host: HOST,
+          event: lifecycleEvent,
+          session: hostSessionId === void 0 ? void 0 : { host: HOST, id: hostSessionId },
+          cwd: str3(record3, "cwd") ?? fallbackCwd,
+          prompt: str3(record3, "prompt"),
+          tool: str3(record3, "tool_name"),
+          toolInput: record3["tool_input"],
+          toolResponse: record3["tool_response"],
+          transcript: str3(record3, "transcript_path"),
+          source: str3(record3, "source"),
+          stopActive: record3["stop_hook_active"] === true,
+          permissionMode: str3(record3, "permission_mode"),
+          agentType: str3(record3, "agent_type")
+        });
+        if (input === null) return "";
+        return renderHookResult(handleLifecycle(service, input, options));
       } catch {
         return "";
       }
@@ -29434,8 +29600,8 @@ function isHostTranscript(file, home) {
   }
   return isInside2(real2, path14.join(home, ".claude", "projects"));
 }
-var asRecord2 = (v) => typeof v === "object" && v !== null ? v : {};
-var str3 = (v) => typeof v === "string" ? v : void 0;
+var asRecord3 = (v) => typeof v === "object" && v !== null ? v : {};
+var str4 = (v) => typeof v === "string" ? v : void 0;
 function commandName(command) {
   const words2 = command.trim().split(/\s+/);
   const kept = [];
@@ -29450,7 +29616,7 @@ function commandName(command) {
 function resultText(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content.map((c) => str3(asRecord2(c)["text"]) ?? "").filter((t) => t !== "").join("\n");
+    return content.map((c) => str4(asRecord3(c)["text"]) ?? "").filter((t) => t !== "").join("\n");
   }
   return "";
 }
@@ -29470,17 +29636,17 @@ function extract(lines, projectRoot) {
   for (const raw of lines) {
     let event;
     try {
-      event = asRecord2(JSON.parse(raw));
+      event = asRecord3(JSON.parse(raw));
     } catch {
       continue;
     }
-    const type = str3(event["type"]);
-    const message = asRecord2(event["message"]);
+    const type = str4(event["type"]);
+    const message = asRecord3(event["message"]);
     const content = message["content"];
     const sidechain = event["isSidechain"] === true;
     if (type === "user") {
-      const typed = typeof content === "string" ? content : Array.isArray(content) ? content.map(asRecord2).filter((c) => c["type"] === "text").map((c) => str3(c["text"]) ?? "").join("\n") : "";
-      const hasToolResult = Array.isArray(content) && content.some((c) => asRecord2(c)["type"] === "tool_result");
+      const typed = typeof content === "string" ? content : Array.isArray(content) ? content.map(asRecord3).filter((c) => c["type"] === "text").map((c) => str4(c["text"]) ?? "").join("\n") : "";
+      const hasToolResult = Array.isArray(content) && content.some((c) => asRecord3(c)["type"] === "tool_result");
       const ownerTyped = !sidechain && event["isMeta"] !== true && event["isCompactSummary"] !== true && event["isVisibleInTranscriptOnly"] !== true && !hasToolResult && typed.trim() !== "" && !/^\s*</.test(typed) && !/^\s*\[Request interrupted/.test(typed);
       if (ownerTyped) {
         noteTasks(typed);
@@ -29488,14 +29654,14 @@ function extract(lines, projectRoot) {
         if (line2 !== null) asked.push(line2);
       }
       if (Array.isArray(content)) {
-        for (const c of content.map(asRecord2)) {
+        for (const c of content.map(asRecord3)) {
           if (c["type"] !== "tool_result") continue;
-          const use = uses.get(str3(c["tool_use_id"]) ?? "");
+          const use = uses.get(str4(c["tool_use_id"]) ?? "");
           if (use === void 0) continue;
           const output = resultText(c["content"]);
           const failed = c["is_error"] === true || /^Exit code [1-9]\d*\s*$/m.test(output);
           if (use.name === "Bash") {
-            const command = str3(use.input["command"]) ?? "";
+            const command = str4(use.input["command"]) ?? "";
             commandsRun += 1;
             if (failed) commandsFailed += 1;
             const name = commandName(command);
@@ -29509,12 +29675,12 @@ function extract(lines, projectRoot) {
               if (commit !== null) commits.push(commit);
             }
           } else if (use.name === "AskUserQuestion" && !sidechain) {
-            const questions = Array.isArray(use.input["questions"]) ? use.input["questions"].map(asRecord2) : [];
+            const questions = Array.isArray(use.input["questions"]) ? use.input["questions"].map(asRecord3) : [];
             for (const m of output.matchAll(/"([^"]{1,600})"="([^"]{0,600})"/g)) {
               const asked_ = m[1] ?? "";
               const answer = m[2] ?? "";
-              const q = questions.find((x) => (str3(x["question"]) ?? "") === asked_);
-              const options = (Array.isArray(q?.["options"]) ? q["options"] : []).map((o) => cleanLine(str3(asRecord2(o)["label"]) ?? "", LIMITS.shortItem)).filter((o) => o !== null).slice(0, LIMITS.options);
+              const q = questions.find((x) => (str4(x["question"]) ?? "") === asked_);
+              const options = (Array.isArray(q?.["options"]) ? q["options"] : []).map((o) => cleanLine(str4(asRecord3(o)["label"]) ?? "", LIMITS.shortItem)).filter((o) => o !== null).slice(0, LIMITS.options);
               const question = cleanLine(asked_, LIMITS.item);
               const chosen = cleanLine(answer, LIMITS.shortItem);
               if (question !== null && chosen !== null) {
@@ -29527,14 +29693,14 @@ function extract(lines, projectRoot) {
       }
     }
     if (type === "assistant" && Array.isArray(content)) {
-      for (const c of content.map(asRecord2)) {
+      for (const c of content.map(asRecord3)) {
         if (c["type"] !== "tool_use") continue;
-        const name = str3(c["name"]) ?? "";
-        const input = asRecord2(c["input"]);
-        const id = str3(c["id"]);
+        const name = str4(c["name"]) ?? "";
+        const input = asRecord3(c["input"]);
+        const id = str4(c["id"]);
         if (id !== void 0) uses.set(id, { name, input });
         if (EDIT_TOOLS2.has(name)) {
-          const file = str3(input["file_path"]) ?? str3(input["notebook_path"]);
+          const file = str4(input["file_path"]) ?? str4(input["notebook_path"]);
           if (file !== void 0) {
             const rel = path14.relative(path14.resolve(projectRoot), path14.resolve(file));
             if (rel !== "" && !rel.startsWith("..") && !path14.isAbsolute(rel)) {
