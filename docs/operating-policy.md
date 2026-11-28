@@ -391,12 +391,25 @@ returned only when the user explicitly asks for that entry.
   (the offset is kept per session), at most 4 MB a time, complete lines only. On this PC, by plain code; no
   AI reads it and nothing is sent anywhere.
 - **When:** every 10 prompts, before a compaction (`PreCompact` hook) and at session end; only for sessions
-  in a registered project; never from a store that is not at the plugin's schema.
+  in a registered project; never from a store that is not at the plugin's schema. At a compaction it reads
+  on towards the end of the transcript for at most 4 seconds and 16 readings. At session end the session is
+  marked ended first, then read on for about 0.7 seconds: Claude Code gives all `SessionEnd` hooks about
+  1.5 seconds together, and a plugin hook's timeout does not raise that. What is left then waits for a
+  resumed session.
+- **The end-of-task ask** (`Stop` hook) reads the same transcript from its own place. A `Stop` moves that
+  place past what it read, whether or not it asks, so earlier work cannot make a later status question look
+  like a task. A `Stop` with `stop_hook_active` set never asks, and moves the place only when an ask was made
+  since the owner's latest prompt; otherwise it leaves the work for the next `Stop`. A new session is given
+  its place when it is first registered (the end of what its transcript already holds). A session without
+  one, or whose transcript became smaller, starts at the owner's latest prompt. Rule hints may also quote the
+  owner's previous message, if no earlier task covered it; that message alone never causes an ask. With
+  `PROJECT_BRAIN_CAPTURE=off` the `Stop` hook reads and moves nothing.
 - **What is kept:** one **observed session record** per reading with something in it: the first line of each
   prompt the owner typed (hook, system and subagent text left out), decisions taken in dialogs (question,
   options, answer), files changed inside the project, commits (hash and message), tests and commands with
-  pass or fail, and task ids mentioned. Each item is plain text, secret-checked and redacted; one that looks
-  like a secret or a pasted conversation is left out.
+  pass or fail, and task ids mentioned. A failed or denied edit is not a changed file. Each item is plain
+  text, secret-checked and redacted; a long one is cut with three dots, and one that looks like a secret or
+  a pasted conversation is left out without holding back the rest.
 - **What it is:** working notes, unverified, like every session record. It never becomes trusted knowledge.
   The owner reads it with `brain session <rec-id>` and removes it with `brain session delete` (or
   `brain project remove`). It does not count against the agent's daily record cap and does not stop the
@@ -404,11 +417,19 @@ returned only when the user explicitly asks for that entry.
 - **Status questions** get the most recent session records of the project, observed or written.
 - **Kept** until the owner deletes them (owner decision 2026-11-23), like records sessions write. They are
   included in `brain export`. At most 48 observed records a session a day.
-- **Only the session's own transcript:** the one the host named at session start; a different path is refused,
-  so one session cannot have another's transcript recorded under it. Commands are kept as their program and
-  subcommand only (`pnpm test`), never their arguments. A line longer than one reading is skipped.
+- **Only the session's own transcript:** the one the host named at session start, or, if the host moved it, a
+  file in the host's folder whose real name (links followed) is the session's own id (the stored path then
+  follows). Any other path is refused, so one session cannot have another's transcript recorded under it. A
+  hard link cannot be told from the file itself, so this does not guard against one made under that name.
+  Commands are kept as their program and subcommand only (`pnpm test`), never their arguments. A line longer
+  than one reading is skipped.
+- **A stopped MCP server:** its own session ends when the connection closes, or on a signal it can catch
+  (`SIGINT`, `SIGTERM`, `SIGHUP`, `SIGBREAK`). A forced kill (`taskkill /F`, and any kill Node sends on
+  Windows) cannot be caught: that session shows as active until its 30 minutes pass. No watchdog is run.
 - **Not covered:** a session longer than its readings can hold between triggers is read in 4 MB steps and may
-  lag; a change Claude Code makes to its transcript format would need the extractor updated.
+  lag; a tool call is matched to its result only within 1 MB before a reading, and an edit counted before
+  its failure was read stays counted; a change Claude Code makes to its transcript format would need the
+  extractor updated.
 
 ## 9. Kill switch
 

@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs21, exportName) {
+  function addFormats2(ajv, list3, fs22, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs21[f]);
+    for (const f of list3) ajv.addFormat(f, fs22[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,7 +21590,7 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs20 from "node:fs";
+import fs21 from "node:fs";
 import path23 from "node:path";
 
 // src/config/limits.ts
@@ -21610,6 +21610,8 @@ var DAY_MS = 24 * 60 * 60 * 1e3;
 var DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 var STORE_ENV = "PROJECT_BRAIN_HOME";
 var VERSION = "0.1.0";
+var DRAIN_MS = 4e3;
+var SESSION_END_DRAIN_MS = 700;
 
 // src/config/store-path.ts
 import fs2 from "node:fs";
@@ -23431,7 +23433,8 @@ function handleLifecycle(service, input, options = {}) {
         host,
         hostSessionId,
         cwd,
-        transcriptPointer: transcriptPayload
+        transcriptPointer: transcriptPayload,
+        source: source ?? void 0
       })
     );
     quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
@@ -23507,22 +23510,43 @@ function handleLifecycle(service, input, options = {}) {
   }
   if (event === "context-refresh") {
     if (hostSessionId !== void 0) {
-      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+      quietly(
+        () => service.observeSession({
+          host,
+          hostSessionId,
+          transcript: transcriptPayload,
+          drainMs: DRAIN_MS
+        })
+      );
     }
     return { kind: "none" };
   }
   if (event === "task-end") {
-    if (stopActive === true) return { kind: "none" };
     if (hostSessionId === void 0) return { kind: "none" };
     const ask2 = quietly(
-      () => service.captureAsk({ host, hostSessionId, cwd, transcript: transcriptPayload })
+      () => service.captureAsk({
+        host,
+        hostSessionId,
+        cwd,
+        transcript: transcriptPayload,
+        ...stopActive === true ? { spendOnly: true } : {}
+      })
     );
     return ask2 === null ? { kind: "none" } : { kind: "ask", text: ask2.reason };
   }
   if (event === "session-close") {
     if (hostSessionId !== void 0) {
-      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
-      service.closeSession({ host, hostSessionId });
+      quietly(() => {
+        service.closeSession({ host, hostSessionId });
+      });
+      quietly(
+        () => service.observeSession({
+          host,
+          hostSessionId,
+          transcript: transcriptPayload,
+          drainMs: SESSION_END_DRAIN_MS
+        })
+      );
     }
     return { kind: "none" };
   }
@@ -23864,11 +23888,11 @@ var INSTRUCTIONS_SNIPPET = [
 ].join("\n");
 
 // src/install/doctor.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import path21 from "node:path";
 
 // src/service/brain-service.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import os3 from "node:os";
 import path18 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
@@ -29671,6 +29695,8 @@ function renderTargets(t) {
 import fs12 from "node:fs";
 import path15 from "node:path";
 var MAX_READ_BYTES = 4 * 1024 * 1024;
+var DRAIN_READINGS = 16;
+var LOOK_BACK_BYTES = 1024 * 1024;
 var EDIT_TOOLS2 = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 var TEST_COMMAND = /\b(test|tests|vitest|jest|pytest|mocha|playwright|ctest|phpunit|rspec)\b|\bgo test\b|\bcargo test\b/;
 var TASK_ID = /\b(P\d{1,2}(?:\.\d{1,2}){0,2}(?:-[A-Z0-9]{1,3})?)\b/g;
@@ -29681,6 +29707,9 @@ var MORE_SECRETS = [
   /\b(mysql|mariadb|psql|sshpass)\b.*\s-p\S{2,}/i,
   /\b(password|passwd|pwd|passphrase|secret|token|api[ -]?key|pin)(\s+is\s+|\s*[=:]\s*)\S+/i
 ];
+function cut(text2, max) {
+  return text2.length > max ? `${text2.slice(0, max - 3)}...` : text2;
+}
 function cleanLine(value, max) {
   const first = plain(value).replace(/\r/g, "").split("\n").find((l) => l.trim() !== "") ?? "";
   const flat = first.replace(/\s+/g, " ").trim();
@@ -29692,7 +29721,7 @@ function cleanLine(value, max) {
   } catch {
     return null;
   }
-  return safe.length > max ? `${safe.slice(0, max - 1)}\u2026` : safe;
+  return cut(safe, max);
 }
 function isHostTranscript(file, home) {
   if (path15.extname(file).toLowerCase() !== ".jsonl") return false;
@@ -29724,10 +29753,31 @@ function resultText(content) {
   }
   return "";
 }
-function extract(lines, projectRoot) {
+function typedText(event) {
+  if (str4(event["type"]) !== "user") return "";
+  const content = asRecord3(event["message"])["content"];
+  if (event["isSidechain"] === true || event["isMeta"] === true || event["isCompactSummary"] === true || event["isVisibleInTranscriptOnly"] === true || Array.isArray(content) && content.some((c) => asRecord3(c)["type"] === "tool_result")) {
+    return "";
+  }
+  const typed = typeof content === "string" ? content : Array.isArray(content) ? content.map(asRecord3).filter((c) => c["type"] === "text").map((c) => str4(c["text"]) ?? "").join("\n") : "";
+  return /^\s*\[Request interrupted/.test(typed) ? "" : typed;
+}
+function parseLine(raw) {
+  try {
+    return asRecord3(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+function isPrompt(raw) {
+  const typed = typedText(parseLine(raw));
+  return typed.trim() !== "" && (!/^\s*</.test(typed) || /^\s*<command-/.test(typed));
+}
+function extract(lines, projectRoot, earlier = []) {
   const asked = [];
   const choices = [];
-  const files = /* @__PURE__ */ new Set();
+  const edits = [];
+  const failedUses = /* @__PURE__ */ new Set();
   const commits = [];
   const tests = [];
   const tasks = /* @__PURE__ */ new Set();
@@ -29737,21 +29787,24 @@ function extract(lines, projectRoot) {
   const noteTasks = (t) => {
     for (const m of t.matchAll(TASK_ID)) if (m[1] !== void 0) tasks.add(m[1]);
   };
-  for (const raw of lines) {
-    let event;
-    try {
-      event = asRecord3(JSON.parse(raw));
-    } catch {
-      continue;
+  for (const raw of earlier) {
+    const content = asRecord3(parseLine(raw)["message"])["content"];
+    if (!Array.isArray(content)) continue;
+    for (const c of content.map(asRecord3)) {
+      const id = str4(c["id"]);
+      if (c["type"] !== "tool_use" || id === void 0) continue;
+      uses.set(id, { name: str4(c["name"]) ?? "", input: asRecord3(c["input"]) });
     }
+  }
+  for (const raw of lines) {
+    const event = parseLine(raw);
     const type = str4(event["type"]);
     const message = asRecord3(event["message"]);
     const content = message["content"];
     const sidechain = event["isSidechain"] === true;
     if (type === "user") {
-      const typed = typeof content === "string" ? content : Array.isArray(content) ? content.map(asRecord3).filter((c) => c["type"] === "text").map((c) => str4(c["text"]) ?? "").join("\n") : "";
-      const hasToolResult = Array.isArray(content) && content.some((c) => asRecord3(c)["type"] === "tool_result");
-      const ownerTyped = !sidechain && event["isMeta"] !== true && event["isCompactSummary"] !== true && event["isVisibleInTranscriptOnly"] !== true && !hasToolResult && typed.trim() !== "" && !/^\s*</.test(typed) && !/^\s*\[Request interrupted/.test(typed);
+      const typed = typedText(event);
+      const ownerTyped = typed.trim() !== "" && !/^\s*</.test(typed);
       if (ownerTyped) {
         noteTasks(typed);
         const line2 = cleanLine(typed, LIMITS.item - 8);
@@ -29760,6 +29813,7 @@ function extract(lines, projectRoot) {
       if (Array.isArray(content)) {
         for (const c of content.map(asRecord3)) {
           if (c["type"] !== "tool_result") continue;
+          if (c["is_error"] === true) failedUses.add(str4(c["tool_use_id"]) ?? "");
           const use = uses.get(str4(c["tool_use_id"]) ?? "");
           if (use === void 0) continue;
           const output = resultText(c["content"]);
@@ -29809,7 +29863,7 @@ function extract(lines, projectRoot) {
             const rel = path15.relative(path15.resolve(projectRoot), path15.resolve(file));
             if (rel !== "" && !rel.startsWith("..") && !path15.isAbsolute(rel)) {
               const shown3 = cleanLine(rel.split(path15.sep).join("/"), LIMITS.shortItem);
-              if (shown3 !== null) files.add(shown3);
+              if (shown3 !== null) edits.push({ id, file: shown3 });
             }
           }
         }
@@ -29819,7 +29873,11 @@ function extract(lines, projectRoot) {
   return {
     asked,
     choices,
-    filesChanged: [...files],
+    filesChanged: [
+      ...new Set(
+        edits.filter((e) => e.id === void 0 || !failedUses.has(e.id)).map((e) => e.file)
+      )
+    ],
     commits,
     tests,
     commandsRun,
@@ -29831,7 +29889,6 @@ function isEmpty(o) {
   return o.asked.length === 0 && o.choices.length === 0 && o.filesChanged.length === 0 && o.commits.length === 0 && o.commandsRun === 0;
 }
 function recordOf(o) {
-  const fit = (s, max) => s.length > max ? `${s.slice(0, max - 1)}\u2026` : s;
   const testsPassed = o.tests.filter((t) => t.passed).length;
   const testsFailed = o.tests.length - testsPassed;
   const parts = [
@@ -29841,33 +29898,33 @@ function recordOf(o) {
     o.tests.length === 0 ? "" : `tests ${String(testsPassed)} passed${testsFailed > 0 ? `, ${String(testsFailed)} failed` : ""}`,
     o.choices.length === 0 ? "" : `${String(o.choices.length)} decisions`
   ].filter((p) => p !== "");
-  const title = fit(
+  const title = cut(
     `Observed: ${parts.length === 0 ? `${String(o.asked.length)} prompts` : parts.join("; ")}`,
     LIMITS.title
   );
   const files = o.filesChanged.length === 0 ? [] : [
-    fit(
+    cut(
       `Files changed: ${o.filesChanged.slice(0, 12).join(", ")}${o.filesChanged.length > 12 ? ` and ${String(o.filesChanged.length - 12)} more` : ""}`,
       LIMITS.item
     )
   ];
   const achieved = [
-    ...o.commits.slice(-4).map((c) => fit(`Commit ${c}`, LIMITS.item)),
+    ...o.commits.slice(-4).map((c) => cut(`Commit ${c}`, LIMITS.item)),
     ...files,
-    ...o.tests.slice(-3).map((t) => fit(`Test ${t.passed ? "passed" : "FAILED"}: ${t.command}`, LIMITS.item)),
+    ...o.tests.slice(-3).map((t) => cut(`Test ${t.passed ? "passed" : "FAILED"}: ${t.command}`, LIMITS.item)),
     ...o.commandsRun === 0 ? [] : [`Commands run: ${String(o.commandsRun)}, failed: ${String(o.commandsFailed)}`]
   ].slice(0, LIMITS.itemsPerList);
   return {
     trigger: "manual",
     status: "in-progress",
     title,
-    span: fit(o.tasks.slice(0, 8).join(", "), LIMITS.span),
+    span: cut(o.tasks.slice(0, 8).join(", "), LIMITS.span),
     achieved,
     decisions: [],
     questions: [],
     choices: o.choices.slice(-LIMITS.itemsPerList),
     // What the owner asked for, latest last: carried as the open items of this stretch.
-    openItems: o.asked.slice(-6).map((a) => fit(`Asked: ${a}`, LIMITS.item)),
+    openItems: o.asked.slice(-6).map((a) => cut(`Asked: ${a}`, LIMITS.item)),
     artifacts: [],
     entries: []
   };
@@ -29883,16 +29940,58 @@ function sameFile(a, b) {
   }
 }
 function transcriptFor(stored, given, hostSessionId, home) {
-  const candidate = given === void 0 ? stored : stored !== null ? sameFile(given, stored) ? stored : null : path15.basename(given, path15.extname(given)) === hostSessionId ? given : null;
-  if (candidate === null || !isHostTranscript(candidate, home)) return null;
-  return fs12.realpathSync(candidate);
+  const known = given === void 0 || stored !== null && sameFile(given, stored);
+  const candidate = known ? stored : given;
+  if (candidate === null) return null;
+  if (!isHostTranscript(candidate, home)) return null;
+  const real2 = fs12.realpathSync(candidate);
+  if (!known && path15.basename(real2, path15.extname(real2)) !== hostSessionId) return null;
+  return real2;
+}
+function adoptTranscript(db, sessionId, given, hostSessionId, home) {
+  const stored = getSession(db, sessionId)?.transcriptPointer ?? null;
+  const file = transcriptFor(stored, given, hostSessionId, home);
+  if (file === null || given === void 0 || given.length > 1024) return file;
+  if (stored === null || !sameFile(given, stored)) {
+    db.sqlite.prepare("UPDATE session SET transcript_pointer = ? WHERE id = ?").run(normalisePath(given), sessionId);
+  }
+  return file;
+}
+function acceptable(record3) {
+  const whole = examine(SessionRecordInput, record3);
+  if (whole.ok) return whole.data;
+  let kept = { ...record3, achieved: [], choices: [], openItems: [] };
+  const bare = examine(SessionRecordInput, kept);
+  if (!bare.ok) return null;
+  let data = bare.data;
+  const add = (next) => {
+    const result = examine(SessionRecordInput, next);
+    if (!result.ok) return false;
+    kept = next;
+    data = result.data;
+    return true;
+  };
+  for (const item of record3.achieved ?? []) {
+    add({ ...kept, achieved: [...kept.achieved ?? [], item] });
+  }
+  for (const choice of record3.choices ?? []) {
+    const choices = kept.choices ?? [];
+    if (!add({ ...kept, choices: [...choices, choice] })) {
+      add({ ...kept, choices: [...choices, { ...choice, options: [] }] });
+    }
+  }
+  for (const item of record3.openItems ?? []) {
+    add({ ...kept, openItems: [...kept.openItems ?? [], item] });
+  }
+  return data;
 }
 function observeSession(db, sessionId, options) {
   const none = { record: null, bytesRead: 0, more: false };
   const session = getSession(db, sessionId);
   if (session === null || session.projectId === null) return none;
-  const file = transcriptFor(
-    session.transcriptPointer,
+  const file = adoptTranscript(
+    db,
+    sessionId,
     options.transcript,
     options.hostSessionId,
     options.home
@@ -29918,13 +30017,10 @@ function observeSession(db, sessionId, options) {
     }
     if (chunk.next === chunk.from) return { record: null, bytesRead: 0, more: true };
     const nextOffset = chunk.next;
-    const observation = extract(chunk.lines, options.projectRoot);
-    let record3 = null;
-    if (!isEmpty(observation)) {
-      record3 = addSessionRecord(db, sessionId, accept(SessionRecordInput, recordOf(observation)), {
-        observed: true
-      });
-    }
+    const earlier = linesBefore(file, chunk.from);
+    const observation = extract(chunk.lines, options.projectRoot, earlier);
+    const input = isEmpty(observation) ? null : acceptable(recordOf(observation));
+    const record3 = input === null ? null : addSessionRecord(db, sessionId, input, { observed: true });
     db.sqlite.prepare("UPDATE session SET transcript_offset = ? WHERE id = ?").run(nextOffset, sessionId);
     return { record: record3, bytesRead: nextOffset - chunk.from, more: chunk.more };
   });
@@ -29954,6 +30050,45 @@ function readNewLines(file, offset) {
     fs12.closeSync(fd);
   }
 }
+function linesBefore(file, offset) {
+  const start = Math.max(0, offset - LOOK_BACK_BYTES);
+  if (offset <= start) return [];
+  const fd = fs12.openSync(file, "r");
+  try {
+    const buffer = Buffer.alloc(offset - start);
+    fs12.readSync(fd, buffer, 0, buffer.length, start);
+    const lines = buffer.toString("utf8").split("\n");
+    return start === 0 ? lines : lines.slice(1);
+  } finally {
+    fs12.closeSync(fd);
+  }
+}
+function latestPrompts(file, count) {
+  const found = [];
+  const fd = fs12.openSync(file, "r");
+  try {
+    let end = fs12.fstatSync(fd).size;
+    while (end > 0 && found.length < count) {
+      const start = Math.max(0, end - MAX_READ_BYTES);
+      const buffer = Buffer.alloc(end - start);
+      fs12.readSync(fd, buffer, 0, buffer.length, start);
+      const first = start === 0 ? 0 : buffer.indexOf(10) + 1;
+      const here = [];
+      for (let at = first; at < buffer.length; ) {
+        const newline = buffer.indexOf(10, at);
+        const stop = newline === -1 ? buffer.length : newline;
+        const line2 = buffer.toString("utf8", at, stop);
+        if (isPrompt(line2)) here.push({ at: start + at, line: line2 });
+        at = stop + 1;
+      }
+      found.push(...here.reverse());
+      end = first > 0 && start + first < end ? start + first : start;
+    }
+    return found.slice(0, count);
+  } finally {
+    fs12.closeSync(fd);
+  }
+}
 function nextNewline(fd, from, size) {
   const piece = Buffer.alloc(1024 * 1024);
   for (let at = from; at < size; at += piece.length) {
@@ -29974,13 +30109,30 @@ function captureMovedAt(db, sessionId) {
   const at = r?.["at"];
   return typeof at === "string" ? at : null;
 }
-function saveWindowStart(db, sessionId, startedAt) {
+function lastPromptAt(db, sessionId) {
   const r = db.sqlite.prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?").get(sessionId);
-  const prompt = r?.["at"];
-  const marks2 = [captureMovedAt(db, sessionId), typeof prompt === "string" ? prompt : null].filter(
+  const at = r?.["at"];
+  return typeof at === "string" ? at : null;
+}
+function saveWindowStart(db, sessionId, startedAt) {
+  const r = db.sqlite.prepare("SELECT MAX(asked_at) AS at FROM task_capture WHERE session_id = ?").get(sessionId);
+  const task = r?.["at"];
+  const marks2 = [lastPromptAt(db, sessionId), typeof task === "string" ? task : null].filter(
     (m) => m !== null
   );
   return marks2.length === 0 ? startedAt : marks2.reduce((a, b) => a >= b ? a : b);
+}
+function askedSincePrompt(db, sessionId) {
+  return db.sqlite.prepare(
+    `SELECT 1 AS n FROM task_capture
+         WHERE session_id = ? AND outcome = 'asked' AND asked_at >= ? LIMIT 1`
+  ).get(sessionId, lastPromptAt(db, sessionId) ?? "") !== void 0;
+}
+function coveredByTask(db, sessionId, offset) {
+  return db.sqlite.prepare("SELECT 1 AS n FROM task_capture WHERE session_id = ? AND span_to > ? LIMIT 1").get(sessionId, offset) !== void 0;
+}
+function placeCapture(db, sessionId, offset) {
+  db.sqlite.prepare("UPDATE session SET capture_offset = ?, capture_moved_at = ? WHERE id = ?").run(offset, db.now().toISOString(), sessionId);
 }
 function moveOffset(db, sessionId, offset) {
   db.sqlite.prepare(
@@ -29992,6 +30144,9 @@ function moveOffset(db, sessionId, offset) {
 }
 function setCaptureOffset(db, sessionId, offset) {
   moveOffset(db, sessionId, offset);
+}
+function resetCaptureOffset(db, sessionId) {
+  db.sqlite.prepare("UPDATE session SET capture_offset = 0, capture_moved_at = NULL WHERE id = ?").run(sessionId);
 }
 function getCaptureMark(db, sessionId) {
   const r = db.sqlite.prepare("SELECT capture_mark AS m FROM session WHERE id = ?").get(sessionId);
@@ -30029,9 +30184,22 @@ function savedSince(db, sessionId, sinceIso) {
 }
 
 // src/sessions/capture.ts
+import fs13 from "node:fs";
 var MAX_READINGS = 4;
 var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
 var CHOICE_HINTS = 2;
+function placeNewSession(db, sessionId, options) {
+  try {
+    let size = 0;
+    if (fs13.existsSync(options.transcript)) {
+      if (!isHostTranscript(options.transcript, options.home)) return;
+      size = fs13.statSync(options.transcript).size;
+    }
+    if (size === 0 && (options.source === "resume" || options.source === "fork")) return;
+    placeCapture(db, sessionId, size);
+  } catch {
+  }
+}
 function peek(db, sessionId, options) {
   try {
     const session = getSession(db, sessionId);
@@ -30053,7 +30221,10 @@ function peek(db, sessionId, options) {
     );
     if (file === null) return null;
     const lines = [];
-    let cursor = getCaptureOffset(db, sessionId);
+    const stored = getCaptureOffset(db, sessionId);
+    const replaced = fs13.statSync(file).size < stored;
+    const unplaced = replaced || stored === 0 && captureMovedAt(db, sessionId) === null;
+    let cursor = unplaced ? latestPrompts(file, 1)[0]?.at ?? 0 : stored;
     let spanFrom = cursor;
     let truncated = false;
     for (let i = 0; i < MAX_READINGS; i++) {
@@ -30066,12 +30237,20 @@ function peek(db, sessionId, options) {
       truncated = moved && chunk.more;
       if (!truncated) break;
     }
-    if (cursor === spanFrom) return null;
+    if (cursor === spanFrom && !replaced) return null;
+    const observation = extract(lines, options.projectRoot, linesBefore(file, spanFrom));
+    const earlier = substantive(observation) ? latestPrompts(file, 2).filter((p) => p.at < spanFrom && !coveredByTask(db, sessionId, p.at)).reverse() : [];
     return {
-      observation: extract(lines, options.projectRoot),
+      observation,
+      carried: extract(
+        earlier.map((p) => p.line),
+        options.projectRoot
+      ).asked,
       spanFrom,
       spanTo: cursor,
-      truncated
+      truncated,
+      stored,
+      replaced
     };
   } catch {
     return null;
@@ -30083,10 +30262,10 @@ function substantive(o) {
 function ownerRules(o, max = 3) {
   const collect = (values, limit) => {
     const out = [];
-    for (const value of values) {
+    for (const value of [...values].reverse()) {
       if (out.length >= limit) break;
       const line2 = cleanLine(value, HINT_MAX);
-      if (line2 !== null && !out.includes(line2)) out.push(line2);
+      if (line2 !== null && !out.includes(line2)) out.unshift(line2);
     }
     return out;
   };
@@ -30100,18 +30279,21 @@ function ownerRules(o, max = 3) {
   );
   return [
     ...words2.map((text2) => ({ kind: "words", text: text2 })),
-    ...choices.slice(0, Math.max(0, max - words2.length)).map((text2) => ({ kind: "choice", text: text2 }))
+    ...choices.slice(Math.max(0, choices.length - Math.max(0, max - words2.length))).map((text2) => ({ kind: "choice", text: text2 }))
   ];
 }
-function commitAsk(db, session, span) {
-  if (!substantive(span.observation) && !span.truncated) return null;
+function commitAsk(db, session, span, mayAsk = true, lost = () => void 0) {
   return withTransaction(db, () => {
     if (span.mark !== void 0) {
       if (getCaptureMark(db, session.id) === span.mark) return null;
     } else {
-      if (getCaptureOffset(db, session.id) !== span.spanFrom) return null;
+      if (getCaptureOffset(db, session.id) !== (span.stored ?? span.spanFrom)) {
+        lost();
+        return null;
+      }
+      if (span.replaced === true) resetCaptureOffset(db, session.id);
     }
-    if (!substantive(span.observation)) {
+    if (!mayAsk || !substantive(span.observation)) {
       setCaptureOffset(db, session.id, span.spanTo);
       if (span.mark !== void 0) setCaptureMark(db, session.id, span.mark);
       return null;
@@ -30128,7 +30310,10 @@ function commitAsk(db, session, span) {
       if (span.mark !== void 0) setCaptureMark(db, session.id, span.mark);
       return null;
     }
-    const hints = ownerRules(span.observation);
+    const hints = ownerRules({
+      ...span.observation,
+      asked: [...span.carried ?? [], ...span.observation.asked]
+    });
     recordAsk(db, {
       sessionId: session.id,
       projectId: session.projectId,
@@ -30165,7 +30350,7 @@ function renderCaptureAsk(hints) {
 }
 
 // src/service/learning-ops.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import path17 from "node:path";
 
 // src/domain/learning.ts
@@ -30780,7 +30965,7 @@ function itemBlock(detail2) {
 }
 
 // src/service/session-ops.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 
 // src/sessions/pilot-capture.ts
 import path16 from "node:path";
@@ -30975,7 +31160,18 @@ function createSessionOps(ctx) {
     openSession(request) {
       ctx.requireEnabled();
       return ctx.read(
-        (db) => registerSession(db, request),
+        (db) => {
+          const isNew = getSession(db, sessionIdFor(request.host, request.hostSessionId)) === null;
+          const session = registerSession(db, request);
+          if (isNew && request.transcriptPointer !== void 0) {
+            placeNewSession(db, session.id, {
+              transcript: request.transcriptPointer,
+              home: ctx.home,
+              source: request.source
+            });
+          }
+          return session;
+        },
         () => null
       );
     },
@@ -31129,7 +31325,7 @@ function createSessionOps(ctx) {
       ctx.requireEnabled();
       let bytes;
       try {
-        const stat = fs13.statSync(request.file);
+        const stat = fs14.statSync(request.file);
         if (!stat.isFile()) return;
         bytes = stat.size;
       } catch {
@@ -32517,7 +32713,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs14.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path17.join(storeDir, f));
+          const backups = fs15.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path17.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -32591,7 +32787,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       });
     },
     importMarkdown(file) {
-      const blocks2 = parseExport(fs14.readFileSync(file, "utf8"));
+      const blocks2 = parseExport(fs15.readFileSync(file, "utf8"));
       return ctx.write((db) => {
         const result = { proposed: [], unchanged: 0, refused: [] };
         let unchanged = 0;
@@ -32875,7 +33071,7 @@ function createBrainService(options) {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
     const file = path18.join(store.dir, DB_FILENAME);
-    const exists = fs15.existsSync(file);
+    const exists = fs16.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
@@ -32972,6 +33168,7 @@ function createBrainService(options) {
     if (version2 === STORE_SCHEMA) read(work, () => void 0);
   }
   const ctx = {
+    home,
     requireEnabled,
     read,
     write,
@@ -33005,7 +33202,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs15.existsSync(path18.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs16.existsSync(path18.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -33285,12 +33482,18 @@ function createBrainService(options) {
         const project = getProject(db, session.projectId);
         const root = project?.roots[0];
         if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId) return;
-        made = observeSession(db, session.id, {
-          home,
-          projectRoot: root,
-          hostSessionId: request.hostSessionId,
-          ...request.transcript === void 0 ? {} : { transcript: request.transcript }
-        }).record;
+        const deadline = Date.now() + (request.drainMs ?? 0);
+        for (let reading = 0; reading < DRAIN_READINGS; reading++) {
+          const result = observeSession(db, session.id, {
+            home,
+            projectRoot: root,
+            hostSessionId: request.hostSessionId,
+            ...request.transcript === void 0 ? {} : { transcript: request.transcript }
+          });
+          made = result.record ?? made;
+          const done = !result.more || result.bytesRead === 0 || Date.now() >= deadline;
+          if (done) break;
+        }
       });
       return made;
     },
@@ -33308,15 +33511,27 @@ function createBrainService(options) {
           if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId)
             return;
           heartbeat(db, session.id, false);
-          const span = peek(db, session.id, {
-            home,
-            projectRoot: root,
-            hostSessionId: request.hostSessionId,
-            ...request.transcript === void 0 ? {} : { transcript: request.transcript }
-          });
-          if (span === null) return;
-          const made = commitAsk(db, session, span);
-          if (made !== null) ask2 = { reason: renderCaptureAsk(made.hints) };
+          adoptTranscript(db, session.id, request.transcript, request.hostSessionId, home);
+          if (request.spendOnly === true && !askedSincePrompt(db, session.id)) return;
+          let mayAsk = request.spendOnly !== true;
+          let lost = false;
+          const deadline = Date.now() + DRAIN_MS;
+          do {
+            const span = peek(db, session.id, {
+              home,
+              projectRoot: root,
+              hostSessionId: request.hostSessionId,
+              ...request.transcript === void 0 ? {} : { transcript: request.transcript }
+            });
+            if (span === null) return;
+            const made = commitAsk(db, session, span, mayAsk, () => {
+              lost = true;
+            });
+            if (lost) return;
+            if (made !== null) ask2 = { reason: renderCaptureAsk(made.hints) };
+            if (substantive(span.observation)) mayAsk = false;
+            if (!span.truncated) return;
+          } while (Date.now() < deadline);
         });
         return ask2;
       } catch {
@@ -33380,13 +33595,13 @@ function isStoreSidecar(name) {
   return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
 }
 function probeStore(dir) {
-  const stat = fs15.statSync(dir, { throwIfNoEntry: false });
+  const stat = fs16.statSync(dir, { throwIfNoEntry: false });
   if (stat === void 0) return { kind: "missing" };
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
-  const names = fs15.readdirSync(dir);
+  const names = fs16.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
   const file = path18.join(dir, DB_FILENAME);
-  if (!fs15.existsSync(file)) {
+  if (!fs16.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
   const current = MIGRATIONS.length;
@@ -33424,7 +33639,7 @@ function backupStore(dir, now) {
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
     const file = path18.join(dir, name);
-    if (fs15.existsSync(file)) {
+    if (fs16.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
     sqlite.prepare("VACUUM INTO ?").run(file);
@@ -33439,7 +33654,7 @@ function checkRows(sqlite, pragma) {
 }
 function diagnoseStore(dir) {
   const probe = probeStore(dir);
-  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs15.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
+  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs16.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
   if (probe.kind !== "store" && probe.kind !== "newer-schema") {
     return { probe, integrity: null, fts: [], backups };
   }
@@ -33473,11 +33688,11 @@ function diagnoseStore(dir) {
 }
 
 // src/install/setup.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import path20 from "node:path";
 
 // src/install/shim.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import path19 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
@@ -33532,7 +33747,7 @@ function hasShimShape(file, text2) {
   return SHAPES[path19.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs16.existsSync(f.path) ? fs16.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs17.existsSync(f.path) ? fs17.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -33552,7 +33767,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs16.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs17.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -33577,11 +33792,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs16.existsSync(file.path)) continue;
-    const text2 = fs16.readFileSync(file.path, "utf8");
+    if (!fs17.existsSync(file.path)) continue;
+    const text2 = fs17.readFileSync(file.path, "utf8");
     const recorded = hashes.get(path19.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs16.rmSync(file.path, { force: true });
+      fs17.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -33589,7 +33804,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs16.rmSync(receiptFile, { force: true });
+  fs17.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -33627,7 +33842,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs17.existsSync(path20.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs18.existsSync(path20.join(a, ".git")));
 }
 function refuse(reason) {
   return { ok: false, reason };
@@ -33739,7 +33954,7 @@ function earlierSetupEvidence(home, configFile) {
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
     [path20.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs17.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs18.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -33796,8 +34011,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused2) {
-  fs17.mkdirSync(dir, { recursive: true });
-  const real2 = fs17.realpathSync.native(dir);
+  fs18.mkdirSync(dir, { recursive: true });
+  const real2 = fs18.realpathSync.native(dir);
   for (const spelling of [dir, real2]) {
     const problem2 = locationProblem(spelling, refused2, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -33877,7 +34092,7 @@ function shimReceipt(configFile) {
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs17.existsSync(dir)) {
+  if (!fs18.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -33936,7 +34151,7 @@ async function removeShimCommand(options, ui) {
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
   const dir = path20.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs17.existsSync(path20.join(dir, STORE_FILENAME))) return null;
+  if (!fs18.existsSync(path20.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -34018,7 +34233,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs17.existsSync(path20.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs18.existsSync(path20.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -34130,7 +34345,7 @@ function sameFile2(a, b) {
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs18.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs19.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -34278,7 +34493,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs18.readFileSync(file, "utf8");
+  const text2 = fs19.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -34312,7 +34527,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs18.existsSync(where)) {
+  if (where === null || !fs19.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -34320,7 +34535,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs18.existsSync(readFrom)) {
+  if (readFrom !== null && !fs19.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -34356,7 +34571,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs18.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs19.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -34366,7 +34581,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs18.existsSync(target)) {
+  if (target === null || !fs19.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -34380,7 +34595,7 @@ function jsonMergeFinding(ctx, host, label) {
 function opencodePluginFindings(ctx, host, label) {
   const install2 = `brain install --host opencode`;
   const dir = opencodePluginDir(ctx.home);
-  if (!fs18.existsSync(dir))
+  if (!fs19.existsSync(dir))
     return [note(`${label}: not installed (plugin folder missing).`, install2)];
   const marker = readBrainMarker(dir);
   if (marker === null) {
@@ -34391,7 +34606,7 @@ function opencodePluginFindings(ctx, host, label) {
       )
     ];
   }
-  if (!fs18.existsSync(marker.bundle)) {
+  if (!fs19.existsSync(marker.bundle)) {
     return [
       problem(
         `${label}: installed, but its server bundle ${marker.bundle} is missing.`,
@@ -34419,8 +34634,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs18.existsSync(file)) return null;
-  const text2 = fs18.readFileSync(file, "utf8");
+  if (!fs19.existsSync(file)) return null;
+  const text2 = fs19.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -34430,7 +34645,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs18.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs19.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -34454,7 +34669,7 @@ function shimSection(ctx) {
       return {
         title,
         findings: [
-          target !== null && !fs18.existsSync(target) ? problem(
+          target !== null && !fs19.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -34606,6 +34821,19 @@ var REGISTER_DESCRIPTION = [
 ].join(" ");
 var CHAT_APPROVAL_ENV = "PROJECT_BRAIN_CHAT_APPROVAL";
 var CHAT_APPROVAL_VALUE = "claude-code-hook";
+var EXIT_WAIT_MS = 1e3;
+function endOnSignals(server, signals, exit) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) {
+    signals.once(signal, () => {
+      const fallback = setTimeout(exit, EXIT_WAIT_MS);
+      fallback.unref();
+      void server.close().finally(() => {
+        clearTimeout(fallback);
+        exit();
+      });
+    });
+  }
+}
 function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUUID(), options = { chatApproval: false }) {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION });
   const launchHost = options.host !== void 0 && findHost(options.host.trim()) !== void 0 ? options.host.trim() : "unknown";
@@ -34988,7 +35216,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
 }
 
 // src/service/benchmark.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import os4 from "node:os";
 import path22 from "node:path";
 function isProposalCase(c) {
@@ -35086,15 +35314,15 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs19.readFileSync(path22.join(dir, name), "utf8"));
+  return JSON.parse(fs20.readFileSync(path22.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs19.mkdtempSync(path22.join(os4.tmpdir(), "pb-benchmark-"));
+  const tmp = fs20.mkdtempSync(path22.join(os4.tmpdir(), "pb-benchmark-"));
   try {
     const nowhere = path22.join(tmp, "no-project");
-    fs19.mkdirSync(nowhere);
+    fs20.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
       storeFlag: path22.join(tmp, "store"),
@@ -35120,7 +35348,7 @@ function runBenchmark(fixturesDir) {
     const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
     return { results, lines: [...scorecard(results), "", ...gateLines], passed };
   } finally {
-    fs19.rmSync(tmp, { recursive: true, force: true });
+    fs20.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -35719,7 +35947,7 @@ ${HELP}`);
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
         const fixtures = given !== void 0 ? path23.resolve(cwd, given) : repo === void 0 ? void 0 : path23.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs20.existsSync(path23.join(fixtures, "cases.json"))) {
+        if (fixtures === void 0 || !fs21.existsSync(path23.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -35898,7 +36126,7 @@ ${HELP}`);
           return 2;
         }
         const root = path23.resolve(cwd, folder);
-        if (!fs20.existsSync(root) || !fs20.statSync(root).isDirectory()) {
+        if (!fs21.existsSync(root) || !fs21.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -35919,7 +36147,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs20.readFileSync(path23.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs21.readFileSync(path23.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -36288,7 +36516,9 @@ var io = {
 `),
   readStdin,
   startMcp: async (service, cwd, options) => {
-    await createMcpServer(service, cwd, void 0, options).connect(new StdioServerTransport());
+    const server = createMcpServer(service, cwd, void 0, options);
+    endOnSignals(server, process, () => process.exit(0));
+    await server.connect(new StdioServerTransport());
   },
   confirm,
   ask,

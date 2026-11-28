@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { runCli, type CliIo } from "./cli/main.js";
 import { killTreeArgs, makeRunner, type RunCommand } from "./install/claude-code.js";
-import { createMcpServer } from "./mcp/server.js";
+import { createMcpServer, endOnSignals } from "./mcp/server.js";
 
 const STDIN_WAIT_MS = 2000;
 
@@ -95,7 +95,9 @@ const io: CliIo = {
   err: (text) => process.stderr.write(`${text}\n`),
   readStdin,
   startMcp: async (service, cwd, options) => {
-    await createMcpServer(service, cwd, undefined, options).connect(new StdioServerTransport());
+    const server = createMcpServer(service, cwd, undefined, options);
+    endOnSignals(server, process, () => process.exit(0));
+    await server.connect(new StdioServerTransport());
   },
   confirm,
   ask,

@@ -127,17 +127,22 @@ describe("Claude Code hook adapter", () => {
           },
         });
       }
-      fs.writeFileSync(file, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
       const input = (extra: Record<string, unknown> = {}) =>
         JSON.stringify({ session_id: "stop-1", cwd: w.shop, transcript_path: file, ...extra });
-      return { file, input };
+      /** The session starts with an empty transcript; the task is written after. */
+      const start = (adapter: { handle(event: string, input: string): string }) => {
+        fs.writeFileSync(file, "");
+        adapter.handle("session-start", input({ source: "startup" }));
+        fs.writeFileSync(file, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+      };
+      return { file, input, start };
     }
 
     it("asks once after a task that changed a file, as block JSON in the data label", () => {
       const w = learningWorld();
-      const { input } = task(w);
+      const { input, start } = task(w);
       const adapter = createClaudeCodeAdapter(w.service, ".");
-      adapter.handle("session-start", input({ source: "startup" }));
+      start(adapter);
 
       const out = adapter.handle("stop", input({ stop_hook_active: false }));
       const parsed = JSON.parse(out) as { decision: string; reason: string };
@@ -150,9 +155,9 @@ describe("Claude Code hook adapter", () => {
 
     it("the second stop for the same task prints nothing", () => {
       const w = learningWorld();
-      const { input } = task(w);
+      const { input, start } = task(w);
       const adapter = createClaudeCodeAdapter(w.service, ".");
-      adapter.handle("session-start", input({ source: "startup" }));
+      start(adapter);
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).not.toBe("");
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
       expect(adapter.handle("stop", input())).toBe("");
@@ -160,24 +165,24 @@ describe("Claude Code hook adapter", () => {
 
     it("a task that only read files is not asked", () => {
       const w = learningWorld();
-      const { input } = task(w, { edit: false });
+      const { input, start } = task(w, { edit: false });
       const adapter = createClaudeCodeAdapter(w.service, ".");
-      adapter.handle("session-start", input({ source: "startup" }));
+      start(adapter);
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
     });
 
-    it("never reaches the service while stop_hook_active is true", () => {
+    it("never asks while stop_hook_active is true, and leaves an unasked span", () => {
       const w = learningWorld();
-      const { input } = task(w);
+      const { input, start } = task(w);
       const spy = watched(w.service);
       const adapter = createClaudeCodeAdapter(spy.service, ".");
-      adapter.handle("session-start", input({ source: "startup" }));
+      start(adapter);
 
       expect(adapter.handle("stop", input({ stop_hook_active: true }))).toBe("");
-      expect(spy.calls).toEqual([]);
-      // The span was not spent by the silent stop: the next one asks.
+      expect(spy.calls).toEqual([expect.objectContaining({ spendOnly: true })]);
+      // Nothing was asked yet, so the span is left: the next stop asks.
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).not.toBe("");
-      expect(spy.calls).toEqual([
+      expect(spy.calls.slice(1)).toEqual([
         {
           host: "claude-code",
           hostSessionId: "stop-1",
@@ -202,12 +207,12 @@ describe("Claude Code hook adapter", () => {
 
     it("prints nothing when the service throws", () => {
       const w = learningWorld();
-      const { input } = task(w);
+      const { input, start } = task(w);
       const spy = watched(w.service, () => {
         throw new Error("store locked");
       });
       const adapter = createClaudeCodeAdapter(spy.service, ".");
-      adapter.handle("session-start", input({ source: "startup" }));
+      start(adapter);
       expect(adapter.handle("stop", input({ stop_hook_active: false }))).toBe("");
       expect(spy.calls).toHaveLength(1);
     });

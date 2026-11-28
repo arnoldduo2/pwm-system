@@ -3,7 +3,8 @@ import { int, withTransaction, type BrainDb } from "../storage/db.js";
 /**
  * The end-of-task capture ask keeps its place in the session (`capture_offset`) and one row per
  * substantive task (`task_capture`: asked, or saved for without an ask). Nothing here reads a
- * transcript or decides whether to ask.
+ * transcript or decides whether to ask. `capture_moved_at` only says that the session has a place
+ * (set when it was given one, and when the place moved); when it was stamped decides nothing.
  */
 
 /** Where the last ask ended in the session's transcript; 0 before the first ask. */
@@ -12,7 +13,7 @@ export function getCaptureOffset(db: BrainDb, sessionId: string): number {
   return r === undefined ? 0 : int(r, "capture_offset");
 }
 
-/** When the offset last moved forward, or null if it never has. */
+/** Set once the session has a capture place; null for a row that never had one. */
 export function captureMovedAt(db: BrainDb, sessionId: string): string | null {
   const r = db.sqlite
     .prepare("SELECT capture_moved_at AS at FROM session WHERE id = ?")
@@ -21,26 +22,63 @@ export function captureMovedAt(db: BrainDb, sessionId: string): string | null {
   return typeof at === "string" ? at : null;
 }
 
-/**
- * Where "the agent saved something for this task" starts looking: the later of the owner's latest
- * prompt and the last offset move, else the session's start. A task begins at the owner's
- * prompt, so a save made in reply to an ask (always before the next prompt) never counts for the
- * next task, and a save in an earlier task is behind the move that closed it.
- */
-export function saveWindowStart(db: BrainDb, sessionId: string, startedAt: string): string {
+/** The owner's latest prompt to the session, or null when none was noted. */
+function lastPromptAt(db: BrainDb, sessionId: string): string | null {
   const r = db.sqlite
     .prepare("SELECT last_prompt_at AS at FROM session WHERE id = ?")
     .get(sessionId);
-  const prompt = r?.["at"];
-  const marks = [captureMovedAt(db, sessionId), typeof prompt === "string" ? prompt : null].filter(
+  const at = r?.["at"];
+  return typeof at === "string" ? at : null;
+}
+
+/**
+ * Where "the agent saved something for this task" starts looking: the later of the owner's latest
+ * prompt and the last task stored (asked, or saved for), else the session's start. A task begins
+ * at the owner's prompt, so a save made in reply to an ask (always before the next prompt) never
+ * counts for the next task. A Stop that stores nothing leaves the window alone.
+ */
+export function saveWindowStart(db: BrainDb, sessionId: string, startedAt: string): string {
+  const r = db.sqlite
+    .prepare("SELECT MAX(asked_at) AS at FROM task_capture WHERE session_id = ?")
+    .get(sessionId);
+  const task = r?.["at"];
+  const marks = [lastPromptAt(db, sessionId), typeof task === "string" ? task : null].filter(
     (m): m is string => m !== null,
   );
   return marks.length === 0 ? startedAt : marks.reduce((a, b) => (a >= b ? a : b));
 }
 
+/** True when an ask was made since the owner's latest prompt (or at all, when none was noted). */
+export function askedSincePrompt(db: BrainDb, sessionId: string): boolean {
+  return (
+    db.sqlite
+      .prepare(
+        `SELECT 1 AS n FROM task_capture
+         WHERE session_id = ? AND outcome = 'asked' AND asked_at >= ? LIMIT 1`,
+      )
+      .get(sessionId, lastPromptAt(db, sessionId) ?? "") !== undefined
+  );
+}
+
+/** True when a stored task's span reaches past `offset`. */
+export function coveredByTask(db: BrainDb, sessionId: string, offset: number): boolean {
+  return (
+    db.sqlite
+      .prepare("SELECT 1 AS n FROM task_capture WHERE session_id = ? AND span_to > ? LIMIT 1")
+      .get(sessionId, offset) !== undefined
+  );
+}
+
+/** Give a session its capture place: what its transcript holds up to `offset` is not a task. */
+export function placeCapture(db: BrainDb, sessionId: string, offset: number): void {
+  db.sqlite
+    .prepare("UPDATE session SET capture_offset = ?, capture_moved_at = ? WHERE id = ?")
+    .run(offset, db.now().toISOString(), sessionId);
+}
+
 /**
  * Move the offset forward and stamp the moment, only when it really moves: it never goes back (a
- * replaced, smaller transcript leaves it) and the stamp stays when it does not.
+ * replaced, smaller transcript is reset first) and the stamp stays when it does not.
  */
 function moveOffset(db: BrainDb, sessionId: string, offset: number): void {
   db.sqlite
@@ -56,6 +94,13 @@ function moveOffset(db: BrainDb, sessionId: string, offset: number): void {
 /** Move the capture offset forward without asking. */
 export function setCaptureOffset(db: BrainDb, sessionId: string, offset: number): void {
   moveOffset(db, sessionId, offset);
+}
+
+/** Forget the place in a transcript that was replaced by a smaller one. */
+export function resetCaptureOffset(db: BrainDb, sessionId: string): void {
+  db.sqlite
+    .prepare("UPDATE session SET capture_offset = 0, capture_moved_at = NULL WHERE id = ?")
+    .run(sessionId);
 }
 
 /** The opaque host-reported mark (e.g. the last message id); null before first use. */

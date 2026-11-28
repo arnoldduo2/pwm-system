@@ -20,6 +20,7 @@ import {
   NUDGE_ENV,
   VERSION,
   type PackLimits,
+  DRAIN_MS,
 } from "../config/limits.js";
 import {
   defaultUserConfigFile,
@@ -78,8 +79,9 @@ import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { EMPTY_CAPTURE_REPORT, captureReport, type CaptureReport } from "./capture-report.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
-import { observeSession } from "../sessions/observe.js";
-import { commitAsk, peek } from "../sessions/capture.js";
+import { DRAIN_READINGS, adoptTranscript, observeSession } from "../sessions/observe.js";
+import { askedSincePrompt } from "../sessions/capture-store.js";
+import { commitAsk, peek, substantive } from "../sessions/capture.js";
 import { renderCaptureAsk } from "../render/capture-ask.js";
 import {
   excludedArtifactIds,
@@ -310,16 +312,21 @@ export interface BrainService extends SessionOps, LearningOps {
     host: string;
     hostSessionId: string;
     transcript?: string | undefined;
+    /** Keep taking readings towards the transcript's end for this long. One reading without it. */
+    drainMs?: number | undefined;
   }): SessionRecordInfo | null;
   /**
    * Hook only: at the end of a task, decide whether to ask the agent for durable knowledge and
    * return the ask. Null (never an error) when it should stay silent. Asking is recorded.
+   * A call moves past what it read. With `spendOnly` it never asks, and moves only when an ask
+   * was made since the owner's latest prompt (it is then the reply to that ask).
    */
   captureAsk(request: {
     host: string;
     hostSessionId: string;
     cwd: string;
     transcript?: string | undefined;
+    spendOnly?: boolean | undefined;
   }): { reason: string } | null;
   /** Owner: a project's memory files, with role and reason. */
   listMemoryFiles(project: string): MemoryFileRow[];
@@ -548,6 +555,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   }
 
   const ctx = {
+    home,
     requireEnabled,
     read,
     write,
@@ -912,12 +920,19 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         const project = getProject(db, session.projectId);
         const root = project?.roots[0];
         if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
-        made = observeSession(db, session.id, {
-          home,
-          projectRoot: root,
-          hostSessionId: request.hostSessionId,
-          ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
-        }).record;
+        const deadline = Date.now() + (request.drainMs ?? 0);
+        for (let reading = 0; reading < DRAIN_READINGS; reading++) {
+          const result = observeSession(db, session.id, {
+            home,
+            projectRoot: root,
+            hostSessionId: request.hostSessionId,
+            ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
+          });
+          made = result.record ?? made;
+          // Nothing taken means a line still being written: it is for next time.
+          const done = !result.more || result.bytesRead === 0 || Date.now() >= deadline;
+          if (done) break;
+        }
       });
       return made;
     },
@@ -938,15 +953,32 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           // The session is alive at the end of a task, however long it ran: an MCP call made in
           // reply to the ask is then matched to it. Not a prompt, so no prompt is counted.
           heartbeat(db, session.id, false);
-          const span = peek(db, session.id, {
-            home,
-            projectRoot: root,
-            hostSessionId: request.hostSessionId,
-            ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
-          });
-          if (span === null) return;
-          const made = commitAsk(db, session, span);
-          if (made !== null) ask = { reason: renderCaptureAsk(made.hints) };
+          adoptTranscript(db, session.id, request.transcript, request.hostSessionId, home);
+          if (request.spendOnly === true && !askedSincePrompt(db, session.id)) return;
+          let mayAsk = request.spendOnly !== true;
+          let lost = false;
+          const deadline = Date.now() + DRAIN_MS;
+          // A span the reading bound cut short is followed to its end, so nothing of this task
+          // is left to be taken for the next one.
+          do {
+            const span = peek(db, session.id, {
+              home,
+              projectRoot: root,
+              hostSessionId: request.hostSessionId,
+              ...(request.transcript === undefined ? {} : { transcript: request.transcript }),
+            });
+            if (span === null) return;
+            const made = commitAsk(db, session, span, mayAsk, () => {
+              lost = true;
+            });
+            // Another Stop is at work on this session: the rest is its to judge.
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+            if (lost) return;
+            if (made !== null) ask = { reason: renderCaptureAsk(made.hints) };
+            // One task is judged once.
+            if (substantive(span.observation)) mayAsk = false;
+            if (!span.truncated) return;
+          } while (Date.now() < deadline);
         });
         return ask;
       } catch {

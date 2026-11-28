@@ -37,3 +37,11 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 export const STORE_ENV = "PROJECT_BRAIN_HOME";
 export const VERSION = "0.1.0";
+
+/** How long one hook may keep taking readings, well inside the host's 10 s hook timeout. */
+export const DRAIN_MS = 4000;
+/**
+ * The same at session end: Claude Code gives all SessionEnd hooks about 1.5 s together, and a
+ * plugin hook's timeout does not raise that.
+ */
+export const SESSION_END_DRAIN_MS = 700;

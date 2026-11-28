@@ -298,16 +298,17 @@ describe("deciding whether to ask at the end of a task", () => {
     expect(s.ask()).not.toBeNull();
   });
 
-  it("a read-only task is not asked and keeps its span for later", () => {
+  it("a read-only task is not asked and its span is spent", () => {
     const w = learningWorld();
     const s = session(w);
     s.append(t.prompt("Look around"), read(w, "a"));
     expect(s.ask()).toBeNull();
-    expect(s.offset()).toBe(0);
+    const spent = s.offset();
+    expect(spent).toBe(fs.statSync(s.file).size);
     s.append(t.prompt("Now fix it"), edit(w, "b"));
     expect(s.ask()).not.toBeNull();
     const span = w.withDb((db) => db.sqlite.prepare("SELECT span_from FROM task_capture").get());
-    expect(span?.["span_from"]).toBe(0);
+    expect(span?.["span_from"]).toBe(spent);
   });
 
   it("moves past a read-only span the reading bound cut short, without asking", () => {
@@ -326,16 +327,17 @@ describe("deciding whether to ask at the end of a task", () => {
     expect(counts(w).asks).toBe(0);
   }, 30_000);
 
-  it("a smaller replaced transcript does not move the offset back or ask again", () => {
+  it("a smaller replaced transcript resets the offset and is read as new", () => {
     const w = learningWorld();
     const s = session(w);
     s.append(t.prompt("Fix the scanner"), edit(w, "a"), edit(w, "b"));
     expect(s.ask()).not.toBeNull();
     const offset = s.offset();
     fs.writeFileSync(s.file, jsonl([t.prompt("Short"), edit(w, "z")]));
-    expect(s.ask()).toBeNull();
-    expect(s.offset()).toBe(offset);
-    expect(counts(w).asks).toBe(1);
+    expect(s.ask()).not.toBeNull();
+    expect(s.offset()).toBeLessThan(offset);
+    expect(s.offset()).toBe(fs.statSync(s.file).size);
+    expect(counts(w).asks).toBe(2);
   });
 
   it("returns null for an unregistered project, the kill switch and a session without a transcript", () => {
@@ -494,27 +496,18 @@ describe("two Stops for the same session", () => {
     expect(counts(w).asks).toBe(1);
   });
 
-  it("take no write lock for a span that is neither substantive nor cut short", () => {
+  it("move past a span of no interest, without a row", () => {
     const w = learningWorld();
     const s = session(w);
     s.append(t.prompt("Look around"), read(w, "a"));
-    const other = new DatabaseSync(path.join(w.storeDir, DB_FILENAME));
-    try {
-      w.withDb((db) => {
-        db.sqlite.exec("PRAGMA busy_timeout = 0");
-        const info = getSession(db, s.id);
-        const span = peek(db, s.id, options(w));
-        if (info === null || span === null) throw new Error("nothing peeked");
-        expect(span.truncated).toBe(false);
-        // Another process holds the write lock: a Stop with nothing to write must not wait for it.
-        other.exec("BEGIN IMMEDIATE");
-        expect(commitAsk(db, info, span)).toBeNull();
-        other.exec("ROLLBACK");
-      });
-    } finally {
-      other.close();
-    }
-    expect(s.offset()).toBe(0);
+    w.withDb((db) => {
+      const info = getSession(db, s.id);
+      const span = peek(db, s.id, options(w));
+      if (info === null || span === null) throw new Error("nothing peeked");
+      expect(commitAsk(db, info, span)).toBeNull();
+    });
+    expect(s.offset()).toBe(fs.statSync(s.file).size);
+    expect(outcomes(w)).toEqual([]);
   });
 
   it("hold the write lock from the offset check through the saved check to the ask", () => {

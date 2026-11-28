@@ -3,6 +3,7 @@ import type { ProjectRecord } from "../domain/entry.js";
 import type { SessionItem } from "../domain/pack.js";
 import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
+import { placeNewSession } from "../sessions/capture.js";
 import { otherLiveSessions } from "../sessions/delta.js";
 import {
   addActivityNote,
@@ -123,6 +124,8 @@ export interface SessionOps {
     cwd: string;
     role?: string | undefined;
     transcriptPointer?: string | undefined;
+    /** How the host says the session began (startup, resume, fork, ...). */
+    source?: string | undefined;
   }): SessionInfo | null;
   /** Hooks: note the session is alive; optionally count one prompt. Null when not registered. */
   touchSession(request: {
@@ -176,6 +179,8 @@ export interface SessionOps {
 }
 
 export interface SessionOpsContext {
+  /** The user's home, where the host keeps its transcripts. */
+  readonly home: string;
   requireEnabled(): void;
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
   write<T>(work: (db: BrainDb, storeDir: string) => T): T;
@@ -292,7 +297,18 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
     openSession(request) {
       ctx.requireEnabled();
       return ctx.read(
-        (db) => registerSession(db, request),
+        (db) => {
+          const isNew = getSession(db, sessionIdFor(request.host, request.hostSessionId)) === null;
+          const session = registerSession(db, request);
+          if (isNew && request.transcriptPointer !== undefined) {
+            placeNewSession(db, session.id, {
+              transcript: request.transcriptPointer,
+              home: ctx.home,
+              source: request.source,
+            });
+          }
+          return session;
+        },
         () => null,
       );
     },

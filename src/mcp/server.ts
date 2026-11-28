@@ -189,6 +189,31 @@ const REGISTER_DESCRIPTION = [
 export const CHAT_APPROVAL_ENV = "PROJECT_BRAIN_CHAT_APPROVAL";
 export const CHAT_APPROVAL_VALUE = "claude-code-hook";
 
+/** How long a signalled server waits for its connection to close before it exits anyway. */
+const EXIT_WAIT_MS = 1000;
+
+/**
+ * A server stopped by a signal ends its own session first, as on a closed connection. A forced
+ * kill (taskkill /F, or any kill Node sends on Windows) raises nothing and cannot be caught.
+ */
+export function endOnSignals(
+  server: Pick<McpServer, "close">,
+  signals: { once(signal: string, listener: () => void): unknown },
+  exit: () => void,
+): void {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) {
+    signals.once(signal, () => {
+      // Unref'd: the wait alone never keeps the process alive.
+      const fallback = setTimeout(exit, EXIT_WAIT_MS);
+      fallback.unref();
+      void server.close().finally(() => {
+        clearTimeout(fallback);
+        exit();
+      });
+    });
+  }
+}
+
 export function createMcpServer(
   service: BrainService,
   launchCwd: string,

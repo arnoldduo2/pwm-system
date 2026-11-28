@@ -1,3 +1,4 @@
+import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
 import { renderPack, renderSessionStart } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
@@ -88,6 +89,7 @@ export function handleLifecycle(
             hostSessionId,
             cwd,
             transcriptPointer: transcriptPayload,
+            source: source ?? undefined,
           }),
     );
     // Like git status: notice new and changed memory files, briefly.
@@ -195,26 +197,49 @@ export function handleLifecycle(
   if (event === "context-refresh") {
     // Before the conversation is compacted: record what the session did, from its transcript.
     if (hostSessionId !== undefined) {
-      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
+      quietly(() =>
+        service.observeSession({
+          host,
+          hostSessionId,
+          transcript: transcriptPayload,
+          drainMs: DRAIN_MS,
+        }),
+      );
     }
     return { kind: "none" };
   }
 
   if (event === "task-end") {
-    // The agent's reply to an ask ends in another Stop: never ask while one is in flight.
-    if (stopActive === true) return { kind: "none" };
     if (hostSessionId === undefined) return { kind: "none" };
+    // The agent's reply to an ask ends in another Stop: never ask while one is in flight, only
+    // move past the reply.
     const ask = quietly(() =>
-      service.captureAsk({ host, hostSessionId, cwd, transcript: transcriptPayload }),
+      service.captureAsk({
+        host,
+        hostSessionId,
+        cwd,
+        transcript: transcriptPayload,
+        ...(stopActive === true ? { spendOnly: true } : {}),
+      }),
     );
     return ask === null ? { kind: "none" } : { kind: "ask", text: ask.reason };
   }
 
   if (event === "session-close") {
-    // Record what the session did, then mark it ended. Nothing can be asked of the agent now.
+    // Mark the session ended first: the host gives this hook very little time. Then record what
+    // the session did. Nothing can be asked of the agent now.
     if (hostSessionId !== undefined) {
-      quietly(() => service.observeSession({ host, hostSessionId, transcript: transcriptPayload }));
-      service.closeSession({ host, hostSessionId });
+      quietly(() => {
+        service.closeSession({ host, hostSessionId });
+      });
+      quietly(() =>
+        service.observeSession({
+          host,
+          hostSessionId,
+          transcript: transcriptPayload,
+          drainMs: SESSION_END_DRAIN_MS,
+        }),
+      );
     }
     return { kind: "none" };
   }

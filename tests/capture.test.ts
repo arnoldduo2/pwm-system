@@ -140,6 +140,8 @@ describe("peeking at a task's transcript", () => {
       w.transcript,
       "x".repeat(MAX_READ_BYTES + 10) + NL + jsonl([t.prompt("After the big line")]),
     );
+    // A session that already has a capture place reads on from it, through the huge line.
+    w.db.sqlite.prepare("UPDATE session SET capture_moved_at = ? WHERE id = 's1'").run(T0);
     const past = peek(w.db, "s1", w.options);
     expect(past?.spanFrom).toBe(0);
     expect(past?.observation.asked).toEqual(["After the big line"]);
@@ -381,9 +383,9 @@ describe("the owner's rule hints", () => {
     expect(ownerRules(o, 1)).toEqual([{ kind: "choice", text: "Which store? -> SQLite" }]);
   });
 
-  it("takes at most two choices and at most `max` hints, three by default", () => {
+  it("takes at most two choices and at most `max` hints, the newest kept", () => {
     const choices = ["A", "B", "C"].map((c) => ({ question: `Q${c}?`, options: [], chosen: c }));
-    expect(texts(ownerRules({ ...none, choices }))).toEqual(["QA? -> A", "QB? -> B"]);
+    expect(texts(ownerRules({ ...none, choices }))).toEqual(["QB? -> B", "QC? -> C"]);
     const many = ownerRules({
       ...none,
       asked: ["always one", "never two", "prefer three", "must not four"],
@@ -391,9 +393,9 @@ describe("the owner's rule hints", () => {
     });
     // Rule-like prose cannot crowd out every decision: one slot is kept for a choice.
     expect(many).toEqual([
-      { kind: "words", text: "always one" },
-      { kind: "words", text: "never two" },
-      { kind: "choice", text: "QA? -> A" },
+      { kind: "words", text: "prefer three" },
+      { kind: "words", text: "must not four" },
+      { kind: "choice", text: "QC? -> C" },
     ]);
     expect(
       texts(ownerRules({ ...none, asked: ["always one", "never two", "prefer three"] })),
@@ -428,7 +430,7 @@ describe("the owner's rule hints", () => {
     );
     expect(out).toHaveLength(1);
     expect(out[0]?.text.length).toBe(160);
-    expect(out[0]?.text.endsWith("\u2026")).toBe(true);
+    expect(out[0]?.text.endsWith("...")).toBe(true);
     for (const line of texts(out)) expect(line.length).toBeLessThanOrEqual(160);
     const choice = ownerRules({
       ...none,

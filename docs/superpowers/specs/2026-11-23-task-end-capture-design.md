@@ -76,6 +76,16 @@ task was substantive (the observed activity since the last capture shows a file 
 or a dialog decision); the session has not already submitted a proposal or saved a record since
 the task began; and the session was not already asked for this task. Otherwise print nothing.
 
+A `Stop` spends what it read (the capture offset moves past it), whether it asks or not, a
+read-only task included. A `Stop` with `stop_hook_active` set never asks, and spends only when an
+ask was recorded since the owner's latest prompt; otherwise the span is left for the next `Stop`.
+A new session gets its capture offset when first registered (the end of its transcript as it
+stands); a session without one, or whose transcript became smaller, starts at the owner's latest
+prompt. Rule hints carry one turn: they may also come from the owner's previous message, which
+neither makes a span substantive nor is offered again once a task covered it. "Saved since the
+task began" is measured from the later of the last prompt and the last stored task. (Amended
+2026-11-28, owner decisions.)
+
 **The ask.** A short, system-written reason (target under 120 tokens), roughly: if this task settled
 a decision, rule, constraint or procedure worth keeping, or an approach that was tried and
 rejected, submit it with `submit_proposal` (`stated` if the owner said it, `observed` if you did
