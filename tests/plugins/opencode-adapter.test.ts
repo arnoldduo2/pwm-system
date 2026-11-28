@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type HostAdapter } from "../../src/plugins/contract/host-adapter.js";
 import {
   OPENCODE_ADVERTISEMENT,
@@ -8,7 +8,17 @@ import { advertisementOf } from "../../src/install/hosts.js";
 import { CLAUDE_CODE_ADVERTISEMENT } from "../../src/plugins/claude-code/hooks.js";
 import { mcpOnlyAdvertisement } from "../../src/plugins/mcp-only/adapter.js";
 
+vi.mock("../../src/plugins/lifecycle.ts", () => ({
+  handleLifecycle: vi.fn(() => ({ kind: "none" })),
+}));
+
+import { handleLifecycle } from "../../src/plugins/lifecycle.js";
+
 const HOST = "opencode";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("OPENCODE_ADVERTISEMENT", () => {
   it("delivers every event by hook except checkpoint and command", () => {
@@ -76,16 +86,24 @@ function makeAdapter(service: unknown = makeService()): HostAdapter {
 
 describe("createOpenCodeAdapter", () => {
   it("maps session.created to session-start", () => {
+    (handleLifecycle as ReturnType<typeof vi.fn>).mockReturnValueOnce({
+      kind: "text",
+      text: "Project Brain context",
+    });
     const adapter = makeAdapter();
     const out = adapter.handle(
       "session.created",
       JSON.stringify({ cwd: "/proj", session: { id: "s-1" } }),
     );
     expect(out).not.toBe("");
-    expect(out).toContain("Project Brain");
+    expect(out).toContain("Project Brain context");
   });
 
   it("maps prompt to task-start with prompt text", () => {
+    (handleLifecycle as ReturnType<typeof vi.fn>).mockReturnValueOnce({
+      kind: "text",
+      text: "Project: novel (no registered project).",
+    });
     const adapter = makeAdapter();
     const out = adapter.handle("prompt", JSON.stringify({ prompt: "do the thing" }));
     expect(out).toContain("Project:");
@@ -106,10 +124,14 @@ describe("createOpenCodeAdapter", () => {
     expect(out).toBe("");
   });
 
-  it("maps session.idle to task-end", () => {
+  it("maps session.idle to task-end with lines and mark", () => {
     const adapter = makeAdapter();
-    const out = adapter.handle("session.idle", JSON.stringify({ lines: ["a", "b"], mark: "m" }));
-    expect(out).toBe("");
+    adapter.handle("session.idle", JSON.stringify({ lines: ["a", "b"], mark: "m" }));
+    expect(handleLifecycle).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ event: "task-end", lines: ["a", "b"], mark: "m" }),
+      expect.any(Object),
+    );
   });
 
   it("maps session.deleted to session-close", () => {

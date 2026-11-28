@@ -134,6 +134,8 @@ export function createOpenCodeAdapter(
           tool: str(record, "tool"),
           toolInput: record["toolInput"],
           toolResponse: record["toolResponse"],
+          lines: record["lines"],
+          mark: record["mark"],
           transcript: str(record, "transcript"),
           source: str(record, "source"),
         });
