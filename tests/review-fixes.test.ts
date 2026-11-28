@@ -188,11 +188,13 @@ describe("CLI option parsing", () => {
   it("tells hosts it does not edit how to pass the store location", async () => {
     const h = harness();
     const store = path.join(h.io.home, "brain");
-    for (const host of ["codex", "gemini-cli", "opencode", "hermes"]) {
+    // opencode is a plugin host now: install writes its plugin files into home, so it is not in
+    // this "touches nothing" list (see tests/install/opencode.test.ts).
+    for (const host of ["codex", "gemini-cli", "hermes"]) {
       await runCli(["install", "--host", host, "--store", store, "--yes"], h.io);
     }
     const text = h.out.join("\n");
-    expect(text.match(/Also set the environment variable PROJECT_BRAIN_HOME=/g)?.length).toBe(4);
+    expect(text.match(/Also set the environment variable PROJECT_BRAIN_HOME=/g)?.length).toBe(3);
     expect(fs.readdirSync(h.io.home)).toEqual([]);
   });
 });

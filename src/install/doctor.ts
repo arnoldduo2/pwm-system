@@ -17,6 +17,7 @@ import {
   type StoreDiagnosis,
 } from "../service/brain-service.js";
 import { claudeCodeReceiptFile, readClaudeCodeReceipt } from "./claude-code.js";
+import { opencodePluginDir, readBrainMarker } from "./plugin.js";
 import { HOSTS, SERVER_NAME, type HostSpec } from "./hosts.js";
 import { readConfig, shimFolder, shimReceipt } from "./setup.js";
 import { SHIM_MARKER, shimFiles, shimState } from "./shim.js";
@@ -383,10 +384,36 @@ function jsonMergeFinding(ctx: DoctorContext, host: HostSpec, label: string): Fi
   return ok(`${label}: registered in ${file}.`);
 }
 
+function opencodePluginFindings(ctx: DoctorContext, host: HostSpec, label: string): Finding[] {
+  const install = `brain install --host opencode`;
+  const dir = opencodePluginDir(ctx.home);
+  if (!fs.existsSync(dir))
+    return [note(`${label}: not installed (plugin folder missing).`, install)];
+  const marker = readBrainMarker(dir);
+  if (marker === null) {
+    return [
+      problem(
+        `${label}: the plugin folder exists but carries no Project Brain marker (brain.json).`,
+        install,
+      ),
+    ];
+  }
+  if (!fs.existsSync(marker.bundle)) {
+    return [
+      problem(
+        `${label}: installed, but its server bundle ${marker.bundle} is missing.`,
+        "pnpm build (in the Project Brain source checkout)",
+      ),
+    ];
+  }
+  return [ok(`${label}: plugin installed at ${dir} (brain.json version ${marker.version}).`)];
+}
+
 function hostsSection(ctx: DoctorContext): DoctorSection {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
     if (host.id === "claude-code") return claudeCodeFindings(ctx, label);
+    if (host.method === "plugin") return opencodePluginFindings(ctx, host, label);
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     // Not a problem, so no fix line: one line per host keeps the report to one screen.
     return [

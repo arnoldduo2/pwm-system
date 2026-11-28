@@ -10,6 +10,11 @@ import {
   type RunCommand,
 } from "../install/claude-code.js";
 import {
+  installOpencodePlugin,
+  opencodePluginDir,
+  uninstallOpencodePlugin,
+} from "../install/plugin.js";
+import {
   HOSTS,
   HOST_ENV,
   INSTRUCTIONS_SNIPPET,
@@ -445,6 +450,33 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
         io.err(lines.join("\n"));
         return 1;
       }
+    }
+  } else if (host.method === "plugin") {
+    const dir = opencodePluginDir(io.home);
+    if (removing) {
+      try {
+        uninstallOpencodePlugin(io.home);
+      } catch (err) {
+        lines.push(
+          "",
+          `Could not remove the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        io.err(lines.join("\n"));
+        return 1;
+      }
+      lines.push("", `Removed the OpenCode plugin from ${dir}.`);
+    } else {
+      try {
+        installOpencodePlugin(io.home);
+      } catch (err) {
+        lines.push(
+          "",
+          `Could not install the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        io.err(lines.join("\n"));
+        return 1;
+      }
+      lines.push("", `Installed the OpenCode plugin at ${dir}.`);
     }
   } else if (removing) {
     lines.push(

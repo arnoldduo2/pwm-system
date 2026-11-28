@@ -8,7 +8,7 @@ var __export = (target, all) => {
 
 // src/index.ts
 import os5 from "node:os";
-import path23 from "node:path";
+import path24 from "node:path";
 import { spawn, spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path24) {
-  if (!path24)
+function getElementAtPath(obj, path25) {
+  if (!path25)
     return obj;
-  return path24.reduce((acc, key) => acc?.[key], obj);
+  return path25.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path24, issues) {
+function prefixIssues(path25, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path24);
+    iss.path.unshift(path25);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path24 = []) => {
+  const processError = (error3, path25 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path24, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path25, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path24, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path25, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path24, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path25, ...issue2.path]);
       } else {
-        const fullpath = [...path24, ...issue2.path];
+        const fullpath = [...path25, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -2558,7 +2558,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject4 = isObject;
+  const isObject5 = isObject;
   const catchall = def.catchall;
   let value;
   const memo3 = globalConfig.memoizer;
@@ -2566,7 +2566,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input = payload.value;
-    if (!isObject4(input)) {
+    if (!isObject5(input)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -2702,7 +2702,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject4 = isObject;
+  const isObject5 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -2711,7 +2711,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input = payload.value;
-    if (!isObject4(input)) {
+    if (!isObject5(input)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -10488,9 +10488,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path24 = issue2.path.map(String);
-      const key = path24.length > 0 ? path24.join(".") : "_meta";
-      if (path24.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path25 = issue2.path.map(String);
+      const key = path25.length > 0 ? path25.join(".") : "_meta";
+      if (path25.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10798,17 +10798,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path24, reachable) => {
+  const visit = (node2, path25, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path24.length === 0) return `${pathName(path24)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path25.length === 0) return `${pathName(path25)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path24)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path24)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path25)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path25)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path24)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path25)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10817,14 +10817,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path24,
+        path: path25,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path24, key], reachable);
+      const fault$1 = visit(child, [...path25, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10832,7 +10832,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path24, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path25, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10877,8 +10877,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path24) {
-  return path24.length === 0 ? "<root>" : path24.join(".");
+function pathName(path25) {
+  return path25.length === 0 ? "<root>" : path25.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11131,7 +11131,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path24, vendor, unsupported) {
+function walkProperty(node2, path25, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11139,8 +11139,8 @@ function walkProperty(node2, path24, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path24}.${key}`);
-  } else unsupported.push(`${path24}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path25}.${key}`);
+  } else unsupported.push(`${path25}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11157,11 +11157,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path24 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path24}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path25 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path25}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path24 ? `${path24}.${key}` : key;
+    const childPath = path25 ? `${path25}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15299,8 +15299,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path24) {
-    let input = path24;
+  function removeDotSegments(path25) {
+    let input = path25;
     const output = [];
     let nextSlash = -1;
     let len = 0;
@@ -15638,8 +15638,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path24 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path24 && path24 !== "/" ? path24 : void 0;
+      const path25 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path25 && path25 !== "/" ? path25 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs20, exportName) {
+  function addFormats2(ajv, list3, fs21, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs20[f]);
+    for (const f of list3) ajv.addFormat(f, fs21[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,8 +21590,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs19 from "node:fs";
-import path22 from "node:path";
+import fs20 from "node:fs";
+import path23 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -22248,9 +22248,9 @@ function readJsonFile(file) {
 function str(value) {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
-function readIdentity(repoRoot) {
-  const marketFile = path4.join(repoRoot, ".claude-plugin", "marketplace.json");
-  const pluginFile = path4.join(repoRoot, ...PLUGIN_MANIFEST.split("/"));
+function readIdentity(repoRoot2) {
+  const marketFile = path4.join(repoRoot2, ".claude-plugin", "marketplace.json");
+  const pluginFile = path4.join(repoRoot2, ...PLUGIN_MANIFEST.split("/"));
   try {
     const market = readJsonFile(marketFile);
     const plugin = readJsonFile(pluginFile);
@@ -22275,8 +22275,8 @@ function readIdentity(repoRoot) {
     };
   }
 }
-function marketplaceSources(repoRoot) {
-  const directory = path4.resolve(repoRoot);
+function marketplaceSources(repoRoot2) {
+  const directory = path4.resolve(repoRoot2);
   const forward2 = directory.replaceAll("\\", "/");
   return { git: forward2.startsWith("/") ? `file://${forward2}` : `file:///${forward2}`, directory };
 }
@@ -22373,8 +22373,8 @@ var ARGS = {
   marketplaceList: () => ["plugin", "marketplace", "list", "--json"],
   pluginList: () => ["plugin", "list", "--json"]
 };
-function committedManifestArgs(repoRoot) {
-  return ["-C", repoRoot, "-c", "core.fsmonitor=false", "show", `HEAD:${PLUGIN_MANIFEST}`];
+function committedManifestArgs(repoRoot2) {
+  return ["-C", repoRoot2, "-c", "core.fsmonitor=false", "show", `HEAD:${PLUGIN_MANIFEST}`];
 }
 function showCommand(args) {
   return ["claude", ...args.map((a) => /^[A-Za-z0-9@._=-]+$/.test(a) ? a : `"${a}"`)].join(" ");
@@ -22898,8 +22898,84 @@ async function uninstallClaudeCode(ctx, ui) {
   return 0;
 }
 
+// src/install/plugin.ts
+import fs5 from "node:fs";
+import path5 from "node:path";
+var PLUGIN_NAME = "project-brain";
+function opencodePluginDir(home) {
+  return path5.join(home, ".config", "opencode", "plugins", PLUGIN_NAME);
+}
+function opencodeBrainFile(pluginDir) {
+  return path5.join(pluginDir, "brain.json");
+}
+function isObject4(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isBrainMarker(value) {
+  return isObject4(value) && typeof value.bundle === "string" && value.bundle !== "" && typeof value.version === "string" && value.version !== "";
+}
+function readBrainMarker(pluginDir) {
+  const file = opencodeBrainFile(pluginDir);
+  if (!fs5.existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(fs5.readFileSync(file, "utf8"));
+    return isBrainMarker(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function sourceDir(repoRoot2) {
+  return path5.join(repoRoot2, "plugin", "opencode");
+}
+function bundleFile(repoRoot2) {
+  return path5.join(repoRoot2, "plugin", "server", "brain.mjs");
+}
+function repoRoot() {
+  return findDevRepoRoot(process.cwd()) ?? process.cwd();
+}
+function installOpencodePlugin(home) {
+  const root = repoRoot();
+  const source = sourceDir(root);
+  if (!fs5.existsSync(path5.join(source, "index.ts"))) {
+    throw new Error(
+      `Cannot install the OpenCode plugin: ${source} is missing. Run from the Project Brain source checkout.`
+    );
+  }
+  const bundle = bundleFile(root);
+  if (!fs5.existsSync(bundle)) {
+    throw new Error(
+      `Cannot install the OpenCode plugin: ${bundle} is missing. Run pnpm build first (Task 7 rebuilds it).`
+    );
+  }
+  const target = opencodePluginDir(home);
+  const previous = readBrainMarker(target);
+  if (previous !== null && previous.version !== VERSION) {
+    console.log(
+      `Replacing an older Project Brain OpenCode plugin (${previous.version}) with ${VERSION}.`
+    );
+  }
+  fs5.rmSync(target, { recursive: true, force: true });
+  fs5.mkdirSync(path5.dirname(target), { recursive: true });
+  fs5.cpSync(source, target, { recursive: true });
+  writeAtomic(
+    opencodeBrainFile(target),
+    `${JSON.stringify({ bundle: path5.resolve(bundle), version: VERSION }, null, 2)}
+`
+  );
+}
+function uninstallOpencodePlugin(home) {
+  const target = opencodePluginDir(home);
+  if (!fs5.existsSync(target)) return;
+  if (readBrainMarker(target) === null) {
+    throw new Error(
+      `Refusing to remove ${target}: it carries no Project Brain version marker (brain.json).`
+    );
+  }
+  fs5.rmSync(target, { recursive: true, force: true });
+}
+
 // src/install/hosts.ts
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/plugins/contract/host-adapter.ts
 var LIFECYCLE_EVENTS = [
@@ -23029,15 +23105,15 @@ function parseHookInput(raw) {
 }
 
 // src/config/pilot-list.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os2 from "node:os";
-import path5 from "node:path";
+import path6 from "node:path";
 function pilotListFile(home = os2.homedir()) {
-  return path5.join(home, ".config", "project-brain", "pilot.json");
+  return path6.join(home, ".config", "project-brain", "pilot.json");
 }
 function readPilotList(home = os2.homedir()) {
   try {
-    const raw = JSON.parse(fs5.readFileSync(pilotListFile(home), "utf8"));
+    const raw = JSON.parse(fs6.readFileSync(pilotListFile(home), "utf8"));
     const list3 = raw.projects;
     if (!Array.isArray(list3)) return [];
     return list3.flatMap((p) => {
@@ -23050,15 +23126,15 @@ function readPilotList(home = os2.homedir()) {
   }
 }
 function canon(p) {
-  const resolved = path5.resolve(p);
+  const resolved = path6.resolve(p);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 function isPiloted(folder, list3) {
   const here = canon(folder);
   return list3.some(
     (p) => p.roots.some((root) => {
-      const rel = path5.relative(canon(root), here);
-      return rel === "" || !rel.startsWith("..") && !path5.isAbsolute(rel);
+      const rel = path6.relative(canon(root), here);
+      return rel === "" || !rel.startsWith("..") && !path6.isAbsolute(rel);
     })
   );
 }
@@ -23066,8 +23142,8 @@ function setPiloted(project, on, home = os2.homedir()) {
   const others = readPilotList(home).filter((p) => p.id !== project.id);
   const next = on ? [...others, { id: project.id, roots: [...project.roots] }] : others;
   const file = pilotListFile(home);
-  fs5.mkdirSync(path5.dirname(file), { recursive: true });
-  fs5.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
+  fs6.mkdirSync(path6.dirname(file), { recursive: true });
+  fs6.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
 `);
   return next;
 }
@@ -23621,7 +23697,7 @@ var HOSTS = [
     potential: "A",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path6.join(p.appData, "Claude", "claude_desktop_config.json"),
+    configFile: (p) => path7.join(p.appData, "Claude", "claude_desktop_config.json"),
     serversKey: "mcpServers",
     instructionsFile: null,
     notes: ["Read only at startup: close the app before installing, then reopen it."]
@@ -23671,7 +23747,7 @@ var HOSTS = [
     potential: "B",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path6.join(p.home, ".gemini", "config", "mcp_config.json"),
+    configFile: (p) => path7.join(p.home, ".gemini", "config", "mcp_config.json"),
     serversKey: "mcpServers",
     instructionsFile: "GEMINI.md",
     notes: ["Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."]
@@ -23708,7 +23784,7 @@ var HOSTS = [
     potential: "B",
     today: "B",
     method: "plugin",
-    pluginDirs: (p) => [path6.join(p.home, ".config", "opencode", "plugins")],
+    pluginDirs: (p) => [path7.join(p.home, ".config", "opencode", "plugins")],
     instructionsFile: "AGENTS.md",
     notes: [
       "Installed with: brain install --host opencode (copies the plugin into its plugins directory).",
@@ -23721,7 +23797,7 @@ var HOSTS = [
     potential: "B",
     today: "A",
     method: "json-merge",
-    configFile: (p) => path6.join(p.home, ".cursor", "mcp.json"),
+    configFile: (p) => path7.join(p.home, ".cursor", "mcp.json"),
     serversKey: "mcpServers",
     entryExtras: { type: "stdio" },
     instructionsFile: "AGENTS.md",
@@ -23788,18 +23864,18 @@ var INSTRUCTIONS_SNIPPET = [
 ].join("\n");
 
 // src/install/doctor.ts
-import fs17 from "node:fs";
-import path20 from "node:path";
+import fs18 from "node:fs";
+import path21 from "node:path";
 
 // src/service/brain-service.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import os3 from "node:os";
-import path17 from "node:path";
+import path18 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // src/artifacts/artifacts.ts
-import fs7 from "node:fs";
-import path9 from "node:path";
+import fs8 from "node:fs";
+import path10 from "node:path";
 
 // src/safety/secrets.ts
 var SECRET_KINDS = [
@@ -23877,7 +23953,7 @@ function decodeText(bytes) {
 }
 
 // src/storage/store.ts
-import path8 from "node:path";
+import path9 from "node:path";
 
 // src/safety/text.ts
 var PayloadRefusedError = class extends Error {
@@ -24090,8 +24166,8 @@ function topicTokens(tokens) {
 }
 
 // src/storage/db.ts
-import fs6 from "node:fs";
-import path7 from "node:path";
+import fs7 from "node:fs";
+import path8 from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/storage/migrations.ts
@@ -24697,7 +24773,7 @@ function userVersion(sqlite) {
   return typeof value === "number" ? value : 0;
 }
 function walIsEmpty(file) {
-  const stat = fs6.statSync(`${file}-wal`, { throwIfNoEntry: false });
+  const stat = fs7.statSync(`${file}-wal`, { throwIfNoEntry: false });
   return stat === void 0 || stat.size === 0;
 }
 function migrate(sqlite, migrations, file, now) {
@@ -24729,7 +24805,7 @@ function migrateSteps(sqlite, migrations, file, now) {
         }
         const stamp = now().toISOString().replace(/[:.]/g, "-");
         const backup = `${file}.v${String(version2)}-${stamp}.bak`;
-        fs6.copyFileSync(file, backup, fs6.constants.COPYFILE_EXCL);
+        fs7.copyFileSync(file, backup, fs7.constants.COPYFILE_EXCL);
       }
       for (let v = version2; v < migrations.length; v += 1) {
         sqlite.exec(migrations[v] ?? "");
@@ -24753,7 +24829,7 @@ function migrateSteps(sqlite, migrations, file, now) {
   }
 }
 function openDb(file, options = {}) {
-  if (file !== ":memory:") fs6.mkdirSync(path7.dirname(file), { recursive: true });
+  if (file !== ":memory:") fs7.mkdirSync(path8.dirname(file), { recursive: true });
   const now = options.now ?? (() => /* @__PURE__ */ new Date());
   const sqlite = new DatabaseSync(file);
   try {
@@ -24875,8 +24951,8 @@ function hashOf2(value) {
 function normalisePath(input) {
   let p = input.replaceAll("\\", "/");
   const absolute = /^[a-zA-Z]:\//.test(p) || p.startsWith("/");
-  if (!absolute) p = path8.resolve(p).replaceAll("\\", "/");
-  p = path8.posix.normalize(p);
+  if (!absolute) p = path9.resolve(p).replaceAll("\\", "/");
+  p = path9.posix.normalize(p);
   if (p.length > 1 && p.endsWith("/") && !/^[a-zA-Z]:\/$/.test(p)) p = p.slice(0, -1);
   return /^[a-zA-Z]:\//.test(p) ? p.toLowerCase() : p;
 }
@@ -25492,7 +25568,7 @@ function headingsOf(content) {
   return content.split(/\r?\n/).filter((line2) => /^#{1,6}\s+\S/.test(line2)).map((line2) => line2.replace(/^#+\s+/, "").trim());
 }
 function guessKind(file, title) {
-  const name = `${path9.basename(file)} ${title}`.toLowerCase();
+  const name = `${path10.basename(file)} ${title}`.toLowerCase();
   if (/\b(plan|roadmap)\b|implementation[_ -]plan/.test(name)) return "plan";
   if (/workflow|runbook|procedure/.test(name)) return "workflow";
   if (/spec|design|contract|adr/.test(name)) return "spec";
@@ -25505,28 +25581,28 @@ function guessPhase(text2) {
 }
 function snapshotPath(storeDir, projectId, id, hash2, ext) {
   const safeExt = DOCUMENT_EXTENSIONS.has(ext) ? ext : ".txt";
-  const target = path9.join(storeDir, "artifacts", projectId, id, `${hash2.slice(0, 16)}${safeExt}`);
-  if (!isInside2(target, path9.join(storeDir, "artifacts"))) {
+  const target = path10.join(storeDir, "artifacts", projectId, id, `${hash2.slice(0, 16)}${safeExt}`);
+  if (!isInside2(target, path10.join(storeDir, "artifacts"))) {
     throw new Error("Refusing to write an artifact copy outside the store.");
   }
   return target;
 }
 function writeSnapshot(target, content) {
-  fs7.mkdirSync(path9.dirname(target), { recursive: true });
+  fs8.mkdirSync(path10.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${String(process.pid)}`;
   try {
-    fs7.writeFileSync(tmp, content, "utf8");
-    fs7.renameSync(tmp, target);
+    fs8.writeFileSync(tmp, content, "utf8");
+    fs8.renameSync(tmp, target);
   } catch (err) {
-    fs7.rmSync(tmp, { force: true });
+    fs8.rmSync(tmp, { force: true });
     throw err;
   }
 }
 function real(p) {
   try {
-    return fs7.realpathSync(p);
+    return fs8.realpathSync(p);
   } catch {
-    return path9.resolve(p);
+    return path10.resolve(p);
   }
 }
 function owningProject(db, realFile, policy) {
@@ -25553,11 +25629,11 @@ function owningProject(db, realFile, policy) {
   return policy.sessionProject;
 }
 function trackArtifact(db, storeDir, request, policy) {
-  const asked = path9.resolve(request.cwd, request.file);
-  const stat = fs7.statSync(asked, { throwIfNoEntry: false });
+  const asked = path10.resolve(request.cwd, request.file);
+  const stat = fs8.statSync(asked, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile()) throw new NotFoundError(`The file ${asked}`);
   const file = real(asked);
-  const ext = path9.extname(file).toLowerCase();
+  const ext = path10.extname(file).toLowerCase();
   if (!DOCUMENT_EXTENSIONS.has(ext) && !(policy.dataFiles === true && ext === ".json")) {
     throw new NotTrackableError(
       `Only ${[...DOCUMENT_EXTENSIONS].join(", ")} documents can be tracked, not "${ext || "no extension"}" files.`
@@ -25572,23 +25648,23 @@ function trackArtifact(db, storeDir, request, policy) {
       `The file is larger than ${String(MAX_ARTIFACT_BYTES)} bytes and was not tracked.`
     );
   }
-  const content = decodeText(fs7.readFileSync(file));
+  const content = decodeText(fs8.readFileSync(file));
   if (content === null) {
     throw new NotTrackableError("The file is not plain text and was not tracked.");
   }
   const origin = normalisePath(file);
   const id = artifactId(project.id, origin);
-  const secret = looksSecret(content) || looksSecret(path9.basename(file));
+  const secret = looksSecret(content) || looksSecret(path10.basename(file));
   const headings2 = secret ? [] : headingsOf(content);
   const givenTitle = request.title?.trim() ?? "";
-  const title = givenTitle !== "" && !looksSecret(givenTitle) ? givenTitle : secret || headings2[0] === void 0 ? path9.basename(file) : headings2[0];
+  const title = givenTitle !== "" && !looksSecret(givenTitle) ? givenTitle : secret || headings2[0] === void 0 ? path10.basename(file) : headings2[0];
   const givenPhase = request.phase?.trim() ?? "";
   const base = {
     id,
     projectId: project.id,
     kind: request.kind ?? guessKind(file, title),
     title: looksSecret(title) ? "(untitled document)" : title,
-    phase: givenPhase !== "" && !looksSecret(givenPhase) ? givenPhase : guessPhase(`${title} ${path9.basename(file)}`),
+    phase: givenPhase !== "" && !looksSecret(givenPhase) ? givenPhase : guessPhase(`${title} ${path10.basename(file)}`),
     originHost: request.host ?? "",
     originPath: origin,
     sessionId: request.sessionId ?? null
@@ -25608,7 +25684,7 @@ function trackArtifact(db, storeDir, request, policy) {
   }
   const hash2 = sha256(content);
   const target = snapshotPath(storeDir, project.id, id, hash2, ext);
-  if (!fs7.existsSync(target)) writeSnapshot(target, content);
+  if (!fs8.existsSync(target)) writeSnapshot(target, content);
   const saved = saveArtifact(db, {
     ...base,
     status: "live",
@@ -25630,14 +25706,14 @@ function scanArtifacts(db, storeDir, hostPlanDirs) {
   for (const project of listProjects(db)) {
     for (const artifact of listArtifacts(db, project.id)) {
       checked2 += 1;
-      if (fs7.existsSync(artifact.originPath)) {
+      if (fs8.existsSync(artifact.originPath)) {
         try {
           const result = trackArtifact(
             db,
             storeDir,
             {
               file: artifact.originPath,
-              cwd: path9.dirname(artifact.originPath),
+              cwd: path10.dirname(artifact.originPath),
               kind: artifact.kind,
               phase: artifact.phase ?? void 0,
               title: artifact.title,
@@ -25678,9 +25754,9 @@ function sectionOf(content, wanted) {
   return lines.slice(start, end).join("\n");
 }
 function readLive(originPath) {
-  const stat = fs7.statSync(originPath, { throwIfNoEntry: false });
+  const stat = fs8.statSync(originPath, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile() || stat.size > MAX_ARTIFACT_BYTES) return null;
-  const content = decodeText(fs7.readFileSync(originPath));
+  const content = decodeText(fs8.readFileSync(originPath));
   return content === null || looksSecret(content) ? null : content;
 }
 function readArtifact(db, id, options = {}) {
@@ -25695,8 +25771,8 @@ function readArtifact(db, id, options = {}) {
       content = readLive(artifact.originPath);
       if (content !== null) from = "live";
     }
-    if (content === null && chosen !== void 0 && fs7.existsSync(chosen.snapshotPath)) {
-      content = fs7.readFileSync(chosen.snapshotPath, "utf8");
+    if (content === null && chosen !== void 0 && fs8.existsSync(chosen.snapshotPath)) {
+      content = fs8.readFileSync(chosen.snapshotPath, "utf8");
       from = "archived-copy";
     }
   }
@@ -25717,13 +25793,13 @@ function readArtifact(db, id, options = {}) {
 }
 
 // src/artifacts/locators/claude-code.ts
-import path10 from "node:path";
+import path11 from "node:path";
 var DOC_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown", ".txt"]);
 function locateClaudeCodeArtifact(file, context) {
   const target = normalisePath(file);
-  if (!DOC_EXTENSIONS.has(path10.extname(target).toLowerCase())) return null;
-  const name = path10.basename(target).toLowerCase();
-  if (isInside2(target, path10.join(context.home, ".claude", "plans"))) return { kind: "plan" };
+  if (!DOC_EXTENSIONS.has(path11.extname(target).toLowerCase())) return null;
+  const name = path11.basename(target).toLowerCase();
+  if (isInside2(target, path11.join(context.home, ".claude", "plans"))) return { kind: "plan" };
   if (!isInside2(target, context.projectRoot)) return null;
   const relative = target.slice(normalisePath(context.projectRoot).length + 1);
   const parts = relative.split("/").map((p) => p.toLowerCase());
@@ -25908,8 +25984,8 @@ function standingOf(db, entry, now = db.now(), without = null) {
 
 // src/artifacts/memory-files.ts
 import { spawnSync } from "node:child_process";
-import fs8 from "node:fs";
-import path11 from "node:path";
+import fs9 from "node:fs";
+import path12 from "node:path";
 
 // src/domain/memory-files.ts
 var MEMORY_ROLES = [
@@ -25945,7 +26021,7 @@ var SKIP_DIRS = /* @__PURE__ */ new Set([
 ]);
 var HIDDEN_KEPT = /* @__PURE__ */ new Set([".claude", ".agents", ".github"]);
 function secretLikeName(rel) {
-  const name = path11.posix.basename(rel).toLowerCase();
+  const name = path12.posix.basename(rel).toLowerCase();
   return /^\.env(\.|$)/.test(name) || /(^|[-_.])env\./.test(name) || /\.(key|pem|p12|pfx|kdbx)$/.test(name) || /(^|[-_.])(secrets?|credentials?|tokens?|passwords?|auth|api[-_]?keys?|keys|keystore|wallet|service[-_]?account|adminsdk)([-_.]|$)/.test(
     name
   );
@@ -25953,7 +26029,7 @@ function secretLikeName(rel) {
 function listCandidates(root, gitTimeoutMs = 5e3) {
   const fromGit = gitList(root, gitTimeoutMs);
   const all = fromGit ?? walk(root);
-  return all.filter((rel) => EXTENSIONS.has(path11.posix.extname(rel).toLowerCase())).filter((rel) => !rel.split("/").some((part) => SKIP_DIRS.has(part.toLowerCase()))).sort((a, b) => placeRank(a) - placeRank(b) || a.localeCompare(b)).slice(0, MAX_CANDIDATES);
+  return all.filter((rel) => EXTENSIONS.has(path12.posix.extname(rel).toLowerCase())).filter((rel) => !rel.split("/").some((part) => SKIP_DIRS.has(part.toLowerCase()))).sort((a, b) => placeRank(a) - placeRank(b) || a.localeCompare(b)).slice(0, MAX_CANDIDATES);
 }
 function placeRank(rel) {
   const lower = rel.toLowerCase();
@@ -25962,7 +26038,7 @@ function placeRank(rel) {
   return 2;
 }
 function gitList(root, timeoutMs) {
-  if (!fs8.existsSync(path11.join(root, ".git"))) return null;
+  if (!fs9.existsSync(path12.join(root, ".git"))) return null;
   const args = [
     "-c",
     "core.fsmonitor=false",
@@ -25990,7 +26066,7 @@ function walk(root) {
     if (depth2 > 12 || out.length > MAX_CANDIDATES * 4) return;
     let entries;
     try {
-      entries = fs8.readdirSync(dir, { withFileTypes: true });
+      entries = fs9.readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -26000,7 +26076,7 @@ function walk(root) {
         const lower = e.name.toLowerCase();
         if (SKIP_DIRS.has(lower)) continue;
         if (lower.startsWith(".") && !HIDDEN_KEPT.has(lower)) continue;
-        visit(path11.join(dir, e.name), childRel, depth2 + 1);
+        visit(path12.join(dir, e.name), childRel, depth2 + 1);
       } else if (e.isFile()) {
         out.push(childRel);
       }
@@ -26036,7 +26112,7 @@ function classify(rel, content) {
   const dirs = parts.slice(0, -1);
   const name = parts.at(-1) ?? "";
   const stem2 = name.replace(/\.(md|markdown|txt|json)$/, "");
-  const ext = path11.posix.extname(name);
+  const ext = path12.posix.extname(name);
   const inDir = (dir) => dirs.includes(dir);
   const journal = inDir("project-journal");
   if (dirs.some((p) => [".vscode", ".idea"].includes(p))) {
@@ -26154,7 +26230,7 @@ function summarize(role, rel, content) {
   }
 }
 function summaryLine(role, rel, content) {
-  if (path11.posix.extname(rel).toLowerCase() === ".json") {
+  if (path12.posix.extname(rel).toLowerCase() === ".json") {
     try {
       const counts = taskCounts(JSON.parse(content));
       const total = [...counts.values()].reduce((n, l) => n + l.length, 0);
@@ -26247,8 +26323,8 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     archived: 0,
     complete: true
   };
-  if (root === void 0 || !fs8.existsSync(root)) return empty;
-  const realRoot = fs8.realpathSync(root);
+  if (root === void 0 || !fs9.existsSync(root)) return empty;
+  const realRoot = fs9.realpathSync(root);
   const hardStop = options.budgetMs === void 0 ? void 0 : Math.max(options.budgetMs, 0) * 3;
   const candidates = listCandidates(
     root,
@@ -26279,10 +26355,10 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
       break;
     }
     present.add(rel);
-    const abs = path11.join(root, ...rel.split("/"));
+    const abs = path12.join(root, ...rel.split("/"));
     let stat;
     try {
-      stat = fs8.statSync(abs);
+      stat = fs9.statSync(abs);
     } catch {
       continue;
     }
@@ -26298,7 +26374,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     }
     let realAbs;
     try {
-      realAbs = fs8.realpathSync(abs);
+      realAbs = fs9.realpathSync(abs);
     } catch {
       continue;
     }
@@ -26313,7 +26389,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     let contentCache;
     const content = () => {
       if (contentCache === void 0) {
-        contentCache = tooBig ? null : decodeText(fs8.readFileSync(abs));
+        contentCache = tooBig ? null : decodeText(fs9.readFileSync(abs));
       }
       return contentCache;
     };
@@ -26387,7 +26463,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   if (complete) {
     for (const [rel, prior] of known) {
       if (present.has(rel) || int2(prior, "missing") === 1) continue;
-      if (fs8.existsSync(path11.join(root, ...rel.split("/")))) continue;
+      if (fs9.existsSync(path12.join(root, ...rel.split("/")))) continue;
       db.sqlite.prepare(
         "UPDATE memory_file SET missing = 1, checked_at = ? WHERE project_id = ? AND path = ?"
       ).run(at(), project.id, rel);
@@ -26430,14 +26506,14 @@ function kindFor(role) {
 function setMemoryOverride(db, project, file, choice, role) {
   const root = project.roots[0];
   if (root === void 0) throw new Error(`Project ${project.id} has no folder.`);
-  let rel = path11.relative(path11.resolve(root), path11.resolve(file)).split(path11.sep).join("/");
-  if (rel === "" || rel.startsWith("..") || path11.isAbsolute(rel)) {
+  let rel = path12.relative(path12.resolve(root), path12.resolve(file)).split(path12.sep).join("/");
+  if (rel === "" || rel.startsWith("..") || path12.isAbsolute(rel)) {
     throw new Error(`${file} is not inside ${project.id}. Use brain track for files outside it.`);
   }
   if (secretLikeName(rel)) {
     throw new Error(`${rel} has a secret-like name and is never read.`);
   }
-  if (!EXTENSIONS.has(path11.posix.extname(rel).toLowerCase())) {
+  if (!EXTENSIONS.has(path12.posix.extname(rel).toLowerCase())) {
     throw new Error(
       `${rel}: only .md, .markdown, .txt and .json files are memory files. Use brain track for a document elsewhere.`
     );
@@ -27648,8 +27724,8 @@ function resolveContext(db, request) {
 }
 
 // src/storage/remove-project.ts
-import fs9 from "node:fs";
-import path12 from "node:path";
+import fs10 from "node:fs";
+import path13 from "node:path";
 
 // src/learning/dedup.ts
 var CUES = /* @__PURE__ */ new Set([
@@ -27854,9 +27930,9 @@ function removeProject(db, storeDir, id, options = {}) {
     throw err;
   }
   checkpoint(db);
-  const root = path12.resolve(storeDir, "artifacts");
-  const copies = path12.resolve(root, projectId);
-  if (path12.dirname(copies) === root) fs9.rmSync(copies, { recursive: true, force: true });
+  const root = path13.resolve(storeDir, "artifacts");
+  const copies = path13.resolve(root, projectId);
+  if (path13.dirname(copies) === root) fs10.rmSync(copies, { recursive: true, force: true });
   return report;
 }
 function removeInTransaction(db, projectId, dryRun) {
@@ -28044,8 +28120,8 @@ function removeInTransaction(db, projectId, dryRun) {
 }
 
 // src/storage/export.ts
-import fs10 from "node:fs";
-import path13 from "node:path";
+import fs11 from "node:fs";
+import path14 from "node:path";
 var BANNER = "<!-- Generated by Project Brain for reading. Editing this file changes nothing by itself: the store is the source of truth. An edit returns only through `brain import <this file>`, as a proposal to approve. -->";
 function maturityLine(standing) {
   if (standing === void 0) return [];
@@ -28124,13 +28200,13 @@ function sessionLines(db, projectId) {
   return records.flatMap((info) => recordBlock(db, info));
 }
 function exportMarkdown(db, storeDir) {
-  const dir = path13.join(storeDir, "export");
-  fs10.mkdirSync(dir, { recursive: true });
+  const dir = path14.join(storeDir, "export");
+  fs11.mkdirSync(dir, { recursive: true });
   const files = [];
   const write = (name, lines, banner = BANNER) => {
-    const file = path13.join(dir, `${name.replace(/[^a-z0-9._-]/gi, "_")}.md`);
+    const file = path14.join(dir, `${name.replace(/[^a-z0-9._-]/gi, "_")}.md`);
     if (!isInside2(file, dir)) throw new Error("Refusing to export outside the store.");
-    fs10.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
+    fs11.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
 `, "utf8");
     files.push(file);
   };
@@ -29592,8 +29668,8 @@ function renderTargets(t) {
 }
 
 // src/sessions/observe.ts
-import fs11 from "node:fs";
-import path14 from "node:path";
+import fs12 from "node:fs";
+import path15 from "node:path";
 var MAX_READ_BYTES = 4 * 1024 * 1024;
 var EDIT_TOOLS2 = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 var TEST_COMMAND = /\b(test|tests|vitest|jest|pytest|mocha|playwright|ctest|phpunit|rspec)\b|\bgo test\b|\bcargo test\b/;
@@ -29619,14 +29695,14 @@ function cleanLine(value, max) {
   return safe.length > max ? `${safe.slice(0, max - 1)}\u2026` : safe;
 }
 function isHostTranscript(file, home) {
-  if (path14.extname(file).toLowerCase() !== ".jsonl") return false;
+  if (path15.extname(file).toLowerCase() !== ".jsonl") return false;
   let real2;
   try {
-    real2 = fs11.realpathSync(file);
+    real2 = fs12.realpathSync(file);
   } catch {
     return false;
   }
-  return isInside2(real2, path14.join(home, ".claude", "projects"));
+  return isInside2(real2, path15.join(home, ".claude", "projects"));
 }
 var asRecord3 = (v) => typeof v === "object" && v !== null ? v : {};
 var str4 = (v) => typeof v === "string" ? v : void 0;
@@ -29730,9 +29806,9 @@ function extract(lines, projectRoot) {
         if (EDIT_TOOLS2.has(name)) {
           const file = str4(input["file_path"]) ?? str4(input["notebook_path"]);
           if (file !== void 0) {
-            const rel = path14.relative(path14.resolve(projectRoot), path14.resolve(file));
-            if (rel !== "" && !rel.startsWith("..") && !path14.isAbsolute(rel)) {
-              const shown3 = cleanLine(rel.split(path14.sep).join("/"), LIMITS.shortItem);
+            const rel = path15.relative(path15.resolve(projectRoot), path15.resolve(file));
+            if (rel !== "" && !rel.startsWith("..") && !path15.isAbsolute(rel)) {
+              const shown3 = cleanLine(rel.split(path15.sep).join("/"), LIMITS.shortItem);
               if (shown3 !== null) files.add(shown3);
             }
           }
@@ -29799,17 +29875,17 @@ function recordOf(o) {
 var OBSERVED_PER_DAY = 48;
 function sameFile(a, b) {
   try {
-    const ra = path14.normalize(fs11.realpathSync(a));
-    const rb = path14.normalize(fs11.realpathSync(b));
+    const ra = path15.normalize(fs12.realpathSync(a));
+    const rb = path15.normalize(fs12.realpathSync(b));
     return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
   } catch {
     return false;
   }
 }
 function transcriptFor(stored, given, hostSessionId, home) {
-  const candidate = given === void 0 ? stored : stored !== null ? sameFile(given, stored) ? stored : null : path14.basename(given, path14.extname(given)) === hostSessionId ? given : null;
+  const candidate = given === void 0 ? stored : stored !== null ? sameFile(given, stored) ? stored : null : path15.basename(given, path15.extname(given)) === hostSessionId ? given : null;
   if (candidate === null || !isHostTranscript(candidate, home)) return null;
-  return fs11.realpathSync(candidate);
+  return fs12.realpathSync(candidate);
 }
 function observeSession(db, sessionId, options) {
   const none = { record: null, bytesRead: 0, more: false };
@@ -29854,14 +29930,14 @@ function observeSession(db, sessionId, options) {
   });
 }
 function readNewLines(file, offset) {
-  const size = fs11.statSync(file).size;
+  const size = fs12.statSync(file).size;
   const from = size < offset ? 0 : offset;
   if (size === from) return null;
-  const fd = fs11.openSync(file, "r");
+  const fd = fs12.openSync(file, "r");
   try {
     const length = Math.min(size - from, MAX_READ_BYTES);
     const buffer = Buffer.alloc(length);
-    fs11.readSync(fd, buffer, 0, length, from);
+    fs12.readSync(fd, buffer, 0, length, from);
     const lastNewline = buffer.lastIndexOf(10);
     if (lastNewline === -1) {
       if (length < MAX_READ_BYTES) {
@@ -29875,13 +29951,13 @@ function readNewLines(file, offset) {
     const lines = buffer.subarray(0, lastNewline + 1).toString("utf8").split("\n").filter((l) => l.trim() !== "");
     return { lines, from, next, more: next < size, skipped: false };
   } finally {
-    fs11.closeSync(fd);
+    fs12.closeSync(fd);
   }
 }
 function nextNewline(fd, from, size) {
   const piece = Buffer.alloc(1024 * 1024);
   for (let at = from; at < size; at += piece.length) {
-    const n = fs11.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
+    const n = fs12.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
     const i = piece.subarray(0, n).indexOf(10);
     if (i !== -1) return at + i;
   }
@@ -30089,8 +30165,8 @@ function renderCaptureAsk(hints) {
 }
 
 // src/service/learning-ops.ts
-import fs13 from "node:fs";
-import path16 from "node:path";
+import fs14 from "node:fs";
+import path17 from "node:path";
 
 // src/domain/learning.ts
 var SOURCE_CLASSES = ["stated", "observed"];
@@ -30704,10 +30780,10 @@ function itemBlock(detail2) {
 }
 
 // src/service/session-ops.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 
 // src/sessions/pilot-capture.ts
-import path15 from "node:path";
+import path16 from "node:path";
 var READS_PER_TASK = 500;
 var OUTCOMES_PER_DAY = 15;
 function iso3(db) {
@@ -30750,11 +30826,11 @@ function recordFileEvent(db, event) {
   });
 }
 function relativeInside(file, roots) {
-  const target = path15.resolve(file);
+  const target = path16.resolve(file);
   for (const root of roots) {
-    const rel = path15.relative(path15.resolve(root), target);
-    if (rel !== "" && !rel.startsWith("..") && !path15.isAbsolute(rel)) {
-      return rel.split(path15.sep).join("/");
+    const rel = path16.relative(path16.resolve(root), target);
+    if (rel !== "" && !rel.startsWith("..") && !path16.isAbsolute(rel)) {
+      return rel.split(path16.sep).join("/");
     }
   }
   return null;
@@ -31053,7 +31129,7 @@ function createSessionOps(ctx) {
       ctx.requireEnabled();
       let bytes;
       try {
-        const stat = fs12.statSync(request.file);
+        const stat = fs13.statSync(request.file);
         if (!stat.isFile()) return;
         bytes = stat.size;
       } catch {
@@ -32441,7 +32517,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs13.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path16.join(storeDir, f));
+          const backups = fs14.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path17.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -32515,7 +32591,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       });
     },
     importMarkdown(file) {
-      const blocks2 = parseExport(fs13.readFileSync(file, "utf8"));
+      const blocks2 = parseExport(fs14.readFileSync(file, "utf8"));
       return ctx.write((db) => {
         const result = { proposed: [], unchanged: 0, refused: [] };
         let unchanged = 0;
@@ -32785,7 +32861,7 @@ function asPointer(project) {
 function createBrainService(options) {
   const limits = options.limits ?? DEFAULT_LIMITS;
   const home = options.home ?? os3.homedir();
-  const hostPlanDirs = [path17.join(home, ".claude", "plans")];
+  const hostPlanDirs = [path18.join(home, ".claude", "plans")];
   const userConfigFile = options.userConfigFile ?? defaultUserConfigFile(home);
   function storePath() {
     return resolveStorePath({ flag: options.storeFlag, env: options.env, userConfigFile, home });
@@ -32798,8 +32874,8 @@ function createBrainService(options) {
   function storeFile() {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
-    const file = path17.join(store.dir, DB_FILENAME);
-    const exists = fs14.existsSync(file);
+    const file = path18.join(store.dir, DB_FILENAME);
+    const exists = fs15.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
@@ -32929,7 +33005,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs14.existsSync(path17.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs15.existsSync(path18.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -33303,13 +33379,13 @@ function isStoreSidecar(name) {
   return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
 }
 function probeStore(dir) {
-  const stat = fs14.statSync(dir, { throwIfNoEntry: false });
+  const stat = fs15.statSync(dir, { throwIfNoEntry: false });
   if (stat === void 0) return { kind: "missing" };
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
-  const names = fs14.readdirSync(dir);
+  const names = fs15.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
-  const file = path17.join(dir, DB_FILENAME);
-  if (!fs14.existsSync(file)) {
+  const file = path18.join(dir, DB_FILENAME);
+  if (!fs15.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
   const current = MIGRATIONS.length;
@@ -33335,19 +33411,19 @@ function probeStore(dir) {
   }
 }
 function initStore(dir, now) {
-  openDb(path17.join(dir, DB_FILENAME), { now }).close();
+  openDb(path18.join(dir, DB_FILENAME), { now }).close();
   return probeStore(dir);
 }
 function backupStore(dir, now) {
-  const source = path17.join(dir, DB_FILENAME);
+  const source = path18.join(dir, DB_FILENAME);
   const sqlite = new DatabaseSync2(source, { readOnly: true });
   try {
     const version2 = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
     const schema = typeof version2 === "number" ? version2 : 0;
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
-    const file = path17.join(dir, name);
-    if (fs14.existsSync(file)) {
+    const file = path18.join(dir, name);
+    if (fs15.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
     sqlite.prepare("VACUUM INTO ?").run(file);
@@ -33362,13 +33438,13 @@ function checkRows(sqlite, pragma) {
 }
 function diagnoseStore(dir) {
   const probe = probeStore(dir);
-  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs14.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
+  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs15.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
   if (probe.kind !== "store" && probe.kind !== "newer-schema") {
     return { probe, integrity: null, fts: [], backups };
   }
   let sqlite;
   try {
-    sqlite = new DatabaseSync2(path17.join(dir, DB_FILENAME), { readOnly: true });
+    sqlite = new DatabaseSync2(path18.join(dir, DB_FILENAME), { readOnly: true });
     const integrity = checkRows(sqlite, `PRAGMA integrity_check(${String(MAX_CHECK_PROBLEMS)})`);
     const tables = sqlite.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%' ORDER BY name"
@@ -33396,12 +33472,12 @@ function diagnoseStore(dir) {
 }
 
 // src/install/setup.ts
-import fs16 from "node:fs";
-import path19 from "node:path";
+import fs17 from "node:fs";
+import path20 from "node:path";
 
 // src/install/shim.ts
-import fs15 from "node:fs";
-import path18 from "node:path";
+import fs16 from "node:fs";
+import path19 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
 var CMD_UNSAFE = /["%!^&|<>]/;
@@ -33434,8 +33510,8 @@ function shimFiles(dir, nodePath, bundlePath) {
   return {
     ok: true,
     files: [
-      { path: path18.join(dir, "brain.cmd"), text: cmd },
-      { path: path18.join(dir, "brain"), text: sh }
+      { path: path19.join(dir, "brain.cmd"), text: cmd },
+      { path: path19.join(dir, "brain"), text: sh }
     ]
   };
 }
@@ -33452,10 +33528,10 @@ var SHAPES = {
   )
 };
 function hasShimShape(file, text2) {
-  return SHAPES[path18.basename(file)]?.test(text2) ?? false;
+  return SHAPES[path19.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs15.existsSync(f.path) ? fs15.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs16.existsSync(f.path) ? fs16.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -33475,7 +33551,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs15.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs16.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -33483,7 +33559,7 @@ function receiptHashes(receiptFile) {
       const file = f["path"];
       const hash2 = f["sha256"];
       if (typeof file === "string" && typeof hash2 === "string") {
-        hashes.set(path18.resolve(file).toLowerCase(), hash2);
+        hashes.set(path19.resolve(file).toLowerCase(), hash2);
       }
     }
     return hashes;
@@ -33500,11 +33576,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs15.existsSync(file.path)) continue;
-    const text2 = fs15.readFileSync(file.path, "utf8");
-    const recorded = hashes.get(path18.resolve(file.path).toLowerCase());
+    if (!fs16.existsSync(file.path)) continue;
+    const text2 = fs16.readFileSync(file.path, "utf8");
+    const recorded = hashes.get(path19.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs15.rmSync(file.path, { force: true });
+      fs16.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -33512,7 +33588,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs15.rmSync(receiptFile, { force: true });
+  fs16.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -33522,7 +33598,7 @@ var RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 var BAD_NAME_CHARS = /[<>:"|?*]/;
 var NO_TERMINAL = "No interactive terminal was detected. In Git Bash this can happen under mintty; run brain setup from PowerShell or Windows Terminal.";
 function defaultStoreDir(home) {
-  return path19.join(home, ".project-brain");
+  return path20.join(home, ".project-brain");
 }
 function setupPaths(input) {
   const hostPaths = { home: input.home, appData: input.appData };
@@ -33539,9 +33615,9 @@ function setupPaths(input) {
   for (const dir of [
     input.env["TEMP"],
     input.env["TMP"],
-    path19.join(input.localAppData, "Temp"),
+    path20.join(input.localAppData, "Temp"),
     // The fixed default too, so an environment without TEMP cannot unlock it.
-    path19.join(input.home, "AppData", "Local", "Temp")
+    path20.join(input.home, "AppData", "Local", "Temp")
   ]) {
     add(dir, "a temporary folder, which gets cleaned out.");
   }
@@ -33550,7 +33626,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs16.existsSync(path19.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs17.existsSync(path20.join(a, ".git")));
 }
 function refuse(reason) {
   return { ok: false, reason };
@@ -33660,9 +33736,9 @@ function earlierSetupEvidence(home, configFile) {
     [storeRecordFile(configFile), "the record of the store setup last confirmed"],
     [shimReceipt(configFile), "the brain command's receipt"],
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
-    [path19.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
+    [path20.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs16.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs17.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -33679,7 +33755,7 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   };
   if (plan2.devBackup !== null) {
     step(
-      `Back up ${path19.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
+      `Back up ${path20.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
     );
   }
   if (plan2.probe.kind === "store") {
@@ -33719,8 +33795,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused2) {
-  fs16.mkdirSync(dir, { recursive: true });
-  const real2 = fs16.realpathSync.native(dir);
+  fs17.mkdirSync(dir, { recursive: true });
+  const real2 = fs17.realpathSync.native(dir);
   for (const spelling of [dir, real2]) {
     const problem2 = locationProblem(spelling, refused2, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -33793,14 +33869,14 @@ function applyPlan(plan2, deps) {
   return true;
 }
 function shimFolder(appData) {
-  return path19.join(appData, "npm");
+  return path20.join(appData, "npm");
 }
 function shimReceipt(configFile) {
-  return path19.join(path19.dirname(configFile), "shim.json");
+  return path20.join(path20.dirname(configFile), "shim.json");
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs16.existsSync(dir)) {
+  if (!fs17.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -33858,8 +33934,8 @@ async function removeShimCommand(options, ui) {
 }
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
-  const dir = path19.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs16.existsSync(path19.join(dir, STORE_FILENAME))) return null;
+  const dir = path20.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
+  if (!fs17.existsSync(path20.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -33941,7 +34017,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs16.existsSync(path19.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs17.existsSync(path20.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -34049,11 +34125,11 @@ function plural(n, one, many = `${one}s`) {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 function sameFile2(a, b) {
-  const key = (p) => path20.resolve(p).replaceAll("\\", "/").toLowerCase();
+  const key = (p) => path21.resolve(p).replaceAll("\\", "/").toLowerCase();
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs17.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs18.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -34086,8 +34162,8 @@ function configSection(ctx, storeConfigured) {
 }
 function restoreFix(dir, backups) {
   const newest = backups.at(-1);
-  const db = path20.join(dir, STORE_FILENAME);
-  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path20.join(dir, newest)}" "${db}"`;
+  const db = path21.join(dir, STORE_FILENAME);
+  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path21.join(dir, newest)}" "${db}"`;
 }
 function storeFindings(dir, source, diagnosis) {
   const where = `${dir} (${SOURCE[source]})`;
@@ -34201,7 +34277,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs17.readFileSync(file, "utf8");
+  const text2 = fs18.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -34235,7 +34311,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs17.existsSync(where)) {
+  if (where === null || !fs18.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -34243,7 +34319,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs17.existsSync(readFrom)) {
+  if (readFrom !== null && !fs18.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -34279,7 +34355,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs17.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs18.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -34289,7 +34365,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs17.existsSync(target)) {
+  if (target === null || !fs18.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -34300,10 +34376,35 @@ function jsonMergeFinding(ctx, host, label) {
   }
   return ok(`${label}: registered in ${file}.`);
 }
+function opencodePluginFindings(ctx, host, label) {
+  const install2 = `brain install --host opencode`;
+  const dir = opencodePluginDir(ctx.home);
+  if (!fs18.existsSync(dir))
+    return [note(`${label}: not installed (plugin folder missing).`, install2)];
+  const marker = readBrainMarker(dir);
+  if (marker === null) {
+    return [
+      problem(
+        `${label}: the plugin folder exists but carries no Project Brain marker (brain.json).`,
+        install2
+      )
+    ];
+  }
+  if (!fs18.existsSync(marker.bundle)) {
+    return [
+      problem(
+        `${label}: installed, but its server bundle ${marker.bundle} is missing.`,
+        "pnpm build (in the Project Brain source checkout)"
+      )
+    ];
+  }
+  return [ok(`${label}: plugin installed at ${dir} (brain.json version ${marker.version}).`)];
+}
 function hostsSection(ctx) {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
     if (host.id === "claude-code") return claudeCodeFindings(ctx, label);
+    if (host.method === "plugin") return opencodePluginFindings(ctx, host, label);
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     return [
       note(
@@ -34317,8 +34418,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs17.existsSync(file)) return null;
-  const text2 = fs17.readFileSync(file, "utf8");
+  if (!fs18.existsSync(file)) return null;
+  const text2 = fs18.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -34328,7 +34429,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs17.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs18.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -34348,11 +34449,11 @@ function shimSection(ctx) {
         findings: [note(`A brain command in ${dir} was not written by setup. It is left alone.`)]
       };
     case "ours": {
-      const target = shimTarget(path20.join(dir, "brain.cmd"));
+      const target = shimTarget(path21.join(dir, "brain.cmd"));
       return {
         title,
         findings: [
-          target !== null && !fs17.existsSync(target) ? problem(
+          target !== null && !fs18.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -34624,10 +34725,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path24, kind, phase, title, cwd }) => guarded(
+    ({ path: path25, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path24, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path25, kind, phase, title, owner: false })
       )
     )
   );
@@ -34886,9 +34987,9 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
 }
 
 // src/service/benchmark.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import os4 from "node:os";
-import path21 from "node:path";
+import path22 from "node:path";
 function isProposalCase(c) {
   return c.kind === "proposal" || c.write === true;
 }
@@ -34980,19 +35081,19 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs18.readFileSync(path21.join(dir, name), "utf8"));
+  return JSON.parse(fs19.readFileSync(path22.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs18.mkdtempSync(path21.join(os4.tmpdir(), "pb-benchmark-"));
+  const tmp = fs19.mkdtempSync(path22.join(os4.tmpdir(), "pb-benchmark-"));
   try {
-    const nowhere = path21.join(tmp, "no-project");
-    fs18.mkdirSync(nowhere);
+    const nowhere = path22.join(tmp, "no-project");
+    fs19.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
-      storeFlag: path21.join(tmp, "store"),
-      home: path21.join(tmp, "home"),
+      storeFlag: path22.join(tmp, "store"),
+      home: path22.join(tmp, "home"),
       limits: { ...DEFAULT_LIMITS, ...limits }
     });
     const service = make();
@@ -35014,7 +35115,7 @@ function runBenchmark(fixturesDir) {
     const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
     return { results, lines: [...scorecard(results), "", ...gateLines], passed };
   } finally {
-    fs18.rmSync(tmp, { recursive: true, force: true });
+    fs19.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -35217,7 +35318,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward(path22.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward(path23.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -35252,7 +35353,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path22.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path23.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -35306,6 +35407,33 @@ Nothing was written.`);
         io2.err(lines.join("\n"));
         return 1;
       }
+    }
+  } else if (host.method === "plugin") {
+    const dir = opencodePluginDir(io2.home);
+    if (removing) {
+      try {
+        uninstallOpencodePlugin(io2.home);
+      } catch (err) {
+        lines.push(
+          "",
+          `Could not remove the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`
+        );
+        io2.err(lines.join("\n"));
+        return 1;
+      }
+      lines.push("", `Removed the OpenCode plugin from ${dir}.`);
+    } else {
+      try {
+        installOpencodePlugin(io2.home);
+      } catch (err) {
+        lines.push(
+          "",
+          `Could not install the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`
+        );
+        io2.err(lines.join("\n"));
+        return 1;
+      }
+      lines.push("", `Installed the OpenCode plugin at ${dir}.`);
     }
   } else if (removing) {
     lines.push(
@@ -35538,7 +35666,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path22.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path23.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -35577,8 +35705,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path22.resolve(cwd, given) : repo === void 0 ? void 0 : path22.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs19.existsSync(path22.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path23.resolve(cwd, given) : repo === void 0 ? void 0 : path23.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs20.existsSync(path23.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -35637,7 +35765,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path22.resolve(cwd, target),
+            file: path23.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -35756,8 +35884,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path22.resolve(cwd, folder);
-        if (!fs19.existsSync(root) || !fs19.statSync(root).isDirectory()) {
+        const root = path23.resolve(cwd, folder);
+        if (!fs20.existsSync(root) || !fs20.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -35778,7 +35906,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs19.readFileSync(path22.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs20.readFileSync(path23.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -35995,7 +36123,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path22.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path23.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -36130,7 +36258,7 @@ var run4 = makeRunner({
     stdio: ["ignore", "pipe", "pipe"]
   }),
   killTree: (pid) => {
-    spawnSync2(path23.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path24.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -36154,11 +36282,11 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path23.dirname(self),
+  moduleDir: path24.dirname(self),
   bundlePath: self,
   home: os5.homedir(),
-  appData: process.env["APPDATA"] ?? path23.join(os5.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path23.join(os5.homedir(), "AppData", "Local"),
+  appData: process.env["APPDATA"] ?? path24.join(os5.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path24.join(os5.homedir(), "AppData", "Local"),
   run: run4
 };
 try {
