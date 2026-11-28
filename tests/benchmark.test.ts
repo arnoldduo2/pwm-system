@@ -38,20 +38,6 @@ afterAll(cleanup);
 /** Cases that need a capability a later phase delivers. Listed, never silently skipped. */
 const PENDING: Readonly<Record<string, string>> = {};
 
-/**
- * Cases where the lexical resolver puts the task in a different novelty class than the label.
- * Each is a recorded limitation with its reason, not a hidden failure: the knowledge returned
- * is still correct for every one of them (that is asserted separately).
- */
-const CLASS_LIMITATIONS: Readonly<Record<string, string>> = {
-  "delta-04":
-    "the only departure is one unfamiliar word (CommonJS) with no wording that marks an exception; telling that apart from an ordinary detail needs meaning, not word overlap",
-  "related-01":
-    "vector search is related to the retriever by meaning only; no stored phrase shares a word with it, so a lexical resolver sees nothing (semantic retrieval is deferred)",
-  "related-02":
-    "every word of the task is covered by a stored phrase (systemd service, windows), so it reads as known; that the Windows procedure itself is unknown cannot be seen from words",
-};
-
 function cwdOf(c: Case): string {
   return c.project === null ? nowhere : (rootOf.get(c.project) ?? nowhere);
 }
@@ -167,14 +153,15 @@ describe("retrieval benchmark", () => {
   });
 
   it("puts tasks in the labelled novelty class, apart from the recorded limitations", () => {
-    const wrong = results.filter((r) => !r.classOk && !(r.c.id in CLASS_LIMITATIONS));
+    const wrong = results.filter((r) => !r.classOk && r.c.classLimitation === undefined);
     expect(
       wrong.map((r) => `${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass}`),
     ).toEqual([]);
     // A limitation that no longer fails must be removed from the list, not left to rot.
-    const stale = Object.keys(CLASS_LIMITATIONS).filter(
-      (id) => results.find((r) => r.c.id === id)?.classOk !== false,
-    );
+    const stale = cases
+      .filter((c) => c.classLimitation !== undefined)
+      .map((c) => c.id)
+      .filter((id) => results.find((r) => r.c.id === id)?.classOk !== false);
     expect(stale).toEqual([]);
   });
 

@@ -35056,9 +35056,13 @@ function scorecard(results, options = {}) {
   const total = results.length;
   const packOk = results.filter((r) => r.packOk).length;
   const classOk = results.filter((r) => r.classOk).length;
-  const wrongClass = results.filter((r) => !r.classOk || options.debug === true).map(
-    (r) => `  ${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`
-  );
+  const wrongClass = results.filter((r) => !r.classOk || options.debug === true).map((r) => {
+    const head = `${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass}`;
+    if (!r.classOk && r.c.classLimitation !== void 0) {
+      return `  recorded limitation ${head} | ${r.c.classLimitation}`;
+    }
+    return `  ${r.classOk ? "" : "NEW wrong class "}${head} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`;
+  });
   return [
     "BENCHMARK",
     ...lines,

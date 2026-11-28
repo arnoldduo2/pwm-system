@@ -85,6 +85,11 @@ const Case = z.object({
   expectClass: z
     .enum(["known", "known-with-delta", "related-but-novel", "novel", "denied"])
     .optional(),
+  // Why a case is accepted in the wrong class (owner decision); one line.
+  classLimitation: z
+    .string()
+    .regex(/^[^\r\n]+$/)
+    .optional(),
   mustRetrieve: z.array(z.string()).optional(),
   mustNotRetrieve: z.array(z.string()).optional(),
   anchorsAllowed: z.array(z.string()).optional(),

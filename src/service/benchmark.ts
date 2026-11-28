@@ -24,6 +24,8 @@ export interface BenchmarkCase {
   readonly input?: Readonly<Record<string, string>>;
   readonly limits?: { readonly maxTokens?: number; readonly maxEntries?: number };
   readonly expectClass?: string;
+  /** A recorded limitation: why this case is accepted in the wrong class. */
+  readonly classLimitation?: string;
   readonly mustRetrieve?: readonly string[];
   readonly mustNotRetrieve?: readonly string[];
   readonly expectArtifacts?: readonly string[];
@@ -125,7 +127,10 @@ export function scoreCase(c: BenchmarkCase, pack: ContextPack): CaseResult {
   };
 }
 
-/** The scorecard: one line per category, the total, and each case in the wrong class. */
+/**
+ * The scorecard: one line per category, the total, and each case in the wrong class, marked as a
+ * recorded limitation (with its reason) or as new.
+ */
 export function scorecard(
   results: readonly CaseResult[],
   options: { readonly pending?: number; readonly debug?: boolean } = {},
@@ -147,10 +152,13 @@ export function scorecard(
   const classOk = results.filter((r) => r.classOk).length;
   const wrongClass = results
     .filter((r) => !r.classOk || options.debug === true)
-    .map(
-      (r) =>
-        `  ${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`,
-    );
+    .map((r) => {
+      const head = `${r.c.id}: expected ${r.c.expectClass ?? ""}, got ${r.actualClass}`;
+      if (!r.classOk && r.c.classLimitation !== undefined) {
+        return `  recorded limitation ${head} | ${r.c.classLimitation}`;
+      }
+      return `  ${r.classOk ? "" : "NEW wrong class "}${head} | unresolved [${(r.pack.resolution.unresolved ?? []).join(" ")}] kit [${[...r.pack.instanceCard, ...r.pack.subjectKit].map((e) => e.id + ":" + e.why).join("; ")}]`;
+    });
   return [
     "BENCHMARK",
     ...lines,
