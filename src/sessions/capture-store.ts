@@ -115,6 +115,17 @@ export function setCaptureMark(db: BrainDb, sessionId: string, mark: string): vo
   db.sqlite.prepare("UPDATE session SET capture_mark = ? WHERE id = ?").run(mark, sessionId);
 }
 
+/** The last message observed in a host-reported context; null before first use. */
+export function getObserveMark(db: BrainDb, sessionId: string): string | null {
+  const r = db.sqlite.prepare("SELECT observe_mark AS m FROM session WHERE id = ?").get(sessionId);
+  const m = r?.["m"];
+  return typeof m === "string" ? m : null;
+}
+
+export function setObserveMark(db: BrainDb, sessionId: string, mark: string): void {
+  db.sqlite.prepare("UPDATE session SET observe_mark = ? WHERE id = ?").run(mark, sessionId);
+}
+
 /**
  * Store one task and move the session's capture offset to the end of its span (never back),
  * together. The outcome is 'asked' unless told 'saved': the agent had already saved for the task,

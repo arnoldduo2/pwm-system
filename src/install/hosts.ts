@@ -22,6 +22,8 @@ export const HOST_ENV = "PROJECT_BRAIN_HOST";
 export interface HostPaths {
   readonly home: string;
   readonly appData: string;
+  /** XDG_CONFIG_HOME, for the hosts that follow it. */
+  readonly xdgConfigHome?: string | undefined;
 }
 
 export interface McpEntry {
@@ -181,11 +183,19 @@ export const HOSTS: readonly HostSpec[] = [
     potential: "B",
     today: "B",
     method: "plugin",
-    pluginDirs: (p) => [path.join(p.home, ".config", "opencode", "plugins")],
+    pluginDirs: (p) =>
+      [path.join(p.home, ".config"), ...(p.xdgConfigHome ? [p.xdgConfigHome] : [])].flatMap(
+        (base) => ["plugins", "plugin"].map((dir) => path.join(base, "opencode", dir)),
+      ),
+    manualSteps: () => [
+      "Install it with: brain install --host opencode --yes",
+      "Remove it with: brain uninstall --host opencode --yes",
+    ],
     instructionsFile: "AGENTS.md",
     notes: [
-      "Installed with: brain install --host opencode (copies the plugin into its plugins directory).",
-      "No config file is edited: OpenCode discovers the plugin on its own.",
+      "For OpenCode 2.3 (V2 plugin API). No config file is edited: OpenCode finds the plugin folder.",
+      "Work is recorded, but nothing from OpenCode is taken as your words; approve at a terminal.",
+      "No session close signal: idle sessions expire. The end-of-task reminder comes with your next prompt.",
     ],
   },
   {

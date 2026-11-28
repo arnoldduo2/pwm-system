@@ -105,7 +105,11 @@ export function reducedNotice(
     missing.length === 0
       ? "some capabilities missing"
       : missing.map((m) => MISSING_WORDS[m]).join(", ");
-  return `Reduced capability on ${name}: ${gaps}. Call register_session once, then get_context at each task start.`;
+  const todo =
+    missing.length === 0 || missing.includes("automatic-context")
+      ? "Call register_session once, then get_context at each task start."
+      : "Context is still added at each task start.";
+  return `Reduced capability on ${name}: ${gaps}. ${todo}`;
 }
 
 /** Which channel a request came through, so the service can say whether the pack is reduced. */

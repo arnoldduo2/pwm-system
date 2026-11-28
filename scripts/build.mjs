@@ -25,6 +25,31 @@ export const buildOptions = {
   logLevel: "info",
 };
 
+/** The esbuild options for the OpenCode plugin: only the host's package and Node stay outside. */
+export const opencodeBuildOptions = {
+  absWorkingDir: root,
+  entryPoints: ["src/plugins/opencode/index.ts"],
+  outfile: "plugin/opencode/index.js",
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
+  external: ["@opencode/plugin"],
+  legalComments: "none",
+  sourcemap: false,
+  logLevel: "info",
+};
+
+/** The files of plugin/opencode/ that are not bundled, by path inside it. */
+export function opencodeStaticFiles() {
+  const skill = fs.readFileSync(path.join(root, "src", "plugins", "opencode", "SKILL.md"), "utf8");
+  return new Map([
+    // No name or exports: OpenCode then loads index.js. The type makes Node read it as ESM.
+    ["package.json", '{ "type": "module" }\n'],
+    ["skills/project-brain/SKILL.md", skill.replaceAll("\r\n", "\n")],
+  ]);
+}
+
 // Build only when run as a script, not when a test imports the options.
 function isEntryPoint() {
   const entry = process.argv[1];
@@ -65,17 +90,25 @@ export function renameWithRetry(from, to, rename = fs.renameSync) {
   }
 }
 
+function writeInOneRename(target, contents) {
+  const tmp = `${target}.${String(process.pid)}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(tmp, contents);
+    renameWithRetry(tmp, target);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
 async function buildAtomic() {
-  const result = await build({ ...buildOptions, write: false });
-  for (const file of result.outputFiles) {
-    const tmp = `${file.path}.${String(process.pid)}.tmp`;
-    try {
-      fs.writeFileSync(tmp, file.contents);
-      renameWithRetry(tmp, file.path);
-    } catch (err) {
-      fs.rmSync(tmp, { force: true });
-      throw err;
-    }
+  for (const options of [buildOptions, opencodeBuildOptions]) {
+    const result = await build({ ...options, write: false });
+    for (const file of result.outputFiles) writeInOneRename(file.path, file.contents);
+  }
+  for (const [file, body] of opencodeStaticFiles()) {
+    writeInOneRename(path.join(root, "plugin", "opencode", file), body);
   }
 }
 

@@ -487,6 +487,12 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
     const fake = fakeClaude();
     const { io, seen } = harness({
       run: fake.run,
+      // OpenCode's install copies the real bundle and the plugin built beside it.
+      ...(host.id === "opencode"
+        ? {
+            bundlePath: path.resolve(import.meta.dirname, "..", "..", "plugin/server/brain.mjs"),
+          }
+        : {}),
       // Claude Code's install needs a set-up store and a typed yes at a terminal.
       ...(plugin
         ? {

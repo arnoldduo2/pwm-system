@@ -1,6 +1,7 @@
 # Rebuilding the OpenCode host
 
-Date: 2026-11-28. Status: proposed (design only, no code changed). Supersedes the interface assumptions of
+Date: 2026-11-28. Status: built (see `docs/evidence/phase-opencode-host.md` for results and deviations).
+Originally proposed as design only. Supersedes the interface assumptions of
 `docs/superpowers/specs/2026-11-27-opencode-host-design.md`; its goals and anti-goals still stand unless an
 open question below says otherwise.
 

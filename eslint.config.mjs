@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "plugin/server/**",
+      // Build output of src/plugins/opencode, which is linted.
       "plugin/opencode/**",
       ".project-brain/**",
     ],
@@ -31,18 +32,18 @@ export default tseslint.config(
     },
   },
   {
-    files: ["plugin/opencode/**/*.ts"],
-    extends: [tseslint.configs.recommendedTypeChecked],
+    files: ["scripts/**/*.mjs", "tests/fixtures/**/*.mjs", "*.mjs"],
     languageOptions: {
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-        allowDefaultProject: true,
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        Buffer: "readonly",
+        URL: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
       },
     },
-  },
-  {
-    files: ["scripts/**/*.mjs", "*.mjs"],
-    languageOptions: { globals: { process: "readonly", console: "readonly" } },
   },
 );

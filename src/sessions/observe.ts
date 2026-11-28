@@ -5,8 +5,10 @@ import { looksSecret } from "../safety/secrets.js";
 import { plain } from "../safety/text.js";
 import { DAY_MS } from "../config/limits.js";
 import { int, withTransaction, type BrainDb } from "../storage/db.js";
-import { isInside, normalisePath } from "../storage/store.js";
+import { audit, isInside, normalisePath } from "../storage/store.js";
+import { getObserveMark, setObserveMark } from "./capture-store.js";
 import { addSessionRecord, getSession, type SessionRecordInfo } from "./ledger.js";
+import { sliceAfterMark } from "./lines.js";
 import {
   LIMITS,
   SessionRecordInput,
@@ -487,17 +489,7 @@ export function observeSession(
   );
   if (file === null) return none;
   return withTransaction(db, (): ObserveResult => {
-    const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-    const today = int(
-      db.sqlite
-        .prepare(
-          `SELECT COUNT(*) AS n FROM session_record
-           WHERE session_id = ? AND trigger = 'observed' AND created_at >= ?`,
-        )
-        .get(sessionId, since) ?? {},
-      "n",
-    );
-    if (today >= OBSERVED_PER_DAY) return none;
+    if (observedToday(db, sessionId) >= OBSERVED_PER_DAY) return none;
     const offsetRow = db.sqlite
       .prepare("SELECT transcript_offset FROM session WHERE id = ?")
       .get(sessionId);
@@ -522,6 +514,46 @@ export function observeSession(
       .run(nextOffset, sessionId);
     return { record, bytesRead: nextOffset - chunk.from, more: chunk.more };
   });
+}
+
+/**
+ * `observeSession` for a host that reports its context as lines (OpenCode): record what is new
+ * since the observe mark, then move the mark to `mark`, in one transaction.
+ */
+export function observeLines(
+  db: BrainDb,
+  sessionId: string,
+  options: {
+    projectRoot: string;
+    lines: readonly string[];
+    mark: string;
+    fork?: boolean | undefined;
+  },
+): SessionRecordInfo | null {
+  return withTransaction(db, () => {
+    const stored = getObserveMark(db, sessionId);
+    if (stored === options.mark || observedToday(db, sessionId) >= OBSERVED_PER_DAY) return null;
+    const slice = sliceAfterMark(options.lines, stored, { fork: options.fork });
+    if (slice.lost === "mark-lost") audit(db, "system", "capture.observe_mark_lost", sessionId);
+    const observation = extract(slice.lines, options.projectRoot);
+    const input = isEmpty(observation) ? null : acceptable(recordOf(observation));
+    const record =
+      input === null ? null : addSessionRecord(db, sessionId, input, { observed: true });
+    setObserveMark(db, sessionId, options.mark);
+    return record;
+  });
+}
+
+/** Observed records the session was given in the last day. */
+function observedToday(db: BrainDb, sessionId: string): number {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  const found = db.sqlite
+    .prepare(
+      `SELECT COUNT(*) AS n FROM session_record
+       WHERE session_id = ? AND trigger = 'observed' AND created_at >= ?`,
+    )
+    .get(sessionId, since);
+  return int(found ?? {}, "n");
 }
 
 /**

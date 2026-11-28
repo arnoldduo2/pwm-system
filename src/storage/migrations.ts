@@ -585,4 +585,9 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE session ADD COLUMN capture_mark TEXT;
   `,
+  // v15: how far a host-reported context has been observed, apart from `capture_mark` (the ask's
+  // place), as `transcript_offset` is apart from `capture_offset`.
+  `
+  ALTER TABLE session ADD COLUMN observe_mark TEXT;
+  `,
 ];

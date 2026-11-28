@@ -1,5 +1,8 @@
 # OpenCode host implementation plan
 
+> Superseded: its plugin API was wrong. See `docs/design-notes/2026-11-28-opencode-rebuild.md` and
+> `docs/evidence/phase-opencode-host.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make OpenCode the first non-Claude host of Project Brain, delivered at Level B with no capability gaps, so knowledge from real OpenCode work reaches the brain through the same contract Claude Code uses — without a Claude-shaped transcript file.

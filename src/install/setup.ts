@@ -84,7 +84,11 @@ export interface SetupPathsInput {
  * folders and the running source checkout, which setup alone refuses.
  */
 export function setupPaths(input: SetupPathsInput): SetupPaths {
-  const hostPaths = { home: input.home, appData: input.appData };
+  const hostPaths = {
+    home: input.home,
+    appData: input.appData,
+    xdgConfigHome: input.env["XDG_CONFIG_HOME"],
+  };
   const refused: RefusedRoot[] = hardRefusedRoots({
     home: input.home,
     env: input.env,

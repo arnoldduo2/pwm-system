@@ -188,8 +188,7 @@ describe("CLI option parsing", () => {
   it("tells hosts it does not edit how to pass the store location", async () => {
     const h = harness();
     const store = path.join(h.io.home, "brain");
-    // opencode is a plugin host now: install writes its plugin files into home, so it is not in
-    // this "touches nothing" list (see tests/install/opencode.test.ts).
+    // opencode installs a plugin, not a config entry: see tests/install/opencode.test.ts.
     for (const host of ["codex", "gemini-cli", "hermes"]) {
       await runCli(["install", "--host", host, "--store", store, "--yes"], h.io);
     }

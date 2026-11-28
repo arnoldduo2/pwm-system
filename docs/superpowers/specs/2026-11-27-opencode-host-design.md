@@ -1,5 +1,8 @@
 # OpenCode as a real host: the second host, and the first that is not Claude
 
+> Superseded for the OpenCode interface by `docs/design-notes/2026-11-28-opencode-rebuild.md`; what
+> was built and checked is in `docs/evidence/phase-opencode-host.md`.
+
 Status: awaiting owner approval. Date: 2026-11-27. Branch `phase/P0-discovery`.
 Context: `docs/superpowers/specs/2026-11-23-task-end-capture-design.md`,
 `docs/reviews/2026-11-23-strategic-review.md`, `src/plugins/contract/host-adapter.ts`.

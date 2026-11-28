@@ -22,11 +22,18 @@ const DOC_EXTENSIONS = new Set([".md", ".markdown", ".txt"]);
 export function locateClaudeCodeArtifact(file: string, context: LocatorContext): Located | null {
   const target = normalisePath(file);
   if (!DOC_EXTENSIONS.has(path.extname(target).toLowerCase())) return null;
-  const name = path.basename(target).toLowerCase();
 
   // Plan-mode plans, saved by Claude Code under the user's profile with generated names.
   if (isInside(target, path.join(context.home, ".claude", "plans"))) return { kind: "plan" };
 
+  return locateProjectArtifact(target, context);
+}
+
+/** The same question for any host: a working document in the places this project keeps them. */
+export function locateProjectArtifact(file: string, context: LocatorContext): Located | null {
+  const target = normalisePath(file);
+  if (!DOC_EXTENSIONS.has(path.extname(target).toLowerCase())) return null;
+  const name = path.basename(target).toLowerCase();
   if (!isInside(target, context.projectRoot)) return null;
   const relative = target.slice(normalisePath(context.projectRoot).length + 1);
   const parts = relative.split("/").map((p) => p.toLowerCase());

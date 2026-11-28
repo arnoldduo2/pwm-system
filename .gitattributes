@@ -1,4 +1,5 @@
 * text=auto eol=lf
 plugin/server/brain.mjs linguist-generated=true
+plugin/opencode/index.js linguist-generated=true
 # Hook scripts run under sh: CRLF line endings would break the shebang.
 scripts/hooks/* text eol=lf

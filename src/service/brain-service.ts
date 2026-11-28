@@ -11,7 +11,10 @@ import {
   type TrackRequest,
   type TrackResult,
 } from "../artifacts/artifacts.js";
-import { locateClaudeCodeArtifact } from "../artifacts/locators/claude-code.js";
+import {
+  locateClaudeCodeArtifact,
+  locateProjectArtifact,
+} from "../artifacts/locators/claude-code.js";
 import {
   CAPTURE_ENV,
   DEFAULT_LIMITS,
@@ -79,9 +82,16 @@ import { capabilityFor } from "../install/hosts.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { EMPTY_CAPTURE_REPORT, captureReport, type CaptureReport } from "./capture-report.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
-import { DRAIN_READINGS, adoptTranscript, observeSession } from "../sessions/observe.js";
+import {
+  DRAIN_READINGS,
+  adoptTranscript,
+  observeLines,
+  observeSession,
+} from "../sessions/observe.js";
 import { askedSincePrompt } from "../sessions/capture-store.js";
-import { commitAsk, peek, substantive } from "../sessions/capture.js";
+import { MARK_MAX, askFromLines, commitAsk, peek, substantive } from "../sessions/capture.js";
+import { lastLineId, withoutTypedText } from "../sessions/lines.js";
+import { provesOwnerWords } from "../config/host-trust.js";
 import { renderCaptureAsk } from "../render/capture-ask.js";
 import {
   excludedArtifactIds,
@@ -279,6 +289,8 @@ export interface BrainService extends SessionOps, LearningOps {
     file: string;
     cwd: string;
     sessionId?: string | undefined;
+    /** The host whose session wrote it. Default: claude-code, which also has a plans folder. */
+    host?: string | undefined;
   }): TrackResult | null;
 
   // Owner operations, reachable from the CLI only.
@@ -314,6 +326,11 @@ export interface BrainService extends SessionOps, LearningOps {
     transcript?: string | undefined;
     /** Keep taking readings towards the transcript's end for this long. One reading without it. */
     drainMs?: number | undefined;
+    /** A host with no transcript file reports its context as lines, ending at message `mark`. */
+    lines?: readonly string[] | undefined;
+    mark?: string | undefined;
+    /** The session is a fork: its context starts with copied history. */
+    fork?: boolean | undefined;
   }): SessionRecordInfo | null;
   /**
    * Hook only: at the end of a task, decide whether to ask the agent for durable knowledge and
@@ -327,6 +344,11 @@ export interface BrainService extends SessionOps, LearningOps {
     cwd: string;
     transcript?: string | undefined;
     spendOnly?: boolean | undefined;
+    /** A host with no transcript file reports its context as lines, ending at message `mark`. */
+    lines?: readonly string[] | undefined;
+    mark?: string | undefined;
+    /** The session is a fork: its context starts with copied history. */
+    fork?: boolean | undefined;
   }): { reason: string } | null;
   /** Owner: a project's memory files, with role and reason. */
   listMemoryFiles(project: string): MemoryFileRow[];
@@ -381,6 +403,11 @@ function asPointer(project: ProjectRecord): ProjectPointer {
     purpose: hidden ? null : short(project.purpose, 160),
     private: hidden,
   };
+}
+
+/** What a host reported, without any typed text when it cannot show the owner typed it. */
+function reportedLines(host: string, lines: readonly string[]): readonly string[] {
+  return provesOwnerWords(host) ? lines : withoutTypedText(lines);
 }
 
 export function createBrainService(options: BrainServiceOptions): BrainService {
@@ -835,7 +862,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const project = projectForPath(db, request.cwd);
           const root = project?.roots[0];
           if (project === null || root === undefined) return null;
-          const located = locateClaudeCodeArtifact(request.file, { home, projectRoot: root });
+          const host = request.host ?? "claude-code";
+          const locate = host === "claude-code" ? locateClaudeCodeArtifact : locateProjectArtifact;
+          const located = locate(request.file, { home, projectRoot: root });
           if (located === null) return null;
           return trackArtifact(
             db,
@@ -844,7 +873,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               file: request.file,
               cwd: request.cwd,
               kind: located.kind,
-              host: "claude-code",
+              host,
               sessionId: request.sessionId,
             },
             { sessionProject: project, hostPlanDirs, owner: false },
@@ -920,6 +949,14 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         const project = getProject(db, session.projectId);
         const root = project?.roots[0];
         if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+        if (request.lines !== undefined) {
+          const lines = reportedLines(request.host, request.lines);
+          const mark = request.mark ?? lastLineId(lines);
+          if (mark === undefined || mark.length > MARK_MAX) return;
+          const { fork } = request;
+          made = observeLines(db, session.id, { projectRoot: root, lines, mark, fork });
+          return;
+        }
         const deadline = Date.now() + (request.drainMs ?? 0);
         for (let reading = 0; reading < DRAIN_READINGS; reading++) {
           const result = observeSession(db, session.id, {
@@ -953,6 +990,21 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           // The session is alive at the end of a task, however long it ran: an MCP call made in
           // reply to the ask is then matched to it. Not a prompt, so no prompt is counted.
           heartbeat(db, session.id, false);
+          if (request.lines !== undefined) {
+            const hints = askFromLines(db, session, {
+              home,
+              projectRoot: root,
+              hostSessionId: request.hostSessionId,
+              lines: reportedLines(request.host, request.lines),
+              mark: request.mark,
+              fork: request.fork,
+            });
+            if (hints !== null) {
+              const ownerWords = provesOwnerWords(request.host);
+              ask = { reason: renderCaptureAsk(hints, { ownerWords }) };
+            }
+            return;
+          }
           adoptTranscript(db, session.id, request.transcript, request.hostSessionId, home);
           if (request.spendOnly === true && !askedSincePrompt(db, session.id)) return;
           let mayAsk = request.spendOnly !== true;

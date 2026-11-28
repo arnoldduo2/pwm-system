@@ -17,7 +17,8 @@ import {
   type StoreDiagnosis,
 } from "../service/brain-service.js";
 import { claudeCodeReceiptFile, readClaudeCodeReceipt } from "./claude-code.js";
-import { opencodePluginDir, readBrainMarker } from "./plugin.js";
+import { sha256 } from "../safety/hash.js";
+import { inspectOpencodePlugin } from "./plugin.js";
 import { HOSTS, SERVER_NAME, type HostSpec } from "./hosts.js";
 import { readConfig, shimFolder, shimReceipt } from "./setup.js";
 import { SHIM_MARKER, shimFiles, shimState } from "./shim.js";
@@ -384,36 +385,69 @@ function jsonMergeFinding(ctx: DoctorContext, host: HostSpec, label: string): Fi
   return ok(`${label}: registered in ${file}.`);
 }
 
-function opencodePluginFindings(ctx: DoctorContext, host: HostSpec, label: string): Finding[] {
-  const install = `brain install --host opencode`;
-  const dir = opencodePluginDir(ctx.home);
-  if (!fs.existsSync(dir))
-    return [note(`${label}: not installed (plugin folder missing).`, install)];
-  const marker = readBrainMarker(dir);
-  if (marker === null) {
+/** The schema of the configured store, read without changing it; null when there is none. */
+function installedStoreSchema(ctx: DoctorContext): number | null {
+  if (isDisabled(ctx.env)) return null;
+  const store = resolveStorePath({
+    flag: ctx.storeFlag,
+    env: ctx.env,
+    userConfigFile: ctx.configFile,
+    home: ctx.home,
+  });
+  if (!store.ok) return null;
+  const { probe } = diagnoseStore(store.dir);
+  return probe.kind === "store" || probe.kind === "newer-schema" ? probe.schema : null;
+}
+
+function openCodeFindings(ctx: DoctorContext, label: string): Finding[] {
+  const install = "brain install --host opencode --yes";
+  const found = inspectOpencodePlugin(ctx.home, ctx.env);
+  if (found.state === "absent") {
+    return [note(`${label}: not installed (no plugin folder at ${found.dir}).`, install)];
+  }
+  if (found.state === "refused") {
+    return [problem(`${label}: ${found.reason}`, `Remove that folder, then: ${install}`)];
+  }
+  const { record, changed, missing, unknown, dir } = found;
+  const again = (why: string): Finding[] => [
+    problem(`${label}: ${why} Install it again: ${install}`, install),
+  ];
+  const wrong = [
+    ...changed.map((file) => `${file} was changed`),
+    ...missing.map((file) => `${file} is missing`),
+    ...unknown.map((file) => `${file} is not ours`),
+    ...(fs.existsSync(record.node) ? [] : [`its Node ${record.node} is missing`]),
+  ];
+  if (wrong.length > 0) {
     return [
       problem(
-        `${label}: the plugin folder exists but carries no Project Brain marker (brain.json).`,
-        install,
+        `${label}: installed at ${dir}, but ${wrong.join("; ")}.`,
+        `Move changed or unknown files away, then: ${install}`,
       ),
     ];
   }
-  if (!fs.existsSync(marker.bundle)) {
-    return [
-      problem(
-        `${label}: installed, but its server bundle ${marker.bundle} is missing.`,
-        "pnpm build (in the Project Brain source checkout)",
-      ),
-    ];
+  const store = installedStoreSchema(ctx);
+  if (store !== null && record.schema !== undefined && store > record.schema) {
+    return again(
+      `the installed copy cannot read the store: it reads schema v${String(record.schema)} and the store is at v${String(store)}.`,
+    );
   }
-  return [ok(`${label}: plugin installed at ${dir} (brain.json version ${marker.version}).`)];
+  const running = fs.existsSync(ctx.bundlePath)
+    ? sha256(fs.readFileSync(ctx.bundlePath, "utf8"))
+    : null;
+  if (running !== null && record.files["brain.mjs"] !== running) {
+    return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
+  }
+  const proof = "Files match; delivery is proven only by the live check, not here.";
+  const text = `${label}: plugin ${record.version} installed at ${dir}. ${proof}`;
+  return [record.version === VERSION ? ok(text) : note(text, install)];
 }
 
 function hostsSection(ctx: DoctorContext): DoctorSection {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
     if (host.id === "claude-code") return claudeCodeFindings(ctx, label);
-    if (host.method === "plugin") return opencodePluginFindings(ctx, host, label);
+    if (host.id === "opencode") return openCodeFindings(ctx, label);
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     // Not a problem, so no fix line: one line per host keeps the report to one screen.
     return [

@@ -1,4 +1,5 @@
 plugin/server/brain.mjs
+plugin/opencode/
 pnpm-lock.yaml
 *.md
 tests/fixtures/

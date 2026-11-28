@@ -51,6 +51,8 @@ export interface ContractFixture {
   input(event: LifecycleEvent, context: EventContext): HookInput | null;
   /** The MCP server's environment on that host. */
   readonly launchEnv: Readonly<Record<string, string>>;
+  /** For a host whose adapter wraps its text (OpenCode's neutral JSON): the text inside. */
+  unwrap?(output: string): string;
   /** "all" for a host with hooks; "fallback" for one that only has tools. */
   readonly rows: "all" | "fallback";
 }
@@ -190,7 +192,8 @@ export function driver(
       if (delivery === "hook") {
         const input = fixture.input(event, full);
         if (input === null) throw new Error(`${fixture.name} advertises ${event} as a hook`);
-        return adapter.handle(input.hostEvent, input.raw);
+        const output = adapter.handle(input.hostEvent, input.raw);
+        return fixture.unwrap?.(output) ?? output;
       }
       if (delivery === "none") return "";
       // Tool path: only what an agent can actually call. Nothing is invented for the rest.
@@ -276,7 +279,8 @@ export function runContract(fixture: ContractFixture): void {
       const sessions = d.service.listSessions({ cwd: d.cwd });
       expect(sessions).toHaveLength(1);
       expect(sessions[0]?.session.promptsSinceRecord).toBe(2);
-      expect(sessions[0]?.session.endedAt).not.toBeNull();
+      // A close the host does not signal is never recorded.
+      expect(sessions[0]?.session.endedAt !== null).toBe(d.delivery("session-close") !== "none");
       expect(sessions[0]?.latest?.summary).toBe("Half way through.");
       expect(d.service.listArtifacts({ cwd: d.cwd })).toHaveLength(1);
     });
@@ -305,7 +309,7 @@ export function runContract(fixture: ContractFixture): void {
 
       await d.send("session-close");
       const ended = d.service.listSessions({ cwd: d.cwd })[0]?.session.endedAt;
-      expect(ended).not.toBeNull();
+      expect(ended !== null).toBe(d.delivery("session-close") !== "none");
       await expect(d.send("session-close")).resolves.toBe("");
       expect(d.service.listSessions({ cwd: d.cwd })[0]?.session.endedAt).toBe(ended);
 

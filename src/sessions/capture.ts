@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { HINT_MAX } from "../config/limits.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
+import { audit } from "../storage/store.js";
 import {
   getCaptureMark,
   getCaptureOffset,
@@ -15,6 +16,7 @@ import {
   setCaptureOffset,
 } from "./capture-store.js";
 import { getSession } from "./ledger.js";
+import { lastLineId, sliceAfterMark } from "./lines.js";
 import {
   cleanLine,
   extract,
@@ -231,6 +233,8 @@ export function commitAsk(
     replaced?: boolean;
     carried?: readonly string[];
     mark?: string;
+    /** Lines source: the mark stored when the span was cut; it must still be the stored one. */
+    storedMark?: string | null;
   },
   mayAsk = true,
   /** Called when another Stop moved the session's place since the span was peeked. */
@@ -240,7 +244,12 @@ export function commitAsk(
     if (span.mark !== undefined) {
       // Lines+mark source (OpenCode): the stored mark is the cursor. A repeated or already-committed
       // mark means nothing new; a new mark proceeds and is moved forward below.
-      if (getCaptureMark(db, session.id) === span.mark) return null;
+      const stored = getCaptureMark(db, session.id);
+      if (stored === span.mark) return null;
+      if (span.storedMark !== undefined && stored !== span.storedMark) {
+        lost();
+        return null;
+      }
     } else {
       // Transcript+offset source (Claude Code): proceed only when the stored offset is still the
       // one the span was read against.
@@ -282,4 +291,45 @@ export function commitAsk(
     if (span.mark !== undefined) setCaptureMark(db, session.id, span.mark);
     return { hints };
   });
+}
+
+/** A host's message id kept as a mark is never longer than this. */
+export const MARK_MAX = 200;
+
+/**
+ * The end-of-task decision for a host that reports lines: cut the span after the stored mark, then
+ * decide and move the mark through `commitAsk`. Returns the hints of the ask, or null for none.
+ */
+export function askFromLines(
+  db: BrainDb,
+  session: { id: string; projectId: string | null; startedAt: string },
+  options: {
+    home: string;
+    projectRoot: string;
+    hostSessionId: string;
+    lines: readonly string[];
+    mark: string | undefined;
+    fork?: boolean | undefined;
+  },
+): OwnerHint[] | null {
+  const mark = options.mark ?? lastLineId(options.lines);
+  if (mark === undefined || mark.length > MARK_MAX) return null;
+  const storedMark = getCaptureMark(db, session.id);
+  if (storedMark === mark) return null;
+  const slice = sliceAfterMark(options.lines, storedMark, { fork: options.fork });
+  if (slice.lost !== null) {
+    setCaptureMark(db, session.id, mark);
+    const why = slice.lost === "mark-lost" ? "capture.mark_lost" : "capture.no_start";
+    audit(db, "system", why, session.id);
+    return null;
+  }
+  const span = peek(db, session.id, {
+    home: options.home,
+    projectRoot: options.projectRoot,
+    hostSessionId: options.hostSessionId,
+    lines: [...slice.lines],
+    mark,
+  });
+  if (span === null) return null;
+  return commitAsk(db, session, { ...span, storedMark })?.hints ?? null;
 }

@@ -348,10 +348,13 @@ returned only when the user explicitly asks for that entry.
   (`~/.config/project-brain/pilot.json`; `brain pilot stop` removes one). A Read anywhere else runs only
   `plugin/server/read-hook.mjs`, which checks that list and exits: about 0.1 s on this PC, against 0.2 s
   when the event is measured.
-- **Cost and upgrades:** the hook never creates, and never migrates, a store: when the store is not at the
-  plugin's schema it does nothing.
-  After an update that migrates the store, restart open Claude Code sessions so their servers run the new
-  code.
+- **Cost and upgrades:** the measurement itself never creates or migrates a store: when the store is not at
+  the plugin's schema it records nothing. **Hooks can still migrate an older store:** registering, touching
+  and closing a session, tracking a written document, building a context pack and the status read all open
+  the store through the same path as any other use, which upgrades it (after a backup). Only observation, the
+  end-of-task ask, a hook's memory-file refresh and this measurement require a store already at the current
+  schema. A bundle is therefore live as soon as a hook runs it. After an update that migrates the store,
+  restart open Claude Code sessions so their servers run the new code.
 
 ## 8d. A project's memory files (Phase 5, stage 5.3)
 
@@ -431,6 +434,60 @@ returned only when the user explicitly asks for that entry.
   its failure was read stays counted; a change Claude Code makes to its transcript format would need the
   extractor updated.
 
+## 8f. The OpenCode host
+
+For OpenCode 2.3 (its V2 plugin API; design and probe: `docs/design-notes/2026-11-28-opencode-rebuild.md`,
+owner decisions at its end). Sections 8e and 3.7 describe Claude Code; this is what differs.
+
+- **What runs where:** `brain install --host opencode` copies the built plugin, a copy of `brain.mjs` and the
+  skill into `<OpenCode config>/plugins/project-brain/` (`XDG_CONFIG_HOME`, else `~/.config/opencode`). The
+  plugin runs inside every OpenCode project. It reads nothing it runs or hands the model from the project
+  folder, starts the Node recorded at install by absolute path with no shell, and never enables chat
+  approval. It removes `NODE_OPTIONS` and `NODE_PATH` from the brain's environment (empties them for the MCP
+  server). Upgrading means installing again; `brain doctor` says so when the installed `brain.mjs` differs
+  from the one running it, or reads an older schema than the store's.
+- **What leaves the plugin:** facts of what the agent did (files written or edited, shell commands with their
+  exit code and the start of their output, dialog answers) and message ids. No message text, no attachment,
+  no file content. Child (subagent) sessions send nothing. The owner's prompt is sent only to pick the
+  context pack and is not stored.
+- **Nothing from an agent on OpenCode is the owner's word:** a slash command, another plugin or an API client
+  produces the same message a person does. So no OpenCode text becomes an owner hint, the end-of-task ask
+  requests `observed`, and an agent's proposal is stored as `observed`, with a note, when it calls itself
+  `stated` and either comes through an OpenCode-launched server or lifts a decision from a session record
+  that came through one or belongs to an OpenCode session (whichever host the proposing agent runs on). The
+  pilot question (8c) is not put to OpenCode sessions, and a task outcome from or about one is refused.
+  **The owner's own `brain promote` is unchanged:** a decision the owner promotes at a terminal is `stated`,
+  whichever session recorded it. A dialog answer is recorded and labelled "Dialog answer": an API client can
+  answer a dialog too. All of this rests on `PROJECT_BRAIN_HOST`, an unauthenticated claim (3.6): an agent
+  that starts its own server, or none of ours, is not recognised as OpenCode.
+- **When it records:** at the end of each task and before a compaction it reads what is new after the stored
+  message id (`capture_mark` for the ask, `observe_mark` for the record). A mark that is gone and not
+  explained by a compaction takes nothing and is logged. With no stored message id the reading starts at the
+  earliest prompt the plugin saw (for a fork, the latest, because it carries its parent's). A tool call
+  still running holds the reading back only until a later prompt follows; then it is left out for good, even
+  if it finishes afterwards. At most 48 observed records a session a day.
+- **The end-of-task ask** is a reminder that arrives with the owner's next prompt and is removed when that
+  turn ends. The agent is never made to continue. A turn that failed is picked up by the next one. A proposal
+  the agent makes while answering the reminder counts as saved for that next task, which is then not asked.
+  **A reminder can be lost:** if the next prompt is admitted while the turn end is still being judged (or the
+  judging outlasts the prompt's two seconds), that prompt's model request may go without the reminder, which
+  is still removed when its turn ends. The task is then recorded as asked and is not asked again.
+- **Missing:** approval in chat (approve at a terminal) and a session close signal. A deleted session is
+  closed; quitting OpenCode is not seen, so idle sessions expire.
+- **Not covered:** the `patch` tool and writes made inside OpenCode's code mode; a compaction in the middle
+  of a task hides what preceded it from that task's ask (the compaction reading still records it).
+- **Uninstall and reinstall** act only on a folder carrying our `install.json`, never on a link. A changed
+  file stops both and is named; files we did not install are kept. `opencode.json` is never read or written.
+
+## 8g. Programs the brain starts
+
+Every program is started by a full path: Node as recorded or running, `git` and other bare names resolved
+from `PATH`, skipping relative entries and anything inside the project being read (or the folder it would run
+in). The process also sets `NoDefaultCurrentDirectoryInExePath` at startup, so Windows does not look in the
+working folder; setting it only in a child's environment has no effect. This covers what Project Brain
+starts. How a host starts `node` for hooks and MCP entries (a bare `node` in Claude Code's plugin files and
+in merged host configs) is the host's own lookup and is not covered.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.
@@ -440,6 +497,8 @@ The store stays on disk untouched. `brain enable` reverses it.
 
 - The installer shows the exact change to a host's config file and waits for a yes before writing.
 - It preserves everything else in that file and keeps a backup; `brain uninstall --host <name>` restores it.
+- A plugin host (Claude Code, OpenCode) has its own installer; OpenCode's shows its plan and writes only
+  with `--yes` (8f).
 - A host without lifecycle hooks is labelled "connected, reduced capability": tools work, but nothing is
   injected automatically.
 

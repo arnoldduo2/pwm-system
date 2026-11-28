@@ -20,6 +20,8 @@ The owner's intent: find a project's memory files and keep them current the way 
 - Refresh at `brain project add`, at every session start (about 0.3 s of reading, at least three files) and
   with `brain files --refresh`; only files whose size or change time differ are re-read; changes versioned,
   deletions archived and restored if the file returns. Store never created or migrated from the hook.
+  (Correction, 2026-11-29: that holds for the refresh only. Other work of the same hook, such as registering
+  the session, does upgrade an older store; see operating policy 8c.)
 - One-line summaries (a log's latest dated entry, a task list's counts and in-progress names, a plan's
   current section, flags' entries), checked line by line and redacted.
 - Packs: questions about the project get files by role (one per role first, one slot kept for the best title

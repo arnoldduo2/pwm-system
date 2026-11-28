@@ -15,6 +15,7 @@ import { sha256 } from "../safety/hash.js";
 import { redact } from "../safety/redact.js";
 import { decodeText, looksSecret } from "../safety/secrets.js";
 import { plain } from "../safety/text.js";
+import { findExecutable } from "../config/executables.js";
 import { int, text, textOrNull, type BrainDb } from "../storage/db.js";
 import {
   getArtifact,
@@ -115,7 +116,10 @@ function gitList(root: string, timeoutMs: number): string[] | null {
     "--exclude-standard",
     "-z",
   ];
-  const r = spawnSync("git", args, {
+  // By full path, never from the project: on Windows a bare name is looked for in `cwd` first.
+  const git = findExecutable("git", { untrusted: [root] });
+  if (git === null) return null;
+  const r = spawnSync(git, args, {
     cwd: root,
     encoding: "utf8",
     timeout: timeoutMs,

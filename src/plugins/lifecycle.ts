@@ -1,4 +1,5 @@
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
+import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
 import { renderPack, renderSessionStart } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
@@ -71,11 +72,18 @@ export function handleLifecycle(
     stopActive,
     agentType,
     permissionMode,
+    lines,
+    mark,
   } = input;
   const hostSessionId = session?.id;
   const hostSession = session === undefined ? undefined : { host, id: session.id };
   const channel = { host, via: "hook" } as const;
   const transcriptPayload = transcript ?? undefined;
+  // A host with no transcript file reports its context itself (OpenCode).
+  const reported =
+    lines === undefined
+      ? undefined
+      : { lines, mark: mark ?? undefined, ...(source === "fork" ? { fork: true } : {}) };
 
   if (event === "session-start") {
     // Not set up (or the configured store is gone): one labelled line, and no session row.
@@ -136,9 +144,10 @@ export function handleLifecycle(
             `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${sessionInfo.id}) with what was achieved, decided and left open.`,
           ]
         : [];
-    // In a project being piloted, every prompt carries the end-of-task question.
+    // In a project being piloted, every prompt carries the end-of-task question, on a host
+    // that can show the answer is the user's own.
     const pilot =
-      sessionInfo !== null && isPiloted(cwd, readPilotList(options.home))
+      sessionInfo !== null && provesOwnerWords(host) && isPiloted(cwd, readPilotList(options.home))
         ? [
             `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`,
           ]
@@ -173,7 +182,8 @@ export function handleLifecycle(
       }
     }
     if (file !== undefined) {
-      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId });
+      const writer = host === "claude-code" ? {} : { host };
+      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId, ...writer });
     }
     return { kind: "none" };
   }
@@ -203,6 +213,7 @@ export function handleLifecycle(
           hostSessionId,
           transcript: transcriptPayload,
           drainMs: DRAIN_MS,
+          ...reported,
         }),
       );
     }
@@ -211,6 +222,11 @@ export function handleLifecycle(
 
   if (event === "task-end") {
     if (hostSessionId === undefined) return { kind: "none" };
+    // A host that reports lines gives no usable signal at session close, so its work is
+    // recorded at the end of each task.
+    if (reported !== undefined) {
+      quietly(() => service.observeSession({ host, hostSessionId, ...reported }));
+    }
     // The agent's reply to an ask ends in another Stop: never ask while one is in flight, only
     // move past the reply.
     const ask = quietly(() =>
@@ -219,6 +235,7 @@ export function handleLifecycle(
         hostSessionId,
         cwd,
         transcript: transcriptPayload,
+        ...reported,
         ...(stopActive === true ? { spendOnly: true } : {}),
       }),
     );

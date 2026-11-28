@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
 import { DEFAULT_LIMITS } from "../src/config/limits.js";
-import { HOSTS, HOST_ENV, capabilityFor, levelOf } from "../src/install/hosts.js";
+import { HOSTS, HOST_ENV, advertisementOf, capabilityFor, levelOf } from "../src/install/hosts.js";
 import {
   CLAUDE_CODE_ADVERTISEMENT,
   createClaudeCodeAdapter,
@@ -15,6 +15,7 @@ import {
   reducedNotice,
 } from "../src/plugins/contract/host-adapter.js";
 import { createMcpOnlyAdapter, mcpOnlyAdvertisement } from "../src/plugins/mcp-only/adapter.js";
+import { createOpenCodeAdapter } from "../src/plugins/opencode/adapter.js";
 import { NOT_SET_UP, renderPack } from "../src/render/pack-text.js";
 import { estimateTokens } from "../src/retrieval/tokens.js";
 import { createBrainService } from "../src/service/brain-service.js";
@@ -75,6 +76,29 @@ const claudeCode: ContractFixture = {
   rows: "all",
 };
 
+/** OpenCode's input is what its plugin sends: one neutral shape for every event. */
+const openCode: ContractFixture = {
+  name: "OpenCode",
+  make: (service, cwd) => createOpenCodeAdapter(service, cwd),
+  input: (event, c) => {
+    if (NO_HOOK.has(event)) return null;
+    const base = { session: { id: c.sessionId }, cwd: c.cwd };
+    const extra =
+      event === "task-start"
+        ? { prompt: c.prompt ?? "" }
+        : event === "artifact-written"
+          ? { tool: "Write", toolInput: { file_path: c.file ?? `${c.cwd}/plans/plan.md` } }
+          : {};
+    return { hostEvent: event, raw: JSON.stringify({ ...base, ...extra }) };
+  },
+  unwrap: (output) =>
+    output === "" ? "" : ((JSON.parse(output) as { text?: string }).text ?? output),
+  launchEnv: { [HOST_ENV]: "opencode" },
+  rows: "all",
+};
+/** What OpenCode has no hook for (the harness never delivers these by hook). */
+const NO_HOOK = new Set(["checkpoint", "command", "approval-prompt", "session-close"]);
+
 const mcpOnly: ContractFixture = {
   name: "MCP-only (Codex CLI)",
   make: () => createMcpOnlyAdapter("codex"),
@@ -84,6 +108,7 @@ const mcpOnly: ContractFixture = {
 };
 
 runContract(claudeCode);
+runContract(openCode);
 runContract(mcpOnly);
 
 describe("PROJECT_BRAIN_HOST in install entries (B.3)", () => {
@@ -265,7 +290,8 @@ describe("reduced packs (4.5.1)", () => {
   it("the notice stays under 200 characters for every registry host", () => {
     for (const host of HOSTS) {
       const notice = capabilityFor({ host: host.id, via: "tool" }).capabilityNotice;
-      if (levelOf(host.id) === "B") expect(notice, host.id).toBeNull();
+      const complete = missingCapabilities(advertisementOf(host.id)).length === 0;
+      if (levelOf(host.id) === "B" && complete) expect(notice, host.id).toBeNull();
       else expect(notice?.length ?? 0, host.id).toBeLessThan(200);
     }
     const all = missingCapabilities(mcpOnlyAdvertisement("x"));

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";
+import { UNPROVEN_RECORD, provesOwnerWords } from "../config/host-trust.js";
 import type { PackLimits } from "../config/limits.js";
 import {
   Id,
@@ -100,6 +101,7 @@ import {
   registerSession,
   sessionIdFor,
   type SessionInfo,
+  getSession,
 } from "../sessions/ledger.js";
 import { examine, line } from "../sessions/validate.js";
 import {
@@ -127,6 +129,9 @@ import {
   type SessionOpsContext,
   type SessionWhere,
 } from "./session-ops.js";
+
+const STORED_AS_OBSERVED =
+  "Stored as observed, not stated: it comes from a host on which Project Brain cannot tell that the owner typed it.";
 
 /** The one host whose own prompt can stand behind a chat decision (its PreToolUse hook). */
 const CHAT_APPROVAL_HOST = "claude-code";
@@ -748,6 +753,17 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     readonly sourceClass: SourceClass;
   }
 
+  /** True when a proposal lifts a decision from a record whose host cannot show who typed. */
+  function fromUnprovenRecord(db: BrainDb, input: ProposalInput): boolean {
+    if (input.kind !== "from-session-record") return false;
+    const marked = db.sqlite
+      .prepare("SELECT 1 AS n FROM audit_event WHERE kind = ? AND subject = ?")
+      .get(UNPROVEN_RECORD, input.recordId);
+    if (marked !== undefined) return true;
+    const sessionId = getSessionRecord(db, input.recordId)?.info.sessionId;
+    return sessionId !== undefined && !provesOwnerWords(getSession(db, sessionId)?.host);
+  }
+
   /** Scope, daily cap, dedup and block list, then the proposal row and its queue item. */
   function intake(db: BrainDb, args: IntakeArgs): IntakeResult {
     const owner = args.session === null;
@@ -1336,14 +1352,22 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
               "Not saved: this session was started in a different project than the folder named. Nothing is written across projects.",
             );
           }
-          return intake(db, {
+          // A host that cannot show who typed anything gets nothing stored as stated.
+          // The same holds for a decision lifted from such a host's session record.
+          const unproven =
+            check.sourceClass === "stated" &&
+            (!provesOwnerWords(request.channel?.host) || fromUnprovenRecord(db, check.input));
+          const result = intake(db, {
             input: check.input,
             session: actor.session,
             process: actor.process,
             here,
             origin: "agent",
-            sourceClass: check.sourceClass,
+            sourceClass: unproven ? "observed" : check.sourceClass,
           });
+          return unproven && "note" in result
+            ? { ...result, note: `${result.note} ${STORED_AS_OBSERVED}` }
+            : result;
         });
       });
     },

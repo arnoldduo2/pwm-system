@@ -40,6 +40,7 @@ import {
   recordFileEvent,
   type TaskOutcomeInfo,
 } from "../sessions/pilot-capture.js";
+import { UNPROVEN_RECORD, provesOwnerWords } from "../config/host-trust.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, audit, getArtifact, getEntry, projectForPath } from "../storage/store.js";
 
@@ -257,6 +258,11 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
     return adopted;
   }
 
+  /** Remember that a record came through a host that cannot show who typed anything. */
+  function markUnproven(db: BrainDb, where: SessionWhere, record: SessionRecordInfo): void {
+    if (!provesOwnerWords(where.channel?.host)) audit(db, "system", UNPROVEN_RECORD, record.id);
+  }
+
   function actingSession(db: BrainDb, where: SessionWhere): SessionInfo {
     // Writes are filed by the folder the HOST reports. A folder the agent merely names is
     // ignored here, so a session can never write into a project it was not started in.
@@ -442,7 +448,9 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
             throw new PayloadRefusedError(`"${id}" is not an entry this project can read.`);
           }
         }
-        return { session: session.id, record: addSessionRecord(db, session.id, input) };
+        const record = addSessionRecord(db, session.id, input);
+        markUnproven(db, request, record);
+        return { session: session.id, record };
       });
     },
 
@@ -519,7 +527,16 @@ export function createSessionOps(ctx: SessionOpsContext): SessionOps {
       if (request.hostSession === undefined) {
         throw new PayloadRefusedError("a task outcome is recorded by a session's own server only.");
       }
-      return ctx.write((db) => addTaskOutcome(db, outcomeSession(db, request), input));
+      return ctx.write((db) => {
+        const session = outcomeSession(db, request);
+        // An outcome is kept as the user's own words.
+        if (!provesOwnerWords(request.channel?.host) || !provesOwnerWords(session.host)) {
+          throw new PayloadRefusedError(
+            "a task outcome is kept as the user's own words, and this host cannot show that the user typed them. Nothing was recorded.",
+          );
+        }
+        return addTaskOutcome(db, session, input);
+      });
     },
 
     getSession(request) {

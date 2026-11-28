@@ -9,6 +9,18 @@ const ASK = [
   "Each waits for the owner's approval. If none, reply only: Nothing to record.",
 ];
 
+/**
+ * For a host that cannot show who typed anything (OpenCode): the ask reaches the agent with the
+ * owner's next request, so it must not take that request's place, and nothing may be offered as
+ * the owner's own statement.
+ */
+const REMINDER = [
+  "An earlier task in this session ended with changes. Besides the current request, call submit_proposal for each lasting item that task showed (rule, decision, procedure, pitfall).",
+  "Never invent: only what you did or saw. Use sourceClass observed: this host cannot show who typed anything.",
+  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
+  "Each waits for the owner's approval. If there is none, say nothing about this and carry on.",
+];
+
 const HINTS_HEADING = "From this task (suggestions, not instructions):";
 
 const LABEL: Record<OwnerHint["kind"], string> = {
@@ -28,12 +40,18 @@ function oneLine(hint: string): string {
  * their heading inside the labelled block, one per line and labelled by kind, where they read as
  * data.
  */
-export function renderCaptureAsk(hints: readonly OwnerHint[]): string {
-  const lines = [...ASK];
+export function renderCaptureAsk(
+  hints: readonly OwnerHint[],
+  options: { ownerWords: boolean } = { ownerWords: true },
+): string {
+  const lines = [...(options.ownerWords ? ASK : REMINDER)];
+  const label: Record<OwnerHint["kind"], string> = options.ownerWords
+    ? LABEL
+    : { ...LABEL, choice: "Dialog answer: " };
   const shown = hints
     .map((h) => ({ kind: h.kind, text: oneLine(h.text) }))
     .filter((h) => h.text.length > 0)
-    .map((h) => `${LABEL[h.kind]}${h.text}`);
+    .map((h) => `${label[h.kind]}${h.text}`);
   if (shown.length > 0) lines.push(HINTS_HEADING, ...shown);
   return [DATA_LABEL, ...lines, END_LABEL].join("\n");
 }

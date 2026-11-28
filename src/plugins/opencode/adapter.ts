@@ -5,24 +5,17 @@ import {
   type HostAdapter,
   type LifecycleEvent,
 } from "../contract/host-adapter.js";
-import { parseHookInput, type HookResult } from "../contract/hook-input.js";
+import { parseHookInput } from "../contract/hook-input.js";
 import { handleLifecycle } from "../lifecycle.js";
-
-export const OPENCODE_EVENTS = [
-  "session.created",
-  "prompt",
-  "tool.execute.after",
-  "permission.evaluate",
-  "session.idle",
-  "session.deleted",
-] as const;
+import { OPENCODE_EVENTS, type OpenCodeEvent } from "./events.js";
 
 const HOST = "opencode";
 
 /**
- * OpenCode advertises every lifecycle event as a hook except `checkpoint` and `command`, which
- * are delivered only when the agent calls a tool. `task-end` is a hook carried under OpenCode's
- * own name `session.idle`.
+ * What OpenCode 2.3 can honestly be said to do
+ * (docs/design-notes/2026-11-28-opencode-rebuild.md, section 7). No approval prompt: auto mode or
+ * an API client can answer OpenCode's permission question, so it proves no person. No session
+ * close: only a deleted session is signalled, and quitting is not, so idle sessions expire.
  */
 export const OPENCODE_ADVERTISEMENT: CapabilityAdvertisement = {
   hostId: HOST,
@@ -32,42 +25,21 @@ export const OPENCODE_ADVERTISEMENT: CapabilityAdvertisement = {
     "context-refresh": "hook",
     checkpoint: "tool",
     "artifact-written": "hook",
-    "approval-prompt": "hook",
+    "approval-prompt": "none",
     "task-end": "hook",
-    "session-close": "hook",
+    "session-close": "none",
     command: "tool",
   },
 };
 
 /** OpenCode's own name for each hook event it delivers. */
 export const OPENCODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, string>>> = {
-  "session-start": "session.created",
+  "session-start": "prompt (the first of a session)",
   "task-start": "prompt",
-  "artifact-written": "tool.execute.after",
-  "approval-prompt": "permission.evaluate",
-  "task-end": "session.idle",
-  "session-close": "session.deleted",
+  "context-refresh": "compaction",
+  "artifact-written": "execute.after",
+  "task-end": "experimental.idle",
 };
-
-/** Maps an OpenCode host event name to the host-neutral lifecycle event. */
-function opencodeEvent(event: string): LifecycleEvent | null {
-  switch (event) {
-    case "session.created":
-      return "session-start";
-    case "prompt":
-      return "task-start";
-    case "tool.execute.after":
-      return "artifact-written";
-    case "permission.evaluate":
-      return "approval-prompt";
-    case "session.idle":
-      return "task-end";
-    case "session.deleted":
-      return "session-close";
-    default:
-      return null;
-  }
-}
 
 type Json = Record<string, unknown>;
 
@@ -75,34 +47,15 @@ function asRecord(value: unknown): Json {
   return typeof value === "object" && value !== null ? (value as Json) : {};
 }
 
-function str(record: Json, key: string): string | undefined {
-  const value = record[key];
-  return typeof value === "string" && value.trim() !== "" ? value : undefined;
-}
-
-/** OpenCode's rendering of a host-neutral `HookResult`. */
-function renderHookResult(result: HookResult): string {
-  switch (result.kind) {
-    case "none":
-      return "";
-    case "text":
-      return result.text;
-    case "ask":
-      return JSON.stringify({ decision: "ask", reason: result.text });
-    case "permission":
-      return JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: "permission.evaluate",
-          permissionDecision: result.decision,
-          permissionDecisionReason: result.reason,
-        },
-      });
-  }
-}
+const isOpenCodeEvent = (event: string): event is OpenCodeEvent =>
+  (OPENCODE_EVENTS as readonly string[]).includes(event);
 
 /**
- * OpenCode hook adapter. Whatever goes wrong (bad input, missing store, kill switch), it returns
- * an empty string so OpenCode prints nothing and the session carries on.
+ * OpenCode hook adapter. The installed plugin has already translated OpenCode's shapes, so the
+ * input is `{ session: { id }, cwd, prompt?, tool?, toolInput?, lines?, mark?, source? }` and the
+ * output is the host-neutral `HookResult` as JSON, or nothing. Whatever goes wrong (bad input,
+ * missing store, kill switch) it returns an empty string. No transcript path, permission mode or
+ * approval call is ever taken from this host.
  */
 export function createOpenCodeAdapter(
   service: BrainService,
@@ -116,31 +69,29 @@ export function createOpenCodeAdapter(
     hookNames: OPENCODE_HOOK_NAMES,
     handle(event: string, rawInput: string): string {
       try {
-        if (!service.enabled()) return "";
-        const lifecycleEvent = opencodeEvent(event);
-        if (lifecycleEvent === null) return "";
-        const record = asRecord(rawInput.trim() === "" ? {} : JSON.parse(rawInput));
-        const sessionRecord = asRecord(record.session);
-        const hostSessionId =
-          typeof sessionRecord.id === "string" && sessionRecord.id.trim() !== ""
-            ? sessionRecord.id
-            : undefined;
+        if (!service.enabled() || !isOpenCodeEvent(event)) return "";
+        const record = asRecord(JSON.parse(rawInput));
+        const id = asRecord(record["session"])["id"];
+        if (typeof id !== "string" || id.trim() === "") return "";
+        const text = (key: string) => {
+          const value = record[key];
+          return typeof value === "string" && value.trim() !== "" ? value : undefined;
+        };
         const input = parseHookInput({
           host: HOST,
-          event: lifecycleEvent,
-          session: hostSessionId === undefined ? undefined : { host: HOST, id: hostSessionId },
-          cwd: str(record, "cwd") ?? fallbackCwd,
-          prompt: str(record, "prompt"),
-          tool: str(record, "tool"),
+          event,
+          session: { host: HOST, id },
+          cwd: text("cwd") ?? fallbackCwd,
+          prompt: text("prompt"),
+          tool: text("tool"),
           toolInput: record["toolInput"],
-          toolResponse: record["toolResponse"],
           lines: record["lines"],
-          mark: record["mark"],
-          transcript: str(record, "transcript"),
-          source: str(record, "source"),
+          mark: text("mark"),
+          source: text("source"),
         });
         if (input === null) return "";
-        return renderHookResult(handleLifecycle(service, input, options));
+        const result = handleLifecycle(service, input, options);
+        return result.kind === "none" ? "" : JSON.stringify(result);
       } catch {
         return "";
       }

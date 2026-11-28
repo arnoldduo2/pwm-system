@@ -40,6 +40,8 @@ export const SAFETY_FILES = [
   "tests/service.test.ts",
   "tests/plugin-prose.test.ts",
   "tests/limits-pin.test.ts",
+  "tests/executables.test.ts",
+  "tests/planted-program.test.ts",
 ];
 
 const MIN_NODE = [22, 5];

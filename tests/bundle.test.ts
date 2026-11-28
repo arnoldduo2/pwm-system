@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { build, type BuildOptions } from "esbuild";
+import { build, type BuildOptions, type BuildResult } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -38,6 +38,39 @@ describe("committed bundle", () => {
       committed.equals(fresh),
       `committed ${String(committed.length)} bytes, fresh build ${String(fresh.length)} bytes, first difference at byte ${String(firstDiff)}`,
     ).toBe(true);
+  }, 60_000);
+
+  it("plugin/opencode is a fresh, self-contained build (run `pnpm build`)", async () => {
+    const script = pathToFileURL(path.join(root, "scripts", "build.mjs")).href;
+    const { opencodeBuildOptions, opencodeStaticFiles } = (await import(script)) as {
+      opencodeBuildOptions: BuildOptions;
+      opencodeStaticFiles: () => Map<string, string>;
+    };
+    const result = (await build({
+      ...opencodeBuildOptions,
+      write: false,
+      metafile: true,
+      logLevel: "silent",
+    })) as BuildResult<{ write: false; metafile: true }>;
+    const built = path.join(root, "plugin", "opencode");
+    expect(fs.readFileSync(path.join(built, "index.js"), "utf8")).toBe(result.outputFiles[0]?.text);
+    for (const [file, body] of opencodeStaticFiles()) {
+      expect(fs.readFileSync(path.join(built, file), "utf8"), file).toBe(body);
+    }
+    // Nothing of the brain is bundled, and only the host's package and Node stay imported.
+    for (const input of Object.keys(result.metafile.inputs)) {
+      expect(input).toMatch(/^src\/plugins\/opencode\//);
+    }
+    const imports = Object.values(result.metafile.outputs).flatMap((o) => o.imports);
+    for (const found of imports) {
+      expect(found.path).toMatch(/^(node:.+|@opencode\/plugin)$/);
+    }
+    const listed = fs
+      .readdirSync(built, { recursive: true, withFileTypes: true })
+      .filter((e) => !e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+    expect(listed).toEqual(["SKILL.md", "index.js", "package.json"]);
   }, 60_000);
 
   it("the atomic build retries a rename Windows reports busy, and only that (C12)", async () => {

@@ -10,9 +10,10 @@ import {
   type RunCommand,
 } from "../install/claude-code.js";
 import {
-  installOpencodePlugin,
-  opencodePluginDir,
-  uninstallOpencodePlugin,
+  applyOpencodeInstall,
+  applyOpencodeUninstall,
+  planOpencodeInstall,
+  planOpencodeUninstall,
 } from "../install/plugin.js";
 import {
   HOSTS,
@@ -38,6 +39,7 @@ import {
 } from "../install/write-config.js";
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
+import { createOpenCodeAdapter } from "../plugins/opencode/adapter.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
 import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
@@ -69,6 +71,8 @@ export interface CliIo {
   readonly moduleDir: string;
   /** Absolute path of the bundle being run; what a host is told to launch. */
   readonly bundlePath: string;
+  /** The Node an installed plugin is told to run. Default: the one running this command. */
+  readonly nodePath?: string | undefined;
   readonly home: string;
   readonly appData: string;
   /** %LOCALAPPDATA%. Default: `<home>\AppData\Local`. */
@@ -310,13 +314,15 @@ const HELP = [
   "  brain hosts",
   "  brain install --host <id> [--config <file>] [--yes]",
   "  brain uninstall --host <id> [--config <file>] [--yes]",
+  "  brain install --host opencode [--yes]  copy the OpenCode plugin and brain.mjs into OpenCode's",
+  "                                  plugins folder; shows the plan first. uninstall removes it",
   "  brain install --host claude-code    register this repo as a Claude Code plugin marketplace",
   "                                  (committed work only) and install the plugin, or update it;",
   "                                  shows Claude Code's commands and runs them only after a",
   "                                  typed yes at a terminal. uninstall removes the plugin, then",
   "                                  the marketplace",
   "  brain mcp                      run the MCP server on stdio (hosts start this)",
-  "  brain hook <event>              host lifecycle hook (reads the event JSON on stdin)",
+  "  brain hook <event> [--host <id>] host lifecycle hook (reads the event JSON on stdin)",
   "",
   "  --store <dir>   use this store folder    --cwd <dir>   act as if run from this folder",
 ].join("\n");
@@ -371,6 +377,7 @@ const UNINSTALL_RESULT: Readonly<Record<UninstallOutcome, string>> = {
 
 function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
   const id = args.values.get("host");
+  if (id === "opencode") return openCode(args, io, removing);
   const host = id === undefined ? undefined : findHost(id);
   if (host === undefined) {
     io.err(`Name a host with --host <id>.\n${hostList()}`);
@@ -451,33 +458,6 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
         return 1;
       }
     }
-  } else if (host.method === "plugin") {
-    const dir = opencodePluginDir(io.home);
-    if (removing) {
-      try {
-        uninstallOpencodePlugin(io.home);
-      } catch (err) {
-        lines.push(
-          "",
-          `Could not remove the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        io.err(lines.join("\n"));
-        return 1;
-      }
-      lines.push("", `Removed the OpenCode plugin from ${dir}.`);
-    } else {
-      try {
-        installOpencodePlugin(io.home);
-      } catch (err) {
-        lines.push(
-          "",
-          `Could not install the OpenCode plugin: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        io.err(lines.join("\n"));
-        return 1;
-      }
-      lines.push("", `Installed the OpenCode plugin at ${dir}.`);
-    }
   } else if (removing) {
     lines.push(
       `Remove "${SERVER_NAME}" with the host's own MCP command or settings; this tool did not edit that host.`,
@@ -506,6 +486,84 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
   }
 
   if (!removing) lines.push(...snippetAdvice(host));
+  io.out(lines.join("\n"));
+  return 0;
+}
+
+/**
+ * `brain install|uninstall --host opencode`: show what would be copied or removed, and do it only
+ * with --yes (src/install/plugin.ts holds the rules).
+ */
+function openCode(args: ParsedArgs, io: CliIo, removing: boolean): number {
+  if (args.values.has("config") || args.values.has("store")) {
+    io.err(
+      "OpenCode takes no --config or --store: the plugin folder follows XDG_CONFIG_HOME, and the brain finds its store from `brain setup` (or PROJECT_BRAIN_HOME in OpenCode's environment). Nothing was written.",
+    );
+    return 2;
+  }
+  const yes = args.switches.has("yes");
+  const lines = ["Host: OpenCode", ...(findHost("opencode")?.notes ?? []).map((n) => `Note: ${n}`)];
+  try {
+    if (removing) {
+      const plan = planOpencodeUninstall(io.home, io.env);
+      if (plan.state === "refused") {
+        io.err([...lines, plan.reason, "Nothing was removed."].join("\n"));
+        return 1;
+      }
+      if (plan.state === "absent") {
+        lines.push(`Nothing to remove: ${plan.dir} does not exist.`);
+      } else {
+        lines.push(
+          `Folder: ${plan.dir}`,
+          `Files to remove: ${plan.remove.join(", ")}, install.json`,
+        );
+        if (plan.keep.length > 0) {
+          lines.push(`Kept, because this tool did not install them: ${plan.keep.join(", ")}`);
+        }
+        if (yes) applyOpencodeUninstall(plan);
+        lines.push(
+          "",
+          yes
+            ? "Removed. Restart OpenCode."
+            : "Nothing was removed. Run the same command with --yes to apply it.",
+        );
+      }
+    } else {
+      const plan = planOpencodeInstall({
+        home: io.home,
+        env: io.env,
+        bundlePath: io.bundlePath,
+        nodePath: io.nodePath ?? process.execPath,
+      });
+      if (!plan.ok) {
+        io.err([...lines, plan.reason, "Nothing was written."].join("\n"));
+        return 1;
+      }
+      lines.push(
+        `Folder: ${plan.dir}`,
+        plan.replaces === null
+          ? "A new install."
+          : `Replaces the installed version ${plan.replaces} with ${plan.record.version}.`,
+        `Files: ${[...plan.files.keys()].join(", ")}, install.json`,
+        `The plugin runs inside every OpenCode project, using ${plan.record.node} and the copy of brain.mjs. To upgrade, run this command again.`,
+      );
+      if (yes) applyOpencodeInstall(plan);
+      lines.push(
+        "",
+        yes
+          ? "Installed. Restart OpenCode, then check with: brain doctor"
+          : "Nothing was written. Run the same command with --yes to apply it.",
+      );
+    }
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    io.err(
+      [...lines, `Could not finish: ${why}`, "Close OpenCode and run the command again."].join(
+        "\n",
+      ),
+    );
+    return 1;
+  }
   io.out(lines.join("\n"));
   return 0;
 }
@@ -736,7 +794,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   if (command === "hook") {
     // A hook must never fail or block the host's session, whatever happens.
     try {
-      const adapter = createClaudeCodeAdapter(service, cwd, { home: io.home });
+      // Claude Code's hooks name no host; a host this build does not know gets silence.
+      const host = flag("host") ?? "claude-code";
+      const create =
+        host === "claude-code"
+          ? createClaudeCodeAdapter
+          : host === "opencode"
+            ? createOpenCodeAdapter
+            : null;
+      if (create === null) return 0;
+      const adapter = create(service, cwd, { home: io.home });
       const text = adapter.handle(rest[0] ?? "", await io.readStdin());
       if (text !== "") io.out(text);
     } catch {
