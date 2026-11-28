@@ -65,6 +65,7 @@ interface ChildProcessLike {
   stdin: { write: (chunk: string) => boolean; end: () => void };
   stderr: { on: (event: string, listener: (chunk: Buffer) => void) => void };
   on: (event: string, listener: (...args: unknown[]) => void) => void;
+  kill(signal?: string | number): void;
 }
 
 /**
@@ -122,16 +123,18 @@ export async function setup(ctx: OpenCodeCtx): Promise<() => void> {
     if (inFlight.has(sessionId)) return; // drop overlapping spawn for this session
 
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-    }, SPAWN_TIMEOUT_MS);
-    inFlight.set(sessionId, { controller, timer });
-
     const child = spawn("node", [bundle, "hook", event, "--host", "opencode"], {
       cwd: ctx.location.directory,
       env: { ...process.env, PROJECT_BRAIN_HOST: "opencode" },
       stdio: ["pipe", "pipe", "pipe"],
-    }) as unknown as ChildProcessLike;
+      signal: controller.signal,
+    }) as ChildProcessLike;
+
+    const timer = setTimeout(() => {
+      controller.abort();
+      child.kill();
+    }, SPAWN_TIMEOUT_MS);
+    inFlight.set(sessionId, { controller, timer });
 
     child.stderr.on("data", (chunk: Buffer) => {
       console.error(`project-brain: ${chunk.toString("utf8").replace(/\n+$/, "")}`);

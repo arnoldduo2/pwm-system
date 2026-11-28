@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "plugin/server/**",
+      "plugin/opencode/**",
       ".project-brain/**",
     ],
   },
@@ -27,6 +28,17 @@ export default tseslint.config(
         { selector: "CallExpression[callee.name='eval']", message: "eval is banned." },
         { selector: "NewExpression[callee.name='Function']", message: "new Function is banned." },
       ],
+    },
+  },
+  {
+    files: ["plugin/opencode/**/*.ts"],
+    extends: [tseslint.configs.recommendedTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        allowDefaultProject: true,
+      },
     },
   },
   {
