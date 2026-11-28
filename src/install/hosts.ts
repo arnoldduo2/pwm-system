@@ -1,6 +1,7 @@
 import path from "node:path";
 import { claudePluginsDir } from "../config/store-rules.js";
 import { CLAUDE_CODE_ADVERTISEMENT } from "../plugins/claude-code/hooks.js";
+import { OPENCODE_ADVERTISEMENT } from "../plugins/opencode/adapter.js";
 import {
   missingCapabilities,
   reducedNotice,
@@ -178,11 +179,14 @@ export const HOSTS: readonly HostSpec[] = [
     id: "opencode",
     name: "OpenCode",
     potential: "B",
-    today: "A",
-    method: "host-cli",
-    cliCommand: (entry) => `opencode mcp add ${SERVER_NAME} --global -- ${commandLine(entry)}`,
+    today: "B",
+    method: "plugin",
+    pluginDirs: (p) => [path.join(p.home, ".config", "opencode", "plugins")],
     instructionsFile: "AGENTS.md",
-    notes: ["Its config can hold provider API keys, so its own command is used."],
+    notes: [
+      "Installed with: brain install --host opencode (copies the plugin into its plugins directory).",
+      "No config file is edited: OpenCode discovers the plugin on its own.",
+    ],
   },
   {
     id: "cursor",
@@ -223,9 +227,9 @@ export function levelOf(hostId: string): CapabilityLevel {
 
 /** The host's advertisement: its own adapter's, or the MCP-only one for hosts without hooks. */
 export function advertisementOf(hostId: string): CapabilityAdvertisement {
-  return hostId === CLAUDE_CODE_ADVERTISEMENT.hostId
-    ? CLAUDE_CODE_ADVERTISEMENT
-    : mcpOnlyAdvertisement(hostId);
+  if (hostId === CLAUDE_CODE_ADVERTISEMENT.hostId) return CLAUDE_CODE_ADVERTISEMENT;
+  if (hostId === OPENCODE_ADVERTISEMENT.hostId) return OPENCODE_ADVERTISEMENT;
+  return mcpOnlyAdvertisement(hostId);
 }
 
 /** The environment an installed MCP entry carries so the server knows which host started it. */

@@ -531,7 +531,8 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
       if (host.method === "host-cli") {
         expect(installed).toContain(`${hostId.split("-")[0] ?? ""} mcp add`);
       }
-      if (!plugin) expect(installed).toContain(`PROJECT_BRAIN_HOST=${hostId}`);
+      if (!plugin && host.method !== "plugin")
+        expect(installed).toContain(`PROJECT_BRAIN_HOST=${hostId}`);
     }
     // Level A hosts are told to add the snippet; Claude Code injects context itself.
     expect(installed.includes("project-brain:start")).toBe(host.today === "A");

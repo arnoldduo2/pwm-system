@@ -219,14 +219,19 @@ describe("host registry", () => {
         expect(host.serversKey, host.id).toBeDefined();
       } else if (host.method === "host-cli") {
         expect(host.cliCommand?.(entry), host.id).toContain(SERVER_NAME);
+      } else if (host.method === "plugin") {
+        expect(host.pluginDirs, host.id).toBeDefined();
       } else {
         expect(host.manualSteps?.(entry).length, host.id).toBeGreaterThan(0);
       }
     }
   });
 
-  it("claims automatic injection today only for Claude Code", () => {
-    expect(HOSTS.filter((h) => h.today === "B").map((h) => h.id)).toEqual(["claude-code"]);
+  it("claims automatic injection today for Claude Code and OpenCode", () => {
+    expect(HOSTS.filter((h) => h.today === "B").map((h) => h.id)).toEqual([
+      "claude-code",
+      "opencode",
+    ]);
     expect(findHost("codex")?.potential).toBe("B");
     expect(findHost("nope")).toBeUndefined();
   });

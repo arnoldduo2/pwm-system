@@ -23560,6 +23560,23 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
   };
 }
 
+// src/plugins/opencode/adapter.ts
+var HOST2 = "opencode";
+var OPENCODE_ADVERTISEMENT = {
+  hostId: HOST2,
+  events: {
+    "session-start": "hook",
+    "task-start": "hook",
+    "context-refresh": "hook",
+    checkpoint: "tool",
+    "artifact-written": "hook",
+    "approval-prompt": "hook",
+    "task-end": "hook",
+    "session-close": "hook",
+    command: "tool"
+  }
+};
+
 // src/plugins/mcp-only/adapter.ts
 var MCP_ONLY_EVENTS = {
   "session-start": "tool",
@@ -23689,11 +23706,14 @@ var HOSTS = [
     id: "opencode",
     name: "OpenCode",
     potential: "B",
-    today: "A",
-    method: "host-cli",
-    cliCommand: (entry) => `opencode mcp add ${SERVER_NAME} --global -- ${commandLine(entry)}`,
+    today: "B",
+    method: "plugin",
+    pluginDirs: (p) => [path6.join(p.home, ".config", "opencode", "plugins")],
     instructionsFile: "AGENTS.md",
-    notes: ["Its config can hold provider API keys, so its own command is used."]
+    notes: [
+      "Installed with: brain install --host opencode (copies the plugin into its plugins directory).",
+      "No config file is edited: OpenCode discovers the plugin on its own."
+    ]
   },
   {
     id: "cursor",
@@ -23729,7 +23749,9 @@ function levelOf(hostId) {
   return findHost(hostId)?.today ?? "A";
 }
 function advertisementOf(hostId) {
-  return hostId === CLAUDE_CODE_ADVERTISEMENT.hostId ? CLAUDE_CODE_ADVERTISEMENT : mcpOnlyAdvertisement(hostId);
+  if (hostId === CLAUDE_CODE_ADVERTISEMENT.hostId) return CLAUDE_CODE_ADVERTISEMENT;
+  if (hostId === OPENCODE_ADVERTISEMENT.hostId) return OPENCODE_ADVERTISEMENT;
+  return mcpOnlyAdvertisement(hostId);
 }
 function hostEnv(hostId) {
   return { [HOST_ENV]: hostId };
