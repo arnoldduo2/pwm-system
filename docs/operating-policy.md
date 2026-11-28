@@ -1,7 +1,7 @@
 # Project Brain — operating policy
 
-Status: **draft for owner approval** (Phase 0, slice 0.3). Nothing here is enforced by code yet; Phases S-3
-implement it and the benchmark tests it.
+Status: **approved by the owner on 2026-11-23** (Phase 0, slice 0.3; owner decisions of 2026-11-20, 2026-11-23
+recorded below). Enforced by the code and tested by the benchmark and safety suites.
 
 ## 1. Where data lives
 

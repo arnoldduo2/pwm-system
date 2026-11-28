@@ -1,6 +1,6 @@
 # Project Brain — Phase 0 discovery report
 
-Date: 2026-11-18. Status: **draft for owner approval**. Everything here was gathered read-only; nothing was
+Date: 2026-11-18. Status: **approved by the owner on 2026-11-23** (stage 0.1 sign-off). Everything here was gathered read-only; nothing was
 installed or changed outside this folder.
 
 ## 1. Machine and runtime
