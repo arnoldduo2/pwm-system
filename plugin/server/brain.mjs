@@ -33305,7 +33305,8 @@ function createBrainService(options) {
           const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
           if (session === null || session.projectId === null) return;
           const root = getProject(db, session.projectId)?.roots[0];
-          if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          if (root === void 0 || projectForPath(db, session.cwd)?.id !== session.projectId)
+            return;
           heartbeat(db, session.id, false);
           const span = peek(db, session.id, {
             home,
@@ -35514,10 +35515,18 @@ function list2(value) {
 function pick3(answer, options) {
   const typed = answer.trim().toLowerCase();
   if (typed === "") return null;
+  if (/^[0-9]+$/.test(typed)) return options[Number(typed) - 1] ?? null;
   const exact = options.find((o) => o === typed);
   if (exact !== void 0) return exact;
   const starts = options.filter((o) => o.startsWith(typed));
   return starts.length === 1 ? starts[0] ?? null : null;
+}
+function menu(options) {
+  return options.map((o, i) => {
+    const letter = o.charAt(0);
+    const unique = options.filter((x) => x.startsWith(letter)).length === 1;
+    return `${String(i + 1)} ${o}${unique ? ` (${letter})` : ""}`;
+  }).join(" / ");
 }
 async function walkQueue(service, io2, queue, ask2) {
   if (queue.length === 0) {
@@ -35548,7 +35557,7 @@ Item ${String(position)} of ${String(queue.length)}`);
     }
     let unclear = 0;
     for (; ; ) {
-      const choice = pick3(await ask2(`${options.join(" / ")}: `), options);
+      const choice = pick3(await ask2(`${menu(options)}: `), options);
       if (choice === null) {
         unclear += 1;
         if (unclear >= 3) break walk;

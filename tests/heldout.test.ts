@@ -31,7 +31,8 @@ const enrichFile = process.env["HELDOUT_ENRICH"];
 const extra =
   enrichFile === undefined || enrichFile === ""
     ? {}
-    : (JSON.parse(fs.readFileSync(enrichFile, "utf8")) as { entries: Record<string, string[]> }).entries;
+    : (JSON.parse(fs.readFileSync(enrichFile, "utf8")) as { entries: Record<string, string[]> })
+        .entries;
 const brain = testBrain();
 brain.service.seed({
   ...seed,
@@ -64,9 +65,14 @@ describe("held-out fixture integrity", () => {
   it("labels only real entries, and only ones the asking project may see", () => {
     for (const c of cases) {
       const visible = new Set(visibleTo(seed, c.project));
-      for (const id of [...c.mustRetrieve, ...c.mustNotRetrieve]) expect(known.has(id), `${c.id} ${id}`).toBe(true);
-      for (const id of c.mustRetrieve) expect(visible.has(id), `${c.id} must ${id} not visible`).toBe(true);
-      expect(c.mustRetrieve.filter((id) => c.mustNotRetrieve.includes(id)), c.id).toEqual([]);
+      for (const id of [...c.mustRetrieve, ...c.mustNotRetrieve])
+        expect(known.has(id), `${c.id} ${id}`).toBe(true);
+      for (const id of c.mustRetrieve)
+        expect(visible.has(id), `${c.id} must ${id} not visible`).toBe(true);
+      expect(
+        c.mustRetrieve.filter((id) => c.mustNotRetrieve.includes(id)),
+        c.id,
+      ).toEqual([]);
     }
   });
 

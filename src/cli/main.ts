@@ -576,10 +576,26 @@ function list(value: string | undefined): string[] {
 function pick<T extends string>(answer: string, options: readonly T[]): T | null {
   const typed = answer.trim().toLowerCase();
   if (typed === "") return null;
+  // A number picks the option at that place in the list: 1 is the first.
+  if (/^[0-9]+$/.test(typed)) return options[Number(typed) - 1] ?? null;
   const exact = options.find((o) => o === typed);
   if (exact !== undefined) return exact;
   const starts = options.filter((o) => o.startsWith(typed));
   return starts.length === 1 ? (starts[0] ?? null) : null;
+}
+
+/**
+ * The choices as the owner sees them: each with its number, and its first letter when no other
+ * choice starts with the same one ("1 approve (a) / 2 reject (r) / 3 skip (s) ...").
+ */
+export function menu(options: readonly string[]): string {
+  return options
+    .map((o, i) => {
+      const letter = o.charAt(0);
+      const unique = options.filter((x) => x.startsWith(letter)).length === 1;
+      return `${String(i + 1)} ${o}${unique ? ` (${letter})` : ""}`;
+    })
+    .join(" / ");
 }
 
 /**
@@ -629,7 +645,7 @@ async function walkQueue(
     }
     let unclear = 0;
     for (;;) {
-      const choice = pick(await ask(`${options.join(" / ")}: `), options);
+      const choice = pick(await ask(`${menu(options)}: `), options);
       if (choice === null) {
         // Nobody answering (a closed terminal, say) must not spin for ever.
         unclear += 1;

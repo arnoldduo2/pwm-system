@@ -31,7 +31,11 @@ export interface HeldoutCase {
 }
 
 export interface HeldoutSeed {
-  readonly projects: readonly { readonly id: string; readonly root: string; readonly domains?: readonly string[] }[];
+  readonly projects: readonly {
+    readonly id: string;
+    readonly root: string;
+    readonly domains?: readonly string[];
+  }[];
   readonly entries: readonly {
     readonly id: string;
     readonly scope: string;
@@ -78,7 +82,11 @@ export function idsOf(pack: ContextPack): string[] {
   ];
 }
 
-export function outcomeOf(c: HeldoutCase, got: readonly string[], actualClass: string | null): Outcome {
+export function outcomeOf(
+  c: HeldoutCase,
+  got: readonly string[],
+  actualClass: string | null,
+): Outcome {
   const set = new Set(got);
   return {
     c,
@@ -112,7 +120,8 @@ export function bm25Baseline(seed: HeldoutSeed, k = 5): (c: HeldoutCase) => stri
   const avg = docs.reduce((n, d) => n + d.tokens.length, 0) / Math.max(1, docs.length);
   const df = new Map<string, number>();
   for (const d of docs) for (const t of new Set(d.tokens)) df.set(t, (df.get(t) ?? 0) + 1);
-  const idf = (t: string) => Math.log(1 + (docs.length - (df.get(t) ?? 0) + 0.5) / ((df.get(t) ?? 0) + 0.5));
+  const idf = (t: string) =>
+    Math.log(1 + (docs.length - (df.get(t) ?? 0) + 0.5) / ((df.get(t) ?? 0) + 0.5));
   return (c) => {
     const visible = new Set(visibleTo(seed, c.project));
     const query = [...new Set(tokenize(c.task))];
@@ -123,7 +132,9 @@ export function bm25Baseline(seed: HeldoutSeed, k = 5): (c: HeldoutCase) => stri
         for (const t of d.tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
         const score = query.reduce((s, t) => {
           const f = tf.get(t) ?? 0;
-          return f === 0 ? s : s + (idf(t) * (f * 2.2)) / (f + 1.2 * (0.25 + (0.75 * d.tokens.length) / avg));
+          return f === 0
+            ? s
+            : s + (idf(t) * (f * 2.2)) / (f + 1.2 * (0.25 + (0.75 * d.tokens.length) / avg));
         }, 0);
         return { id: d.id, score };
       })
@@ -151,7 +162,8 @@ const ratio = (a: number, b: number): number => (b === 0 ? 1 : a / b);
 export function metricsOf(outcomes: readonly Outcome[], critical: ReadonlySet<string>): Metrics {
   const required = (o: Outcome) => o.c.mustRetrieve.length;
   const hit = (o: Outcome) => required(o) - o.missing.length;
-  const sum = (os: readonly Outcome[], f: (o: Outcome) => number) => os.reduce((n, o) => n + f(o), 0);
+  const sum = (os: readonly Outcome[], f: (o: Outcome) => number) =>
+    os.reduce((n, o) => n + f(o), 0);
   const withReq = outcomes.filter((o) => required(o) > 0);
   const para = withReq.filter((o) => o.c.tier === "paraphrase" || o.c.tier === "indirect");
   const crit = outcomes.map((o) => ({
@@ -168,7 +180,10 @@ export function metricsOf(outcomes: readonly Outcome[], critical: ReadonlySet<st
     byTier[tier] = {
       n: os.length,
       recall: ratio(sum(rq, hit), sum(rq, required)),
-      pass: ratio(os.filter((o) => o.missing.length === 0 && o.forbidden.length === 0).length, os.length),
+      pass: ratio(
+        os.filter((o) => o.missing.length === 0 && o.forbidden.length === 0).length,
+        os.length,
+      ),
     };
   }
   return {
@@ -196,7 +211,10 @@ export function metricsOf(outcomes: readonly Outcome[], critical: ReadonlySet<st
   };
 }
 
-export function verdict(brain: Metrics, baseline: Metrics): { name: string; ok: boolean; detail: string }[] {
+export function verdict(
+  brain: Metrics,
+  baseline: Metrics,
+): { name: string; ok: boolean; detail: string }[] {
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
   const row = (name: string, value: number | null, min: number) => ({
     name,
@@ -217,11 +235,7 @@ export function verdict(brain: Metrics, baseline: Metrics): { name: string; ok: 
   ];
 }
 
-export function report(
-  brain: Metrics,
-  baseline: Metrics,
-  outcomes: readonly Outcome[],
-): string[] {
+export function report(brain: Metrics, baseline: Metrics, outcomes: readonly Outcome[]): string[] {
   const pct = (n: number | null) => (n === null ? "  n/a" : `${(n * 100).toFixed(0).padStart(4)}%`);
   const lines = ["", "Held-out retrieval evaluation", ""];
   lines.push("tier              cases   brain recall  brain pass | baseline recall  baseline pass");
@@ -242,7 +256,8 @@ export function report(
     `avg entries      brain ${brain.avgEntries.toFixed(1)}  baseline ${baseline.avgEntries.toFixed(1)}`,
     "",
   );
-  for (const v of verdict(brain, baseline)) lines.push(`${v.ok ? "PASS" : "FAIL"}  ${v.name}: ${v.detail}`);
+  for (const v of verdict(brain, baseline))
+    lines.push(`${v.ok ? "PASS" : "FAIL"}  ${v.name}: ${v.detail}`);
   lines.push("", "Misses:");
   for (const o of outcomes) {
     if (o.missing.length === 0 && o.forbidden.length === 0) continue;

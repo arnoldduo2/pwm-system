@@ -1,6 +1,6 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runCli, type CliIo } from "../src/cli/main.js";
+import { menu, runCli, type CliIo } from "../src/cli/main.js";
 import { DISABLE_ENV } from "../src/config/limits.js";
 import type {
   AssessResult,
@@ -882,6 +882,27 @@ describe("brain review and brain close", () => {
     const queue = w.service.ownerQueue();
     expect(queue).toMatchObject([{ kind: "discovery", reason: "proposal" }]);
     expect(queue[0]?.proposal?.status).toBe("open");
+  });
+
+  it("takes a number or a first letter as the answer, and shows both", async () => {
+    expect(menu(["approve", "reject", "skip", "why", "quit"])).toBe(
+      "1 approve (a) / 2 reject (r) / 3 skip (s) / 4 why (w) / 5 quit (q)",
+    );
+    // A letter two choices share is not offered; the number always is.
+    expect(menu(["supersede", "keep-both", "reject", "skip", "why", "quit"])).toBe(
+      "1 supersede / 2 keep-both (k) / 3 reject (r) / 4 skip / 5 why (w) / 6 quit (q)",
+    );
+    const w = learningWorld();
+    const first = queuedId(w.propose("Ladders are tagged yearly.", { triggers: ["ladder tag"] }));
+    const second = queuedId(w.propose("Tea is free on Fridays.", { triggers: ["tea"] }));
+    const third = queuedId(w.propose("Lights are off at six.", { triggers: ["lights"] }));
+    // "9" is no choice and is asked again; then 1 approves, r rejects, 5 quits.
+    const session = cli(w, typing(["9", "1", "r", "5"]));
+    expect(await runCli(["review"], session.io)).toBe(0);
+    const decided = [first, second, third].map(
+      (id) => w.withDb((db) => getProposal(db, id))?.status,
+    );
+    expect(decided.sort()).toEqual(["approved", "open", "rejected"]);
   });
 
   it("only lists without a terminal, and stops when nobody answers", async () => {

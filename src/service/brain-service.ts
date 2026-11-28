@@ -933,7 +933,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const session = getSession(db, sessionIdFor(request.host, request.hostSessionId));
           if (session === null || session.projectId === null) return;
           const root = getProject(db, session.projectId)?.roots[0];
-          if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+          if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId)
+            return;
           // The session is alive at the end of a task, however long it ran: an MCP call made in
           // reply to the ask is then matched to it. Not a prompt, so no prompt is counted.
           heartbeat(db, session.id, false);
