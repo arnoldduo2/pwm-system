@@ -128,7 +128,7 @@ export async function setup(ctx: OpenCodeCtx): Promise<() => void> {
       env: { ...process.env, PROJECT_BRAIN_HOST: "opencode" },
       stdio: ["pipe", "pipe", "pipe"],
       signal: controller.signal,
-    }) as ChildProcessLike;
+    }) as unknown as ChildProcessLike;
 
     const timer = setTimeout(() => {
       controller.abort();
