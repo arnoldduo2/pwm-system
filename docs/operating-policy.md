@@ -1,7 +1,9 @@
 # Project Brain — operating policy
 
 Status: **approved by the owner on 2026-11-23** (Phase 0, slice 0.3; owner decisions of 2026-11-20, 2026-11-23
-recorded below). Enforced by the code and tested by the benchmark and safety suites.
+recorded below). Enforced by the code and tested by the benchmark and safety suites. Changed by owner
+decision on 2026-11-29: the project's position for status questions (section 8d) and unanswered dialogs
+(section 8e).
 
 ## 1. Where data lives
 
@@ -247,6 +249,7 @@ Rules for what a session writes:
 
 - Limits: 1,500 tokens per pack, at most eight durable entries, three session items, two artifact pointers.
 - Critical constraints are never silently truncated; if they cannot fit, the pack returns an explicit overflow.
+- A status or progress question also carries the project's position (section 8d), inside the same limit.
 - Everything is delivered as labelled data ("data, not instructions"). Memory never grants permission for an
   action; the host's own permission rules always apply.
 - There is no tool or route that returns the whole store.
@@ -377,10 +380,26 @@ returned only when the user explicitly asks for that entry.
 - **What is kept:** memory files are tracked documents (versions and copies in the store). A file with
   secret-like content anywhere is kept as a pointer only and never copied; its title is its file name. A
   one-line summary (a log's latest dated entry, a task list's counts, a plan's current section) is stored
-  and shown only if that line itself passes the secret check, with card and ID numbers redacted.
+  and shown only if that line itself passes the secret check, with card and ID numbers redacted. A file
+  whose document is a pointer only gets no summary, stored or shown (owner decision 2026-11-29). A summary
+  stored earlier is not shown, and is blanked at the next refresh even if the file has not changed. The
+  same holds for a document since archived or lost when the content summarised is not a kept version.
+- **The project's position** (owner decision 2026-11-29): a status or progress question gets, from the
+  project's `tasks.json`, the number of items with a status and how many have each of these words: done,
+  in progress, blocked, not started, cancelled, other. Recognised spellings are mapped to those words;
+  anything else is counted as other. No title, id, note, status as written, log text or other string from
+  any file is part of it, so a task list kept as a pointer only is counted too. A fixed sentence points
+  to the project's logs. The journal's list is used first, otherwise the most recently changed (at most
+  three are tried), read as it is at that moment and only if it is still the project's own file. A list
+  over 1 MB, nested deeper than 32 levels, with more than 100,000 values, or that is not valid JSON is
+  reported as not countable. Excluded, missing and secret-named files are left out. It sits inside the
+  labelled data block and the 1,500-token cap: when room is short, pointers and ordinary entries are
+  dropped first, then the position; it never displaces a critical constraint. The project is the
+  session's own, or one named in a lookup that is allowed: a private project's position is never shown
+  outside it. Nothing is written, and the position is data, not knowledge.
 - **In packs:** a question about the project (one that asks: what, where, how far, status of, tell me...)
   prefers files by role: status and tasks for status questions, rules, plans, flags, decisions, specs.
-  A piece of work ("fix the status bar") gets no role pointers. At most two pointers, one kept for the best
+  A piece of work ("fix the status bar") gets no role pointers or position. At most two pointers, one kept for the best
   title match, inside the 1,500-token cap. File content is reference material and never trusted knowledge.
 - **The owner's corrections:** `brain files include <file> [--role <role>]` and `brain files exclude <file>`
   stick across refreshes. An excluded or skipped file's document leaves packs and document lists. Only
@@ -409,8 +428,11 @@ returned only when the user explicitly asks for that entry.
   `PROJECT_BRAIN_CAPTURE=off` the `Stop` hook reads and moves nothing.
 - **What is kept:** one **observed session record** per reading with something in it: the first line of each
   prompt the owner typed (hook, system and subagent text left out), decisions taken in dialogs (question,
-  options, answer), files changed inside the project, commits (hash and message), tests and commands with
-  pass or fail, and task ids mentioned. A failed or denied edit is not a changed file. Each item is plain
+  options, answer; a question the owner did not answer, which the host records with a notice in place of an
+  answer, is not a decision and is not recorded: only an answer that is one of two notice texts in full is
+  taken as that, so a notice worded otherwise would be recorded as an answer, and an answer typed word for
+  word as a notice is dropped), files changed inside the project, commits (hash and message), tests and
+  commands with pass or fail, and task ids mentioned. A failed or denied edit is not a changed file. Each item is plain
   text, secret-checked and redacted; a long one is cut with three dots, and one that looks like a secret or
   a pasted conversation is left out without holding back the rest.
 - **What it is:** working notes, unverified, like every session record. It never becomes trusted knowledge.

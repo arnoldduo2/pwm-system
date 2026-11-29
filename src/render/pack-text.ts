@@ -2,6 +2,7 @@ import {
   packHasContent,
   type ContextPack,
   type PackEntry,
+  type ProjectPosition,
   type SessionItem,
 } from "../domain/pack.js";
 import type { EntryRecord } from "../domain/entry.js";
@@ -77,6 +78,14 @@ function entryLine(entry: PackEntry): string {
   return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm} (${inline(entry.id)})`;
 }
 
+function positionLine(position: ProjectPosition): string {
+  const source =
+    position.artifactId === null || position.changedAt === null
+      ? ""
+      : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
+  return `- ${inline(position.text)}${source}`;
+}
+
 const CLASS_NOTE: Readonly<Record<string, string>> = {
   known: "the store knows this kind of task",
   "known-with-delta": "the store knows the pattern, but parts of this task are not covered",
@@ -122,6 +131,14 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
         (s) =>
           `- ${inline(s.status)}${s.area ? ` in ${inline(s.area)}` : ""}: ${inline(s.summary)} (${inline(s.sessionId)})`,
       ),
+    );
+  }
+  const position = pack.position ?? null;
+  if (position !== null) {
+    lines.push(
+      "Project position (counted from tasks.json; data, not verified):",
+      positionLine(position),
+      "- These counts hold no task names or log text; read the project's logs.",
     );
   }
   if (pack.artifacts.length > 0) {

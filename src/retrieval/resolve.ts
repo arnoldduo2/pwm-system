@@ -16,6 +16,7 @@ import {
   memoryRolesByArtifact,
   type MemoryRole,
 } from "../artifacts/memory-files.js";
+import { projectPosition } from "../artifacts/position.js";
 import type { BrainDb } from "../storage/db.js";
 import {
   addTraceBestEffort,
@@ -249,7 +250,7 @@ export function wantedRoles(taskText: string): MemoryRole[] {
     for (const r of roles) if (!wanted.includes(r)) wanted.push(r);
   };
   if (
-    /\b(status|progress|pending|remaining|outstanding|what'?s left|where (are|is) we|next steps?|current state|so far|to-?do|open tasks?)\b/.test(
+    /\b(status|progress|pending|remaining|outstanding|what'?s left|how far|where (are|is) we|next steps?|current state|so far|to-?do|open tasks?)\b/.test(
       t,
     )
   ) {
@@ -507,6 +508,13 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       ? []
       : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers, request.task);
 
+  // A status or progress question always gets where the project stands. `target` is the
+  // session's own project, or one named in an allowed lookup: never any other.
+  let position =
+    target !== null && request.only === undefined && wantedRoles(request.task).includes("status")
+      ? projectPosition(db, target)
+      : null;
+
   // Working memory: what other sessions are doing, what earlier stretches recorded, and recent
   // topics. All of it is scoped like knowledge and none of it is trusted knowledge.
   const own = request.sessionId ?? null;
@@ -557,7 +565,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     matchClass = isDelta ? "known-with-delta" : "known";
   } else if (scored.length > 0) {
     matchClass = "related-but-novel";
-  } else if (artifacts.length > 0 || mentionedProjects.length > 0) {
+  } else if (artifacts.length > 0 || mentionedProjects.length > 0 || position !== null) {
     // Session records and activity notes are unverified, so they never raise the class.
     matchClass = "known";
   } else {
@@ -578,7 +586,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         sessionDelta.length +
         sessionRecords.length +
         recentActivity.length >
-        0 || overflow;
+        0 ||
+      position !== null ||
+      overflow;
     return {
       kind: "context-pack",
       version: 1,
@@ -595,6 +605,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       subjectKit: [...subjectKit],
       sessionDelta: [...sessionDelta],
       artifacts: [...artifacts],
+      position,
       sessionRecords: [...sessionRecords],
       recentActivity: [...recentActivity],
       resolution: {
@@ -617,7 +628,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
 
   // The limit is enforced on the text a host would actually inject, not on an estimate of the
   // parts. While it is too long, the least important thing goes: directory cards, then document
-  // pointers, then ordinary entries, and last of all critical constraints, which are named.
+  // pointers, then ordinary entries, then the project's position, and last of all critical
+  // constraints, which are named.
   const dropLast = (list: PackEntry[], critical: boolean): PackEntry | undefined => {
     const index = list.findLastIndex((e) => e.critical === critical);
     return index < 0 ? undefined : list.splice(index, 1)[0];
@@ -641,16 +653,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       // dropped a document pointer
     } else {
       const ordinary = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
-      const critical =
-        ordinary === undefined
-          ? (dropLast(subjectKit, true) ?? dropLast(instanceCard, true))
-          : undefined;
       if (ordinary !== undefined) rejected.push(ordinary.id);
-      else if (critical !== undefined) overflowCritical.push(critical.id);
-      else {
-        // Nothing left to drop: only the framing and the names of what overflowed remain.
-        pack = build(size);
-        break;
+      else if (position !== null) {
+        // The position never displaces a critical constraint.
+        position = null;
+      } else {
+        const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
+        if (critical !== undefined) overflowCritical.push(critical.id);
+        else {
+          // Nothing left to drop: only the framing and the names of what overflowed remain.
+          pack = build(size);
+          break;
+        }
       }
     }
     pack = build(0);

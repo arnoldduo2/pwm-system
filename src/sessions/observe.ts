@@ -168,6 +168,13 @@ function isPrompt(raw: string): boolean {
   return typed.trim() !== "" && (!/^\s*</.test(typed) || /^\s*<command-/.test(typed));
 }
 
+/** What the host records for a dialog question the owner never answered: not a choice. */
+// Two notice forms, matched whole: the bracketed one is what Claude Code transcripts hold; the
+// bare one is kept as a variant that was not found there. Anything shorter, longer or worded
+// otherwise is the owner's own answer. An answer typed word for word as a notice reads as one.
+const UNANSWERED =
+  /^(?:\[User did not answer this question — they sent a message instead\. Treat that message as their response; do not re-ask\.\]|User did not answer this question — they sent a message instead\. Treat that message as their response\.)$/;
+
 /**
  * Pull the facts out of transcript lines. `projectRoot` decides which changed files are named
  * (files elsewhere are counted only as commands are, never named). `earlier` is what came just
@@ -253,6 +260,7 @@ export function extract(
             for (const m of output.matchAll(/"([^"]{1,600})"="([^"]{0,600})"/g)) {
               const asked_ = m[1] ?? "";
               const answer = m[2] ?? "";
+              if (UNANSWERED.test(answer.trim())) continue;
               const q = questions.find((x) => (str(x["question"]) ?? "") === asked_);
               const options = (Array.isArray(q?.["options"]) ? q["options"] : [])
                 .map((o) => cleanLine(str(asRecord(o)["label"]) ?? "", LIMITS.shortItem))

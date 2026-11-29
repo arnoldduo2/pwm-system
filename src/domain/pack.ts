@@ -115,6 +115,18 @@ export interface Resolution {
   readonly unresolved?: readonly string[];
 }
 
+/**
+ * Where a project stands (owner decision 2026-11-29): task counts in fixed status words from its
+ * tasks.json. No text from any file. Data, never knowledge.
+ */
+export interface ProjectPosition {
+  /** The counted task list, when it is a tracked document; null when none was counted. */
+  readonly artifactId: string | null;
+  readonly changedAt: string | null;
+  /** Numbers and fixed words only. */
+  readonly text: string;
+}
+
 /** The bounded answer to "what should this agent know before starting this task?". */
 export interface ContextPack {
   readonly kind: "context-pack";
@@ -133,6 +145,8 @@ export interface ContextPack {
   readonly subjectKit: readonly PackEntry[];
   readonly sessionDelta: readonly SessionItem[];
   readonly artifacts: readonly ArtifactPointer[];
+  /** Set for a status or progress question, when the project's memory files say anything. */
+  readonly position?: ProjectPosition | null;
   /** Saved records of earlier session stretches that are about this task. Pointers only. */
   readonly sessionRecords?: readonly RecordPointer[];
   /** Recent topics from other sessions. Working memory, never trusted knowledge. */
@@ -152,6 +166,7 @@ export function packHasContent(pack: ContextPack): boolean {
     pack.subjectKit.length > 0 ||
     pack.sessionDelta.length > 0 ||
     pack.artifacts.length > 0 ||
+    (pack.position ?? null) !== null ||
     (pack.sessionRecords?.length ?? 0) > 0 ||
     (pack.recentActivity?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||

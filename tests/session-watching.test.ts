@@ -108,6 +108,73 @@ describe("extracting what a session did", () => {
     expect(JSON.stringify(o)).not.toContain("hook text");
   });
 
+  it("does not record an unanswered dialog as a choice", () => {
+    const root = tmpDir("pb-watch-root-");
+    const notice =
+      "[User did not answer this question — they sent a message instead. Treat that message as their response; do not re-ask.]";
+    const questions = [
+      { question: "Which store?", options: [{ label: "SQLite" }] },
+      { question: "Ship P9.9 now?", options: [{ label: "Ship" }] },
+    ];
+    const read = (answers: string) =>
+      extract(
+        [t.use("q", "AskUserQuestion", { questions }), t.result("q", answers)].map((e) =>
+          JSON.stringify(e),
+        ),
+        root,
+      );
+    const mixed = read(
+      `The user answered: "Which store?"="SQLite", "Ship P9.9 now?"="${notice}". Read them.`,
+    );
+    expect(mixed.choices).toEqual([
+      { question: "Which store?", options: ["SQLite"], chosen: "SQLite" },
+    ]);
+    expect(mixed.tasks).toEqual([]);
+    const none = read(
+      `The user answered: "Which store?"="${notice}", "Ship P9.9 now?"="${notice}". Read them.`,
+    );
+    expect(none.choices).toEqual([]);
+    expect(JSON.stringify(recordOf(none))).not.toContain("did not answer");
+  });
+
+  it("knows the unanswered notice without its bracket", () => {
+    const root = tmpDir("pb-watch-root-");
+    const notice =
+      "User did not answer this question — they sent a message instead. Treat that message as their response.";
+    const o = extract(
+      [
+        t.use("q", "AskUserQuestion", { questions: [{ question: "Which store?", options: [] }] }),
+        t.result("q", `The user answered: "Which store?"="${notice}". Read them.`),
+      ].map((e) => JSON.stringify(e)),
+      root,
+    );
+    expect(o.choices).toEqual([]);
+  });
+
+  it.each([
+    "User did not answer this question. Please log that case as skipped",
+    "User did not answer this question — keep option B",
+    "User did not answer — keep option B",
+    "User did not answer this question - keep option B",
+    "User did not answer this question.",
+    "User did not answer this question",
+    "User did not answer this question in time",
+    "[User did not answer, so retry once]",
+    "[User did not answer this question] is the label to show",
+    "[User did not answer this question — they sent a message instead. Treat that message as their response; do not re-ask.] is what to filter",
+    "Filter this: User did not answer this question — they sent a message instead. Treat that message as their response.",
+  ])("keeps the owner's own answer: %s", (own) => {
+    const root = tmpDir("pb-watch-root-");
+    const o = extract(
+      [
+        t.use("q", "AskUserQuestion", { questions: [{ question: "What now?", options: [] }] }),
+        t.result("q", `The user answered: "What now?"="${own}". Read them.`),
+      ].map((e) => JSON.stringify(e)),
+      root,
+    );
+    expect(o.choices.map((c) => c.chosen)).toEqual([own]);
+  });
+
   it("turns it into a record within the limits", () => {
     const root = tmpDir("pb-watch-root-");
     const r = recordOf(extract(lines(root), root));

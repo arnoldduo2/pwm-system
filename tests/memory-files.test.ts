@@ -292,7 +292,7 @@ describe("keeping current, like git status", () => {
     expect(refresh(w).complete).toBe(true);
   });
 
-  it("keeps a file with secret-like content as a pointer: never copied, its summary still shown", () => {
+  it("keeps a file with secret-like content as a pointer: never copied, with no summary", () => {
     const w = learningWorld();
     const lines = [
       "# Deploy plan",
@@ -306,7 +306,7 @@ describe("keeping current, like git status", () => {
         .prepare("SELECT role, summary FROM memory_file WHERE path = 'docs/plans/deploy-plan.md'")
         .get(),
     );
-    expect(row).toEqual({ role: "plan", summary: "Deploy plan; now: Steps (current)" });
+    expect(row).toEqual({ role: "plan", summary: "" });
     const artifact = w.service
       .listArtifacts({ cwd: w.shop })
       .find((a) => a.originPath.endsWith("deploy-plan.md"));

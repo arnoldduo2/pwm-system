@@ -410,11 +410,37 @@ function rowOf(r: Record<string, unknown>): MemoryFileRow {
   };
 }
 
+/**
+ * A stored summary that must not be shown (SQL over memory_file as m): its document is kept as a
+ * pointer only, because the secret check refused it, or the content summarised is no version the
+ * store kept (it was refused, and the document has since been archived or lost). Rows stored by
+ * an earlier build can still hold such a summary.
+ */
+const WITHHELD = `m.summary <> '' AND m.artifact_id IS NOT NULL AND (
+  EXISTS (SELECT 1 FROM artifact a WHERE a.id = m.artifact_id AND a.status = 'pointer-only')
+  OR NOT EXISTS (SELECT 1 FROM artifact_version v
+    WHERE v.artifact_id = m.artifact_id AND v.content_hash = m.hash))`;
+
+const SHOWN_SUMMARY = `CASE WHEN ${WITHHELD} THEN '' ELSE m.summary END AS shown_summary`;
+
 export function listMemoryFiles(db: BrainDb, projectId: string): MemoryFileRow[] {
   return db.sqlite
-    .prepare("SELECT * FROM memory_file WHERE project_id = ? ORDER BY role, path")
+    .prepare(
+      `SELECT m.*, ${SHOWN_SUMMARY} FROM memory_file m WHERE m.project_id = ? ORDER BY m.role, m.path`,
+    )
     .all(projectId)
-    .map(rowOf);
+    .map((r) => rowOf({ ...r, summary: r["shown_summary"] }));
+}
+
+/** Blank the stored summaries that must not be shown, whether or not their files changed. */
+function blankWithheld(db: BrainDb, projectId: string): void {
+  const where = `m.project_id = ? AND ${WITHHELD}`;
+  // Looked for first, so that the usual refresh takes no write lock for this.
+  const found = db.sqlite
+    .prepare(`SELECT 1 FROM memory_file m WHERE ${where} LIMIT 1`)
+    .get(projectId);
+  if (found === undefined) return;
+  db.sqlite.prepare(`UPDATE memory_file AS m SET summary = '' WHERE ${where}`).run(projectId);
 }
 
 /** Tracked documents whose memory file was excluded by the owner or is now skipped. */
@@ -438,13 +464,14 @@ export function memoryRolesByArtifact(
   const out = new Map<string, { role: MemoryRole; summary: string; changedAt: string | null }>();
   for (const r of db.sqlite
     .prepare(
-      `SELECT artifact_id, role, summary, changed_at FROM memory_file
-       WHERE project_id = ? AND artifact_id IS NOT NULL AND role <> 'skipped' AND missing = 0`,
+      `SELECT m.artifact_id, m.role, m.changed_at, ${SHOWN_SUMMARY} FROM memory_file m
+       WHERE m.project_id = ? AND m.artifact_id IS NOT NULL AND m.role <> 'skipped'
+         AND m.missing = 0`,
     )
     .all(projectId)) {
     out.set(text(r, "artifact_id"), {
       role: text(r, "role") as MemoryRole,
-      summary: text(r, "summary"),
+      summary: text(r, "shown_summary"),
       changedAt: textOrNull(r, "changed_at"),
     });
   }
@@ -475,6 +502,7 @@ export function refreshMemoryFiles(
     archived: 0,
     complete: true,
   };
+  blankWithheld(db, project.id);
   if (root === undefined || !fs.existsSync(root)) return empty;
   const realRoot = fs.realpathSync(root);
   // Listing and checking unchanged files may take a few times the reading budget, no more.
@@ -610,6 +638,8 @@ export function refreshMemoryFiles(
             { sessionProject: project, hostPlanDirs: [], owner: true, dataFiles: true },
           );
           artifactId = tracked.artifact.id;
+          // A document the secret check refused gets no summary of its content.
+          if (tracked.artifact.status === "pointer-only") summary = "";
         } catch (err) {
           if (!(err instanceof NotTrackableError)) throw err;
           classification = { role: "skipped", reason: err.message };
