@@ -9,6 +9,7 @@ import { runCli, type CliIo } from "../src/cli/main.js";
 import {
   isProposalCase,
   retrievalCases as retrievalCasesOf,
+  runBenchmark,
   scoreCase,
   scorecard,
   type BenchmarkCase as Case,
@@ -188,6 +189,15 @@ describe("retrieval benchmark", () => {
   it("prints the scorecard", () => {
     console.log(card.join("\n"));
     expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("reports local metrics and leaves the unmeasured ones empty", () => {
+    const { metrics, results: ran } = runBenchmark(fixturesDir);
+    expect(metrics.cases).toBe(ran.length);
+    expect(metrics.criticalMisses).toBe(0);
+    expect(metrics.leakage).toBe(0);
+    expect(metrics.providerTokens).toBeNull();
+    expect(metrics.taskSuccess).toBeNull();
   });
 
   it("brain benchmark prints the same scorecard, from a fresh temp store (slice 4.2.2)", async () => {

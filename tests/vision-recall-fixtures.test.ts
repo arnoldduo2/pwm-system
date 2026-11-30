@@ -34,7 +34,7 @@ describe("vision recall fixtures", () => {
       for (const id of [...(c.required["knowledge"] ?? []), ...(c.required["procedure"] ?? []), ...c.forbidden]) expect(ids.has(id), `${c.id}: ${id}`).toBe(true);
     }
   });
-  it("reports current synthetic symbolic recall without imposing an unapproved threshold", () => {
+  it("recalls every required synthetic entry and no forbidden one", () => {
     const brain = testBrain();
     brain.service.seed(seed);
     for (const c of data.cases.filter((item) => !["prior-failure", "current-session"].includes(item.category))) {
@@ -42,8 +42,9 @@ describe("vision recall fixtures", () => {
       const pack = brain.service.getContext({ cwd, task: c.task });
       const got = new Set([...pack.instanceCard, ...pack.subjectKit].map((entry) => entry.id).concat(pack.resolution.overflowCritical ?? []));
       const required = Object.values(c.required).flat();
-      console.log(`${c.id}: missing=${required.filter((id) => !got.has(id)).join(",")} forbidden=${c.forbidden.filter((id) => got.has(id)).join(",")}`);
-      expect(pack.resolution).toBeDefined();
+      const missing = required.filter((id) => !got.has(id));
+      const forbidden = c.forbidden.filter((id) => got.has(id));
+      expect({ id: c.id, missing, forbidden }).toEqual({ id: c.id, missing: [], forbidden: [] });
     }
   });
   it("seeds the contradictory release variant as a real relationship", () => {
@@ -94,10 +95,11 @@ describe("vision recall fixtures", () => {
     const live = brain.service.getContext({ cwd, task: current.task });
     const foundEpisode = historical.sessionRecords?.find((item) => item.id === record.id);
     const foundWorking = live.sessionDelta.find((item) => item.sessionId === session.id);
-    console.log(`${failure.id}: ${foundEpisode ? "found" : "missing"}; ${current.id}: ${foundWorking ? "found" : "missing"}`);
     expect(episode.id).toBe(failure.required["episode"]?.[0]);
     expect(working.id).toBe(current.required["working"]?.[0]);
-    if (foundEpisode) expect(foundEpisode).toMatchObject({ trust: "unverified-episode", expansion: { tool: "get_session", id: record.id } });
-    if (foundWorking) expect(foundWorking).toMatchObject({ trust: "unverified-working-note", expansion: { tool: "get_session", id: session.id } });
+    expect(foundEpisode).toBeDefined();
+    expect(foundWorking).toBeDefined();
+    expect(foundEpisode).toMatchObject({ trust: "unverified-episode", expansion: { tool: "get_session", id: record.id } });
+    expect(foundWorking).toMatchObject({ trust: "unverified-working-note", expansion: { tool: "get_session", id: session.id } });
   });
 });

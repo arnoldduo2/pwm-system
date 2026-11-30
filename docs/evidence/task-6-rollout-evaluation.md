@@ -20,3 +20,10 @@ correct labelled knowledge.
 This is evidence infrastructure, not rollout approval. A supervised paired trial with a pre-agreed
 sample, rubric, blinded outcome review, and identical host/model conditions is still required.
 Independent security, compatibility, and retrieval-quality reviews must occur after that trial.
+
+## Correction, 2026-11-30 (wave 1)
+
+- Wrong: no test asserted the metrics described above, and the scale test did not check that every critical rule it seeded could be reached. Both now assert it.
+- Removed: the synonym-list "semantic" experiment and the phrase-specific deployment rule.
+- The benchmark cases are visible to the implementer. They are a regression gate, not held-out evidence.
+- No rollout trial has run.

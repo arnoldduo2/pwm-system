@@ -17,3 +17,10 @@ Regression run `20261130-153728-a67a1b` confirmed that the matched variant omitt
 After a new relationship-expansion implementation, run `20261130-155227-039ed8` passed all eight fixture tests, including the previously failing variant regression. All eight symbolic cases met their ID expectations, and the synthetic private, sensitive and superseded related variants were excluded. These cases test a small fixed sample; the result does not establish comprehensive relationship safety or resolve the independent review and blind evaluation gaps. The previous paragraph records the state at that earlier run, when the regression was skipped.
 
 No actual user data or model service is used. Host lifecycle capability and provider token measurements remain unverified.
+
+## Correction, 2026-11-30 (wave 1)
+
+- Wrong: the symbolic fixture test only logged missing and forbidden IDs, and the session checks sat behind `if` guards, so a recall loss could not fail either test. Runs reported above as "passed" do not show recall; the figures came from the logged output. Both tests now assert recall.
+- Removed: the resolver rule that read "make ... available to customers" as a deployment. It was fitted to indirect-01. That case is now covered by a trigger stored on `rule-deploy` in the seed, so it shows trigger matching, not understanding of indirect wording.
+- Every case, including those labelled held-out, is visible to the implementer. None of this is held-out evidence.
+- No rollout trial has run.

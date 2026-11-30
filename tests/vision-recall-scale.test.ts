@@ -22,8 +22,18 @@ describe("synthetic retrieval scale measurement", () => {
     }
     times.sort((a, b) => a - b);
     console.log(`scale: records=2001 critical=601 variants=200 warm_runs=5 median_ms=${times[2]?.toFixed(1) ?? "unavailable"} max_ms=${times[4]?.toFixed(1) ?? "unavailable"} variant_incomplete=${String(last.resolution.variantTraversalIncomplete)} overflow=${String(last.resolution.overflowCriticalCount ?? 0)}`);
-    // This scale intentionally overflows the bounded pack; assert the stable diagnostic signal
-    // rather than a latency or hard truncation threshold.
-    expect((last.resolution.overflowCritical?.length ?? 0)).toBeGreaterThan(0);
+    // This scale intentionally overflows the pack: shown plus drained must still be every
+    // critical rule seeded. No latency gate.
+    const got = new Set([...last.instanceCard, ...last.subjectKit].map((entry) => entry.id));
+    let handle = last.resolution.continuationHandle ?? null;
+    while (handle !== null) {
+      const page = brain.service.continueContext({ cwd, task: "synthetic scale deployment", handle,
+        revision: last.resolution.revisionWatermark, pageSize: 128 });
+      for (const id of page.ids) got.add(id);
+      handle = page.next;
+    }
+    const seeded = [root, ...critical].map((entry) => entry.id);
+    expect(seeded).toHaveLength(601);
+    expect(seeded.filter((id) => !got.has(id))).toEqual([]);
   });
 });

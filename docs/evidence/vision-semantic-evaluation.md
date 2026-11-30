@@ -23,3 +23,9 @@ Do not ship semantic retrieval yet. The deterministic stand-in demonstrates the 
 but it does not measure a real embedding model's recall, latency, memory, licensing, privacy,
 download/storage cost or stale-index behavior. A real local model experiment requires a separately
 approved model/dependency choice and held-out paired measurements before production integration.
+
+## Correction, 2026-11-30 (wave 1)
+
+- Removed: `src/retrieval/semantic/candidate.ts` and `tests/vision-semantic.test.ts`. The adapter was a hand-written synonym list, not semantic retrieval, and its words matched its own test records. The results above cannot be rerun and are no evidence about semantic recall.
+- Its cases were written and visible to the implementer. They are not held-out evidence.
+- No semantic model has been evaluated and no rollout trial has run.
