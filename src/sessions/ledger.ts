@@ -291,6 +291,7 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
     run(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
     run(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
     run(db, "DELETE FROM task_capture WHERE session_id = ?", id);
+    run(db, "DELETE FROM entry_signal WHERE session_id = ?", id);
     run(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });

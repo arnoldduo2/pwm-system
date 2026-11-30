@@ -22993,216 +22993,6 @@ function decodeText(bytes) {
 // src/storage/store.ts
 import path6 from "node:path";
 
-// src/safety/text.ts
-var PayloadRefusedError = class extends Error {
-  constructor(reason2) {
-    super(`Not saved: ${reason2}`);
-    this.name = "PayloadRefusedError";
-  }
-};
-function plain(text2) {
-  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
-}
-
-// src/safety/redact.ts
-var EMPTY = { total: 0, counts: {}, uncertain: 0 };
-function luhn(digits) {
-  if (!/^\d+$/.test(digits)) return false;
-  let sum = 0;
-  let double = false;
-  for (let i = digits.length - 1; i >= 0; i -= 1) {
-    let d = digits.charCodeAt(i) - 48;
-    if (double) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    sum += d;
-    double = !double;
-  }
-  return sum % 10 === 0;
-}
-var DIGIT_RUN = /(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g;
-var ZW_ID = /\b\d{2}-\d{6,7}\s?[A-Za-z]\s?\d{2}\b/g;
-var US_SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
-var LONG_RUN = /[A-Za-z0-9_+/=-]{32,}/g;
-var URL_OR_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/|[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])/i;
-function digitRunKind(match) {
-  const digits = match.replace(/[ -]/g, "");
-  if (/^(\d)\1+$/.test(digits) || !luhn(digits)) return null;
-  if (digits.length === 13 && digits === match) {
-    const month = Number(digits.slice(2, 4));
-    const day = Number(digits.slice(4, 6));
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return "id-number";
-  }
-  return "card-number";
-}
-function isUncertainRun(run5) {
-  if (!/[a-z]/.test(run5) || !/[A-Z]/.test(run5) || !/\d/.test(run5)) return false;
-  if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
-  return true;
-}
-function countUncertain(text2) {
-  let found = 0;
-  for (const word of text2.split(/\s+/)) {
-    if (word.length < 32) continue;
-    if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
-    for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
-  }
-  return found;
-}
-function global(pattern) {
-  return new RegExp(
-    pattern.source,
-    pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
-  );
-}
-var NAMED_GLOBAL = NAMED_PATTERNS.map((p) => ({ kind: p.kind, pattern: global(p.pattern) }));
-function redactPiece(piece, counts) {
-  const hit = (kind) => {
-    counts[kind] = (counts[kind] ?? 0) + 1;
-    return `[redacted:${kind}]`;
-  };
-  let out = piece;
-  for (const { kind, pattern } of NAMED_GLOBAL) out = out.replace(pattern, () => hit(kind));
-  out = out.replace(ZW_ID, () => hit("id-number"));
-  out = out.replace(US_SSN, () => hit("id-number"));
-  out = out.replace(DIGIT_RUN, (match) => {
-    const kind = digitRunKind(match);
-    return kind === null ? match : hit(kind);
-  });
-  return out;
-}
-function process3(text2) {
-  const counts = {};
-  const lines = [];
-  let uncertain = 0;
-  for (const line2 of text2.split(/(\r?\n)/)) {
-    if (line2 === "\n" || line2 === "\r\n") {
-      lines.push(line2);
-      continue;
-    }
-    let redacted = line2;
-    if (line2.length <= 600) {
-      redacted = redactPiece(line2, counts);
-    } else {
-      const before = Object.values(counts).reduce((a, b) => a + b, 0);
-      for (const piece of pieces(line2)) redactPiece(piece, counts);
-      const after = Object.values(counts).reduce((a, b) => a + b, 0);
-      if (after > before) redacted = "[redacted:long-line]";
-    }
-    uncertain += countUncertain(redacted);
-    lines.push(redacted);
-  }
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { text: lines.join(""), report: { total, counts, uncertain } };
-}
-function scan(text2) {
-  return process3(text2).report;
-}
-function redact(text2) {
-  const result = process3(text2);
-  if (result.report.uncertain > 0) {
-    throw new PayloadRefusedError(
-      "it contains a long random-looking value that could be a credential. Describe it without the value."
-    );
-  }
-  return result;
-}
-function mergeReports(a, b) {
-  const counts = { ...a.counts };
-  for (const kind of SECRET_KINDS) {
-    const add = b.counts[kind] ?? 0;
-    if (add > 0) counts[kind] = (counts[kind] ?? 0) + add;
-  }
-  return { total: a.total + b.total, counts, uncertain: a.uncertain + b.uncertain };
-}
-var MAX_DEPTH = 8;
-var MAX_STRING = 2e4;
-function scanDeep(value, depth2 = 0) {
-  if (depth2 > MAX_DEPTH) return EMPTY;
-  if (typeof value === "string") return scan(plain(value.slice(0, MAX_STRING)));
-  if (Array.isArray(value)) {
-    return value.reduce((r, v) => mergeReports(r, scanDeep(v, depth2 + 1)), EMPTY);
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).reduce(
-      (r, v) => mergeReports(r, scanDeep(v, depth2 + 1)),
-      EMPTY
-    );
-  }
-  return EMPTY;
-}
-function isClean(report) {
-  return report.total === 0 && report.uncertain === 0;
-}
-function persistable(value, policy) {
-  let report = EMPTY;
-  const walk2 = (node2, depth2) => {
-    if (depth2 > MAX_DEPTH) throw new PayloadRefusedError("it is nested too deeply.");
-    if (typeof node2 === "string") {
-      if (node2.length > MAX_STRING) throw new PayloadRefusedError("a field is far too long.");
-      const flat = plain(node2);
-      if (policy === "replace") {
-        const result = redact(flat);
-        report = mergeReports(report, result.report);
-        return result.text;
-      }
-      const found = scan(flat);
-      report = mergeReports(report, found);
-      if (found.total > 0 || found.uncertain > 0) {
-        throw new PayloadRefusedError(
-          "it contains text that looks like a secret, a card number or an ID number. Describe what was done without the value."
-        );
-      }
-      return flat;
-    }
-    if (Array.isArray(node2)) return node2.map((item) => walk2(item, depth2 + 1));
-    if (typeof node2 === "object" && node2 !== null) {
-      return Object.fromEntries(
-        Object.entries(node2).map(([key, item]) => [key, walk2(item, depth2 + 1)])
-      );
-    }
-    return node2;
-  };
-  const out = walk2(value, 0);
-  return { value: out, report };
-}
-
-// src/text/tokens.ts
-var STOPWORDS = new Set(
-  "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
-);
-var ACTION_WORDS = new Set(
-  "add create make build write implement fix change update edit modify remove delete drop rename move copy install uninstall configure setup set run start stop restart open close show list find search look check explain describe tell give draft design review refactor test deploy release push commit merge use using new put place rotate scaffold generate translate analyse analyze record register enable disable load save read apply handle".split(" ").map(stem)
-);
-function stem(word) {
-  let w = word;
-  if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
-  else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
-  if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
-  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
-  if (w.length > 5 && w.endsWith("ion")) w = w.slice(0, -3);
-  if (w.length > 5 && w.endsWith("al")) w = w.slice(0, -2);
-  if (w.length > 4 && w.endsWith("e")) w = w.slice(0, -1);
-  return w;
-}
-function isStopword(word) {
-  return STOPWORDS.has(word);
-}
-function words(text2) {
-  return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-}
-function tokenize(text2) {
-  return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
-}
-function isActionWord(token) {
-  return ACTION_WORDS.has(token);
-}
-function topicTokens(tokens) {
-  const topical = tokens.filter((t) => !isActionWord(t));
-  return topical.length > 0 ? topical : [...tokens];
-}
-
 // src/storage/db.ts
 import fs5 from "node:fs";
 import path5 from "node:path";
@@ -23801,6 +23591,57 @@ var MIGRATIONS = [
   // stores receive the performance fix without rewriting their entry history.
   `
   CREATE INDEX entry_variant_of ON entry (variant_of, state);
+  `,
+  // v17: memory that ages and disagrees. Four tables of facts about entries, beside the
+  // revisions: how much an entry is trusted is worked out from them when it is read, never
+  // written into a revision. Nothing that exists is changed by this step.
+  // - `entry_check`: the outcome of checking one revision's `verify` text, or "recheck".
+  // - `entry_signal`: an explicit sign for or against an entry; one per entry per session.
+  // - `entry_depends`: an owner-declared dependency, followed when a bedrock fact changes.
+  // - `dispute`: two entries that disagree; one open row per unordered pair.
+  `
+  CREATE TABLE entry_check (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    revision INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'recheck')),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX entry_check_entry ON entry_check (entry_id, revision);
+  CREATE TABLE entry_signal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    signal TEXT NOT NULL CHECK (signal IN ('accepted-unedited', 'approved-at-review', 'restated',
+      'edited-back', 'overridden', 'rejected-proposal', 'unhelpful')),
+    session_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('owner', 'agent')),
+    project_id TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX entry_signal_entry ON entry_signal (entry_id);
+  CREATE UNIQUE INDEX entry_signal_once ON entry_signal (entry_id, session_id)
+    WHERE session_id IS NOT NULL;
+  CREATE TABLE entry_depends (
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    on_entry_id TEXT NOT NULL REFERENCES entry(id),
+    PRIMARY KEY (entry_id, on_entry_id),
+    CHECK (entry_id <> on_entry_id)
+  );
+  CREATE INDEX entry_depends_on ON entry_depends (on_entry_id);
+  CREATE TABLE dispute (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    a_id TEXT NOT NULL REFERENCES entry(id),
+    b_id TEXT NOT NULL REFERENCES entry(id),
+    opened_at TEXT NOT NULL,
+    closed_at TEXT,
+    winner_id TEXT REFERENCES entry(id),
+    closed_by TEXT CHECK (closed_by IN ('owner', 'check', 'retired')),
+    CHECK (a_id <> b_id)
+  );
+  CREATE UNIQUE INDEX dispute_open_pair ON dispute (min(a_id, b_id), max(a_id, b_id))
+    WHERE closed_at IS NULL;
+  CREATE INDEX dispute_a ON dispute (a_id);
+  CREATE INDEX dispute_b ON dispute (b_id);
   `
 ];
 
@@ -23958,6 +23799,239 @@ function textOrNull(row3, key) {
 function int2(row3, key) {
   const value = row3[key];
   return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : 0;
+}
+
+// src/memory/records.ts
+var CHUNK = 400;
+function forgetMemoryRecords(db, entryIds) {
+  withTransaction(db, () => {
+    for (let start = 0; start < entryIds.length; start += CHUNK) {
+      const chunk = entryIds.slice(start, start + CHUNK);
+      const list3 = chunk.map(() => "?").join(", ");
+      const drop = (sql, times) => {
+        const params = [];
+        for (let n = 0; n < times; n += 1) params.push(...chunk);
+        db.sqlite.prepare(sql).run(...params);
+      };
+      drop(`DELETE FROM entry_check WHERE entry_id IN (${list3})`, 1);
+      drop(`DELETE FROM entry_signal WHERE entry_id IN (${list3})`, 1);
+      drop(`DELETE FROM entry_depends WHERE entry_id IN (${list3}) OR on_entry_id IN (${list3})`, 2);
+      drop(
+        `DELETE FROM dispute WHERE a_id IN (${list3}) OR b_id IN (${list3}) OR winner_id IN (${list3})`,
+        3
+      );
+    }
+  });
+}
+
+// src/safety/text.ts
+var PayloadRefusedError = class extends Error {
+  constructor(reason2) {
+    super(`Not saved: ${reason2}`);
+    this.name = "PayloadRefusedError";
+  }
+};
+function plain(text2) {
+  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
+}
+
+// src/safety/redact.ts
+var EMPTY = { total: 0, counts: {}, uncertain: 0 };
+function luhn(digits) {
+  if (!/^\d+$/.test(digits)) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let d = digits.charCodeAt(i) - 48;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+var DIGIT_RUN = /(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g;
+var ZW_ID = /\b\d{2}-\d{6,7}\s?[A-Za-z]\s?\d{2}\b/g;
+var US_SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
+var LONG_RUN = /[A-Za-z0-9_+/=-]{32,}/g;
+var URL_OR_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/|[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])/i;
+function digitRunKind(match) {
+  const digits = match.replace(/[ -]/g, "");
+  if (/^(\d)\1+$/.test(digits) || !luhn(digits)) return null;
+  if (digits.length === 13 && digits === match) {
+    const month = Number(digits.slice(2, 4));
+    const day = Number(digits.slice(4, 6));
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return "id-number";
+  }
+  return "card-number";
+}
+function isUncertainRun(run5) {
+  if (!/[a-z]/.test(run5) || !/[A-Z]/.test(run5) || !/\d/.test(run5)) return false;
+  if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
+  return true;
+}
+function countUncertain(text2) {
+  let found = 0;
+  for (const word of text2.split(/\s+/)) {
+    if (word.length < 32) continue;
+    if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
+    for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
+  }
+  return found;
+}
+function global(pattern) {
+  return new RegExp(
+    pattern.source,
+    pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
+  );
+}
+var NAMED_GLOBAL = NAMED_PATTERNS.map((p) => ({ kind: p.kind, pattern: global(p.pattern) }));
+function redactPiece(piece, counts) {
+  const hit = (kind) => {
+    counts[kind] = (counts[kind] ?? 0) + 1;
+    return `[redacted:${kind}]`;
+  };
+  let out = piece;
+  for (const { kind, pattern } of NAMED_GLOBAL) out = out.replace(pattern, () => hit(kind));
+  out = out.replace(ZW_ID, () => hit("id-number"));
+  out = out.replace(US_SSN, () => hit("id-number"));
+  out = out.replace(DIGIT_RUN, (match) => {
+    const kind = digitRunKind(match);
+    return kind === null ? match : hit(kind);
+  });
+  return out;
+}
+function process3(text2) {
+  const counts = {};
+  const lines = [];
+  let uncertain = 0;
+  for (const line2 of text2.split(/(\r?\n)/)) {
+    if (line2 === "\n" || line2 === "\r\n") {
+      lines.push(line2);
+      continue;
+    }
+    let redacted = line2;
+    if (line2.length <= 600) {
+      redacted = redactPiece(line2, counts);
+    } else {
+      const before = Object.values(counts).reduce((a, b) => a + b, 0);
+      for (const piece of pieces(line2)) redactPiece(piece, counts);
+      const after = Object.values(counts).reduce((a, b) => a + b, 0);
+      if (after > before) redacted = "[redacted:long-line]";
+    }
+    uncertain += countUncertain(redacted);
+    lines.push(redacted);
+  }
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return { text: lines.join(""), report: { total, counts, uncertain } };
+}
+function scan(text2) {
+  return process3(text2).report;
+}
+function redact(text2) {
+  const result = process3(text2);
+  if (result.report.uncertain > 0) {
+    throw new PayloadRefusedError(
+      "it contains a long random-looking value that could be a credential. Describe it without the value."
+    );
+  }
+  return result;
+}
+function mergeReports(a, b) {
+  const counts = { ...a.counts };
+  for (const kind of SECRET_KINDS) {
+    const add = b.counts[kind] ?? 0;
+    if (add > 0) counts[kind] = (counts[kind] ?? 0) + add;
+  }
+  return { total: a.total + b.total, counts, uncertain: a.uncertain + b.uncertain };
+}
+var MAX_DEPTH = 8;
+var MAX_STRING = 2e4;
+function scanDeep(value, depth2 = 0) {
+  if (depth2 > MAX_DEPTH) return EMPTY;
+  if (typeof value === "string") return scan(plain(value.slice(0, MAX_STRING)));
+  if (Array.isArray(value)) {
+    return value.reduce((r, v) => mergeReports(r, scanDeep(v, depth2 + 1)), EMPTY);
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).reduce(
+      (r, v) => mergeReports(r, scanDeep(v, depth2 + 1)),
+      EMPTY
+    );
+  }
+  return EMPTY;
+}
+function isClean(report) {
+  return report.total === 0 && report.uncertain === 0;
+}
+function persistable(value, policy) {
+  let report = EMPTY;
+  const walk2 = (node2, depth2) => {
+    if (depth2 > MAX_DEPTH) throw new PayloadRefusedError("it is nested too deeply.");
+    if (typeof node2 === "string") {
+      if (node2.length > MAX_STRING) throw new PayloadRefusedError("a field is far too long.");
+      const flat = plain(node2);
+      if (policy === "replace") {
+        const result = redact(flat);
+        report = mergeReports(report, result.report);
+        return result.text;
+      }
+      const found = scan(flat);
+      report = mergeReports(report, found);
+      if (found.total > 0 || found.uncertain > 0) {
+        throw new PayloadRefusedError(
+          "it contains text that looks like a secret, a card number or an ID number. Describe what was done without the value."
+        );
+      }
+      return flat;
+    }
+    if (Array.isArray(node2)) return node2.map((item) => walk2(item, depth2 + 1));
+    if (typeof node2 === "object" && node2 !== null) {
+      return Object.fromEntries(
+        Object.entries(node2).map(([key, item]) => [key, walk2(item, depth2 + 1)])
+      );
+    }
+    return node2;
+  };
+  const out = walk2(value, 0);
+  return { value: out, report };
+}
+
+// src/text/tokens.ts
+var STOPWORDS = new Set(
+  "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
+);
+var ACTION_WORDS = new Set(
+  "add create make build write implement fix change update edit modify remove delete drop rename move copy install uninstall configure setup set run start stop restart open close show list find search look check explain describe tell give draft design review refactor test deploy release push commit merge use using new put place rotate scaffold generate translate analyse analyze record register enable disable load save read apply handle".split(" ").map(stem)
+);
+function stem(word) {
+  let w = word;
+  if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
+  else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
+  if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
+  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
+  if (w.length > 5 && w.endsWith("ion")) w = w.slice(0, -3);
+  if (w.length > 5 && w.endsWith("al")) w = w.slice(0, -2);
+  if (w.length > 4 && w.endsWith("e")) w = w.slice(0, -1);
+  return w;
+}
+function isStopword(word) {
+  return STOPWORDS.has(word);
+}
+function words(text2) {
+  return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+}
+function tokenize(text2) {
+  return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
+}
+function isActionWord(token) {
+  return ACTION_WORDS.has(token);
+}
+function topicTokens(tokens) {
+  const topical = tokens.filter((t) => !isActionWord(t));
+  return topical.length > 0 ? topical : [...tokens];
 }
 
 // src/storage/store.ts
@@ -24355,6 +24429,7 @@ function privacyDelete(db, id, actorType, category, alsoProposals = []) {
       id
     );
     run(db, "DELETE FROM evidence_reference WHERE entry_id = ?", id);
+    forgetMemoryRecords(db, [id]);
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
     run(
       db,
@@ -25258,12 +25333,12 @@ function isStale(entry, standing, now) {
   const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
   return Number.isFinite(days) && days > TUNING.driftDays;
 }
-var CHUNK = 400;
+var CHUNK2 = 400;
 function standingFor(db, entries, now, without = null) {
   const facts = /* @__PURE__ */ new Map();
   const ids2 = [...new Set(entries.map((e) => e.id))];
-  for (let start = 0; start < ids2.length; start += CHUNK) {
-    const chunk = ids2.slice(start, start + CHUNK);
+  for (let start = 0; start < ids2.length; start += CHUNK2) {
+    const chunk = ids2.slice(start, start + CHUNK2);
     const found = db.sqlite.prepare(
       `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id,
                 EXISTS (SELECT 1 FROM review_item r
@@ -26387,6 +26462,7 @@ function deleteSession(db, id) {
     run2(db, "DELETE FROM session_file_event WHERE session_id = ?", id);
     run2(db, "DELETE FROM task_outcome WHERE session_id = ?", id);
     run2(db, "DELETE FROM task_capture WHERE session_id = ?", id);
+    run2(db, "DELETE FROM entry_signal WHERE session_id = ?", id);
     run2(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
@@ -27716,6 +27792,8 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "evidence_reference", "entry_id", entries);
     deleteIn(db, "feedback_event", "id", feedback);
     deleteIn(db, "proposal", "id", proposals);
+    forgetMemoryRecords(db, entries);
+    run3(db, "DELETE FROM entry_signal WHERE project_id = ?", projectId);
     deleteIn(db, "entry_fts", "entry_id", entries);
     deleteIn(db, "entry_phrase", "entry_id", entries);
     deleteIn(db, "entry_revision", "entry_id", entries);
@@ -27745,6 +27823,7 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "session_record", "id", recordIds);
     const activityNotes = run3(db, "DELETE FROM activity_note WHERE project_id = ?", projectId) + deleteIn(db, "activity_note", "session_id", sessions);
     deleteIn(db, "checkpoint", "session_id", sessions);
+    deleteIn(db, "entry_signal", "session_id", sessions);
     run3(db, "DELETE FROM session_file_event WHERE project_id = ?", projectId);
     deleteIn(db, "session_file_event", "session_id", sessions);
     run3(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);

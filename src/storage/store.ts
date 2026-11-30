@@ -17,6 +17,7 @@ import {
   type Stability,
   type Visibility,
 } from "../domain/entry.js";
+import { forgetMemoryRecords } from "../memory/records.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable } from "../safety/redact.js";
 import { isStopword, tokenize, words } from "../text/tokens.js";
@@ -562,6 +563,7 @@ export function privacyDelete(
       id,
     );
     run(db, "DELETE FROM evidence_reference WHERE entry_id = ?", id);
+    forgetMemoryRecords(db, [id]);
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
     run(
       db,

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { addBlock } from "../learning/dedup.js";
+import { forgetMemoryRecords } from "../memory/records.js";
 import { checkpoint, int, text, withTransaction, type BrainDb, type Row } from "./db.js";
 import { audit, NotFoundError } from "./store.js";
 
@@ -215,6 +216,9 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
     deleteIn(db, "feedback_event", "id", feedback);
     deleteIn(db, "proposal", "id", proposals);
 
+    forgetMemoryRecords(db, entries);
+    // Signals sent from this project about entries that stay.
+    run(db, "DELETE FROM entry_signal WHERE project_id = ?", projectId);
     deleteIn(db, "entry_fts", "entry_id", entries);
     deleteIn(db, "entry_phrase", "entry_id", entries);
     deleteIn(db, "entry_revision", "entry_id", entries);
@@ -247,6 +251,7 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
       run(db, "DELETE FROM activity_note WHERE project_id = ?", projectId) +
       deleteIn(db, "activity_note", "session_id", sessions);
     deleteIn(db, "checkpoint", "session_id", sessions);
+    deleteIn(db, "entry_signal", "session_id", sessions);
     run(db, "DELETE FROM session_file_event WHERE project_id = ?", projectId);
     deleteIn(db, "session_file_event", "session_id", sessions);
     run(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);

@@ -595,4 +595,55 @@ export const MIGRATIONS: readonly string[] = [
   `
   CREATE INDEX entry_variant_of ON entry (variant_of, state);
   `,
+  // v17: memory that ages and disagrees. Four tables of facts about entries, beside the
+  // revisions: how much an entry is trusted is worked out from them when it is read, never
+  // written into a revision. Nothing that exists is changed by this step.
+  // - `entry_check`: the outcome of checking one revision's `verify` text, or "recheck".
+  // - `entry_signal`: an explicit sign for or against an entry; one per entry per session.
+  // - `entry_depends`: an owner-declared dependency, followed when a bedrock fact changes.
+  // - `dispute`: two entries that disagree; one open row per unordered pair.
+  `
+  CREATE TABLE entry_check (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    revision INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'recheck')),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX entry_check_entry ON entry_check (entry_id, revision);
+  CREATE TABLE entry_signal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    signal TEXT NOT NULL CHECK (signal IN ('accepted-unedited', 'approved-at-review', 'restated',
+      'edited-back', 'overridden', 'rejected-proposal', 'unhelpful')),
+    session_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('owner', 'agent')),
+    project_id TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX entry_signal_entry ON entry_signal (entry_id);
+  CREATE UNIQUE INDEX entry_signal_once ON entry_signal (entry_id, session_id)
+    WHERE session_id IS NOT NULL;
+  CREATE TABLE entry_depends (
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    on_entry_id TEXT NOT NULL REFERENCES entry(id),
+    PRIMARY KEY (entry_id, on_entry_id),
+    CHECK (entry_id <> on_entry_id)
+  );
+  CREATE INDEX entry_depends_on ON entry_depends (on_entry_id);
+  CREATE TABLE dispute (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    a_id TEXT NOT NULL REFERENCES entry(id),
+    b_id TEXT NOT NULL REFERENCES entry(id),
+    opened_at TEXT NOT NULL,
+    closed_at TEXT,
+    winner_id TEXT REFERENCES entry(id),
+    closed_by TEXT CHECK (closed_by IN ('owner', 'check', 'retired')),
+    CHECK (a_id <> b_id)
+  );
+  CREATE UNIQUE INDEX dispute_open_pair ON dispute (min(a_id, b_id), max(a_id, b_id))
+    WHERE closed_at IS NULL;
+  CREATE INDEX dispute_a ON dispute (a_id);
+  CREATE INDEX dispute_b ON dispute (b_id);
+  `,
 ];
