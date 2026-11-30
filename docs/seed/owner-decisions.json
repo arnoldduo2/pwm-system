@@ -261,6 +261,24 @@
       "critical": false,
       "triggers": ["finish a slice", "phase gate", "acceptance", "review before done"],
       "fact": "Work goes phase, stage, slice; a slice is done only with passing tests, an independent review for persistence or security work, and acceptance evidence saved under docs/evidence."
+    },
+    {
+      "id": "pwm-v011-shared-operation-gateway",
+      "scope": "project",
+      "scopeKey": "pwm-system",
+      "type": "decision",
+      "stability": "decision",
+      "critical": true,
+      "triggers": [
+        "pwm v0.1.1",
+        "operation gateway",
+        "capability registry",
+        "shared memory services",
+        "harness adapters",
+        "one source of truth",
+        "skills architecture"
+      ],
+      "fact": "PWM v0.1.1 extends the existing Project Brain core through one versioned shared memory-operation gateway and a compact progressive capability registry; every harness and interface uses the same governed memory state, with no per-harness engine, storage, or duplicated business logic."
     }
   ],
   "artifacts": []
