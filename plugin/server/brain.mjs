@@ -25736,7 +25736,7 @@ function insertEntry(db, e, options) {
     e.variantOf,
     iso(db)
   );
-  insertRevision(db, e.id, 1, e, null, options.lastConfirmed ?? iso(db));
+  insertRevision(db, e.id, 1, e, options.reason ?? null, options.lastConfirmed ?? iso(db));
   reindex(db, e.id);
   audit(db, options.actor ?? "owner", "entry.created", e.id, { scope: e.scope, type: e.type });
 }
@@ -25778,7 +25778,7 @@ function supersedeEntry(db, oldId, replacement, reason2, actor = "owner") {
   return withTransaction(db, () => {
     const old = mustGet(db, oldId);
     if (old.state !== "active") throw new Error(`Entry ${oldId} is ${old.state}, not active.`);
-    insertEntry(db, e, { actor });
+    insertEntry(db, e, { actor, reason: reason2 });
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", e.id, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason: reason2 });
@@ -25850,6 +25850,20 @@ function privacyDelete(db, id, actorType, category, alsoProposals = []) {
     );
     run(db, "DELETE FROM evidence_reference WHERE entry_id = ?", id);
     forgetMemoryRecords(db, [id]);
+    run(
+      db,
+      `UPDATE entry_revision SET reason = NULL WHERE revision = 1 AND entry_id IN (
+         SELECT superseded_by FROM entry WHERE id = ?1
+         UNION SELECT json_extract(detail, '$.by') FROM audit_event
+           WHERE subject = ?1 AND kind = 'entry.superseded')`,
+      id
+    );
+    run(
+      db,
+      `UPDATE audit_event SET detail = json_remove(detail, '$.reason')
+         WHERE kind = 'entry.superseded' AND json_extract(detail, '$.by') = ?`,
+      id
+    );
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
     run(
       db,
@@ -25873,6 +25887,49 @@ function restoreSuperseded(db, oldId, actor = "owner") {
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.restored", oldId);
+  });
+}
+function chainHead(db, entry) {
+  const seen = /* @__PURE__ */ new Set([entry.id]);
+  let head = entry;
+  while (head.state === "superseded" && head.supersededBy !== null) {
+    if (seen.has(head.supersededBy)) break;
+    seen.add(head.supersededBy);
+    head = mustGet(db, head.supersededBy);
+  }
+  return head;
+}
+function reinstateEntry(db, id, actor = "owner") {
+  return withTransaction(db, () => {
+    const entry = mustGet(db, id);
+    if (entry.state !== "archived" && entry.state !== "superseded") {
+      throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
+    }
+    const head = chainHead(db, entry);
+    const lostToCheck = entry.supersededBy !== null && row(
+      db,
+      `SELECT 1 AS x FROM dispute WHERE closed_by = 'check' AND winner_id = ?
+           AND (a_id = ? OR b_id = ?)`,
+      entry.supersededBy,
+      id,
+      id
+    ) !== void 0;
+    run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
+    reindex(db, id);
+    audit(db, actor, "entry.reinstated", id, { was: entry.state });
+    if (entry.state === "superseded" && !lostToCheck && head.id !== id && head.state === "active") {
+      const reason2 = "an earlier version was reinstated";
+      run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", id, head.id);
+      reindex(db, head.id);
+      audit(db, actor, "entry.superseded", head.id, { by: id, reason: reason2 });
+      retireItemsOfEntry(db, head.id, "system");
+      if (head.stability === "bedrock") {
+        recheckDependents(db, head.id);
+        moveDependencies(db, head.id, id);
+      }
+    }
+    recordCheck(db, id, entry.revision, "passed");
+    return mustGet(db, id);
   });
 }
 function entryAtRevision(db, id, revision) {
@@ -26088,6 +26145,12 @@ function markSuperseded(db, oldId, byId, actor = "owner") {
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: byId });
   });
+}
+function activeDriftingEntries(db) {
+  return rows(
+    db,
+    ENTRY_SELECT + " WHERE e.state = 'active' AND r.stability = 'drift' ORDER BY e.id"
+  ).map((r) => entryFromRow(db, r));
 }
 function entriesOfScope(db, scope, projectId) {
   const found = projectId === void 0 ? rows(db, ENTRY_SELECT + " WHERE e.scope = ? ORDER BY e.state, e.id", scope) : rows(
@@ -26423,7 +26486,9 @@ function entryLine(entry) {
   const check = checkNote(entry);
   const record3 = entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";
   const harm = entry.flagged === true ? " \u2014 reported harmful, under review; check before relying on it" : "";
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm} (${inline(entry.id)})`;
+  const fallback = entry.fallback;
+  const previous = fallback === void 0 ? "" : ` \u2014 previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip2(fallback.reason, 160)})`}; read it with get_entry`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm}${previous} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -26791,6 +26856,12 @@ function checkInProject(db, entry) {
   }
   return found;
 }
+function asksForCheck(verify) {
+  return verify !== null && PREFIX.test(verify);
+}
+function checkEntry(db, entry) {
+  return checkInProject(db, entry);
+}
 function flagForOwner(db, entry) {
   const waiting = db.sqlite.prepare(
     `SELECT 1 AS x FROM review_item WHERE entry_id = ? AND state <> 'closed'
@@ -26833,6 +26904,68 @@ function verifyOnUse(db, entries, onWrite) {
   });
   if (written) onWrite?.(before, after);
   return found;
+}
+
+// src/memory/aging.ts
+var CHECK_BUDGET_MS = 1e3;
+function decayedEntries(db) {
+  const drifting = activeDriftingEntries(db).filter(decays);
+  const now = db.now();
+  const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
+  return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
+}
+function previewSweep(db) {
+  const archive = [];
+  const saved = [];
+  for (const entry of decayedEntries(db)) {
+    (checkEntry(db, entry) === "passed" ? saved : archive).push(entry);
+  }
+  return { archive, saved };
+}
+function sweepDecayed(db) {
+  const due = decayedEntries(db);
+  if (due.length === 0) return [];
+  const started = Date.now();
+  const outcomes = /* @__PURE__ */ new Map();
+  for (const entry of due) {
+    if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
+    else if (Date.now() - started <= CHECK_BUDGET_MS) {
+      outcomes.set(entry.id, checkEntry(db, entry));
+    }
+  }
+  const archived = [];
+  const written = bestEffort(db, () => {
+    for (const entry of decayedEntries(db)) {
+      const outcome = outcomes.get(entry.id);
+      if (outcome === void 0) continue;
+      if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
+      if (outcome === "passed") continue;
+      archiveEntry(db, entry.id, "decay");
+      retireItemsOfEntry(db, entry.id, "system");
+      archived.push(entry.id);
+    }
+  });
+  return written ? archived : [];
+}
+function predecessorsOf(db, id) {
+  const found = db.sqlite.prepare(
+    `SELECT e.id AS id,
+         (SELECT a.id FROM audit_event a WHERE a.kind = 'entry.superseded' AND a.subject = e.id
+            AND json_extract(a.detail, '$.by') = ?1 ORDER BY a.id DESC LIMIT 1) AS event
+       FROM entry e WHERE e.superseded_by = ?1 AND e.state = 'superseded'
+       ORDER BY event DESC, e.id`
+  ).all(id);
+  const successor = getEntry(db, id);
+  return found.map((r) => {
+    const event = r["event"];
+    const detail2 = event === null || event === void 0 ? void 0 : db.sqlite.prepare(
+      "SELECT json_extract(detail, '$.reason') AS reason FROM audit_event WHERE id = ?"
+    ).get(event)?.["reason"];
+    return {
+      id: String(r["id"]),
+      reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
+    };
+  });
 }
 
 // src/artifacts/memory-files.ts
@@ -28784,6 +28917,17 @@ function resolveContext(db, request) {
   const subjectKit = [];
   const overflowCritical = [];
   const rejected = [];
+  const offer = (s) => {
+    const packed = toPackEntry(s);
+    if (packed.flagged !== true && packed.check !== "failed") return packed;
+    for (const earlier of predecessorsOf(db, s.entry.id)) {
+      const found = getEntry(db, earlier.id);
+      if (found === null || found.sensitive) continue;
+      if (!eligible(found.scope, found.scopeKey, found.projectId, found.type)) continue;
+      return { ...packed, fallback: earlier };
+    }
+    return packed;
+  };
   let ordinaryPlaced = 0;
   for (const s of ordered) {
     const full = instanceCard.length + subjectKit.length >= request.limits.maxEntries || !s.entry.critical && ordinaryPlaced >= request.limits.maxOrdinaryEntries;
@@ -28792,7 +28936,7 @@ function resolveContext(db, request) {
       continue;
     }
     if (!s.entry.critical) ordinaryPlaced += 1;
-    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(toPackEntry(s));
+    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(s));
   }
   const artifacts = target === null ? [] : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers, request.task);
   let position = target !== null && request.only === void 0 && wantedRoles(request.task).includes("status") ? projectPosition(db, target) : null;
@@ -29644,6 +29788,7 @@ function handleLifecycle(service, input, options = {}) {
         source: source ?? void 0
       })
     );
+    quietly2(() => service.sweepAging());
     quietly2(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     return {
       kind: "text",
@@ -34032,6 +34177,7 @@ function harmNote(standing) {
   if (standing === void 0) return null;
   return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
 }
+var AGING_OLDEST_SCHEMA = 16;
 var BrainDisabledError = class extends Error {
   constructor() {
     super(`Project Brain is disabled (${DISABLE_ENV}=1).`);
@@ -34438,12 +34584,70 @@ function createBrainService(options) {
           traceLookup(db, cwd, entry.projectId, "get_entry");
           const standing = entry.state === "active" ? standingOf(db, entry) : void 0;
           const note2 = entry.state === "deleted" ? "This entry was deleted; its content is gone." : entry.state === "superseded" ? `This entry was replaced by ${entry.supersededBy ?? "a newer entry"}. Do not rely on it.` : entry.state === "archived" ? "This entry is archived and no longer part of normal retrieval." : harmNote(standing);
-          return standing === void 0 || standing.maturity === "candidate" ? { entry, note: note2 } : { entry, note: note2, maturity: standing.maturity };
+          const previous = predecessorsOf(db, entry.id).filter(({ id }) => {
+            const found = getEntry(db, id);
+            if (found === null || found.sensitive) return false;
+            try {
+              assertReadable(db, cwd, found.projectId);
+            } catch {
+              return false;
+            }
+            return true;
+          });
+          return {
+            entry,
+            note: note2,
+            ...standing === void 0 || standing.maturity === "candidate" ? {} : { maturity: standing.maturity },
+            ...previous.length === 0 ? {} : { previous }
+          };
         },
         () => {
           throw new NotFoundError(`Entry ${request.id}`);
         }
       );
+    },
+    sweepAging() {
+      requireEnabled();
+      let archived = [];
+      readIfCurrent((db) => {
+        archived = sweepDecayed(db);
+      });
+      return archived;
+    },
+    agingPreview() {
+      requireEnabled();
+      const store = storeFile();
+      if (!store.exists) throw new Error("There is no store to look at yet.");
+      const sqlite = new DatabaseSync2(store.file, { readOnly: true });
+      const db = {
+        sqlite,
+        file: store.file,
+        now: options.now ?? (() => /* @__PURE__ */ new Date()),
+        close: () => {
+          sqlite.close();
+        }
+      };
+      try {
+        const schema = Number(sqlite.prepare("PRAGMA user_version").get()?.["user_version"]);
+        if (schema < AGING_OLDEST_SCHEMA || schema > STORE_SCHEMA) {
+          throw new Error(
+            `The store is at schema ${String(schema)}; this preview reads ${String(AGING_OLDEST_SCHEMA)} to ${String(STORE_SCHEMA)}.`
+          );
+        }
+        const found = previewSweep(db);
+        const brief = (e) => ({
+          id: e.id,
+          projectId: e.projectId,
+          lastConfirmed: e.lastConfirmed
+        });
+        return { schema, archive: found.archive.map(brief), savedByCheck: found.saved.map(brief) };
+      } finally {
+        db.close();
+      }
+    },
+    reinstate(request) {
+      const entry = write((db) => reinstateEntry(db, request.id.trim(), "owner-cli"));
+      return { entryId: entry.id, state: entry.state };
     },
     getRevisionHistory(request) {
       requireEnabled();
@@ -36958,6 +37162,8 @@ var HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
+  "  brain aging                     what the next ageing sweep would archive; changes nothing",
+  "  brain reinstate <entry-id>      bring back an archived or replaced entry",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -37813,6 +38019,19 @@ ${HELP}`);
         io2.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
+      case "reinstate": {
+        const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
+        if (id === null) return 2;
+        if (!ownerAtTerminal("brain reinstate")) return 1;
+        const question = `Type yes to bring ${id} back into use, replacing any version that took its place: `;
+        if (!await confirmed(question)) return 1;
+        io2.out(json(service.reinstate({ id })));
+        return 0;
+      }
+      case "aging":
+        if (!ownerAtTerminal("brain aging")) return 1;
+        io2.out(json(service.agingPreview()));
+        return 0;
       case "forget": {
         const id = need(
           rest[0] ?? "",

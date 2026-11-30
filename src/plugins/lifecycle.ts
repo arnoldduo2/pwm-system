@@ -100,6 +100,8 @@ export function handleLifecycle(
             source: source ?? undefined,
           }),
     );
+    // Facts that have faded out are checked once more and archived.
+    quietly(() => service.sweepAging());
     // Like git status: notice new and changed memory files, briefly.
     quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     return {

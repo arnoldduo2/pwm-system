@@ -46,6 +46,8 @@ export interface PackEntry {
    * "recheck": something it rests on has changed.
    */
   readonly check?: "passed" | "failed" | "recheck";
+  /** The version this one replaced, offered when this one is reported harmful or fails a check. */
+  readonly fallback?: { readonly id: string; readonly reason: string };
   /** Track record from feedback. Left out for a candidate, the ordinary case. */
   readonly maturity?: "established" | "proven" | "flagged";
   /** True when it has been reported harmful and that is not settled yet. */

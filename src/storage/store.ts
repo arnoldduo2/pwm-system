@@ -18,7 +18,7 @@ import {
   type Visibility,
 } from "../domain/entry.js";
 import { dependentsOf, forgetMemoryRecords, recordCheck } from "../memory/records.js";
-import { closeCheckFlags } from "../learning/review.js";
+import { closeCheckFlags, retireItemsOfEntry } from "../learning/review.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable } from "../safety/redact.js";
 import { isStopword, tokenize, words } from "../text/tokens.js";
@@ -397,6 +397,8 @@ export interface CreateOptions {
   readonly actor?: string;
   /** Only for seeding fixtures and imports: when the fact was last confirmed. */
   readonly lastConfirmed?: string;
+  /** Why the first version exists: said of an entry that replaces another. */
+  readonly reason?: string;
 }
 
 function insertEntry(db: BrainDb, e: ParsedEntryInput, options: CreateOptions): void {
@@ -423,7 +425,7 @@ function insertEntry(db: BrainDb, e: ParsedEntryInput, options: CreateOptions): 
     e.variantOf,
     iso(db),
   );
-  insertRevision(db, e.id, 1, e, null, options.lastConfirmed ?? iso(db));
+  insertRevision(db, e.id, 1, e, options.reason ?? null, options.lastConfirmed ?? iso(db));
   reindex(db, e.id);
   audit(db, options.actor ?? "owner", "entry.created", e.id, { scope: e.scope, type: e.type });
 }
@@ -493,7 +495,7 @@ export function supersedeEntry(
   return withTransaction(db, () => {
     const old = mustGet(db, oldId);
     if (old.state !== "active") throw new Error(`Entry ${oldId} is ${old.state}, not active.`);
-    insertEntry(db, e, { actor });
+    insertEntry(db, e, { actor, reason });
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", e.id, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason });
@@ -588,6 +590,22 @@ export function privacyDelete(
     );
     run(db, "DELETE FROM evidence_reference WHERE entry_id = ?", id);
     forgetMemoryRecords(db, [id]);
+    // Why a replacement was made may quote either side of it: the first version of whatever
+    // replaced this entry, and the log of whatever this entry replaced.
+    run(
+      db,
+      `UPDATE entry_revision SET reason = NULL WHERE revision = 1 AND entry_id IN (
+         SELECT superseded_by FROM entry WHERE id = ?1
+         UNION SELECT json_extract(detail, '$.by') FROM audit_event
+           WHERE subject = ?1 AND kind = 'entry.superseded')`,
+      id,
+    );
+    run(
+      db,
+      `UPDATE audit_event SET detail = json_remove(detail, '$.reason')
+         WHERE kind = 'entry.superseded' AND json_extract(detail, '$.by') = ?`,
+      id,
+    );
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
     run(
       db,
@@ -615,6 +633,60 @@ export function restoreSuperseded(db: BrainDb, oldId: string, actor = "owner"): 
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.restored", oldId);
+  });
+}
+
+/** The newest entry of the chain of replacements that starts after `entry`. */
+function chainHead(db: BrainDb, entry: EntryRecord): EntryRecord {
+  const seen = new Set([entry.id]);
+  let head = entry;
+  while (head.state === "superseded" && head.supersededBy !== null) {
+    if (seen.has(head.supersededBy)) break;
+    seen.add(head.supersededBy);
+    head = mustGet(db, head.supersededBy);
+  }
+  return head;
+}
+
+/**
+ * Bring an archived or replaced entry back into use, on the owner's word that it holds. An
+ * archived one is made active again. A replaced one takes the place of whatever now heads its
+ * chain, so there is one active version and no circle; the exception is an entry a check ruled
+ * against in a dispute, which comes back beside the winner. Either way it counts as checked.
+ */
+export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryRecord {
+  return withTransaction(db, () => {
+    const entry = mustGet(db, id);
+    if (entry.state !== "archived" && entry.state !== "superseded") {
+      throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
+    }
+    const head = chainHead(db, entry);
+    const lostToCheck =
+      entry.supersededBy !== null &&
+      row(
+        db,
+        `SELECT 1 AS x FROM dispute WHERE closed_by = 'check' AND winner_id = ?
+           AND (a_id = ? OR b_id = ?)`,
+        entry.supersededBy,
+        id,
+        id,
+      ) !== undefined;
+    run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
+    reindex(db, id);
+    audit(db, actor, "entry.reinstated", id, { was: entry.state });
+    if (entry.state === "superseded" && !lostToCheck && head.id !== id && head.state === "active") {
+      const reason = "an earlier version was reinstated";
+      run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", id, head.id);
+      reindex(db, head.id);
+      audit(db, actor, "entry.superseded", head.id, { by: id, reason });
+      retireItemsOfEntry(db, head.id, "system");
+      if (head.stability === "bedrock") {
+        recheckDependents(db, head.id);
+        moveDependencies(db, head.id, id);
+      }
+    }
+    recordCheck(db, id, entry.revision, "passed");
+    return mustGet(db, id);
   });
 }
 
@@ -923,6 +995,14 @@ export function markSuperseded(db: BrainDb, oldId: string, byId: string, actor =
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: byId });
   });
+}
+
+/** Every active entry whose current version says it drifts: the ones that can age out. */
+export function activeDriftingEntries(db: BrainDb): EntryRecord[] {
+  return rows(
+    db,
+    ENTRY_SELECT + " WHERE e.state = 'active' AND r.stability = 'drift' ORDER BY e.id",
+  ).map((r) => entryFromRow(db, r));
 }
 
 /**

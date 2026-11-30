@@ -87,6 +87,16 @@ function checkInProject(db: BrainDb, entry: EntryRecord): CheckOutcome | null {
   return found;
 }
 
+/** Whether an entry's `verify` text asks for a check Project Brain makes itself. */
+export function asksForCheck(verify: string | null): boolean {
+  return verify !== null && PREFIX.test(verify);
+}
+
+/** Check one entry against its project's folders, writing nothing. */
+export function checkEntry(db: BrainDb, entry: EntryRecord): CheckOutcome | null {
+  return checkInProject(db, entry);
+}
+
 /** One waiting flag per bedrock entry whose check fails: only the owner changes such a fact. */
 function flagForOwner(db: BrainDb, entry: EntryRecord): void {
   const waiting = db.sqlite

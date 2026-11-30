@@ -11,6 +11,7 @@ import type {
   TaskFrame,
 } from "../domain/pack.js";
 import { isStale, standingFor, type Standing } from "../learning/standing.js";
+import { predecessorsOf } from "../memory/aging.js";
 import { effectiveFor, type Effective } from "../memory/effective.js";
 import type { CheckOutcome } from "../memory/records.js";
 import { verifyOnUse } from "../memory/verify.js";
@@ -26,6 +27,7 @@ import {
   areaKeys,
   artifactSearchText,
   findProjects,
+  getEntry,
   getProject,
   isInside,
   listArtifacts,
@@ -659,6 +661,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const subjectKit: PackEntry[] = [];
   const overflowCritical: string[] = [];
   const rejected: string[] = [];
+  // An entry in doubt comes with the version it replaced, if that one may be read here.
+  const offer = (s: Scored): PackEntry => {
+    const packed = toPackEntry(s);
+    if (packed.flagged !== true && packed.check !== "failed") return packed;
+    for (const earlier of predecessorsOf(db, s.entry.id)) {
+      const found = getEntry(db, earlier.id);
+      if (found === null || found.sensitive) continue;
+      if (!eligible(found.scope, found.scopeKey, found.projectId, found.type)) continue;
+      return { ...packed, fallback: earlier };
+    }
+    return packed;
+  };
   let ordinaryPlaced = 0;
   for (const s of ordered) {
     const full =
@@ -669,7 +683,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       continue;
     }
     if (!s.entry.critical) ordinaryPlaced += 1;
-    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(toPackEntry(s));
+    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(s));
   }
 
   const artifacts: ArtifactPointer[] =

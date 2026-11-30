@@ -77,6 +77,8 @@ import { countOpenProposals } from "../learning/proposals.js";
 import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
 import { effectiveFor } from "../memory/effective.js";
+import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
+import { reinstateEntry } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
 import {
   countSessionRecords,
@@ -200,6 +202,21 @@ export interface EntryView {
   readonly note: string | null;
   /** Track record from feedback, for an active entry. Derived, never stored. */
   readonly maturity?: Maturity;
+  /** The entries this one replaced, newest first, with why. */
+  readonly previous?: readonly { readonly id: string; readonly reason: string }[];
+}
+
+/** What the next ageing sweep would do to the store as it stands. */
+export interface AgingPreview {
+  readonly schema: number;
+  readonly archive: readonly AgingCandidate[];
+  readonly savedByCheck: readonly AgingCandidate[];
+}
+
+export interface AgingCandidate {
+  readonly id: string;
+  readonly projectId: string | null;
+  readonly lastConfirmed: string;
 }
 
 /** Said wherever an entry that is out of automatic packs is still read on request. */
@@ -214,6 +231,9 @@ function harmNote(standing: Standing | undefined): string | null {
   if (standing === undefined) return null;
   return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
 }
+
+/** The oldest schema `brain aging` can read: the one before the memory tables. */
+const AGING_OLDEST_SCHEMA = 16;
 
 export class BrainDisabledError extends Error {
   constructor() {
@@ -278,6 +298,15 @@ export interface BrainService extends SessionOps, LearningOps {
   /** The next page of critical constraint ids that matched but did not fit a pack. */
   continueContext(request: ContextContinuationRequest): ContextContinuationPage;
   searchMemory(request: Where & { query: string; project?: string | undefined }): SearchHit[];
+  /**
+   * Hook only: archive the drifting facts that have faded to nothing and no check saves. Only on
+   * a store already at this code's schema. Returns the ids archived.
+   */
+  sweepAging(): string[];
+  /** What that sweep would do. Opens the store read-only and migrates nothing. */
+  agingPreview(): AgingPreview;
+  /** The owner brings back an archived or replaced entry. */
+  reinstate(request: { id: string }): { entryId: string; state: string };
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
   findProject(query: string): ProjectPointer[];
@@ -900,14 +929,76 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
                 : entry.state === "archived"
                   ? "This entry is archived and no longer part of normal retrieval."
                   : harmNote(standing);
-          return standing === undefined || standing.maturity === "candidate"
-            ? { entry, note }
-            : { entry, note, maturity: standing.maturity };
+          // A previous version is named only where it may be read.
+          const previous = predecessorsOf(db, entry.id).filter(({ id }) => {
+            const found = getEntry(db, id);
+            if (found === null || found.sensitive) return false;
+            try {
+              assertReadable(db, cwd, found.projectId);
+            } catch {
+              return false;
+            }
+            return true;
+          });
+          return {
+            entry,
+            note,
+            ...(standing === undefined || standing.maturity === "candidate"
+              ? {}
+              : { maturity: standing.maturity }),
+            ...(previous.length === 0 ? {} : { previous }),
+          };
         },
         () => {
           throw new NotFoundError(`Entry ${request.id}`);
         },
       );
+    },
+
+    sweepAging(): string[] {
+      requireEnabled();
+      let archived: string[] = [];
+      readIfCurrent((db) => {
+        archived = sweepDecayed(db);
+      });
+      return archived;
+    },
+
+    agingPreview(): AgingPreview {
+      requireEnabled();
+      const store = storeFile();
+      if (!store.exists) throw new Error("There is no store to look at yet.");
+      const sqlite = new DatabaseSync(store.file, { readOnly: true });
+      const db: BrainDb = {
+        sqlite,
+        file: store.file,
+        now: options.now ?? (() => new Date()),
+        close: () => {
+          sqlite.close();
+        },
+      };
+      try {
+        const schema = Number(sqlite.prepare("PRAGMA user_version").get()?.["user_version"]);
+        if (schema < AGING_OLDEST_SCHEMA || schema > STORE_SCHEMA) {
+          throw new Error(
+            `The store is at schema ${String(schema)}; this preview reads ${String(AGING_OLDEST_SCHEMA)} to ${String(STORE_SCHEMA)}.`,
+          );
+        }
+        const found = previewSweep(db);
+        const brief = (e: EntryRecord): AgingCandidate => ({
+          id: e.id,
+          projectId: e.projectId,
+          lastConfirmed: e.lastConfirmed,
+        });
+        return { schema, archive: found.archive.map(brief), savedByCheck: found.saved.map(brief) };
+      } finally {
+        db.close();
+      }
+    },
+
+    reinstate(request) {
+      const entry = write((db) => reinstateEntry(db, request.id.trim(), "owner-cli"));
+      return { entryId: entry.id, state: entry.state };
     },
 
     getRevisionHistory(request): RevisionRecord[] {

@@ -113,6 +113,8 @@ export const CLI_COMMANDS = [
   "why",
   "archive",
   "depends",
+  "reinstate",
+  "aging",
   "forget",
   "backup",
   "approve",
@@ -286,6 +288,8 @@ const HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
+  "  brain aging                     what the next ageing sweep would archive; changes nothing",
+  "  brain reinstate <entry-id>      bring back an archived or replaced entry",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -1274,6 +1278,20 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
+      case "reinstate": {
+        const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
+        if (id === null) return 2;
+        if (!ownerAtTerminal("brain reinstate")) return 1;
+        const question = `Type yes to bring ${id} back into use, replacing any version that took its place: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.reinstate({ id })));
+        return 0;
+      }
+      case "aging":
+        // Ids of every project, private ones included: for the owner only.
+        if (!ownerAtTerminal("brain aging")) return 1;
+        io.out(json(service.agingPreview()));
+        return 0;
       case "forget": {
         const id = need(
           rest[0] ?? "",

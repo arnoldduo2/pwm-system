@@ -83,7 +83,12 @@ function entryLine(entry: PackEntry): string {
     entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";
   const harm =
     entry.flagged === true ? " — reported harmful, under review; check before relying on it" : "";
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm} (${inline(entry.id)})`;
+  const fallback = entry.fallback;
+  const previous =
+    fallback === undefined
+      ? ""
+      : ` — previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip(fallback.reason, 160)})`}; read it with get_entry`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm}${previous} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {
