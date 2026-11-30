@@ -11,6 +11,7 @@ import type {
   TaskFrame,
 } from "../domain/pack.js";
 import { isStale, standingFor, type Standing } from "../learning/standing.js";
+import { effectiveFor, type Effective } from "../memory/effective.js";
 import {
   excludedArtifactIds,
   memoryRolesByArtifact,
@@ -101,16 +102,41 @@ interface Scored {
   readonly matchedPhrase: string;
   readonly covered: ReadonlySet<string>;
   readonly textOverlap: number;
-  /** The stored confidence. Time does not change it. */
+  /** The effective confidence: age, checks and signals included. */
   readonly confidence: number;
   /** A drifting fact that nothing has confirmed within `driftDays`. */
   readonly stale: boolean;
+  /** When anything last confirmed it. */
+  readonly confirmedAt: string;
   /** Track record, as a four-step tiebreak between otherwise equal matches. */
   readonly tier: Standing["tier"];
   readonly standing: Standing | null;
 }
 
 const RUNG_ORDER = { area: 0, project: 1, domain: 2, instance: 3 } as const;
+const SOURCE_ORDER = { stated: 0, observed: 1, inferred: 2 } as const;
+
+/** How far an entry is trusted now, from its standing and effective confidence. */
+function trustOf(
+  entry: EntryRecord,
+  standing: Standing | null,
+  effective: Effective | undefined,
+  now: Date,
+): Pick<Scored, "confidence" | "stale" | "confirmedAt" | "tier" | "standing"> {
+  const confirmedAt = effective?.confirmedAt ?? entry.lastConfirmed;
+  return {
+    confidence: effective?.confidence ?? entry.confidence,
+    stale: isStale(entry, { lastConfirmed: confirmedAt }, now),
+    confirmedAt,
+    tier: standing?.tier ?? 0,
+    standing,
+  };
+}
+
+/** Too little trusted to be offered. A critical constraint is never left out. */
+function belowFloor(s: Pick<Scored, "entry" | "confidence">): boolean {
+  return !s.entry.critical && s.confidence < TUNING.packFloor;
+}
 
 function pointer(project: ProjectRecord, asPrivate: boolean): ProjectPointer {
   return {
@@ -142,6 +168,7 @@ function score(
   task: ReadonlySet<string>,
   now: Date,
   standing: Standing | null,
+  effective: Effective | undefined,
 ): Scored | null {
   let best = { coverage: 0, size: 0, phrase: "", covered: new Set<string>() };
   const covered = new Set<string>();
@@ -167,16 +194,14 @@ function score(
     matchedPhrase: best.phrase,
     covered,
     textOverlap: [...task].filter((t) => textTokens.has(t)).length,
-    confidence: entry.confidence,
-    stale: isStale(entry, standing ?? { lastConfirmed: entry.lastConfirmed }, now),
-    tier: standing?.tier ?? 0,
-    standing,
+    ...trustOf(entry, standing, effective, now),
   };
 }
 
 /**
- * Match strength and the scope rung come first. Track record (`tier`) only separates matches
- * that are otherwise equal, so a proven entry never outranks a better match.
+ * Match strength and the scope rung come first, then where the knowledge came from and how far it
+ * is trusted. Track record (`tier`) only separates matches that are otherwise equal, so a proven
+ * entry never outranks a better match.
  */
 function compare(a: Scored, b: Scored): number {
   return (
@@ -184,9 +209,10 @@ function compare(a: Scored, b: Scored): number {
     RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] ||
     b.coverage - a.coverage ||
     b.textOverlap - a.textOverlap ||
-    b.tier - a.tier ||
+    SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] ||
     b.confidence - a.confidence ||
-    b.entry.lastConfirmed.localeCompare(a.entry.lastConfirmed) ||
+    b.tier - a.tier ||
+    b.confirmedAt.localeCompare(a.confirmedAt) ||
     a.entry.id.localeCompare(b.entry.id)
   );
 }
@@ -518,13 +544,21 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   // Feedback is read once per pack and never written here. An entry whose harmful marks are
   // still waiting for review is left out of the pack; it stays readable through get_entry.
   const standing = standingFor(db, candidates, now);
+  const effective = effectiveFor(db, candidates, standing, now);
   const suppressed: string[] = [];
+  // Ids of entries trusted too little to offer: traced, never listed as omitted for size.
+  const floored: string[] = [];
   const matched = candidates
-    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null))
+    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, effective.get(e.id)))
     .filter((s): s is Scored => s !== null)
     .filter((s) => {
       if (s.standing?.suppressed !== true) return true;
       suppressed.push(s.entry.id);
+      return false;
+    })
+    .filter((s) => {
+      if (!belowFloor(s)) return true;
+      floored.push(s.entry.id);
       return false;
     })
     .sort(compare);
@@ -563,14 +597,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       hasRelationship = true;
       if (++neighbors > 128) { variantTraversalIncomplete = true; break; }
       if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
-      const state = standingFor(db, [e], now).get(e.id) ?? null;
+      const states = standingFor(db, [e], now);
+      const state = states.get(e.id) ?? null;
       if (state?.suppressed === true) continue;
       if (relatedCount >= 128) { variantTraversalIncomplete = true; break; }
       seen.add(e.id);
       relatedCount += 1;
-      const related = { ...match, entry: e, relatedTo: match.entry.id, standing: state,
-        stale: isStale(e, state ?? { lastConfirmed: e.lastConfirmed }, now),
-        confidence: e.confidence, tier: state?.tier ?? 0 };
+      const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
+      const related = { ...match, entry: e, relatedTo: match.entry.id, ...trust };
+      if (belowFloor(related)) {
+        floored.push(e.id);
+        continue;
+      }
       scored.push(related);
       queue.push(related);
     }
@@ -587,11 +625,16 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const subjectKit: PackEntry[] = [];
   const overflowCritical: string[] = [];
   const rejected: string[] = [];
+  let ordinaryPlaced = 0;
   for (const s of ordered) {
-    if (instanceCard.length + subjectKit.length >= request.limits.maxEntries) {
+    const full =
+      instanceCard.length + subjectKit.length >= request.limits.maxEntries ||
+      (!s.entry.critical && ordinaryPlaced >= request.limits.maxOrdinaryEntries);
+    if (full) {
       (s.entry.critical ? overflowCritical : rejected).push(s.entry.id);
       continue;
     }
+    if (!s.entry.critical) ordinaryPlaced += 1;
     (s.entry.scope === "instance" ? instanceCard : subjectKit).push(toPackEntry(s));
   }
 
@@ -770,7 +813,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),
-      rejected: [...rejected, ...overflowCritical, ...suppressed],
+      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored],
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow,
     });

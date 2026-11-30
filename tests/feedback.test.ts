@@ -1014,7 +1014,9 @@ describe("the size limit with the new suffixes", () => {
         for (let n = 0; n < 3; n += 1) taken(w.service.ownerMark({ entryId: id, kind: "helpful" }));
     }
     const task = "do the crane inspection";
-    const roomy = w.service.getContext({ task, cwd: w.shop });
+    // Eight ordinary entries, so that the token limit is what cuts them in this test.
+    const eight = { maxOrdinaryEntries: 8 };
+    const roomy = w.with({ limits: eight }).getContext({ task, cwd: w.shop });
     const text = renderPack(roomy);
     expect(roomy.subjectKit).toHaveLength(8);
     expect(text).toContain(HARM_SUFFIX);
@@ -1036,7 +1038,7 @@ describe("the size limit with the new suffixes", () => {
     expect(estimateTokens(bare)).toBeLessThan(roomy.resolution.estimatedTokens);
 
     for (const maxTokens of [220, 160, 120]) {
-      const tight = w.with({ limits: { maxTokens } }).getContext({ task, cwd: w.shop });
+      const tight = w.with({ limits: { ...eight, maxTokens } }).getContext({ task, cwd: w.shop });
       const rendered = renderPack(tight);
       expect(estimateTokens(rendered), String(maxTokens)).toBeLessThanOrEqual(maxTokens);
       expect(tight.resolution.estimatedTokens).toBe(estimateTokens(rendered));

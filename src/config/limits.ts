@@ -2,6 +2,8 @@
 export interface PackLimits {
   readonly maxTokens: number;
   readonly maxEntries: number;
+  /** How many of those entries may be other than critical constraints. */
+  readonly maxOrdinaryEntries: number;
   readonly maxSessionItems: number;
   readonly maxArtifactPointers: number;
   readonly maxRecordPointers: number;
@@ -11,6 +13,7 @@ export interface PackLimits {
 export const DEFAULT_LIMITS: PackLimits = {
   maxTokens: 1500,
   maxEntries: 8,
+  maxOrdinaryEntries: 5,
   maxSessionItems: 3,
   maxArtifactPointers: 2,
   maxRecordPointers: 2,

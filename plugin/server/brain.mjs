@@ -21597,6 +21597,7 @@ import path25 from "node:path";
 var DEFAULT_LIMITS = {
   maxTokens: 1500,
   maxEntries: 8,
+  maxOrdinaryEntries: 5,
   maxSessionItems: 3,
   maxArtifactPointers: 2,
   maxRecordPointers: 2,
@@ -25380,6 +25381,112 @@ function standingOf(db, entry, now = db.now(), without = null) {
   return standingFor(db, [entry], now, without).get(entry.id) ?? computeStanding({ entry, events: [], now });
 }
 
+// src/memory/effective.ts
+var CONFIRMING = /* @__PURE__ */ new Set([
+  "accepted-unedited",
+  "approved-at-review",
+  "restated"
+]);
+var CONTRADICTING = /* @__PURE__ */ new Set([
+  "edited-back",
+  "overridden",
+  "rejected-proposal"
+]);
+function decays(entry) {
+  return entry.stability === "drift" && entry.type !== "decision" && !entry.critical;
+}
+function later(a, b) {
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
+function computeEffective(entry, facts, now) {
+  let confidence = entry.confidence;
+  let confirmedAt = later(entry.lastConfirmed, facts.helpfulAt);
+  const since = Date.parse(entry.lastConfirmed);
+  const signals = facts.signals.filter((s) => Date.parse(s.at) >= since).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  for (const s of signals) {
+    if (CONFIRMING.has(s.signal)) {
+      confirmedAt = later(confirmedAt, s.at);
+      if (entry.stability !== "bedrock") confidence = Math.min(5, confidence + 1);
+    } else if (CONTRADICTING.has(s.signal) && entry.stability !== "bedrock") {
+      confidence = s.source === "owner" ? Math.max(1, confidence - 1) : Math.max(Math.min(confidence, TUNING.contradictFloor), confidence - 1);
+    }
+  }
+  let check = null;
+  let checkedAt = Number.NEGATIVE_INFINITY;
+  for (const c of facts.checks) {
+    if (c.revision !== entry.revision) continue;
+    if (c.outcome === "passed") confirmedAt = later(confirmedAt, c.at);
+    if (Date.parse(c.at) >= checkedAt) {
+      checkedAt = Date.parse(c.at);
+      check = c.outcome;
+    }
+  }
+  if (decays(entry)) {
+    const days = (now.getTime() - Date.parse(confirmedAt)) / DAY_MS;
+    if (Number.isFinite(days) && days > 0) {
+      confidence = Math.max(0, confidence - Math.floor(days / TUNING.driftDays));
+    }
+  }
+  return { confidence, confirmedAt, check };
+}
+var CHUNK3 = 400;
+function hasMemoryTables(db) {
+  return db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'entry_signal'").get() !== void 0;
+}
+function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Map()) {
+  const checks2 = /* @__PURE__ */ new Map();
+  const signals = /* @__PURE__ */ new Map();
+  const ids2 = [...new Set(entries.map((e) => e.id))];
+  const stored = ids2.length > 0 && hasMemoryTables(db);
+  for (let start = 0; stored && start < ids2.length; start += CHUNK3) {
+    const chunk = ids2.slice(start, start + CHUNK3);
+    const list3 = chunk.map(() => "?").join(", ");
+    for (const r of db.sqlite.prepare(
+      `SELECT entry_id, revision, outcome, at FROM entry_check WHERE entry_id IN (${list3}) ORDER BY at, id`
+    ).all(...chunk)) {
+      const id = text(r, "entry_id");
+      const found = checks2.get(id) ?? [];
+      found.push({
+        outcome: text(r, "outcome"),
+        revision: int2(r, "revision"),
+        at: text(r, "at")
+      });
+      checks2.set(id, found);
+    }
+    for (const r of db.sqlite.prepare(
+      `SELECT entry_id, signal, source, session_id, at FROM entry_signal WHERE entry_id IN (${list3}) ORDER BY at, id`
+    ).all(...chunk)) {
+      const id = text(r, "entry_id");
+      const found = signals.get(id) ?? [];
+      found.push({
+        signal: text(r, "signal"),
+        source: text(r, "source") === "owner" ? "owner" : "agent",
+        sessionId: textOrNull(r, "session_id"),
+        at: text(r, "at")
+      });
+      signals.set(id, found);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    const outcome = fresh.get(entry.id);
+    const own2 = checks2.get(entry.id) ?? [];
+    out.set(
+      entry.id,
+      computeEffective(
+        entry,
+        {
+          checks: outcome === void 0 ? own2 : [...own2, { outcome, revision: entry.revision, at: now.toISOString() }],
+          signals: signals.get(entry.id) ?? [],
+          helpfulAt: standing.get(entry.id)?.lastConfirmed ?? entry.lastConfirmed
+        },
+        now
+      )
+    );
+  }
+  return out;
+}
+
 // src/artifacts/memory-files.ts
 import { spawnSync } from "node:child_process";
 import fs8 from "node:fs";
@@ -26956,6 +27063,20 @@ function capabilityOf(request) {
   return request.capability === "reduced" ? { capability: "reduced", capabilityNotice: request.capabilityNotice ?? null } : { capability: "full", capabilityNotice: null };
 }
 var RUNG_ORDER = { area: 0, project: 1, domain: 2, instance: 3 };
+var SOURCE_ORDER = { stated: 0, observed: 1, inferred: 2 };
+function trustOf(entry, standing, effective, now) {
+  const confirmedAt = effective?.confirmedAt ?? entry.lastConfirmed;
+  return {
+    confidence: effective?.confidence ?? entry.confidence,
+    stale: isStale(entry, { lastConfirmed: confirmedAt }, now),
+    confirmedAt,
+    tier: standing?.tier ?? 0,
+    standing
+  };
+}
+function belowFloor(s) {
+  return !s.entry.critical && s.confidence < TUNING.packFloor;
+}
 function pointer(project, asPrivate) {
   return {
     id: project.id,
@@ -26979,7 +27100,7 @@ function card(project, cwd) {
     domains: project.domains
   };
 }
-function score(entry, task, now, standing) {
+function score(entry, task, now, standing, effective) {
   let best = { coverage: 0, size: 0, phrase: "", covered: /* @__PURE__ */ new Set() };
   const covered = /* @__PURE__ */ new Set();
   for (const phrase of [...entry.triggers, ...entry.examples]) {
@@ -27005,14 +27126,11 @@ function score(entry, task, now, standing) {
     matchedPhrase: best.phrase,
     covered,
     textOverlap: [...task].filter((t) => textTokens.has(t)).length,
-    confidence: entry.confidence,
-    stale: isStale(entry, standing ?? { lastConfirmed: entry.lastConfirmed }, now),
-    tier: standing?.tier ?? 0,
-    standing
+    ...trustOf(entry, standing, effective, now)
   };
 }
 function compare(a, b) {
-  return Number(b.strong) - Number(a.strong) || RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] || b.coverage - a.coverage || b.textOverlap - a.textOverlap || b.tier - a.tier || b.confidence - a.confidence || b.entry.lastConfirmed.localeCompare(a.entry.lastConfirmed) || a.entry.id.localeCompare(b.entry.id);
+  return Number(b.strong) - Number(a.strong) || RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] || b.coverage - a.coverage || b.textOverlap - a.textOverlap || SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] || b.confidence - a.confidence || b.tier - a.tier || b.confirmedAt.localeCompare(a.confirmedAt) || a.entry.id.localeCompare(b.entry.id);
 }
 function areaApplies(entry, project, area, cwd) {
   return areaKeyApplies(entry.scopeKey, project, area, cwd);
@@ -27224,10 +27342,16 @@ function resolveContext(db, request) {
   );
   const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
+  const effective = effectiveFor(db, candidates, standing, now);
   const suppressed = [];
-  const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null)).filter((s) => s !== null).filter((s) => {
+  const floored = [];
+  const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, effective.get(e.id))).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
     suppressed.push(s.entry.id);
+    return false;
+  }).filter((s) => {
+    if (!belowFloor(s)) return true;
+    floored.push(s.entry.id);
     return false;
   }).sort(compare);
   const anySolid = matched.some((s) => s.solid);
@@ -27260,7 +27384,8 @@ function resolveContext(db, request) {
         break;
       }
       if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
-      const state = standingFor(db, [e], now).get(e.id) ?? null;
+      const states = standingFor(db, [e], now);
+      const state = states.get(e.id) ?? null;
       if (state?.suppressed === true) continue;
       if (relatedCount >= 128) {
         variantTraversalIncomplete = true;
@@ -27268,15 +27393,12 @@ function resolveContext(db, request) {
       }
       seen.add(e.id);
       relatedCount += 1;
-      const related = {
-        ...match,
-        entry: e,
-        relatedTo: match.entry.id,
-        standing: state,
-        stale: isStale(e, state ?? { lastConfirmed: e.lastConfirmed }, now),
-        confidence: e.confidence,
-        tier: state?.tier ?? 0
-      };
+      const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
+      const related = { ...match, entry: e, relatedTo: match.entry.id, ...trust };
+      if (belowFloor(related)) {
+        floored.push(e.id);
+        continue;
+      }
       scored.push(related);
       queue.push(related);
     }
@@ -27290,11 +27412,14 @@ function resolveContext(db, request) {
   const subjectKit = [];
   const overflowCritical = [];
   const rejected = [];
+  let ordinaryPlaced = 0;
   for (const s of ordered) {
-    if (instanceCard.length + subjectKit.length >= request.limits.maxEntries) {
+    const full = instanceCard.length + subjectKit.length >= request.limits.maxEntries || !s.entry.critical && ordinaryPlaced >= request.limits.maxOrdinaryEntries;
+    if (full) {
       (s.entry.critical ? overflowCritical : rejected).push(s.entry.id);
       continue;
     }
+    if (!s.entry.critical) ordinaryPlaced += 1;
     (s.entry.scope === "instance" ? instanceCard : subjectKit).push(toPackEntry(s));
   }
   const artifacts = target === null ? [] : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers, request.task);
@@ -27426,7 +27551,7 @@ function resolveContext(db, request) {
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),
-      rejected: [...rejected, ...overflowCritical, ...suppressed],
+      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored],
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow
     });
@@ -33672,6 +33797,7 @@ function applySeed(db, data) {
 // src/service/brain-service.ts
 var SUPPRESSED_NOTE = "This entry has been reported harmful and is left out of automatic context until those reports are reviewed. Check before relying on it.";
 var FLAGGED_NOTE = "This entry has been reported harmful and the report is under review. Check before relying on it.";
+var LOW_CONFIDENCE_NOTE = "low confidence; confirm before relying on it";
 function harmNote(standing) {
   if (standing === void 0) return null;
   return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
@@ -34048,9 +34174,15 @@ function createBrainService(options) {
           const project = resolveProject(db, cwd, request.project);
           if (named) traceLookup(db, cwd, project?.id ?? null, "search_memory");
           const hits = searchEntries(db, request.query, { project }).filter((e) => !e.sensitive).filter((e) => !named || e.projectId === project?.id).slice(0, MAX_SEARCH_HITS);
-          const standing = standingFor(db, hits, db.now());
+          const now = db.now();
+          const standing = standingFor(db, hits, now);
+          const effective = effectiveFor(db, hits, standing, now);
           return hits.map((e) => {
-            const note2 = harmNote(standing.get(e.id));
+            const low = !e.critical && (effective.get(e.id)?.confidence ?? e.confidence) < TUNING.packFloor;
+            const notes = [harmNote(standing.get(e.id)), low ? LOW_CONFIDENCE_NOTE : null].filter(
+              (n) => n !== null
+            );
+            const note2 = notes.length === 0 ? null : notes.join(" ");
             return {
               id: e.id,
               type: e.type,

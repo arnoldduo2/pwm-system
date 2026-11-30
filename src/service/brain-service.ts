@@ -76,6 +76,8 @@ import {
 import { countOpenProposals } from "../learning/proposals.js";
 import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
+import { effectiveFor } from "../memory/effective.js";
+import { TUNING } from "../config/tuning.js";
 import {
   countSessionRecords,
   getSession,
@@ -205,6 +207,8 @@ export const SUPPRESSED_NOTE =
   "This entry has been reported harmful and is left out of automatic context until those reports are reviewed. Check before relying on it.";
 export const FLAGGED_NOTE =
   "This entry has been reported harmful and the report is under review. Check before relying on it.";
+/** Said of a search hit trusted too little to be offered in a context pack. */
+export const LOW_CONFIDENCE_NOTE = "low confidence; confirm before relying on it";
 
 function harmNote(standing: Standing | undefined): string | null {
   if (standing === undefined) return null;
@@ -853,9 +857,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             .filter((e) => !e.sensitive)
             .filter((e) => !named || e.projectId === project?.id)
             .slice(0, MAX_SEARCH_HITS);
-          const standing = standingFor(db, hits, db.now());
+          const now = db.now();
+          const standing = standingFor(db, hits, now);
+          const effective = effectiveFor(db, hits, standing, now);
           return hits.map((e) => {
-            const note = harmNote(standing.get(e.id));
+            const low =
+              !e.critical && (effective.get(e.id)?.confidence ?? e.confidence) < TUNING.packFloor;
+            const notes = [harmNote(standing.get(e.id)), low ? LOW_CONFIDENCE_NOTE : null].filter(
+              (n): n is string => n !== null,
+            );
+            const note = notes.length === 0 ? null : notes.join(" ");
             return {
               id: e.id,
               type: e.type,

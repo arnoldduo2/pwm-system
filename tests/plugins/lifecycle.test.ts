@@ -27,6 +27,7 @@ function makeService(): BrainService {
       limits: {
         maxTokens: 1500,
         maxEntries: 8,
+        maxOrdinaryEntries: 5,
         maxSessionItems: 3,
         maxArtifactPointers: 2,
         maxRecordPointers: 2,
@@ -56,6 +57,7 @@ function makeService(): BrainService {
       limits: {
         maxTokens: 1500,
         maxEntries: 8,
+        maxOrdinaryEntries: 5,
         maxSessionItems: 3,
         maxArtifactPointers: 2,
         maxRecordPointers: 2,
