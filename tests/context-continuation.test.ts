@@ -6,6 +6,8 @@ import { createMcpServer } from "../src/mcp/server.js";
 import { renderPack } from "../src/render/pack-text.js";
 import { ContinuationStore } from "../src/retrieval/continuation.js";
 import type { BrainService, ContextContinuationRequest } from "../src/service/brain-service.js";
+import { DB_FILENAME, openDb } from "../src/storage/db.js";
+import { reviseEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
 
 afterEach(() => {
@@ -122,7 +124,45 @@ describe("context continuation", () => {
     const second = w.service.continueContext(
       redeem(pack, w.root, { handle: first.next as string, pageSize: 128 }),
     );
-    expect(second).toEqual({ ids: omitted.slice(5), next: null, complete: true });
+    expect(second).toEqual({ ids: omitted.slice(5), next: null, complete: true, changed: false });
+  });
+
+  it("survives an unrelated write and reports it", () => {
+    const w = world(rules(20));
+    const pack = w.service.getContext({ cwd: w.root, task: TASK });
+    const before = w.service.continueContext(redeem(pack, w.root, { pageSize: 128 }));
+    expect(before.changed).toBe(false);
+    w.service.seed({
+      version: 1,
+      projects: [],
+      entries: [{ ...rules(1, "other")[0], critical: false, triggers: ["paint a landscape"] }],
+    });
+    const after = w.service.continueContext(redeem(pack, w.root, { pageSize: 128 }));
+    expect(after).toEqual({ ...before, changed: true });
+    expect(after.ids).toHaveLength(12);
+  });
+
+  it("reports a new critical rule", () => {
+    const w = world(rules(20));
+    const pack = w.service.getContext({ cwd: w.root, task: TASK });
+    w.service.seed({ version: 1, projects: [], entries: rules(1, "late") });
+    expect(w.service.continueContext(redeem(pack, w.root)).changed).toBe(true);
+  });
+
+  it("drops an id that is no longer readable", () => {
+    const w = world(rules(20));
+    const pack = w.service.getContext({ cwd: w.root, task: TASK });
+    const [archived, hidden, ...rest] = pack.resolution.overflowCritical ?? [];
+    w.service.archiveEntry({ id: archived as string });
+    const db = openDb(path.join(w.storeDir, DB_FILENAME));
+    try {
+      reviseEntry(db, hidden as string, 1, { sensitive: true }, "now sensitive");
+    } finally {
+      db.close();
+    }
+    const page = w.service.continueContext(redeem(pack, w.root, { pageSize: 128 }));
+    expect(page.ids).toEqual(rest);
+    expect(page.changed).toBe(true);
   });
 
   it("covers entries dropped by the size limit as well as by the entry limit", () => {
@@ -200,7 +240,6 @@ describe("context continuation", () => {
       projectId: null,
       area: null,
       session: null,
-      revision: 0,
     };
     store.start(binding, ["a"]);
     store.start(binding, ["b"]);
@@ -244,7 +283,12 @@ describe("context continuation", () => {
         revision: pack.resolution.revisionWatermark,
         pageSize: 128,
       });
-      expect(page).toEqual({ ids: pack.resolution.overflowCritical, next: null, complete: true });
+      expect(page).toEqual({
+        ids: pack.resolution.overflowCritical,
+        next: null,
+        complete: true,
+        changed: false,
+      });
     },
   );
 });

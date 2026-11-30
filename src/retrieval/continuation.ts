@@ -8,7 +8,6 @@ export interface ContinuationBinding {
   readonly projectId: string | null;
   readonly area: string | null;
   readonly session: string | null;
-  readonly revision: number;
 }
 
 export interface ContinuationPage<T> {
@@ -31,7 +30,11 @@ interface Stored<T> {
 export class ContinuationStore<T> {
   private readonly values = new Map<string, Stored<T>>();
 
-  public constructor(private readonly ttlMs = 60_000, private readonly now = () => Date.now()) {}
+  public constructor(
+    private readonly ttlMs = 600_000,
+    private readonly now = () => Date.now(),
+    private readonly maxHandles = 64,
+  ) {}
 
   /** Handles currently held. */
   public get size(): number {
@@ -52,7 +55,6 @@ export class ContinuationStore<T> {
     if (!sameBinding(stored.binding, binding)) {
       throw new Error("continuation does not belong to this task or scope; restart the search");
     }
-    this.values.delete(handle);
     const size = this.validPageSize(pageSize);
     const items = stored.items.slice(stored.position, stored.position + size);
     const position = stored.position + items.length;
@@ -72,6 +74,11 @@ export class ContinuationStore<T> {
     this.evictExpired();
     const handle = randomBytes(24).toString("base64url");
     this.values.set(handle, value);
+    // A map iterates in insertion order, so the first key is the oldest handle.
+    for (const oldest of this.values.keys()) {
+      if (this.values.size <= this.maxHandles) break;
+      this.values.delete(oldest);
+    }
     return handle;
   }
 
@@ -83,6 +90,5 @@ export class ContinuationStore<T> {
 
 function sameBinding(a: ContinuationBinding, b: ContinuationBinding): boolean {
   return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId &&
-    a.projectId === b.projectId && a.area === b.area && a.session === b.session &&
-    a.revision === b.revision;
+    a.projectId === b.projectId && a.area === b.area && a.session === b.session;
 }

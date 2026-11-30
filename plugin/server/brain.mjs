@@ -27349,12 +27349,14 @@ function resolveContext(db, request) {
 // src/retrieval/continuation.ts
 import { randomBytes } from "node:crypto";
 var ContinuationStore = class {
-  constructor(ttlMs = 6e4, now = () => Date.now()) {
+  constructor(ttlMs = 6e5, now = () => Date.now(), maxHandles = 64) {
     this.ttlMs = ttlMs;
     this.now = now;
+    this.maxHandles = maxHandles;
   }
   ttlMs;
   now;
+  maxHandles;
   values = /* @__PURE__ */ new Map();
   /** Handles currently held. */
   get size() {
@@ -27373,7 +27375,6 @@ var ContinuationStore = class {
     if (!sameBinding(stored.binding, binding)) {
       throw new Error("continuation does not belong to this task or scope; restart the search");
     }
-    this.values.delete(handle);
     const size = this.validPageSize(pageSize);
     const items = stored.items.slice(stored.position, stored.position + size);
     const position = stored.position + items.length;
@@ -27391,6 +27392,10 @@ var ContinuationStore = class {
     this.evictExpired();
     const handle = randomBytes(24).toString("base64url");
     this.values.set(handle, value);
+    for (const oldest of this.values.keys()) {
+      if (this.values.size <= this.maxHandles) break;
+      this.values.delete(oldest);
+    }
     return handle;
   }
   validPageSize(size) {
@@ -27399,7 +27404,7 @@ var ContinuationStore = class {
   }
 };
 function sameBinding(a, b) {
-  return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId && a.projectId === b.projectId && a.area === b.area && a.session === b.session && a.revision === b.revision;
+  return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId && a.projectId === b.projectId && a.area === b.area && a.session === b.session;
 }
 
 // src/storage/remove-project.ts
@@ -33633,14 +33638,13 @@ function createBrainService(options) {
   function taskDigest(task) {
     return crypto4.createHash("sha256").update(task).digest("hex");
   }
-  function continuationBinding(request, revision, cwdProjectId, projectId) {
+  function continuationBinding(request, cwdProjectId, projectId) {
     return {
       taskDigest: taskDigest(request.task),
       cwdProjectId,
       projectId,
       area: request.area?.trim() || null,
-      session: ownSessionId(request),
-      revision
+      session: ownSessionId(request)
     };
   }
   function withContinuation(request, pack, only) {
@@ -33649,7 +33653,6 @@ function createBrainService(options) {
     const handle = continuations.start(
       continuationBinding(
         request,
-        pack.resolution.revisionWatermark,
         pack.projectCard.id,
         pack.lookup?.id ?? pack.projectCard.id
       ),
@@ -33868,15 +33871,13 @@ function createBrainService(options) {
     continueContext(request) {
       requireEnabled();
       return read((db) => {
-        if (watermark(db) !== request.revision) {
-          throw new Error("continuation is stale; restart the search");
-        }
+        const changed = watermark(db) !== request.revision;
         const cwd = sessionCwd(db, request);
         const current = projectForPath(db, cwd);
         const target = resolveProject(db, cwd, request.project);
         const page = continuations.next(
           request.handle,
-          continuationBinding(request, request.revision, current?.id ?? null, target?.id ?? null),
+          continuationBinding(request, current?.id ?? null, target?.id ?? null),
           request.pageSize ?? 8
         );
         const view = {
@@ -33897,9 +33898,14 @@ function createBrainService(options) {
           }
           return !standingOf(db, entry).suppressed;
         });
-        return { ids: readable.map((item) => item.id), next: page.next, complete: page.complete };
+        return {
+          ids: readable.map((item) => item.id),
+          next: page.next,
+          complete: page.complete,
+          changed
+        };
       }, () => {
-        throw new Error("continuation is stale; restart the search");
+        throw new Error("continuation is expired or unknown; restart the search");
       });
     },
     searchMemory(request) {
@@ -35797,7 +35803,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
   server.registerTool(
     "continue_context",
     {
-      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete }: read each id with get_entry, and while complete is false call again with next as the handle. A handle is short-lived and works once.",
+      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. A handle lasts ten minutes. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
       inputSchema: object({
         handle: string2().trim().min(20),
         task: string2().trim().min(1),

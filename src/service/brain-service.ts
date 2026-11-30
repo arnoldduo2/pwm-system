@@ -388,6 +388,8 @@ export interface ContextContinuationPage {
   readonly ids: readonly string[];
   readonly next: string | null;
   readonly complete: boolean;
+  /** The store changed after the pack was made: ask for the context again after draining. */
+  readonly changed: boolean;
 }
 
 /** A held id, with the type restriction of the read that matched it. */
@@ -486,7 +488,6 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
   function continuationBinding(
     request: Where & { task: string; area?: string | undefined },
-    revision: number,
     cwdProjectId: string | null,
     projectId: string | null,
   ): ContinuationBinding {
@@ -496,7 +497,6 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       projectId,
       area: request.area?.trim() || null,
       session: ownSessionId(request),
-      revision,
     };
   }
 
@@ -511,7 +511,6 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     const handle = continuations.start(
       continuationBinding(
         request,
-        pack.resolution.revisionWatermark,
         pack.projectCard.id,
         pack.lookup?.id ?? pack.projectCard.id,
       ),
@@ -790,17 +789,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     continueContext(request: ContextContinuationRequest): ContextContinuationPage {
       requireEnabled();
       return read((db) => {
-        // The audit watermark is captured when the page is created. Any write since then
-        // invalidates the snapshot before its IDs are considered again.
-        if (watermark(db) !== request.revision) {
-          throw new Error("continuation is stale; restart the search");
-        }
+        // The pack carries the audit watermark it was made at. A later write does not void the
+        // held ids (each is checked again below); the page only says the store has changed.
+        const changed = watermark(db) !== request.revision;
         const cwd = sessionCwd(db, request);
         const current = projectForPath(db, cwd);
         const target = resolveProject(db, cwd, request.project);
         const page = continuations.next(
           request.handle,
-          continuationBinding(request, request.revision, current?.id ?? null, target?.id ?? null),
+          continuationBinding(request, current?.id ?? null, target?.id ?? null),
           request.pageSize ?? 8,
         );
         const view = {
@@ -821,8 +818,13 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           }
           return !standingOf(db, entry).suppressed;
         });
-        return { ids: readable.map((item) => item.id), next: page.next, complete: page.complete };
-      }, () => { throw new Error("continuation is stale; restart the search"); });
+        return {
+          ids: readable.map((item) => item.id),
+          next: page.next,
+          complete: page.complete,
+          changed,
+        };
+      }, () => { throw new Error("continuation is expired or unknown; restart the search"); });
     },
 
     searchMemory(request): SearchHit[] {
