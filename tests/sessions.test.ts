@@ -118,17 +118,33 @@ describe("session ledger", () => {
     expect(state()).toBeUndefined();
   });
 
-  it("keeps a late-closed session visible for a day after its close", () => {
+  it("does not revive a session closed after it expired", () => {
     const w = world();
     const session = w.open("late-close", w.shop);
+    w.service.reportCheckpoint({
+      cwd: w.shop,
+      session: session.id,
+      kind: "blocker",
+      summary: "Reworking cart totals rounding; blocked on the refund fixtures.",
+    });
     w.advance(25 * HOUR);
     w.service.closeSession({ host: "claude-code", hostSessionId: "late-close" });
-    const state = () =>
+    expect(w.service.listSessions({ cwd: w.shop }).map((item) => item.session.id)).not.toContain(
+      session.id,
+    );
+    const pack = w.service.getContext({ task: "fix the cart totals rounding bug", cwd: w.shop });
+    expect(pack.sessionDelta.map((item) => item.sessionId)).not.toContain(session.id);
+  });
+
+  it("shows a session closed soon after its last activity as ended", () => {
+    const w = world();
+    const session = w.open("prompt-close", w.shop);
+    w.advance(HOUR);
+    w.service.closeSession({ host: "claude-code", hostSessionId: "prompt-close" });
+    expect(
       w.service.listSessions({ cwd: w.shop }).find((item) => item.session.id === session.id)
-        ?.session.state;
-    expect(state()).toBe("ended");
-    w.advance(25 * HOUR);
-    expect(state()).toBeUndefined();
+        ?.session.state,
+    ).toBe("ended");
   });
 
   it("creates no store from a hook, and stays out of the way under the kill switch", () => {

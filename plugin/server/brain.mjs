@@ -26246,7 +26246,7 @@ function storedHostSessionId(hostSessionId) {
   return hostSessionId.length <= 120 ? hostSessionId : `sha256:${sha256(hostSessionId)}`;
 }
 function stateOf(db, lastSeenAt, endedAt) {
-  const age = db.now().getTime() - Date.parse(endedAt ?? lastSeenAt);
+  const age = db.now().getTime() - Date.parse(lastSeenAt);
   if (age > ACTIVE_MS + RECENT_MS) return "expired";
   if (endedAt !== null) return "ended";
   return age <= ACTIVE_MS ? "active" : "recent";
@@ -26432,11 +26432,11 @@ function endSession(db, id) {
 function listSessions(db, projectId, limit = 20) {
   const found = projectId === null ? rows2(
     db,
-    "SELECT * FROM session WHERE project_id IS NULL ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
+    "SELECT * FROM session WHERE project_id IS NULL ORDER BY last_seen_at DESC LIMIT ?",
     limit * 3
   ) : rows2(
     db,
-    "SELECT * FROM session WHERE project_id = ? ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
+    "SELECT * FROM session WHERE project_id = ? ORDER BY last_seen_at DESC LIMIT ?",
     projectId,
     limit * 3
   );

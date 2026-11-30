@@ -106,7 +106,7 @@ export function storedHostSessionId(hostSessionId: string): string {
 }
 
 function stateOf(db: BrainDb, lastSeenAt: string, endedAt: string | null): SessionState {
-  const age = db.now().getTime() - Date.parse(endedAt ?? lastSeenAt);
+  const age = db.now().getTime() - Date.parse(lastSeenAt);
   if (age > ACTIVE_MS + RECENT_MS) return "expired";
   if (endedAt !== null) return "ended";
   return age <= ACTIVE_MS ? "active" : "recent";
@@ -358,12 +358,12 @@ export function listSessions(db: BrainDb, projectId: string | null, limit = 20):
     projectId === null
       ? rows(
           db,
-          "SELECT * FROM session WHERE project_id IS NULL ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
+          "SELECT * FROM session WHERE project_id IS NULL ORDER BY last_seen_at DESC LIMIT ?",
           limit * 3,
         )
       : rows(
           db,
-          "SELECT * FROM session WHERE project_id = ? ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
+          "SELECT * FROM session WHERE project_id = ? ORDER BY last_seen_at DESC LIMIT ?",
           projectId,
           limit * 3,
         );
