@@ -111,6 +111,11 @@ function captureTools(service: BrainService, cwd: string): Map<string, Handler> 
 
 /** Inputs that pass each tool's own checks, so only the missing store can stop it. */
 const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
+  continue_context: {
+    handle: "continuation-handle-0001",
+    task: "add a migration",
+    revision: 0,
+  },
   get_context: { task: "add a migration" },
   search_memory: { query: "migration" },
   get_entry: { id: "e1" },

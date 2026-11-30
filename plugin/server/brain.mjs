@@ -33849,11 +33849,35 @@ function createBrainService(options) {
     },
     continueContext(request) {
       requireEnabled();
-      return continuations.next(
-        request.handle,
-        continuationBinding(request),
-        request.pageSize ?? 8
-      ).items;
+      return read((db) => {
+        if (watermark(db) !== request.revision) {
+          throw new Error("continuation is stale; restart the search");
+        }
+        const page = continuations.next(
+          request.handle,
+          continuationBinding(request),
+          request.pageSize ?? 8
+        );
+        const cwd = sessionCwd(db, request);
+        const target = resolveProject(db, cwd, request.project);
+        return page.items.filter((id) => {
+          const entry = getEntry(db, id);
+          if (entry === null || entry.state !== "active" || entry.sensitive) return false;
+          if (request.types !== void 0 && !request.types.includes(entry.type)) return false;
+          if (target !== null && entry.projectId !== null && entry.projectId !== target.id && entry.scope !== "instance") return false;
+          if (entry.projectId !== null) {
+            try {
+              assertReadable(db, cwd, entry.projectId);
+            } catch {
+              return false;
+            }
+          }
+          if (standingOf(db, entry).suppressed) return false;
+          return true;
+        });
+      }, () => {
+        throw new Error("continuation is stale; restart the search");
+      });
     },
     searchMemory(request) {
       requireEnabled();
@@ -36183,6 +36207,7 @@ function readFixture(dir, name) {
   return JSON.parse(fs22.readFileSync(path24.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
+  const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
   const tmp = fs22.mkdtempSync(path24.join(os4.tmpdir(), "pb-benchmark-"));
@@ -36212,7 +36237,27 @@ function runBenchmark(fixturesDir) {
     const gateLines = gates(results, seed);
     const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
     const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
-    return { results, lines: [...scorecard(results), "", ...gateLines], passed };
+    const metrics = {
+      cases: results.length,
+      successfulCases: results.filter((r) => r.packOk).length,
+      criticalMisses: results.flatMap((r) => r.missing.filter((id) => critical.has(id))).length,
+      leakage: results.reduce((n, r) => n + r.leaked.length + r.forbidden.length, 0),
+      durationMs: Math.round(performance.now() - started),
+      providerTokens: null,
+      taskSuccess: null
+    };
+    return {
+      results,
+      lines: [
+        ...scorecard(results),
+        "",
+        ...gateLines,
+        `METRICS cases ${String(metrics.cases)} successful ${String(metrics.successfulCases)} critical_misses ${String(metrics.criticalMisses)} leakage ${String(metrics.leakage)} duration_ms ${String(metrics.durationMs)}`,
+        "METRICS provider_tokens unavailable task_success unavailable"
+      ],
+      passed,
+      metrics
+    };
   } finally {
     fs22.rmSync(tmp, { recursive: true, force: true });
   }

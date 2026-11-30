@@ -190,6 +190,16 @@ export interface BenchmarkRun {
   readonly lines: readonly string[];
   /** True when every gate holds. */
   readonly passed: boolean;
+  /** Local harness measurements; provider token and task-success metrics are intentionally absent. */
+  readonly metrics: {
+    readonly cases: number;
+    readonly successfulCases: number;
+    readonly criticalMisses: number;
+    readonly leakage: number;
+    readonly durationMs: number;
+    readonly providerTokens: null;
+    readonly taskSuccess: null;
+  };
 }
 
 function readFixture(dir: string, name: string): unknown {
@@ -202,6 +212,7 @@ function readFixture(dir: string, name: string): unknown {
  * folder are never used.
  */
 export function runBenchmark(fixturesDir: string): BenchmarkRun {
+  const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json") as BenchmarkSeed;
   const cases = (readFixture(fixturesDir, "cases.json") as { cases: BenchmarkCase[] }).cases;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pb-benchmark-"));
@@ -237,7 +248,27 @@ export function runBenchmark(fixturesDir: string): BenchmarkRun {
       results.every((r) => r.ordinaryOverCritical.length === 0) &&
       results.every((r) => r.missing.every((id) => !critical.has(id))) &&
       results.filter((r) => r.packOk).length / results.length >= 0.9;
-    return { results, lines: [...scorecard(results), "", ...gateLines], passed };
+    const metrics = {
+      cases: results.length,
+      successfulCases: results.filter((r) => r.packOk).length,
+      criticalMisses: results.flatMap((r) => r.missing.filter((id) => critical.has(id))).length,
+      leakage: results.reduce((n, r) => n + r.leaked.length + r.forbidden.length, 0),
+      durationMs: Math.round(performance.now() - started),
+      providerTokens: null,
+      taskSuccess: null,
+    } as const;
+    return {
+      results,
+      lines: [
+        ...scorecard(results),
+        "",
+        ...gateLines,
+        `METRICS cases ${String(metrics.cases)} successful ${String(metrics.successfulCases)} critical_misses ${String(metrics.criticalMisses)} leakage ${String(metrics.leakage)} duration_ms ${String(metrics.durationMs)}`,
+        "METRICS provider_tokens unavailable task_success unavailable",
+      ],
+      passed,
+      metrics,
+    };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

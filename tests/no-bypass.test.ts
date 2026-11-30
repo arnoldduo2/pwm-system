@@ -346,6 +346,7 @@ type Handler = (args: Record<string, unknown>, extra?: unknown) => unknown;
 const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
   register_session: {},
   get_context: { task: "add a migration" },
+  continue_context: { handle: "aaaaaaaaaaaaaaaaaaaa", task: "add a migration", revision: 0 },
   search_memory: { query: "migration" },
   get_entry: { id: "e1" },
   get_revision_history: { id: "e1" },

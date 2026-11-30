@@ -69,6 +69,7 @@ import {
   revisionHistory,
   saveProject,
   searchEntries,
+  watermark,
 } from "../storage/store.js";
 import { countOpenProposals } from "../learning/proposals.js";
 import { countOpenItems } from "../learning/review.js";
@@ -756,11 +757,31 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     continueContext(request: ContextContinuationRequest): readonly string[] {
       requireEnabled();
-      return continuations.next(
-        request.handle,
-        continuationBinding(request),
-        request.pageSize ?? 8,
-      ).items;
+      return read((db) => {
+        // The audit watermark is captured when the page is created. Any write since then
+        // invalidates the snapshot before its IDs are considered again.
+        if (watermark(db) !== request.revision) {
+          throw new Error("continuation is stale; restart the search");
+        }
+        const page = continuations.next(
+          request.handle,
+          continuationBinding(request),
+          request.pageSize ?? 8,
+        );
+        const cwd = sessionCwd(db, request);
+        const target = resolveProject(db, cwd, request.project);
+        return page.items.filter((id) => {
+          const entry = getEntry(db, id);
+          if (entry === null || entry.state !== "active" || entry.sensitive) return false;
+          if (request.types !== undefined && !request.types.includes(entry.type)) return false;
+          if (target !== null && entry.projectId !== null && entry.projectId !== target.id && entry.scope !== "instance") return false;
+          if (entry.projectId !== null) {
+            try { assertReadable(db, cwd, entry.projectId); } catch { return false; }
+          }
+          if (standingOf(db, entry).suppressed) return false;
+          return true;
+        });
+      }, () => { throw new Error("continuation is stale; restart the search"); });
     },
 
     searchMemory(request): SearchHit[] {
