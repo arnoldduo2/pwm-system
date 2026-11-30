@@ -24881,6 +24881,62 @@ function locateProjectArtifact(file, context) {
   return null;
 }
 
+// src/config/tuning.ts
+var TUNING = {
+  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
+  partialCoverage: 0.5,
+  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
+  deltaShare: 0.5,
+  /** ...and at least this many topic words are uncovered. */
+  deltaMinWords: 3,
+  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
+  driftDays: 45,
+  /** Fixed allowance for the pack's own framing lines. */
+  baseTokens: 40,
+  /** An artifact is offered when at least this many topic words of the task name it. */
+  artifactMinWords: 2,
+  /** How many weak matches to offer as anchors when nothing matches properly. */
+  maxAnchors: 3,
+  /** How many uncovered words of the task are listed, and how long each may be. */
+  maxUnresolved: 12,
+  maxWordLength: 40,
+  /** How much of the task text and of a project purpose is echoed back. */
+  maxEchoChars: 240,
+  maxPurposeChars: 160,
+  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
+  maxOverflowIds: 20,
+  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
+  /** The weight of a feedback event halves every this many days. */
+  feedbackHalfLifeDays: 90,
+  /** Base weight of one mark, by who made it. */
+  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
+  /** Multiplier of a harmful mark, by severity 1 to 5. */
+  harmSeverityWeight: [1, 2, 4, 6, 10],
+  establishedHelpful: 2,
+  provenHelpful: 6,
+  provenMaxHarmShare: 0.1,
+  flaggedMinHarm: 4,
+  flaggedHarmShare: 0.4,
+  harmSessionsToSuppress: 3,
+  suppressSeverity: 5,
+  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
+  dedupSure: 0.95,
+  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
+  dedupOverlap: 0.85,
+  /** Opposite direction and at least this overlap: a conflict for the owner. */
+  conflictOverlap: 0.75,
+  /** At least this overlap: named to the owner as similar, nothing more. */
+  similarHint: 0.6,
+  /** Overlap is only considered when at least this many words are shared. */
+  dedupMinShared: 3,
+  /**
+   * A sure restatement also needs at least this share of its ordered word pairs in common, so
+   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
+   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
+   */
+  dedupOrder: 0.5
+};
+
 // src/domain/pack.ts
 function packHasContent(pack) {
   return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.criticalCandidatesTruncated === true || pack.resolution.variantTraversalIncomplete === true;
@@ -24949,8 +25005,9 @@ function renderPack(pack, extra = []) {
   }
   const overflow = pack.resolution.overflowCritical ?? [];
   if (overflow.length > 0) {
+    const count = pack.resolution.overflowCriticalCount ?? overflow.length;
     lines.push(
-      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${overflow.length > 10 ? ` and ${String(overflow.length - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`
+      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${count > 10 ? ` and ${String(count - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`
     );
   }
   if (pack.instanceCard.length > 0) {
@@ -25126,60 +25183,6 @@ function renderDecisionPrompt(view, action) {
   }
   return wrap(lines);
 }
-
-// src/config/tuning.ts
-var TUNING = {
-  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
-  partialCoverage: 0.5,
-  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
-  deltaShare: 0.5,
-  /** ...and at least this many topic words are uncovered. */
-  deltaMinWords: 3,
-  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
-  driftDays: 45,
-  /** Fixed allowance for the pack's own framing lines. */
-  baseTokens: 40,
-  /** An artifact is offered when at least this many topic words of the task name it. */
-  artifactMinWords: 2,
-  /** How many weak matches to offer as anchors when nothing matches properly. */
-  maxAnchors: 3,
-  /** How many uncovered words of the task are listed, and how long each may be. */
-  maxUnresolved: 12,
-  maxWordLength: 40,
-  /** How much of the task text and of a project purpose is echoed back. */
-  maxEchoChars: 240,
-  maxPurposeChars: 160,
-  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
-  /** The weight of a feedback event halves every this many days. */
-  feedbackHalfLifeDays: 90,
-  /** Base weight of one mark, by who made it. */
-  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
-  /** Multiplier of a harmful mark, by severity 1 to 5. */
-  harmSeverityWeight: [1, 2, 4, 6, 10],
-  establishedHelpful: 2,
-  provenHelpful: 6,
-  provenMaxHarmShare: 0.1,
-  flaggedMinHarm: 4,
-  flaggedHarmShare: 0.4,
-  harmSessionsToSuppress: 3,
-  suppressSeverity: 5,
-  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
-  dedupSure: 0.95,
-  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
-  dedupOverlap: 0.85,
-  /** Opposite direction and at least this overlap: a conflict for the owner. */
-  conflictOverlap: 0.75,
-  /** At least this overlap: named to the owner as similar, nothing more. */
-  similarHint: 0.6,
-  /** Overlap is only considered when at least this many words are shared. */
-  dedupMinShared: 3,
-  /**
-   * A sure restatement also needs at least this share of its ordered word pairs in common, so
-   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
-   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
-   */
-  dedupOrder: 0.5
-};
 
 // src/learning/standing.ts
 function neverDecays(entry) {
@@ -33658,7 +33661,15 @@ function createBrainService(options) {
       ),
       omitted.map((id) => ({ id, only }))
     );
-    return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
+    return {
+      ...pack,
+      resolution: {
+        ...pack.resolution,
+        overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
+        overflowCriticalCount: omitted.length,
+        continuationHandle: handle
+      }
+    };
   }
   function open2(file) {
     return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });

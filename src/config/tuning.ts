@@ -23,6 +23,8 @@ export const TUNING = {
   /** How much of the task text and of a project purpose is echoed back. */
   maxEchoChars: 240,
   maxPurposeChars: 160,
+  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
+  maxOverflowIds: 20,
 
   // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
   /** The weight of a feedback event halves every this many days. */

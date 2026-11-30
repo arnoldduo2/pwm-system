@@ -119,8 +119,9 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   }
   const overflow = pack.resolution.overflowCritical ?? [];
   if (overflow.length > 0) {
+    const count = pack.resolution.overflowCriticalCount ?? overflow.length;
     lines.push(
-      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${overflow.length > 10 ? ` and ${String(overflow.length - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`,
+      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${count > 10 ? ` and ${String(count - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`,
     );
   }
   if (pack.instanceCard.length > 0) {

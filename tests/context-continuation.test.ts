@@ -107,8 +107,10 @@ describe("critical candidate scoring", () => {
     expect(pack.resolution.criticalCandidatesTruncated).toBe(true);
     expect(renderPack(pack)).toContain("Critical candidate scan incomplete");
     const omitted = pack.resolution.overflowCritical ?? [];
-    expect(shown(pack).length + omitted.length).toBe(2048);
-    expect(drain(w.service, pack, w.root).sort()).toEqual([...omitted].sort());
+    const all = drain(w.service, pack, w.root);
+    expect(shown(pack).length + (pack.resolution.overflowCriticalCount ?? 0)).toBe(2048);
+    expect(new Set(all).size).toBe(pack.resolution.overflowCriticalCount);
+    expect(all.slice(0, omitted.length)).toEqual(omitted);
   }, 60_000);
 });
 
@@ -165,6 +167,20 @@ describe("context continuation", () => {
     expect(page.changed).toBe(true);
   });
 
+  it("lists twenty ids and the full count", () => {
+    const w = world(rules(100));
+    const pack = w.service.getContext({ cwd: w.root, task: TASK });
+    expect(shown(pack)).toHaveLength(8);
+    expect(pack.resolution.overflowCritical).toHaveLength(20);
+    expect(pack.resolution.overflowCriticalCount).toBe(92);
+    const all = drain(w.service, pack, w.root);
+    expect(new Set(all).size).toBe(92);
+    expect(all).toHaveLength(92);
+    expect(all.slice(0, 20)).toEqual(pack.resolution.overflowCritical);
+    expect(renderPack(pack)).toContain("and 82 more");
+    expect(pack.notice).toContain("92");
+  });
+
   it("covers entries dropped by the size limit as well as by the entry limit", () => {
     const w = world(rules(20));
     const service = w.with({ limits: { maxTokens: 200 } });
@@ -184,9 +200,9 @@ describe("context continuation", () => {
     const w = world([...rules(530), { ...rules(1, "fact")[0], type: "fact" }]);
     const pack = w.service.getConstraints({ cwd: w.root, task: TASK });
     expect(pack.resolution).not.toHaveProperty("continuationCandidates");
-    const omitted = pack.resolution.overflowCritical ?? [];
-    expect(omitted).not.toContain("fact-0000");
-    expect(drain(w.service, pack, w.root).sort()).toEqual([...omitted].sort());
+    const all = drain(w.service, pack, w.root);
+    expect(all).not.toContain("fact-0000");
+    expect([...shown(pack), ...all].sort()).toEqual(rules(530).map((r) => r.id));
     expect(w.service.getContext({ cwd: w.root, task: TASK }).resolution).not.toHaveProperty(
       "continuationCandidates",
     );

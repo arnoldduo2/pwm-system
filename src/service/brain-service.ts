@@ -34,6 +34,7 @@ import {
   type StorePathResult,
 } from "../config/store-path.js";
 import { sameDir } from "../config/store-rules.js";
+import { TUNING } from "../config/tuning.js";
 import type {
   ArtifactRecord,
   EntryRecord,
@@ -516,7 +517,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       ),
       omitted.map((id) => ({ id, only })),
     );
-    return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
+    // The result names only the first ids; the handle holds them all, from the first.
+    return {
+      ...pack,
+      resolution: {
+        ...pack.resolution,
+        overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
+        overflowCriticalCount: omitted.length,
+        continuationHandle: handle,
+      },
+    };
   }
 
   function open(file: string): BrainDb {

@@ -174,7 +174,11 @@ it("does not spend the relationship budget on unrelated matched entries", () => 
     { id: "z-variant", scope: "project", scopeKey: "p", type: "constraint", stability: "decision", critical: true, variantOf: "z-parent", triggers: ["other policy"], fact: "Variant check." },
   ] });
   const pack = brain.service.getContext({ task: "beacon launch", cwd: root });
-  const ids = [...pack.subjectKit.map((entry) => entry.id), ...(pack.resolution.overflowCritical ?? [])];
+  // The result lists only the first omitted ids; the continuation holds the rest.
+  const rest = brain.service.continueContext({ cwd: root, task: "beacon launch", pageSize: 128,
+    handle: pack.resolution.continuationHandle ?? "", revision: pack.resolution.revisionWatermark });
+  expect(rest.complete).toBe(true);
+  const ids = [...pack.subjectKit.map((entry) => entry.id), ...rest.ids];
   expect(ids).toContain("z-variant");
   expect(pack.resolution.variantTraversalIncomplete).toBe(false);
 });
