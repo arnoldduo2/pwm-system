@@ -123,7 +123,7 @@ Write all of these as short summaries in your own words. A pasted conversation, 
 - `recentActivity`: topics other sessions looked into in the last 7 days. A hint that the task may be a follow-up.
 - Everything in those three is a session's own working notes: unverified, and never a rule. A decision recorded in a session is a rule only once the owner has approved it as an entry.
 - `mentionedProjects`: other projects the task names, with where they live. This is a pointer, not their knowledge: call `get_context` again with `project` set to get it.
-- `resolution.overflowCritical`: constraints that apply but did not fit. Read each with `get_entry` before acting.
+- `resolution.overflowCritical`: constraints that apply but did not fit. It may list only some of the ids; `resolution.overflowCriticalCount` gives the number. Call `continue_context` with `resolution.continuationHandle` until it is `complete`, then read each id with `get_entry` before acting.
 - `denied`: an explicit lookup was refused, for example because that project is private.
 
 If a result is empty or a tool fails, carry on without it and do not retry in a loop.

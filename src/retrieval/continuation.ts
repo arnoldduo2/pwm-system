@@ -8,6 +8,8 @@ export interface ContinuationBinding {
   readonly projectId: string | null;
   readonly area: string | null;
   readonly session: string | null;
+  /** The folder the result was made from. Not compared: a later call may give no folder. */
+  readonly origin?: { readonly cwd: string; readonly claimedCwd?: string | undefined };
 }
 
 export interface ContinuationPage<T> {
@@ -19,7 +21,8 @@ export interface ContinuationPage<T> {
 interface Stored<T> {
   readonly binding: ContinuationBinding;
   readonly items: readonly T[];
-  readonly position: number;
+  /** The handle of each page issued so far, with the position it starts at. */
+  readonly pages: Map<string, number>;
   readonly expiresAt: number;
 }
 
@@ -28,58 +31,74 @@ interface Stored<T> {
  * Handles are opaque and never contain record ids or scope data.
  */
 export class ContinuationStore<T> {
-  private readonly values = new Map<string, Stored<T>>();
+  private readonly records = new Set<Stored<T>>();
 
   public constructor(
     private readonly ttlMs = 600_000,
     private readonly now = () => Date.now(),
-    private readonly maxHandles = 64,
+    private readonly maxRecords = 64,
   ) {}
 
-  /** Handles currently held. */
+  /** Records currently held: one per start, however many pages were read. */
   public get size(): number {
-    return this.values.size;
+    return this.records.size;
   }
 
   /** Hold items for paging. The handle's first page starts at the first item. */
   public start(binding: ContinuationBinding, items: readonly T[]): string {
-    return this.issue({ binding, items, position: 0, expiresAt: this.now() + this.ttlMs });
+    this.evictExpired();
+    const expiresAt = this.now() + this.ttlMs;
+    const stored: Stored<T> = { binding, items, pages: new Map(), expiresAt };
+    this.records.add(stored);
+    // A set iterates in insertion order, so the first value is the oldest record.
+    for (const oldest of this.records) {
+      if (this.records.size <= this.maxRecords) break;
+      this.records.delete(oldest);
+    }
+    return this.handleAt(stored, 0);
+  }
+
+  /** What the handle's result was made for. */
+  public bindingOf(handle: string): ContinuationBinding {
+    return this.find(handle).stored.binding;
   }
 
   public next(handle: string, binding: ContinuationBinding, pageSize: number): ContinuationPage<T> {
-    this.evictExpired();
-    const stored = this.values.get(handle);
-    if (stored === undefined) {
-      throw new Error("continuation is expired or unknown; restart the search");
-    }
+    const { stored, position } = this.find(handle);
     if (!sameBinding(stored.binding, binding)) {
       throw new Error("continuation does not belong to this task or scope; restart the search");
     }
     const size = this.validPageSize(pageSize);
-    const items = stored.items.slice(stored.position, stored.position + size);
-    const position = stored.position + items.length;
-    if (position >= stored.items.length) return { items, next: null, complete: true };
-    const next = this.issue({ ...stored, position, expiresAt: this.now() + this.ttlMs });
-    return { items, next, complete: false };
+    const items = stored.items.slice(position, position + size);
+    const end = position + items.length;
+    if (end >= stored.items.length) return { items, next: null, complete: true };
+    return { items, next: this.handleAt(stored, end), complete: false };
+  }
+
+  private find(handle: string): { stored: Stored<T>; position: number } {
+    this.evictExpired();
+    for (const stored of this.records) {
+      const position = stored.pages.get(handle);
+      if (position !== undefined) return { stored, position };
+    }
+    throw new Error("continuation is expired or unknown; restart the search");
+  }
+
+  /** The same position of the same record always has the same handle. */
+  private handleAt(stored: Stored<T>, position: number): string {
+    for (const [handle, at] of stored.pages) {
+      if (at === position) return handle;
+    }
+    const handle = randomBytes(24).toString("base64url");
+    stored.pages.set(handle, position);
+    return handle;
   }
 
   private evictExpired(): void {
     const now = this.now();
-    for (const [handle, stored] of this.values) {
-      if (stored.expiresAt <= now) this.values.delete(handle);
+    for (const stored of this.records) {
+      if (stored.expiresAt <= now) this.records.delete(stored);
     }
-  }
-
-  private issue(value: Stored<T>): string {
-    this.evictExpired();
-    const handle = randomBytes(24).toString("base64url");
-    this.values.set(handle, value);
-    // A map iterates in insertion order, so the first key is the oldest handle.
-    for (const oldest of this.values.keys()) {
-      if (this.values.size <= this.maxHandles) break;
-      this.values.delete(oldest);
-    }
-    return handle;
   }
 
   private validPageSize(size: number): number {

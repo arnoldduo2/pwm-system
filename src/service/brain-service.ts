@@ -34,7 +34,6 @@ import {
   type StorePathResult,
 } from "../config/store-path.js";
 import { sameDir } from "../config/store-rules.js";
-import { TUNING } from "../config/tuning.js";
 import type {
   ArtifactRecord,
   EntryRecord,
@@ -46,7 +45,7 @@ import type {
 import type { Maturity, Standing } from "../domain/learning.js";
 import type { ContextPack, ProjectPointer } from "../domain/pack.js";
 import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
-import { eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
+import { areasOf, eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
 import { buildTaskFrame } from "../retrieval/task-frame.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
@@ -509,24 +508,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   ): ContextPack {
     const omitted = pack.resolution.overflowCritical ?? [];
     if (omitted.length === 0) return pack;
+    const binding = continuationBinding(
+      request,
+      pack.projectCard.id,
+      pack.lookup?.id ?? pack.projectCard.id,
+    );
     const handle = continuations.start(
-      continuationBinding(
-        request,
-        pack.projectCard.id,
-        pack.lookup?.id ?? pack.projectCard.id,
-      ),
+      { ...binding, origin: { cwd: request.cwd, claimedCwd: request.claimedCwd } },
       omitted.map((id) => ({ id, only })),
     );
-    // The result names only the first ids; the handle holds them all, from the first.
-    return {
-      ...pack,
-      resolution: {
-        ...pack.resolution,
-        overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
-        overflowCriticalCount: omitted.length,
-        continuationHandle: handle,
-      },
-    };
+    return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
   }
 
   function open(file: string): BrainDb {
@@ -802,7 +793,12 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         // The pack carries the audit watermark it was made at. A later write does not void the
         // held ids (each is checked again below); the page only says the store has changed.
         const changed = watermark(db) !== request.revision;
-        const cwd = sessionCwd(db, request);
+        const { origin = request } = continuations.bindingOf(request.handle);
+        // A call that names no folder, from the same server folder, means the result's own.
+        const unnamed =
+          (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
+        // Either way the folder is judged again against what is stored now.
+        const cwd = sessionCwd(db, unnamed ? origin : request);
         const current = projectForPath(db, cwd);
         const target = resolveProject(db, cwd, request.project);
         const page = continuations.next(
@@ -816,6 +812,14 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           area: buildTaskFrame(request).area,
           cwd,
         };
+        if (!unnamed) {
+          const before = areasOf(db, { ...view, cwd: sessionCwd(db, origin) });
+          if (areasOf(db, view) !== before) {
+            throw new Error(
+              "continuation does not belong to this task or scope: the folder given is in another area than the result's. Call continue_context with that result's folder, or with none.",
+            );
+          }
+        }
         const readable = page.items.filter(({ id, only }) => {
           const entry = getEntry(db, id);
           if (entry === null || entry.state !== "active" || entry.sensitive) return false;

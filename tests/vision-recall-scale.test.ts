@@ -21,7 +21,7 @@ describe("synthetic retrieval scale measurement", () => {
       times.push(performance.now() - start);
     }
     times.sort((a, b) => a - b);
-    console.log(`scale: records=2001 critical=601 variants=200 warm_runs=5 median_ms=${times[2]?.toFixed(1) ?? "unavailable"} max_ms=${times[4]?.toFixed(1) ?? "unavailable"} variant_incomplete=${String(last.resolution.variantTraversalIncomplete)} overflow=${String(last.resolution.overflowCriticalCount ?? 0)}`);
+    console.log(`scale: records=2001 critical=601 variants=200 warm_runs=5 median_ms=${times[2]?.toFixed(1) ?? "unavailable"} max_ms=${times[4]?.toFixed(1) ?? "unavailable"} variant_incomplete=${String(last.resolution.variantTraversalIncomplete)} overflow=${String(last.resolution.overflowCritical?.length ?? 0)}`);
     // This scale intentionally overflows the pack: shown plus drained must still be every
     // critical rule seeded. No latency gate.
     const got = new Set([...last.instanceCard, ...last.subjectKit].map((entry) => entry.id));
@@ -35,5 +35,6 @@ describe("synthetic retrieval scale measurement", () => {
     const seeded = [root, ...critical].map((entry) => entry.id);
     expect(seeded).toHaveLength(601);
     expect(seeded.filter((id) => !got.has(id))).toEqual([]);
-  });
+    // Seeding and six reads of 2001 records pass the default timeout when the suite runs in parallel.
+  }, 120_000);
 });

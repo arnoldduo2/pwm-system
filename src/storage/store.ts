@@ -118,6 +118,13 @@ export function audit(
   );
 }
 
+/** The area keys ("<project id>:<path>") that a project's entries use. */
+export function areaKeys(db: BrainDb, projectId: string): string[] {
+  const sql =
+    "SELECT DISTINCT scope_key FROM entry WHERE scope = 'area' AND project_id = ? ORDER BY scope_key";
+  return rows(db, sql, projectId).map((r) => text(r, "scope_key"));
+}
+
 /** Grows with every write. A context pack carries it so a later pack can be told apart. */
 export function watermark(db: BrainDb): number {
   return int(row(db, "SELECT COALESCE(MAX(id), 0) AS n FROM audit_event") ?? {}, "n");

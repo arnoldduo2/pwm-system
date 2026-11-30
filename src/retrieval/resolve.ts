@@ -20,6 +20,7 @@ import { projectPosition } from "../artifacts/position.js";
 import type { BrainDb } from "../storage/db.js";
 import {
   addTraceBestEffort,
+  areaKeys,
   artifactSearchText,
   findProjects,
   getProject,
@@ -233,6 +234,15 @@ export function eligibleFor(view: EligibleView) {
         ((scope === "project" || scope === "area") && projectId === target?.id)) &&
     (scope !== "area" ||
       (target !== null && areaKeyApplies(scopeKey, target, view.area, view.cwd)));
+}
+
+/** Which of the target project's areas a view falls in. Equal text: the same area. */
+export function areasOf(db: BrainDb, view: Pick<EligibleView, "target" | "area" | "cwd">): string {
+  const { target } = view;
+  if (target === null) return "";
+  return areaKeys(db, target.id)
+    .filter((key) => areaKeyApplies(key, target, view.area, view.cwd))
+    .join("\n");
 }
 
 function toPackEntry(s: Scored): PackEntry {
@@ -486,6 +496,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
   const now = db.now();
+  // Taken before the first search, so a write made while searching shows as a later change.
+  const stamp = watermark(db);
 
   // Scoring is cheap and in memory, so the candidate limit is generous: the right entry must not
   // be cut by the full-text rank before phrase coverage has looked at it.
@@ -655,8 +667,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const shownUnresolved = unresolved
     .slice(0, TUNING.maxUnresolved)
     .map((t) => t.slice(0, TUNING.maxWordLength));
-  const stamp = watermark(db);
-  const build = (estimatedTokens: number): ContextPack => {
+  const build =(estimatedTokens: number): ContextPack => {
     const overflow = overflowCritical.length > 0;
     const hasAnything =
       instanceCard.length +
@@ -674,7 +685,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       version: 1,
       notice: [
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit. Read them with get_entry before acting.` : "",
+        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. Call continue_context until it is complete, then read each id with get_entry before acting.` : "",
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.

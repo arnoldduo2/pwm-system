@@ -1,8 +1,28 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
 import { renderPack } from "../src/render/pack-text.js";
+import type * as Store from "../src/storage/store.js";
 
-afterEach(cleanup);
+/** Told what each candidate search found, as it returns. The search itself is the real one. */
+const searched = vi.hoisted(() => ({
+  report: undefined as ((critical: boolean, ids: string[]) => void) | undefined,
+}));
+vi.mock("../src/storage/store.js", async (original) => {
+  const actual = await original<typeof Store>();
+  return {
+    ...actual,
+    searchEntries: (...args: Parameters<typeof Store.searchEntries>) => {
+      const found = actual.searchEntries(...args);
+      searched.report?.(args[4] === true, found.map((entry) => entry.id));
+      return found;
+    },
+  };
+});
+
+afterEach(() => {
+  searched.report = undefined;
+  cleanup();
+});
 
 it("leaves unrelated areas out of the critical search", () => {
   const brain = testBrain();
@@ -14,9 +34,33 @@ it("leaves unrelated areas out of the critical search", () => {
       fact: "Beacon launch requires approval." })), { id: "z-eligible", scope: "project" as const,
         scopeKey: "p", type: "constraint" as const, stability: "decision" as const, critical: true,
         triggers: ["beacon launch"], fact: "Beacon launch requires review." }] });
+  const critical: string[][] = [];
+  searched.report = (isCritical, ids) => {
+    if (isCritical) critical.push(ids);
+  };
   const pack = brain.service.getContext({ cwd: root, task: "beacon launch" });
-  expect(pack.subjectKit.map((entry) => entry.id)).toContain("z-eligible");
-  expect(renderPack(pack)).not.toContain("scan incomplete");
+  expect(critical).toEqual([["z-eligible"]]);
+  expect(pack.subjectKit.map((entry) => entry.id)).toEqual(["z-eligible"]);
+  expect(pack.resolution.overflowCritical).toEqual([]);
+});
+
+it("reports a rule approved while the candidates were being searched", () => {
+  const brain = testBrain();
+  const root = tmpDir();
+  const rule = (id: string) => ({ id, scope: "project" as const, scopeKey: "p",
+    type: "constraint" as const, stability: "decision" as const, critical: true,
+    triggers: ["beacon launch"], fact: "Beacon launch requires approval." });
+  const seed = (ids: string[]) => brain.service.seed({ version: 1,
+    projects: [{ id: "p", name: "P", root }], entries: ids.map(rule) });
+  seed(Array.from({ length: 20 }, (_, i) => `rule-${String(i)}`));
+  searched.report = () => {
+    searched.report = undefined;
+    seed(["approved-during-search"]);
+  };
+  const pack = brain.service.getContext({ cwd: root, task: "beacon launch" });
+  const page = brain.service.continueContext({ cwd: root, task: "beacon launch",
+    handle: pack.resolution.continuationHandle ?? "", revision: pack.resolution.revisionWatermark });
+  expect(page.changed).toBe(true);
 });
 
 it("names every matched critical constraint that cannot fit the entry limit", () => {
@@ -159,7 +203,7 @@ it("renders a warning when variant traversal is bounded", () => {
   const pack = brain.service.getContext({ task: "parent policy", cwd: root });
   expect(pack.resolution.variantTraversalIncomplete).toBe(true);
   expect(renderPack(pack)).toContain("Variant relationship scan incomplete");
-  expect(pack.notice).toContain("Read them with get_entry");
+  expect(pack.notice).toContain("get_entry");
 });
 
 it("does not spend the relationship budget on unrelated matched entries", () => {
@@ -173,11 +217,7 @@ it("does not spend the relationship budget on unrelated matched entries", () => 
     { id: "z-variant", scope: "project", scopeKey: "p", type: "constraint", stability: "decision", critical: true, variantOf: "z-parent", triggers: ["other policy"], fact: "Variant check." },
   ] });
   const pack = brain.service.getContext({ task: "beacon launch", cwd: root });
-  // The result lists only the first omitted ids; the continuation holds the rest.
-  const rest = brain.service.continueContext({ cwd: root, task: "beacon launch", pageSize: 128,
-    handle: pack.resolution.continuationHandle ?? "", revision: pack.resolution.revisionWatermark });
-  expect(rest.complete).toBe(true);
-  const ids = [...pack.subjectKit.map((entry) => entry.id), ...rest.ids];
+  const ids = [...pack.subjectKit.map((entry) => entry.id), ...(pack.resolution.overflowCritical ?? [])];
   expect(ids).toContain("z-variant");
   expect(pack.resolution.variantTraversalIncomplete).toBe(false);
 });

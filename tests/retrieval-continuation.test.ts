@@ -22,7 +22,29 @@ describe("bounded retrieval continuation demo", () => {
     const again = store.next(handle, binding, 2);
     expect(again.items).toEqual(first.items);
     expect(again.complete).toBe(first.complete);
+    expect(again.next).toBe(first.next);
+    expect(store.size).toBe(1);
     expect(store.next(again.next as string, binding, 2).items).toEqual(["c"]);
+  });
+
+  it("does not count pages against the handles it holds", () => {
+    const store = new ContinuationStore<number>();
+    const items = Array.from({ length: 100 }, (_, i) => i);
+    const first = store.start(binding, items);
+    const other = store.start(binding, items);
+    let handle: string | null = first;
+    while (handle !== null) handle = store.next(handle, binding, 1).next;
+    expect(store.size).toBe(2);
+    expect(store.next(first, binding, 1).items).toEqual([0]);
+    expect(store.next(other, binding, 1).items).toEqual([0]);
+  });
+
+  it("expires the later pages with the first", () => {
+    let now = 0;
+    const store = new ContinuationStore<string>(10, () => now);
+    const next = store.next(store.start(binding, ["a", "b"]), binding, 1).next as string;
+    now = 11;
+    expect(() => store.next(next, binding, 1)).toThrow(/expired or unknown/);
   });
 
   it("rejects cross-scope use and keeps the handle for its owner", () => {

@@ -124,7 +124,7 @@ export interface Resolution {
   readonly overflow: boolean;
   /** Critical constraints that apply but did not fit. Named so they are never silently lost. */
   readonly overflowCritical?: readonly string[];
-  /** How many did not fit, when the list above names only the first of them. */
+  /** How many did not fit. Set where a model reads the result and the list above is cut. */
   readonly overflowCriticalCount?: number;
   /** Parts of the task that nothing in the store covers. */
   readonly unresolved?: readonly string[];
