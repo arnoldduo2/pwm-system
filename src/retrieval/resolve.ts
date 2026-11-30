@@ -476,12 +476,13 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const ordinaryCandidates = searchEntries(db, request.task, { project: target }, 500);
   // Keep critical candidates independent of the ordinary FTS rank cap. Both searches use
   // the same canonical state, approval and scope filters; scoring still decides relevance.
-  const criticalCandidates = searchEntries(db, request.task, { project: target }, 513, true,
+  const criticalCandidates = searchEntries(db, request.task, { project: target }, 2049, true,
     (scope, scopeKey, projectId, type) =>
       (request.only === undefined || request.only.some((allowed) => allowed === type)) &&
       (lookup === null || projectId === target?.id) &&
       (scope !== "area" || (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))));
-  const criticalCandidatesTruncated = criticalCandidates.length > 512;
+  const criticalCandidatesTruncated = criticalCandidates.length > 2048;
+  const continuationCandidates = criticalCandidates.slice(512, 2048).map((entry) => entry.id);
   const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 512)].map((e) => [e.id, e])).values()]
     .filter((e) => !e.sensitive)
     .filter((e) => request.only === undefined || request.only.includes(e.type))
@@ -692,6 +693,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         overflow,
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
+        continuationCandidates,
         variantTraversalIncomplete,
         variantScanPerformed: visited.size > 0,
         unresolved: shownUnresolved,

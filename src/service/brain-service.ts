@@ -738,7 +738,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             }
           }
           const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
-          const omitted = pack.resolution.overflowCritical ?? [];
+          const omitted = pack.resolution.continuationCandidates ?? pack.resolution.overflowCritical ?? [];
           if (omitted.length === 0) return pack;
           const page = continuations.start(
             continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
@@ -747,7 +747,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           );
           return {
             ...pack,
-            resolution: { ...pack.resolution, continuationHandle: page.next },
+            resolution: { ...pack.resolution, continuationHandle: page.next, continuationCandidates: undefined },
           };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd }),

@@ -27126,11 +27126,12 @@ function resolveContext(db, request) {
     db,
     request.task,
     { project: target },
-    513,
+    2049,
     true,
     (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup === null || projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))
   );
-  const criticalCandidatesTruncated = criticalCandidates.length > 512;
+  const criticalCandidatesTruncated = criticalCandidates.length > 2048;
+  const continuationCandidates = criticalCandidates.slice(512, 2048).map((entry) => entry.id);
   const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 512)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
   const suppressed = [];
@@ -27288,6 +27289,7 @@ function resolveContext(db, request) {
         overflow,
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
+        continuationCandidates,
         variantTraversalIncomplete,
         variantScanPerformed: visited.size > 0,
         unresolved: shownUnresolved
@@ -33830,7 +33832,7 @@ function createBrainService(options) {
             }
           }
           const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
-          const omitted = pack.resolution.overflowCritical ?? [];
+          const omitted = pack.resolution.continuationCandidates ?? pack.resolution.overflowCritical ?? [];
           if (omitted.length === 0) return pack;
           const page = continuations.start(
             continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
@@ -33839,7 +33841,7 @@ function createBrainService(options) {
           );
           return {
             ...pack,
-            resolution: { ...pack.resolution, continuationHandle: page.next }
+            resolution: { ...pack.resolution, continuationHandle: page.next, continuationCandidates: void 0 }
           };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd })
