@@ -27149,6 +27149,7 @@ function resolveContext(db, request) {
   const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
+  let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
   const eligible = eligibleFor({
     target,
     lookup: lookup !== null,
@@ -27162,6 +27163,7 @@ function resolveContext(db, request) {
     visited.add(match.entry.id);
     let neighbors = 0;
     for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
+      hasRelationship = true;
       if (++neighbors > 128) {
         variantTraversalIncomplete = true;
         break;
@@ -27288,7 +27290,7 @@ function resolveContext(db, request) {
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
         variantTraversalIncomplete,
-        variantScanPerformed: visited.size > 0,
+        variantScanPerformed: hasRelationship,
         unresolved: shownUnresolved
       },
       mentionedProjects: [...mentionedProjects],

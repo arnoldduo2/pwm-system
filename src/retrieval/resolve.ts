@@ -534,6 +534,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
+  let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
   const eligible = eligibleFor({
     target,
     lookup: lookup !== null,
@@ -547,6 +548,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     visited.add(match.entry.id);
     let neighbors = 0;
     for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
+      hasRelationship = true;
       if (++neighbors > 128) { variantTraversalIncomplete = true; break; }
       if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
       const state = standingFor(db, [e], now).get(e.id) ?? null;
@@ -698,7 +700,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
         variantTraversalIncomplete,
-        variantScanPerformed: visited.size > 0,
+        variantScanPerformed: hasRelationship,
         unresolved: shownUnresolved,
       },
       mentionedProjects: [...mentionedProjects],

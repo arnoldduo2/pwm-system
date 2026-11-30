@@ -138,6 +138,18 @@ it("expands an approved variant chain in both directions", () => {
   expect(renderPack(pack)).toContain("Variant relationships outside the accessible scope are not checked");
 });
 
+it("carries no variant warning without a relationship", () => {
+  const brain = testBrain();
+  const root = tmpDir();
+  brain.service.seed({ version: 1, projects: [{ id: "p", name: "P", root }], entries: [
+    { id: "alone", scope: "project", scopeKey: "p", type: "decision", stability: "decision", triggers: ["parent policy"], fact: "Alone." },
+  ] });
+  const pack = brain.service.getContext({ cwd: root, task: "parent policy" });
+  expect(pack.subjectKit.map((e) => e.id)).toEqual(["alone"]);
+  expect(pack.resolution.variantScanPerformed).toBe(false);
+  expect(renderPack(pack)).not.toContain("Variant relationships");
+});
+
 it("renders a warning when variant traversal is bounded", () => {
   const brain = testBrain();
   const root = tmpDir();
