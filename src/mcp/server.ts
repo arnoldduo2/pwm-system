@@ -9,7 +9,7 @@ import {
   foldProposal,
   type ProposalDefaults,
 } from "../domain/learning.js";
-import { advertisementOf, findHost } from "../install/hosts.js";
+import { advertisementOf, findHost, sessionAvailability } from "../install/hosts.js";
 import {
   CHECKPOINT_KINDS,
   RECORD_STATUSES,
@@ -546,6 +546,7 @@ export function createMcpServer(
     ({ cwd, project }) =>
       guarded(() => ({
         note: WORKING_NOTE,
+        availability: sessionAvailability(channel),
         sessions: service.listSessions({ ...where(cwd), project }),
       })),
   );

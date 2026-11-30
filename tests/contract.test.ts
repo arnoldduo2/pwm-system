@@ -3,7 +3,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
 import { DEFAULT_LIMITS } from "../src/config/limits.js";
-import { HOSTS, HOST_ENV, advertisementOf, capabilityFor, levelOf } from "../src/install/hosts.js";
+import {
+  HOSTS,
+  HOST_ENV,
+  advertisementOf,
+  capabilityFor,
+  levelOf,
+  sessionAvailability,
+} from "../src/install/hosts.js";
 import {
   CLAUDE_CODE_ADVERTISEMENT,
   createClaudeCodeAdapter,
@@ -176,6 +183,37 @@ describe("the advertisement (4.1.1)", () => {
       "session-tracking",
       "compaction-notice",
     ]);
+  });
+});
+
+describe("session availability", () => {
+  it("a hook host: available, with nothing to add", () => {
+    expect(sessionAvailability({ host: "claude-code", via: "tool" })).toEqual({
+      state: "available",
+      reason: null,
+    });
+    expect(sessionAvailability(undefined)).toEqual({ state: "available", reason: null });
+    expect(sessionAvailability({ host: "codex", via: "cli" })).toEqual({
+      state: "available",
+      reason: null,
+    });
+  });
+
+  it("an MCP-only host: available, but only what agents register", () => {
+    expect(sessionAvailability({ host: "codex", via: "tool" })).toEqual({
+      state: "available",
+      reason: "only sessions an agent registers appear",
+    });
+  });
+
+  it("a host that advertises no checkpoints: unavailable", () => {
+    const silent = mcpOnlyAdvertisement("silent");
+    const found = sessionAvailability(
+      { host: "silent", via: "tool" },
+      { ...silent, events: { ...silent.events, checkpoint: "none" } },
+    );
+    expect(found.state).toBe("unavailable");
+    expect(found.reason).toEqual(expect.any(String));
   });
 });
 

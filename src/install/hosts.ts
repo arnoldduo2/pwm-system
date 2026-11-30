@@ -271,6 +271,34 @@ export function capabilityFor(channel: Channel | undefined): PackCapability {
   };
 }
 
+export interface SessionAvailability {
+  readonly state: "available" | "unavailable";
+  readonly reason: string | null;
+}
+
+/** What a session list asked through `channel` can be expected to show. */
+export function sessionAvailability(
+  channel: Channel | undefined,
+  advertisement: CapabilityAdvertisement | undefined = channel && advertisementOf(channel.host),
+): SessionAvailability {
+  if (channel === undefined || channel.via === "cli" || advertisement === undefined) {
+    return { state: "available", reason: null };
+  }
+  if (advertisement.events.checkpoint === "none") {
+    return {
+      state: "unavailable",
+      reason: "this host cannot report checkpoints, so its sessions cannot be followed",
+    };
+  }
+  return {
+    state: "available",
+    reason:
+      advertisement.events["session-start"] === "hook"
+        ? null
+        : "only sessions an agent registers appear",
+  };
+}
+
 /** The instruction a Level A host needs, since nothing is injected for it automatically. */
 export const INSTRUCTIONS_SNIPPET = [
   "<!-- project-brain:start -->",

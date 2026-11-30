@@ -741,8 +741,15 @@ describe("register_session (4.1.3)", () => {
     // Seen without host ids or folders.
     expect(JSON.stringify(seen.others)).not.toContain("first");
     expect(JSON.stringify(seen.others)).not.toContain(w.shop.replaceAll("\\", "/"));
-    const listed = (await second("list_sessions")) as { sessions: { session: { id: string } }[] };
+    const listed = (await second("list_sessions")) as {
+      sessions: { session: { id: string } }[];
+      availability: unknown;
+    };
     expect(listed.sessions.map((s) => s.session.id)).toContain(registered.session);
+    expect(listed.availability).toEqual({
+      state: "available",
+      reason: "only sessions an agent registers appear",
+    });
   });
 
   it("get_context keeps a registered process alive without registering one; closing ends it", async () => {

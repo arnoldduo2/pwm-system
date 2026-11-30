@@ -29697,6 +29697,21 @@ function capabilityFor(channel) {
     capabilityNotice: reducedNotice(findHost(channel.host)?.name ?? null, missing)
   };
 }
+function sessionAvailability(channel, advertisement = channel && advertisementOf(channel.host)) {
+  if (channel === void 0 || channel.via === "cli" || advertisement === void 0) {
+    return { state: "available", reason: null };
+  }
+  if (advertisement.events.checkpoint === "none") {
+    return {
+      state: "unavailable",
+      reason: "this host cannot report checkpoints, so its sessions cannot be followed"
+    };
+  }
+  return {
+    state: "available",
+    reason: advertisement.events["session-start"] === "hook" ? null : "only sessions an agent registers appear"
+  };
+}
 var INSTRUCTIONS_SNIPPET = [
   "<!-- project-brain:start -->",
   "## Project Brain (memory layer)",
@@ -35982,6 +35997,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     },
     ({ cwd, project }) => guarded(() => ({
       note: WORKING_NOTE,
+      availability: sessionAvailability(channel),
       sessions: service.listSessions({ ...where(cwd), project })
     }))
   );
