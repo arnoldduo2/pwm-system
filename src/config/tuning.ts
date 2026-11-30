@@ -11,6 +11,12 @@ export const TUNING = {
   deltaMinWords: 3,
   /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
   driftDays: 45,
+  /** A non-critical entry below this effective confidence is left out of packs and the index. */
+  packFloor: 2,
+  /** An agent's contradiction never lowers confidence below this. */
+  contradictFloor: 2,
+  /** How many `verify` paths one retrieval checks at most. */
+  maxChecks: 16,
   /** Fixed allowance for the pack's own framing lines. */
   baseTokens: 40,
   /** An artifact is offered when at least this many topic words of the task name it. */
