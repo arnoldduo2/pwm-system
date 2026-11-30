@@ -198,9 +198,12 @@ the hook's timing under the real host and `claude -p` behaviour (each below).
   ask instead of the answer the caller wanted. The owner can check it, and can turn the ask off for such runs
   with `PROJECT_BRAIN_CAPTURE=off`.
 
-## Pass marks: unmeasured
+## Pass marks
+
+Update, 2026-11-30: the live `pwm-system` capture report shows 17 eligible tasks, 15 asks,
+2 saved without an ask, and proposals after 9 asks. It reports 1.20 proposals per ask and
+17 of 17 decided proposals approved, meeting both pass marks. This aggregate report does not
+independently verify the timing or exactly-once behaviour of an individual live ask.
 
 The owner's pass marks are **15 asks, one proposal per three asks, and half of the decided proposals
-approved**. They are unmeasured. They stay unmeasured until at least 15 real asks exist and
-`brain capture report` has counted them. Until then the report prints "too few asks to judge" and claims
-neither a pass nor a fail, and this evidence makes no claim about whether the feature works for the owner.
+approved**. At the time of the original evidence these had not been measured.
