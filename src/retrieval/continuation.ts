@@ -2,9 +2,12 @@ import { randomBytes } from "node:crypto";
 
 export interface ContinuationBinding {
   readonly taskDigest: string;
+  /** The registered project of the asking session's folder. */
+  readonly cwdProjectId: string | null;
+  /** The project the result is about: the folder's own, or the one looked up. */
   readonly projectId: string | null;
   readonly area: string | null;
-  readonly types: readonly string[];
+  readonly session: string | null;
   readonly revision: number;
 }
 
@@ -30,18 +33,20 @@ export class ContinuationStore<T> {
 
   public constructor(private readonly ttlMs = 60_000, private readonly now = () => Date.now()) {}
 
-  public start(binding: ContinuationBinding, items: readonly T[], pageSize: number): ContinuationPage<T> {
-    const size = this.validPageSize(pageSize);
-    const first = items.slice(0, size);
-    if (first.length >= items.length) return { items: first, next: null, complete: true };
-    const handle = this.issue({ binding, items, position: first.length, expiresAt: this.now() + this.ttlMs });
-    return { items: first, next: handle, complete: false };
+  /** Handles currently held. */
+  public get size(): number {
+    return this.values.size;
+  }
+
+  /** Hold items for paging. The handle's first page starts at the first item. */
+  public start(binding: ContinuationBinding, items: readonly T[]): string {
+    return this.issue({ binding, items, position: 0, expiresAt: this.now() + this.ttlMs });
   }
 
   public next(handle: string, binding: ContinuationBinding, pageSize: number): ContinuationPage<T> {
+    this.evictExpired();
     const stored = this.values.get(handle);
-    if (stored === undefined || stored.expiresAt <= this.now()) {
-      this.values.delete(handle);
+    if (stored === undefined) {
       throw new Error("continuation is expired or unknown; restart the search");
     }
     if (!sameBinding(stored.binding, binding)) {
@@ -56,7 +61,15 @@ export class ContinuationStore<T> {
     return { items, next, complete: false };
   }
 
+  private evictExpired(): void {
+    const now = this.now();
+    for (const [handle, stored] of this.values) {
+      if (stored.expiresAt <= now) this.values.delete(handle);
+    }
+  }
+
   private issue(value: Stored<T>): string {
+    this.evictExpired();
     const handle = randomBytes(24).toString("base64url");
     this.values.set(handle, value);
     return handle;
@@ -69,7 +82,7 @@ export class ContinuationStore<T> {
 }
 
 function sameBinding(a: ContinuationBinding, b: ContinuationBinding): boolean {
-  return a.taskDigest === b.taskDigest && a.projectId === b.projectId && a.area === b.area &&
-    a.revision === b.revision && a.types.length === b.types.length &&
-    a.types.every((type, index) => type === b.types[index]);
+  return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId &&
+    a.projectId === b.projectId && a.area === b.area && a.session === b.session &&
+    a.revision === b.revision;
 }

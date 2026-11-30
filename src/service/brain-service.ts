@@ -37,6 +37,7 @@ import { sameDir } from "../config/store-rules.js";
 import type {
   ArtifactRecord,
   EntryRecord,
+  EntryType,
   ProjectInput,
   ProjectRecord,
   RevisionRecord,
@@ -44,8 +45,9 @@ import type {
 import type { Maturity, Standing } from "../domain/learning.js";
 import type { ContextPack, ProjectPointer } from "../domain/pack.js";
 import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
-import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
+import { eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
+import { buildTaskFrame } from "../retrieval/task-frame.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
 import {
@@ -269,7 +271,8 @@ export interface BrainService extends SessionOps, LearningOps {
    */
   backup(): { file: string };
   getContext(request: ContextRequest): ContextPack;
-  continueContext(request: ContextContinuationRequest): readonly string[];
+  /** The next page of critical constraint ids that matched but did not fit a pack. */
+  continueContext(request: ContextContinuationRequest): ContextContinuationPage;
   searchMemory(request: Where & { query: string; project?: string | undefined }): SearchHit[];
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
@@ -377,9 +380,20 @@ export interface ContextContinuationRequest extends Where {
   readonly task: string;
   readonly project?: string | undefined;
   readonly area?: string | undefined;
-  readonly types?: readonly string[] | undefined;
   readonly revision: number;
   readonly pageSize?: number | undefined;
+}
+
+export interface ContextContinuationPage {
+  readonly ids: readonly string[];
+  readonly next: string | null;
+  readonly complete: boolean;
+}
+
+/** A held id, with the type restriction of the read that matched it. */
+interface Omitted {
+  readonly id: string;
+  readonly only: readonly EntryType[] | undefined;
 }
 
 export interface BrainServiceOptions {
@@ -426,7 +440,7 @@ function reportedLines(host: string, lines: readonly string[]): readonly string[
 
 export function createBrainService(options: BrainServiceOptions): BrainService {
   const limits = options.limits ?? DEFAULT_LIMITS;
-  const continuations = new ContinuationStore<string>();
+  const continuations = new ContinuationStore<Omitted>();
   const home = options.home ?? os.homedir();
   /** Folders outside any project where hosts keep plans. More are added with each host adapter. */
   const hostPlanDirs = [path.join(home, ".claude", "plans")];
@@ -470,14 +484,40 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return crypto.createHash("sha256").update(task).digest("hex");
   }
 
-  function continuationBinding(request: { task: string; project?: string; area?: string; types?: readonly string[]; revision: number }): ContinuationBinding {
+  function continuationBinding(
+    request: Where & { task: string; area?: string | undefined },
+    revision: number,
+    cwdProjectId: string | null,
+    projectId: string | null,
+  ): ContinuationBinding {
     return {
       taskDigest: taskDigest(request.task),
-      projectId: request.project?.trim() || null,
+      cwdProjectId,
+      projectId,
       area: request.area?.trim() || null,
-      types: [...(request.types ?? [])],
-      revision: request.revision,
+      session: ownSessionId(request),
+      revision,
     };
+  }
+
+  /** Give a pack whose critical constraints did not all fit a handle to every one left out. */
+  function withContinuation(
+    request: Where & { task: string; area?: string | undefined },
+    pack: ContextPack,
+    only?: readonly EntryType[],
+  ): ContextPack {
+    const omitted = pack.resolution.overflowCritical ?? [];
+    if (omitted.length === 0) return pack;
+    const handle = continuations.start(
+      continuationBinding(
+        request,
+        pack.resolution.revisionWatermark,
+        pack.projectCard.id,
+        pack.lookup?.id ?? pack.projectCard.id,
+      ),
+      omitted.map((id) => ({ id, only })),
+    );
+    return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
   }
 
   function open(file: string): BrainDb {
@@ -623,7 +663,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
   return {
     ...createSessionOps(ctx),
-    ...createLearningOps({ ...ctx, limits, env: options.env, readPack }),
+    ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
 
     nudgeEvery(): number {
       return nudge;
@@ -738,24 +778,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               // The heartbeat is a convenience.
             }
           }
-          const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
-          const omitted = pack.resolution.continuationCandidates ?? pack.resolution.overflowCritical ?? [];
-          if (omitted.length === 0) return pack;
-          const page = continuations.start(
-            continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
-            omitted,
-            Math.min(8, limits.maxEntries),
+          return withContinuation(
+            request,
+            resolveContext(db, { ...base, cwd: sessionCwd(db, request) }),
           );
-          return {
-            ...pack,
-            resolution: { ...pack.resolution, continuationHandle: page.next, continuationCandidates: undefined },
-          };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );
     },
 
-    continueContext(request: ContextContinuationRequest): readonly string[] {
+    continueContext(request: ContextContinuationRequest): ContextContinuationPage {
       requireEnabled();
       return read((db) => {
         // The audit watermark is captured when the page is created. Any write since then
@@ -763,24 +795,33 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         if (watermark(db) !== request.revision) {
           throw new Error("continuation is stale; restart the search");
         }
+        const cwd = sessionCwd(db, request);
+        const current = projectForPath(db, cwd);
+        const target = resolveProject(db, cwd, request.project);
         const page = continuations.next(
           request.handle,
-          continuationBinding(request),
+          continuationBinding(request, request.revision, current?.id ?? null, target?.id ?? null),
           request.pageSize ?? 8,
         );
-        const cwd = sessionCwd(db, request);
-        const target = resolveProject(db, cwd, request.project);
-        return page.items.filter((id) => {
+        const view = {
+          target,
+          lookup: target !== null && target.id !== current?.id,
+          area: buildTaskFrame(request).area,
+          cwd,
+        };
+        const readable = page.items.filter(({ id, only }) => {
           const entry = getEntry(db, id);
           if (entry === null || entry.state !== "active" || entry.sensitive) return false;
-          if (request.types !== undefined && !request.types.includes(entry.type)) return false;
-          if (target !== null && entry.projectId !== null && entry.projectId !== target.id && entry.scope !== "instance") return false;
-          if (entry.projectId !== null) {
-            try { assertReadable(db, cwd, entry.projectId); } catch { return false; }
+          const eligible = eligibleFor({ ...view, only });
+          if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
+          try {
+            assertReadable(db, cwd, entry.projectId);
+          } catch {
+            return false;
           }
-          if (standingOf(db, entry).suppressed) return false;
-          return true;
+          return !standingOf(db, entry).suppressed;
         });
+        return { ids: readable.map((item) => item.id), next: page.next, complete: page.complete };
       }, () => { throw new Error("continuation is stale; restart the search"); });
     },
 

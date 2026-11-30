@@ -24950,7 +24950,7 @@ function renderPack(pack, extra = []) {
   const overflow = pack.resolution.overflowCritical ?? [];
   if (overflow.length > 0) {
     lines.push(
-      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${overflow.length > 10 ? ` and ${String(overflow.length - 10)} more` : ""}. Read them with get_entry before acting.`
+      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${overflow.length > 10 ? ` and ${String(overflow.length - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`
     );
   }
   if (pack.instanceCard.length > 0) {
@@ -26942,6 +26942,10 @@ function areaKeyApplies(scopeKey, project, area, cwd) {
   }
   return project.roots.some((root) => isInside2(cwd, `${root}/${relative}`));
 }
+function eligibleFor(view) {
+  const { target } = view;
+  return (scope, scopeKey, projectId, type) => (view.only === void 0 || view.only.some((allowed) => allowed === type)) && (view.lookup ? projectId === target?.id : scope === "instance" || scope === "domain" && (target?.domains.includes(scopeKey) ?? false) || (scope === "project" || scope === "area") && projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, view.area, view.cwd));
+}
 function toPackEntry(s) {
   const how = s.strong ? "matches" : "partly matches";
   return {
@@ -27131,8 +27135,7 @@ function resolveContext(db, request) {
     (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup === null || projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))
   );
   const criticalCandidatesTruncated = criticalCandidates.length > 2048;
-  const continuationCandidates = criticalCandidates.slice(512, 2048).map((entry) => entry.id);
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 512)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
+  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 2048)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
   const suppressed = [];
   const matched = candidates.map((e) => {
@@ -27156,19 +27159,24 @@ function resolveContext(db, request) {
   const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
+  const eligible = eligibleFor({
+    target,
+    lookup: lookup !== null,
+    only: request.only,
+    area: frame.area,
+    cwd: request.cwd
+  });
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === void 0 || visited.has(match.entry.id)) continue;
     visited.add(match.entry.id);
     let neighbors = 0;
-    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup !== null ? projectId === target?.id : scope === "instance" || scope === "domain" && (target?.domains.includes(scopeKey) ?? false) || (scope === "project" || scope === "area") && projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd)))) {
+    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
       if (++neighbors > 128) {
         variantTraversalIncomplete = true;
         break;
       }
-      if (seen.has(e.id) || e.sensitive || request.only !== void 0 && !request.only.includes(e.type)) continue;
-      const allowed = lookup !== null ? e.projectId === target?.id : e.scope === "instance" || e.scope === "domain" && (target?.domains.includes(e.scopeKey) ?? false) || (e.scope === "project" || e.scope === "area") && e.projectId === target?.id;
-      if (!allowed || e.scope === "area" && (target === null || !areaApplies(e, target, frame.area, request.cwd))) continue;
+      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
       const state = standingFor(db, [e], now).get(e.id) ?? null;
       if (state?.suppressed === true) continue;
       if (relatedCount >= 128) {
@@ -27289,7 +27297,6 @@ function resolveContext(db, request) {
         overflow,
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
-        continuationCandidates,
         variantTraversalIncomplete,
         variantScanPerformed: visited.size > 0,
         unresolved: shownUnresolved
@@ -27357,17 +27364,18 @@ var ContinuationStore = class {
   ttlMs;
   now;
   values = /* @__PURE__ */ new Map();
-  start(binding, items, pageSize) {
-    const size = this.validPageSize(pageSize);
-    const first = items.slice(0, size);
-    if (first.length >= items.length) return { items: first, next: null, complete: true };
-    const handle = this.issue({ binding, items, position: first.length, expiresAt: this.now() + this.ttlMs });
-    return { items: first, next: handle, complete: false };
+  /** Handles currently held. */
+  get size() {
+    return this.values.size;
+  }
+  /** Hold items for paging. The handle's first page starts at the first item. */
+  start(binding, items) {
+    return this.issue({ binding, items, position: 0, expiresAt: this.now() + this.ttlMs });
   }
   next(handle, binding, pageSize) {
+    this.evictExpired();
     const stored = this.values.get(handle);
-    if (stored === void 0 || stored.expiresAt <= this.now()) {
-      this.values.delete(handle);
+    if (stored === void 0) {
       throw new Error("continuation is expired or unknown; restart the search");
     }
     if (!sameBinding(stored.binding, binding)) {
@@ -27381,7 +27389,14 @@ var ContinuationStore = class {
     const next = this.issue({ ...stored, position, expiresAt: this.now() + this.ttlMs });
     return { items, next, complete: false };
   }
+  evictExpired() {
+    const now = this.now();
+    for (const [handle, stored] of this.values) {
+      if (stored.expiresAt <= now) this.values.delete(handle);
+    }
+  }
   issue(value) {
+    this.evictExpired();
     const handle = randomBytes(24).toString("base64url");
     this.values.set(handle, value);
     return handle;
@@ -27392,7 +27407,7 @@ var ContinuationStore = class {
   }
 };
 function sameBinding(a, b) {
-  return a.taskDigest === b.taskDigest && a.projectId === b.projectId && a.area === b.area && a.revision === b.revision && a.types.length === b.types.length && a.types.every((type, index) => type === b.types[index]);
+  return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId && a.projectId === b.projectId && a.area === b.area && a.session === b.session && a.revision === b.revision;
 }
 
 // src/storage/remove-project.ts
@@ -32734,7 +32749,11 @@ function createLearningOps(ctx) {
         ...capabilityFor(request.channel)
       };
       return ctx.readPack(
-        (db) => resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
+        (db) => ctx.withContinuation(
+          request,
+          resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
+          base.only
+        ),
         () => packWithoutStore({ ...base, cwd: request.cwd })
       );
     },
@@ -33622,14 +33641,29 @@ function createBrainService(options) {
   function taskDigest(task) {
     return crypto4.createHash("sha256").update(task).digest("hex");
   }
-  function continuationBinding(request) {
+  function continuationBinding(request, revision, cwdProjectId, projectId) {
     return {
       taskDigest: taskDigest(request.task),
-      projectId: request.project?.trim() || null,
+      cwdProjectId,
+      projectId,
       area: request.area?.trim() || null,
-      types: [...request.types ?? []],
-      revision: request.revision
+      session: ownSessionId(request),
+      revision
     };
+  }
+  function withContinuation(request, pack, only) {
+    const omitted = pack.resolution.overflowCritical ?? [];
+    if (omitted.length === 0) return pack;
+    const handle = continuations.start(
+      continuationBinding(
+        request,
+        pack.resolution.revisionWatermark,
+        pack.projectCard.id,
+        pack.lookup?.id ?? pack.projectCard.id
+      ),
+      omitted.map((id) => ({ id, only }))
+    );
+    return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
   }
   function open2(file) {
     return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
@@ -33732,7 +33766,7 @@ function createBrainService(options) {
   };
   return {
     ...createSessionOps(ctx),
-    ...createLearningOps({ ...ctx, limits, env: options.env, readPack }),
+    ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
     nudgeEvery() {
       return nudge;
     },
@@ -33831,18 +33865,10 @@ function createBrainService(options) {
             } catch {
             }
           }
-          const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
-          const omitted = pack.resolution.continuationCandidates ?? pack.resolution.overflowCritical ?? [];
-          if (omitted.length === 0) return pack;
-          const page = continuations.start(
-            continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
-            omitted,
-            Math.min(8, limits.maxEntries)
+          return withContinuation(
+            request,
+            resolveContext(db, { ...base, cwd: sessionCwd(db, request) })
           );
-          return {
-            ...pack,
-            resolution: { ...pack.resolution, continuationHandle: page.next, continuationCandidates: void 0 }
-          };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd })
       );
@@ -33853,28 +33879,33 @@ function createBrainService(options) {
         if (watermark(db) !== request.revision) {
           throw new Error("continuation is stale; restart the search");
         }
+        const cwd = sessionCwd(db, request);
+        const current = projectForPath(db, cwd);
+        const target = resolveProject(db, cwd, request.project);
         const page = continuations.next(
           request.handle,
-          continuationBinding(request),
+          continuationBinding(request, request.revision, current?.id ?? null, target?.id ?? null),
           request.pageSize ?? 8
         );
-        const cwd = sessionCwd(db, request);
-        const target = resolveProject(db, cwd, request.project);
-        return page.items.filter((id) => {
+        const view = {
+          target,
+          lookup: target !== null && target.id !== current?.id,
+          area: buildTaskFrame(request).area,
+          cwd
+        };
+        const readable = page.items.filter(({ id, only }) => {
           const entry = getEntry(db, id);
           if (entry === null || entry.state !== "active" || entry.sensitive) return false;
-          if (request.types !== void 0 && !request.types.includes(entry.type)) return false;
-          if (target !== null && entry.projectId !== null && entry.projectId !== target.id && entry.scope !== "instance") return false;
-          if (entry.projectId !== null) {
-            try {
-              assertReadable(db, cwd, entry.projectId);
-            } catch {
-              return false;
-            }
+          const eligible = eligibleFor({ ...view, only });
+          if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
+          try {
+            assertReadable(db, cwd, entry.projectId);
+          } catch {
+            return false;
           }
-          if (standingOf(db, entry).suppressed) return false;
-          return true;
+          return !standingOf(db, entry).suppressed;
         });
+        return { ids: readable.map((item) => item.id), next: page.next, complete: page.complete };
       }, () => {
         throw new Error("continuation is stale; restart the search");
       });
@@ -35774,7 +35805,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
   server.registerTool(
     "continue_context",
     {
-      description: "Continue a previously truncated critical context result using its short-lived opaque handle.",
+      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete }: read each id with get_entry, and while complete is false call again with next as the handle. A handle is short-lived and works once.",
       inputSchema: object({
         handle: string2().trim().min(20),
         task: string2().trim().min(1),
@@ -35782,10 +35813,21 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
         project: OtherProject,
         area: string2().optional(),
         revision: number2().int().nonnegative(),
-        pageSize: number2().int().min(1).max(128).optional()
+        pageSize: number2().int().min(1).max(128).optional(),
+        session: Session
       })
     },
-    ({ handle, task, cwd, project, area, revision, pageSize }) => guarded(() => service.continueContext({ ...where(cwd), handle, task, project, area, revision, pageSize }))
+    ({ handle, task, cwd, project, area, revision, pageSize, session }) => guarded(
+      () => service.continueContext({
+        ...where(cwd, session),
+        handle,
+        task,
+        project,
+        area,
+        revision,
+        pageSize
+      })
+    )
   );
   server.registerTool(
     "get_entry",

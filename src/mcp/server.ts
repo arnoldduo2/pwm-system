@@ -318,7 +318,8 @@ export function createMcpServer(
   server.registerTool(
     "continue_context",
     {
-      description: "Continue a previously truncated critical context result using its short-lived opaque handle.",
+      description:
+        "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete }: read each id with get_entry, and while complete is false call again with next as the handle. A handle is short-lived and works once.",
       inputSchema: z.object({
         handle: z.string().trim().min(20),
         task: z.string().trim().min(1),
@@ -327,10 +328,21 @@ export function createMcpServer(
         area: z.string().optional(),
         revision: z.number().int().nonnegative(),
         pageSize: z.number().int().min(1).max(128).optional(),
+        session: Session,
       }),
     },
-    ({ handle, task, cwd, project, area, revision, pageSize }) =>
-      guarded(() => service.continueContext({ ...where(cwd), handle, task, project, area, revision, pageSize })),
+    ({ handle, task, cwd, project, area, revision, pageSize, session }) =>
+      guarded(() =>
+        service.continueContext({
+          ...where(cwd, session),
+          handle,
+          task,
+          project,
+          area,
+          revision,
+          pageSize,
+        }),
+      ),
   );
 
   server.registerTool(

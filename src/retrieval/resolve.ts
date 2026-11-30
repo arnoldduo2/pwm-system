@@ -212,6 +212,30 @@ function areaKeyApplies(scopeKey: string, project: ProjectRecord, area: string, 
   return project.roots.some((root) => isInside(cwd, `${root}/${relative}`));
 }
 
+/** What one pack may read: its target project, lookup, type restriction and folder. */
+export interface EligibleView {
+  readonly target: ProjectRecord | null;
+  /** True when another project was explicitly asked about: its knowledge only. */
+  readonly lookup: boolean;
+  readonly only: readonly EntryType[] | undefined;
+  readonly area: string;
+  readonly cwd: string;
+}
+
+/** The type, scope and area rules for an entry that did not come through the scoped search. */
+export function eligibleFor(view: EligibleView) {
+  const { target } = view;
+  return (scope: string, scopeKey: string, projectId: string | null, type: string): boolean =>
+    (view.only === undefined || view.only.some((allowed) => allowed === type)) &&
+    (view.lookup
+      ? projectId === target?.id
+      : scope === "instance" ||
+        (scope === "domain" && (target?.domains.includes(scopeKey) ?? false)) ||
+        ((scope === "project" || scope === "area") && projectId === target?.id)) &&
+    (scope !== "area" ||
+      (target !== null && areaKeyApplies(scopeKey, target, view.area, view.cwd)));
+}
+
 function toPackEntry(s: Scored): PackEntry {
   const how = s.strong ? "matches" : "partly matches";
   return {
@@ -482,8 +506,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       (lookup === null || projectId === target?.id) &&
       (scope !== "area" || (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))));
   const criticalCandidatesTruncated = criticalCandidates.length > 2048;
-  const continuationCandidates = criticalCandidates.slice(512, 2048).map((entry) => entry.id);
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 512)].map((e) => [e.id, e])).values()]
+  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 2048)].map((e) => [e.id, e])).values()]
     .filter((e) => !e.sensitive)
     .filter((e) => request.only === undefined || request.only.includes(e.type))
     .filter((e) => lookup === null || e.projectId === target?.id)
@@ -528,23 +551,21 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
+  const eligible = eligibleFor({
+    target,
+    lookup: lookup !== null,
+    only: request.only,
+    area: frame.area,
+    cwd: request.cwd,
+  });
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === undefined || visited.has(match.entry.id)) continue;
     visited.add(match.entry.id);
     let neighbors = 0;
-    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, (scope, scopeKey, projectId, type) =>
-      (request.only === undefined || request.only.some((allowed) => allowed === type)) &&
-      (lookup !== null ? projectId === target?.id : scope === "instance" ||
-        (scope === "domain" && (target?.domains.includes(scopeKey) ?? false)) ||
-        ((scope === "project" || scope === "area") && projectId === target?.id)) &&
-      (scope !== "area" || (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))))) {
+    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
       if (++neighbors > 128) { variantTraversalIncomplete = true; break; }
-      if (seen.has(e.id) || e.sensitive || (request.only !== undefined && !request.only.includes(e.type))) continue;
-      const allowed = lookup !== null ? e.projectId === target?.id :
-        e.scope === "instance" || (e.scope === "domain" && (target?.domains.includes(e.scopeKey) ?? false)) ||
-        ((e.scope === "project" || e.scope === "area") && e.projectId === target?.id);
-      if (!allowed || (e.scope === "area" && (target === null || !areaApplies(e, target, frame.area, request.cwd)))) continue;
+      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
       const state = standingFor(db, [e], now).get(e.id) ?? null;
       if (state?.suppressed === true) continue;
       if (relatedCount >= 128) { variantTraversalIncomplete = true; break; }
@@ -693,7 +714,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         overflow,
         overflowCritical: [...overflowCritical],
         criticalCandidatesTruncated,
-        continuationCandidates,
         variantTraversalIncomplete,
         variantScanPerformed: visited.size > 0,
         unresolved: shownUnresolved,

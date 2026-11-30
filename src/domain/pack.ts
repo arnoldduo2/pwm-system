@@ -120,7 +120,6 @@ export interface Resolution {
   readonly expansionHandle: string | null;
   /** Opaque handle for continuing a bounded critical-result page, when available. */
   readonly continuationHandle?: string | null;
-  readonly continuationCandidates?: readonly string[];
   readonly estimatedTokens: number;
   readonly limits: PackLimits;
   readonly overflow: boolean;

@@ -7,6 +7,7 @@ import {
   Id,
   projectOfScope,
   type EntryRecord,
+  type EntryType,
   type ProjectRecord,
   type Scope,
 } from "../domain/entry.js";
@@ -156,6 +157,12 @@ export interface LearningOpsContext extends SessionOpsContext {
    * pack carrying that notice, the same way for get_context and get_constraints.
    */
   readPack(work: (db: BrainDb) => ContextPack, whenMissing: () => ContextPack): ContextPack;
+  /** Adds the handle for critical constraints a pack could not fit, as get_context does. */
+  withContinuation(
+    request: LearningContextRequest,
+    pack: ContextPack,
+    only?: readonly EntryType[],
+  ): ContextPack;
 }
 
 export interface LearningContextRequest extends SessionWhere {
@@ -1385,7 +1392,12 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         ...capabilityFor(request.channel),
       };
       return ctx.readPack(
-        (db) => resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
+        (db) =>
+          ctx.withContinuation(
+            request,
+            resolveContext(db, { ...base, cwd: ctx.sessionCwd(db, request) }),
+            base.only,
+          ),
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );
     },
