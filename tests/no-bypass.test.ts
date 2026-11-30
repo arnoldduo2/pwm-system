@@ -468,6 +468,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     close: [{ argv: ["close", "1", "restored"], expects: ["describeItem"] }],
     why: [{ argv: ["why", "e1"], expects: ["why"] }],
     archive: [{ argv: ["archive", "e1"], expects: ["archiveEntry"] }],
+    depends: [{ argv: ["depends", "e1", "e2"], expects: ["addDependency"] }],
     forget: [{ argv: ["forget", "e1"], expects: ["forgetEntry"] }],
     backup: [{ argv: ["backup"], expects: ["backup"] }],
     approve: [{ argv: ["approve", "1"], expects: ["describeProposal"] }],

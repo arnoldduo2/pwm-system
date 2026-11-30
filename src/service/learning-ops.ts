@@ -78,9 +78,12 @@ import {
   openItemsOfProposal,
   recordOwnerAssessment,
   retireItemsOfEntry,
+  isCheckFlag,
+  closeItem,
   settleMarkItem,
   type ReviewItemRow,
 } from "../learning/review.js";
+import { addDependency } from "../memory/records.js";
 import { neverDecays, standingOf } from "../learning/standing.js";
 import { consumeTicket, issueTicket, type TicketAction } from "../learning/tickets.js";
 import { why as whyOf } from "../learning/why.js";
@@ -277,6 +280,11 @@ export interface LearningOps {
   }): void;
   /** One review item in full, for the owner. */
   ownerItem(id: number): ReviewItemDetail;
+  /**
+   * The owner's statement that one entry rests on another: when the other is a bedrock fact and
+   * changes, this one is marked to be checked again.
+   */
+  addDependency(request: { entryId: string; onId: string }): { entryId: string; on: string };
   /** What the owner is shown about a review item at the terminal: labelled data. */
   describeItem(id: number): string;
   /**
@@ -1687,7 +1695,8 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         withTransaction(db, () => {
           const item = getItemRow(db, request.id);
           if (item === null) throw new NotFoundError(`Review item ${String(request.id)}`);
-          if (item.feedbackId === null) {
+          const checkFlag = isCheckFlag(item);
+          if (item.feedbackId === null && !checkFlag) {
             throw new Error(
               `Review item ${String(request.id)} waits on a proposal. Decide it with "brain approve" or "brain reject".`,
             );
@@ -1704,6 +1713,11 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
               outcome === "rejected" ? "reject" : "confirm",
               reason,
             );
+          }
+          // A failed check raised no mark: closing the item is all there is to do.
+          if (checkFlag) {
+            closeItem(db, item.id, outcome, "owner-cli");
+            return;
           }
           // `rejected` strikes the mark out; the others let praise that was held back count,
           // unless the entry was retired. A probable restatement takes its proposal with it.
@@ -1880,6 +1894,15 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         }
         return report;
       }, missing);
+    },
+
+    addDependency(request) {
+      const entryId = request.entryId.trim();
+      const onId = request.onId.trim();
+      ctx.write((db) => {
+        addDependency(db, entryId, onId);
+      });
+      return { entryId, on: onId };
     },
 
     archiveEntry(request) {

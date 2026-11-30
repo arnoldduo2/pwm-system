@@ -112,6 +112,7 @@ export const CLI_COMMANDS = [
   "close",
   "why",
   "archive",
+  "depends",
   "forget",
   "backup",
   "approve",
@@ -282,6 +283,9 @@ const HELP = [
   "Controls (each needs you at an interactive terminal, except backup)",
   "  brain archive <entry-id> [--block]   take an entry out of use; --block also stops its",
   "                                  text being proposed again in the same scope",
+  "  brain depends <entry-id> <on-entry-id>",
+  "                                  record that one entry rests on another: when that one is a",
+  "                                  bedrock fact and changes, this one is checked again",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -680,7 +684,15 @@ async function walkQueue(
     if (detail.state === "closed") continue;
     const proposal = detail.proposal?.status === "open" ? detail.proposal : null;
     const restatement = detail.reason === "unsure-restatement" && proposal !== null;
-    const choices: readonly string[] = restatement
+    // Raised by a failed check: there is no mark and no proposal behind it.
+    const checkFlag =
+      detail.reason === "needs-owner" &&
+      detail.proposalId === null &&
+      detail.feedbackId === null &&
+      detail.entryId !== null;
+    const choices: readonly string[] = checkFlag
+      ? ["dismiss", "retire"]
+      : restatement
       ? ["same", "new"]
       : detail.feedbackId !== null
         ? ["restore", "strike", "retire"]
@@ -692,7 +704,11 @@ async function walkQueue(
     const options = [...choices, "skip", "why", "quit"];
     io.out(`\nItem ${String(position)} of ${String(queue.length)}`);
     io.out(service.describeItem(listed.id));
-    if (restatement) {
+    if (checkFlag) {
+      io.out(
+        "A check of this entry failed. dismiss: close the flag (it returns if the check still fails). retire: archive the entry. To correct it, propose a revision.",
+      );
+    } else if (restatement) {
       io.out(
         "same: it restates the entry, so it counts as a confirmation and the proposal is withdrawn. new: it is something new and waits as a proposal.",
       );
@@ -720,7 +736,9 @@ async function walkQueue(
           io.out(json(service.why(subject)));
           continue;
         }
-        if (choice === "same" || choice === "new") {
+        if (choice === "dismiss") {
+          service.ownerCloseItem({ id: detail.id, outcome: "rejected" });
+        } else if (choice === "same" || choice === "new") {
           service.ownerCloseItem({
             id: detail.id,
             outcome: choice === "same" ? "confirmed" : "rejected",
@@ -1243,6 +1261,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const question = `Type yes to archive ${id}${block ? " and block its text from being proposed again" : ""}: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.archiveEntry({ id, block })));
+        return 0;
+      }
+      case "depends": {
+        const usage = "brain depends <entry-id> <on-entry-id>";
+        const id = need(rest[0] ?? "", usage);
+        const on = id === null ? null : need(rest[1] ?? "", usage);
+        if (id === null || on === null) return 2;
+        if (!ownerAtTerminal("brain depends")) return 1;
+        const question = `Type yes to record that ${id} rests on ${on}: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
       case "forget": {

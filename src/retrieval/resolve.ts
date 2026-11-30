@@ -12,6 +12,8 @@ import type {
 } from "../domain/pack.js";
 import { isStale, standingFor, type Standing } from "../learning/standing.js";
 import { effectiveFor, type Effective } from "../memory/effective.js";
+import type { CheckOutcome } from "../memory/records.js";
+import { verifyOnUse } from "../memory/verify.js";
 import {
   excludedArtifactIds,
   memoryRolesByArtifact,
@@ -108,6 +110,8 @@ interface Scored {
   readonly stale: boolean;
   /** When anything last confirmed it. */
   readonly confirmedAt: string;
+  /** What to say about its `verify` check, if anything. */
+  readonly check: CheckOutcome | null;
   /** Track record, as a four-step tiebreak between otherwise equal matches. */
   readonly tier: Standing["tier"];
   readonly standing: Standing | null;
@@ -122,9 +126,14 @@ function trustOf(
   standing: Standing | null,
   effective: Effective | undefined,
   now: Date,
-): Pick<Scored, "confidence" | "stale" | "confirmedAt" | "tier" | "standing"> {
+  /** The outcome of a check made for this pack. */
+  fresh?: CheckOutcome,
+): Pick<Scored, "confidence" | "stale" | "confirmedAt" | "check" | "tier" | "standing"> {
   const confirmedAt = effective?.confirmedAt ?? entry.lastConfirmed;
+  const latest = effective?.check ?? null;
   return {
+    // A pass is only news in the pack that made it; a failure stands until something answers it.
+    check: fresh === "passed" || latest !== "passed" ? latest : null,
     confidence: effective?.confidence ?? entry.confidence,
     stale: isStale(entry, { lastConfirmed: confirmedAt }, now),
     confirmedAt,
@@ -286,6 +295,7 @@ function toPackEntry(s: Scored): PackEntry {
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
+    ...(s.check === null ? {} : { check: s.check }),
     // A candidate is the ordinary case and is not spelled out.
     ...(s.standing === null || s.standing.maturity === "candidate"
       ? {}
@@ -523,7 +533,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const taskSet = new Set(taskTokens);
   const now = db.now();
   // Taken before the first search, so a write made while searching shows as a later change.
-  const stamp = watermark(db);
+  let stamp = watermark(db);
 
   // Scoring is cheap and in memory, so the candidate limit is generous: the right entry must not
   // be cut by the full-text rank before phrase coverage has looked at it.
@@ -544,18 +554,42 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   // Feedback is read once per pack and never written here. An entry whose harmful marks are
   // still waiting for review is left out of the pack; it stays readable through get_entry.
   const standing = standingFor(db, candidates, now);
-  const effective = effectiveFor(db, candidates, standing, now);
+  const before = effectiveFor(db, candidates, standing, now);
   const suppressed: string[] = [];
   // Ids of entries trusted too little to offer: traced, never listed as omitted for size.
   const floored: string[] = [];
-  const matched = candidates
-    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, effective.get(e.id)))
+  const offered = candidates
+    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, before.get(e.id)))
     .filter((s): s is Scored => s !== null)
     .filter((s) => {
       if (s.standing?.suppressed !== true) return true;
       suppressed.push(s.entry.id);
       return false;
     })
+    .sort(compare);
+  // What matches is checked before it is judged, critical rules first: a check can restore a
+  // fact that had faded. The check's own audit rows are not a change the caller needs to hear of.
+  const checks = verifyOnUse(
+    db,
+    [...offered.filter((s) => s.entry.critical), ...offered.filter((s) => !s.entry.critical)].map(
+      (s) => s.entry,
+    ),
+    (from, to) => {
+      if (from === stamp) stamp = to;
+    },
+  );
+  const after = effectiveFor(
+    db,
+    offered.map((s) => s.entry),
+    standing,
+    now,
+    checks,
+  );
+  const matched = offered
+    .map((s) => ({
+      ...s,
+      ...trustOf(s.entry, s.standing, after.get(s.entry.id), now, checks.get(s.entry.id)),
+    }))
     .filter((s) => {
       if (!belowFloor(s)) return true;
       floored.push(s.entry.id);

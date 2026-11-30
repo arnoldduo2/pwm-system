@@ -62,14 +62,22 @@ function clip(text: string, max: number): string {
   return safe.length > max ? `${safe.slice(0, max - 1)}…` : safe;
 }
 
+/** What the reader should do about a fact before relying on it, if anything. */
+function checkNote(entry: PackEntry): string {
+  const how = entry.verify ? `: ${inline(entry.verify)}` : "";
+  if (entry.check === "failed") {
+    return " — check failed: path not found; find the right value and propose a correction";
+  }
+  if (entry.check === "recheck") return ` — needs re-checking${how}`;
+  // Checked just now: nothing to ask.
+  if (entry.check === "passed") return "";
+  if (entry.stale === true) return ` — may be out of date; check first${how}`;
+  return how === "" ? "" : ` — check before relying on it${how}`;
+}
+
 function entryLine(entry: PackEntry): string {
   const flag = entry.critical ? " (critical)" : "";
-  const check =
-    entry.stale === true
-      ? ` — may be out of date; check first${entry.verify ? `: ${inline(entry.verify)}` : ""}`
-      : entry.verify
-        ? ` — check before relying on it: ${inline(entry.verify)}`
-        : "";
+  const check = checkNote(entry);
   // Fixed words only: track record is shown as one of two known labels, never as stored text.
   const record =
     entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";

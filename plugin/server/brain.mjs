@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs24, exportName) {
+  function addFormats2(ajv, list3, fs25, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs24[f]);
+    for (const f of list3) ajv.addFormat(f, fs25[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,7 +21590,7 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs23 from "node:fs";
+import fs24 from "node:fs";
 import path25 from "node:path";
 
 // src/config/limits.ts
@@ -22902,11 +22902,11 @@ async function uninstallClaudeCode(ctx, ui) {
 }
 
 // src/install/plugin.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import path20 from "node:path";
 
 // src/service/brain-service.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import crypto4 from "node:crypto";
 import os3 from "node:os";
 import path19 from "node:path";
@@ -23803,6 +23803,67 @@ function int2(row3, key) {
 }
 
 // src/memory/records.ts
+var BEST_EFFORT_WAIT_MS = 100;
+function bestEffort(db, write) {
+  const before = Number(db.sqlite.prepare("PRAGMA busy_timeout").get()?.["timeout"] ?? 0);
+  try {
+    db.sqlite.exec(`PRAGMA busy_timeout = ${String(BEST_EFFORT_WAIT_MS)}`);
+    withTransaction(db, write);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      db.sqlite.exec(`PRAGMA busy_timeout = ${String(before)}`);
+    } catch {
+    }
+  }
+}
+function recordCheck(db, entryId, revision, outcome) {
+  withTransaction(db, () => {
+    const at = db.now().toISOString();
+    const latest = db.sqlite.prepare(
+      "SELECT outcome, at FROM entry_check WHERE entry_id = ? AND revision = ? ORDER BY at DESC, id DESC LIMIT 1"
+    ).get(entryId, revision);
+    const day = at.slice(0, 10);
+    if (latest !== void 0 && text(latest, "outcome") === outcome && text(latest, "at").slice(0, 10) === day) {
+      return;
+    }
+    db.sqlite.prepare(
+      "DELETE FROM entry_check WHERE entry_id = ? AND revision = ? AND outcome = ? AND substr(at, 1, 10) = ?"
+    ).run(entryId, revision, outcome, day);
+    db.sqlite.prepare("INSERT INTO entry_check (entry_id, revision, outcome, at) VALUES (?, ?, ?, ?)").run(entryId, revision, outcome, at);
+    audit(db, "system", "memory.check", entryId, { revision, outcome });
+  });
+}
+function mustBeActive(db, id) {
+  const found = getEntry(db, id);
+  if (found === null) throw new NotFoundError(`Entry ${id}`);
+  if (found.state !== "active") {
+    throw new Error(`Entry ${id} is ${found.state}; only an active entry can be used here.`);
+  }
+  return found;
+}
+function linkable(db, a, b) {
+  if (a === b) throw new Error("An entry cannot be linked to itself.");
+  const first = mustBeActive(db, a);
+  const second = mustBeActive(db, b);
+  if (first.projectId !== null && second.projectId !== null && first.projectId !== second.projectId) {
+    throw new Error(
+      `${a} and ${b} belong to different projects. Knowledge is never linked across projects.`
+    );
+  }
+}
+function addDependency(db, entryId, onId) {
+  withTransaction(db, () => {
+    linkable(db, entryId, onId);
+    const added = db.sqlite.prepare("INSERT OR IGNORE INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)").run(entryId, onId);
+    if (Number(added.changes) > 0) audit(db, "owner", "memory.depends", entryId, { on: onId });
+  });
+}
+function dependentsOf(db, onId) {
+  return db.sqlite.prepare("SELECT entry_id FROM entry_depends WHERE on_entry_id = ? ORDER BY entry_id").all(onId).map((r) => text(r, "entry_id"));
+}
 var CHUNK = 400;
 function forgetMemoryRecords(db, entryIds) {
   withTransaction(db, () => {
@@ -23825,6 +23886,211 @@ function forgetMemoryRecords(db, entryIds) {
   });
 }
 
+// src/config/tuning.ts
+var TUNING = {
+  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
+  partialCoverage: 0.5,
+  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
+  deltaShare: 0.5,
+  /** ...and at least this many topic words are uncovered. */
+  deltaMinWords: 3,
+  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
+  driftDays: 45,
+  /** A non-critical entry below this effective confidence is left out of packs and the index. */
+  packFloor: 2,
+  /** An agent's contradiction never lowers confidence below this. */
+  contradictFloor: 2,
+  /** How many `verify` paths one retrieval checks at most. */
+  maxChecks: 16,
+  /** Fixed allowance for the pack's own framing lines. */
+  baseTokens: 40,
+  /** An artifact is offered when at least this many topic words of the task name it. */
+  artifactMinWords: 2,
+  /** How many weak matches to offer as anchors when nothing matches properly. */
+  maxAnchors: 3,
+  /** How many uncovered words of the task are listed, and how long each may be. */
+  maxUnresolved: 12,
+  maxWordLength: 40,
+  /** How much of the task text and of a project purpose is echoed back. */
+  maxEchoChars: 240,
+  maxPurposeChars: 160,
+  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
+  maxOverflowIds: 20,
+  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
+  /** The weight of a feedback event halves every this many days. */
+  feedbackHalfLifeDays: 90,
+  /** Base weight of one mark, by who made it. */
+  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
+  /** Multiplier of a harmful mark, by severity 1 to 5. */
+  harmSeverityWeight: [1, 2, 4, 6, 10],
+  establishedHelpful: 2,
+  provenHelpful: 6,
+  provenMaxHarmShare: 0.1,
+  flaggedMinHarm: 4,
+  flaggedHarmShare: 0.4,
+  harmSessionsToSuppress: 3,
+  suppressSeverity: 5,
+  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
+  dedupSure: 0.95,
+  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
+  dedupOverlap: 0.85,
+  /** Opposite direction and at least this overlap: a conflict for the owner. */
+  conflictOverlap: 0.75,
+  /** At least this overlap: named to the owner as similar, nothing more. */
+  similarHint: 0.6,
+  /** Overlap is only considered when at least this many words are shared. */
+  dedupMinShared: 3,
+  /**
+   * A sure restatement also needs at least this share of its ordered word pairs in common, so
+   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
+   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
+   */
+  dedupOrder: 0.5
+};
+
+// src/learning/feedback.ts
+var AlreadyMarkedError = class extends Error {
+  constructor(entryId, feedbackId) {
+    super(`This session has already marked ${entryId}.`);
+    this.entryId = entryId;
+    this.feedbackId = feedbackId;
+    this.name = "AlreadyMarkedError";
+  }
+  entryId;
+  feedbackId;
+};
+function fromRow(r) {
+  const severity = r["severity"];
+  const weight = r["weight"];
+  return {
+    id: int2(r, "id"),
+    entryId: text(r, "entry_id"),
+    kind: text(r, "kind"),
+    severity: typeof severity === "number" ? severity : null,
+    weight: typeof weight === "number" ? weight : 0,
+    reason: text(r, "reason"),
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    projectId: textOrNull(r, "project_id"),
+    source: text(r, "source"),
+    origin: text(r, "origin"),
+    status: text(r, "status"),
+    createdAt: text(r, "created_at")
+  };
+}
+function getFeedback(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM feedback_event WHERE id = ?").get(id);
+  return r === void 0 ? null : fromRow(r);
+}
+function recordFeedback(db, write) {
+  return withTransaction(db, () => {
+    if (write.sessionId !== null) {
+      const ids2 = [write.sessionId, write.processSessionId ?? write.sessionId];
+      const existing = db.sqlite.prepare(
+        `SELECT id FROM feedback_event WHERE entry_id = ?
+             AND (session_id IN (?, ?) OR process_session_id IN (?, ?)) ORDER BY id LIMIT 1`
+      ).get(write.entryId, ...ids2, ...ids2);
+      if (existing !== void 0) throw new AlreadyMarkedError(write.entryId, int2(existing, "id"));
+    }
+    const weight = write.counted ? TUNING.markWeight[write.source] : 0;
+    const result = db.sqlite.prepare(
+      `INSERT INTO feedback_event (entry_id, kind, severity, weight, reason, session_id,
+           process_session_id, project_id, source, origin, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      write.entryId,
+      write.kind,
+      write.severity,
+      weight,
+      write.reason,
+      write.sessionId,
+      write.processSessionId ?? null,
+      write.projectId,
+      write.source,
+      write.origin,
+      write.status,
+      db.now().toISOString()
+    );
+    const id = Number(result.lastInsertRowid);
+    audit(db, write.source, "feedback.recorded", write.entryId, {
+      feedback: id,
+      kind: write.kind,
+      origin: write.origin,
+      status: write.status,
+      counted: write.counted
+    });
+    return getFeedback(db, id);
+  });
+}
+function setFeedbackStatus(db, id, status, actor) {
+  withTransaction(db, () => {
+    const current = getFeedback(db, id);
+    if (current === null || current.status === status) return;
+    const allowed = current.status === "pending-review" && status !== "pending-review" || current.status === "applied" && status === "rejected";
+    if (!allowed)
+      throw new Error(`Feedback ${String(id)} cannot go from ${current.status} to ${status}.`);
+    db.sqlite.prepare("UPDATE feedback_event SET status = ? WHERE id = ?").run(status, id);
+    audit(db, actor, "feedback.status", current.entryId, { feedback: id, status });
+  });
+}
+function reinstateFeedback(db, id, actor) {
+  withTransaction(db, () => {
+    const current = getFeedback(db, id);
+    if (current?.status !== "rejected") return;
+    db.sqlite.prepare("UPDATE feedback_event SET status = 'applied' WHERE id = ?").run(id);
+    audit(db, actor, "feedback.status", current.entryId, {
+      feedback: id,
+      status: "applied",
+      why: "disagreement"
+    });
+  });
+}
+function feedbackOf(db, entryId) {
+  return db.sqlite.prepare("SELECT * FROM feedback_event WHERE entry_id = ? ORDER BY id").all(entryId).map(fromRow);
+}
+function marksToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM feedback_event WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
+    "n"
+  );
+}
+
+// src/text/tokens.ts
+var STOPWORDS = new Set(
+  "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
+);
+var ACTION_WORDS = new Set(
+  "add create make build write implement fix change update edit modify remove delete drop rename move copy install uninstall configure setup set run start stop restart open close show list find search look check explain describe tell give draft design review refactor test deploy release push commit merge use using new put place rotate scaffold generate translate analyse analyze record register enable disable load save read apply handle".split(" ").map(stem)
+);
+function stem(word) {
+  let w = word;
+  if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
+  else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
+  if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
+  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
+  if (w.length > 5 && w.endsWith("ion")) w = w.slice(0, -3);
+  if (w.length > 5 && w.endsWith("al")) w = w.slice(0, -2);
+  if (w.length > 4 && w.endsWith("e")) w = w.slice(0, -1);
+  return w;
+}
+function isStopword(word) {
+  return STOPWORDS.has(word);
+}
+function words(text2) {
+  return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+}
+function tokenize(text2) {
+  return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
+}
+function isActionWord(token) {
+  return ACTION_WORDS.has(token);
+}
+function topicTokens(tokens) {
+  const topical = tokens.filter((t) => !isActionWord(t));
+  return topical.length > 0 ? topical : [...tokens];
+}
+
 // src/safety/text.ts
 var PayloadRefusedError = class extends Error {
   constructor(reason2) {
@@ -23834,6 +24100,1175 @@ var PayloadRefusedError = class extends Error {
 };
 function plain(text2) {
   return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
+}
+
+// src/learning/dedup.ts
+var CUES = /* @__PURE__ */ new Set([
+  "never",
+  "not",
+  "no",
+  "avoid",
+  "stop",
+  "without",
+  "forbid",
+  "forbidden",
+  "prohibit",
+  "prohibited",
+  "ban",
+  "banned",
+  "disallow",
+  "refuse",
+  "neither",
+  "nor"
+]);
+var MODALS = /* @__PURE__ */ new Set(["always", "must", "should", "shall", "ensure", "require"]);
+function expanded(input) {
+  return words(
+    plain(input).toLowerCase().replace(/n['’]t\b/g, " not").replace(/\bcannot\b/g, "can not")
+  );
+}
+function contentHash(input) {
+  return sha256(words(plain(input)).join(" "));
+}
+function polarity(input) {
+  const list3 = expanded(input);
+  let cues = 0;
+  list3.forEach((word, index) => {
+    if (!CUES.has(word)) return;
+    if (word === "not" && list3[index + 1] === "only") return;
+    cues += 1;
+  });
+  return cues % 2 === 1 ? "do-not" : "do";
+}
+function coreTokens(input) {
+  return tokenize(
+    expanded(input).filter((w) => !CUES.has(w) && !MODALS.has(w)).join(" ")
+  );
+}
+function bigrams(input) {
+  const tokens = coreTokens(input);
+  const pairs = /* @__PURE__ */ new Set();
+  for (let i = 1; i < tokens.length; i += 1) pairs.add(`${tokens[i - 1] ?? ""} ${tokens[i] ?? ""}`);
+  return [...pairs];
+}
+function tokenHash(input) {
+  if (new Set(coreTokens(input)).size < 2) return "";
+  return sha256(`${polarity(input)}:${bigrams(input).sort().join("|")}`);
+}
+function sameOrder(a, b) {
+  const left = bigrams(a);
+  const right = bigrams(b);
+  if (left.length === 0 && right.length === 0) return true;
+  return overlap(left, right) >= TUNING.dedupOrder;
+}
+function overlap(a, b) {
+  const left = new Set(a);
+  const right = new Set(b);
+  if (left.size === 0 || right.size === 0) return 0;
+  const shared2 = [...left].filter((t) => right.has(t)).length;
+  return shared2 / (left.size + right.size - shared2);
+}
+function classifyAgainst(input, candidates) {
+  const hash2 = contentHash(input);
+  const tokens = [...new Set(coreTokens(input))];
+  const direction = polarity(input);
+  let sure = null;
+  let conflict = null;
+  let unsure = null;
+  let similar = null;
+  const better = (now, id, j) => now === null || j > now.j ? { id, j } : now;
+  for (const candidate of candidates) {
+    if (contentHash(candidate.text) === hash2)
+      return { kind: "duplicate", entryId: candidate.id, sure: true };
+    const other = [...new Set(coreTokens(candidate.text))];
+    const shared2 = tokens.filter((t) => other.includes(t)).length;
+    const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
+    if (shared2 === 0 || shared2 < needed) continue;
+    const j = overlap(tokens, other);
+    const same = polarity(candidate.text) === direction;
+    if (same && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
+      sure = better(sure, candidate.id, j);
+    } else if (same && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
+    else if (same && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
+    else if (!same && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
+    if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
+  }
+  if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
+  if (conflict !== null) return { kind: "conflict", entryId: conflict.id };
+  if (unsure !== null) return { kind: "duplicate", entryId: unsure.id, sure: false };
+  return { kind: "none", similarTo: similar?.id ?? null };
+}
+function isBlocked(db, input, scope) {
+  const tokens = tokenHash(input);
+  const found = db.sqlite.prepare(
+    `SELECT 1 AS x FROM blocked_content
+       WHERE (content_hash = ? OR (? <> '' AND token_hash = ?))
+         AND (scope = 'everywhere' OR (scope = ? AND scope_key = ?)) LIMIT 1`
+  ).get(contentHash(input), tokens, tokens, scope.scope, scope.scopeKey);
+  return found !== void 0;
+}
+function findSimilar(db, input, scope, skipEntryId = null) {
+  if (isBlocked(db, input, scope)) return { kind: "blocked" };
+  const open2 = db.sqlite.prepare(
+    `SELECT id FROM proposal WHERE status = 'open' AND content_hash = ? AND scope = ?
+         AND scope_key = ? ORDER BY id LIMIT 1`
+  ).get(contentHash(input), scope.scope, scope.scopeKey);
+  if (open2 !== void 0) return { kind: "open-duplicate", proposalId: int2(open2, "id") };
+  const candidates = searchEntries(db, input, { project: scope.project }).filter((e) => e.id !== skipEntryId).map((e) => ({ id: e.id, text: e.text }));
+  return classifyAgainst(input, candidates);
+}
+function addBlock(db, block, actor) {
+  db.sqlite.prepare(
+    `INSERT OR IGNORE INTO blocked_content (content_hash, token_hash, scope, scope_key, reason,
+         proposal_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    contentHash(block.text),
+    tokenHash(block.text),
+    block.scope,
+    block.scopeKey,
+    block.reason,
+    block.proposalId ?? null,
+    block.entryId ?? null,
+    db.now().toISOString()
+  );
+  audit(db, actor, "block.added", block.entryId ?? `p${String(block.proposalId ?? 0)}`, {
+    reason: block.reason,
+    scope: block.scope
+  });
+}
+function liftBlock(db, proposalId, actor) {
+  const rows4 = db.sqlite.prepare(
+    "SELECT id FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
+  ).all(proposalId);
+  if (rows4.length === 0) return 0;
+  db.sqlite.prepare("DELETE FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'").run(proposalId);
+  audit(db, actor, "block.lifted", `p${String(proposalId)}`, { rows: rows4.length });
+  return rows4.length;
+}
+function blocksOf(db, input) {
+  return db.sqlite.prepare("SELECT scope FROM blocked_content WHERE content_hash = ? ORDER BY id").all(contentHash(input)).map((r) => text(r, "scope"));
+}
+
+// src/learning/proposals.ts
+function intOrNull(r, key) {
+  const value = r[key];
+  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
+}
+function pitfallText(pitfall, instead) {
+  const avoid = `Avoid: ${pitfall.replace(/[.\s]+$/, "")}.`;
+  return instead === void 0 ? avoid : `${avoid} Instead: ${instead.replace(/[.\s]+$/, "")}.`;
+}
+function proposalText(kind, payload) {
+  if (kind === "pitfall" && payload.pitfall !== void 0) {
+    return pitfallText(payload.pitfall, payload.instead);
+  }
+  return payload.entry?.text ?? payload.patch?.text ?? null;
+}
+function insertProposal(db, row3) {
+  return withTransaction(db, () => {
+    const payload = canonicalJson(row3.payload);
+    const shown3 = proposalText(row3.kind, row3.payload);
+    const now = db.now().toISOString();
+    const result = db.sqlite.prepare(
+      `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
+           target_revision, source_class, origin, session_id, process_session_id, content_hash,
+           token_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+    ).run(
+      row3.projectId,
+      row3.kind,
+      payload,
+      row3.scope,
+      row3.scopeKey,
+      row3.targetEntryId,
+      row3.targetRevision,
+      row3.sourceClass,
+      row3.origin,
+      row3.sessionId,
+      row3.processSessionId ?? null,
+      // A proposal without text of its own (a promotion) is told apart by its whole payload.
+      shown3 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown3),
+      shown3 === null ? "" : tokenHash(shown3),
+      now
+    );
+    const id = Number(result.lastInsertRowid);
+    const add = db.sqlite.prepare(
+      "INSERT INTO evidence_reference (proposal_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const e of row3.evidence) add.run(id, e.kind, e.pointer, e.digest ?? null, now);
+    audit(
+      db,
+      row3.origin === "agent" ? "agent" : row3.origin,
+      "proposal.submitted",
+      `p${String(id)}`,
+      {
+        kind: row3.kind,
+        scope: row3.scope,
+        evidence: row3.evidence.length
+      }
+    );
+    return id;
+  });
+}
+function evidenceOf(db, proposalId) {
+  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE proposal_id = ? ORDER BY id").all(proposalId).map((r) => ({
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    pointer: text(r, "pointer"),
+    digest: textOrNull(r, "digest"),
+    createdAt: text(r, "created_at")
+  }));
+}
+function parsePayload(raw) {
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value === "object" && value !== null) {
+      const record3 = value;
+      return { ...record3, reason: typeof record3.reason === "string" ? record3.reason : "" };
+    }
+  } catch {
+  }
+  return { reason: "" };
+}
+function getProposal(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM proposal WHERE id = ?").get(id);
+  if (r === void 0) return null;
+  return {
+    id: int2(r, "id"),
+    projectId: textOrNull(r, "project_id"),
+    kind: text(r, "kind"),
+    payload: parsePayload(text(r, "payload")),
+    scope: text(r, "scope"),
+    scopeKey: text(r, "scope_key"),
+    targetEntryId: textOrNull(r, "target_entry_id"),
+    targetRevision: intOrNull(r, "target_revision"),
+    sourceClass: text(r, "source_class"),
+    origin: text(r, "origin"),
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    contentHash: text(r, "content_hash"),
+    status: text(r, "status"),
+    assessment: textOrNull(r, "assessment"),
+    decidedBy: textOrNull(r, "decided_by"),
+    decidedGrant: textOrNull(r, "decided_grant"),
+    decidedSessionId: textOrNull(r, "decided_session_id"),
+    decidedAt: textOrNull(r, "decided_at"),
+    decisionReason: textOrNull(r, "decision_reason"),
+    resultEntryId: textOrNull(r, "result_entry_id"),
+    resultRevision: intOrNull(r, "result_revision"),
+    undoneAt: textOrNull(r, "undone_at"),
+    createdAt: text(r, "created_at"),
+    evidence: evidenceOf(db, id)
+  };
+}
+function mustProposal(db, id) {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  return view;
+}
+function proposalsToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
+    "n"
+  );
+}
+function countOpenProposals(db) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE status = 'open'").get() ?? {},
+    "n"
+  );
+}
+function proposedBy(db, entryId, ids2) {
+  const known = ids2.filter((id) => id !== "");
+  if (known.length === 0) return false;
+  const list3 = known.map(() => "?").join(", ");
+  return db.sqlite.prepare(
+    `SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND status = 'approved'
+           AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
+  ).get(entryId, ...known, ...known) !== void 0;
+}
+function generateEntryId(db, scope, scopeKey, shown3) {
+  const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
+  const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
+  const slug = [...new Set(tokenize(shown3))].slice(0, 4).join("-") || "note";
+  const base = `${prefix}-${slug}`.slice(0, 70);
+  const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
+  if (!taken(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base}-${String(n)}`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+function entryInput(db, view, entry, options) {
+  return {
+    id: options.entryId ?? entry.id ?? generateEntryId(db, view.scope, view.scopeKey, entry.text),
+    type: entry.type,
+    scope: view.scope,
+    scopeKey: view.scopeKey,
+    text: entry.text,
+    triggers: [...entry.triggers],
+    examples: [...entry.examples],
+    stability: entry.stability ?? (entry.type === "fact" ? "drift" : "decision"),
+    source: view.sourceClass,
+    confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
+    critical: entry.critical,
+    sensitive: entry.sensitive,
+    verify: entry.verify,
+    fits: entry.fits,
+    variantOf: entry.variantOf
+  };
+}
+function definedPatch(patch) {
+  return { ...patch };
+}
+function activeTarget(db, view) {
+  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
+  if (target === null) throw new NotFoundError(`Entry ${view.targetEntryId ?? ""}`);
+  return target;
+}
+function applyProposal(db, view, options) {
+  const p = view.payload;
+  const actor = options.actor;
+  switch (view.kind) {
+    case "new-entry": {
+      if (p.entry === void 0) throw new Error("This proposal has no entry to create.");
+      const input = entryInput(db, view, p.entry, options);
+      if (options.conflict?.mode === "supersede") {
+        return supersedeEntry(db, options.conflict.entryId, input, p.reason, actor);
+      }
+      if (options.conflict?.mode === "keep-both") {
+        return createEntry(
+          db,
+          {
+            ...input,
+            variantOf: options.conflict.entryId,
+            fits: input.fits ?? `Kept beside ${options.conflict.entryId}: ${p.reason}`.slice(0, 200)
+          },
+          { actor }
+        );
+      }
+      return createEntry(db, input, { actor });
+    }
+    case "revision":
+    case "import-edit": {
+      if (p.patch === void 0 || view.targetRevision === null) {
+        throw new Error("This proposal has no change to apply.");
+      }
+      return reviseEntry(
+        db,
+        activeTarget(db, view).id,
+        view.targetRevision,
+        definedPatch(p.patch),
+        p.reason,
+        actor
+      );
+    }
+    case "supersede": {
+      if (p.entry === void 0) throw new Error("This proposal has no replacement.");
+      return supersedeEntry(
+        db,
+        activeTarget(db, view).id,
+        entryInput(db, view, p.entry, options),
+        p.reason,
+        actor
+      );
+    }
+    case "pitfall": {
+      const old = activeTarget(db, view);
+      const shown3 = pitfallText(p.pitfall ?? "", p.instead);
+      return supersedeEntry(
+        db,
+        old.id,
+        {
+          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown3),
+          type: "constraint",
+          scope: old.scope,
+          scopeKey: old.scopeKey,
+          text: shown3,
+          triggers: [...old.triggers],
+          examples: [],
+          stability: "decision",
+          source: view.sourceClass,
+          confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
+          critical: old.critical,
+          sensitive: old.sensitive
+        },
+        p.reason,
+        actor
+      );
+    }
+    case "promotion": {
+      const old = activeTarget(db, view);
+      return supersedeEntry(
+        db,
+        old.id,
+        {
+          id: options.entryId ?? generateEntryId(db, view.scope, view.scopeKey, old.text),
+          type: old.type,
+          scope: view.scope,
+          scopeKey: view.scopeKey,
+          text: old.text,
+          triggers: [...old.triggers],
+          examples: [...old.examples],
+          stability: old.stability,
+          source: old.source,
+          confidence: old.confidence,
+          critical: old.critical,
+          sensitive: old.sensitive,
+          verify: old.verify,
+          fits: old.fits
+        },
+        p.reason,
+        actor
+      );
+    }
+  }
+}
+var SETTLER = {
+  "owner-cli": "owner-cli",
+  "owner-chat": "owner-chat",
+  "owner-chat-unverified": "owner-chat",
+  "approver-agent": "approver-agent",
+  proposer: "system",
+  system: "system"
+};
+function refused(why2, note2) {
+  return { outcome: "refused", why: why2, note: note2 };
+}
+function staleness(db, view) {
+  if (view.targetEntryId === null) return null;
+  const target = getEntry(db, view.targetEntryId);
+  if (target === null) return `Entry ${view.targetEntryId} no longer exists.`;
+  if (target.state !== "active") {
+    return `Entry ${target.id} is ${target.state} now. The proposal stays open; reject it or propose again.`;
+  }
+  if ((view.kind === "revision" || view.kind === "import-edit") && target.revision !== view.targetRevision) {
+    return `Entry ${target.id} is at revision ${String(target.revision)}, not ${String(view.targetRevision ?? 0)}. The proposal stays open; it was written against an older revision.`;
+  }
+  return null;
+}
+function decide(db, id, action, by) {
+  return withTransaction(db, () => {
+    const view = mustProposal(db, id);
+    if (view.status !== "open") {
+      return refused("not-open", `Proposal ${String(id)} is already ${view.status}.`);
+    }
+    const items = openItemsOfProposal(db, id);
+    const now = db.now().toISOString();
+    const settle2 = (status, entry2) => {
+      db.sqlite.prepare(
+        `UPDATE proposal SET status = ?, decided_by = ?, decided_grant = ?, decided_session_id = ?,
+             decided_at = ?, decision_reason = ?, result_entry_id = ?, result_revision = ?
+           WHERE id = ?`
+      ).run(
+        status,
+        by.decidedBy,
+        by.decidedBy === "approver-agent" ? by.grant ?? null : null,
+        by.sessionId,
+        now,
+        by.reason ?? null,
+        entry2?.id ?? null,
+        entry2?.revision ?? null,
+        id
+      );
+      const outcome = status === "approved" ? "approved" : status === "rejected" ? "rejected" : "withdrawn";
+      for (const item of items) {
+        if (item.feedbackId !== null && getFeedback(db, item.feedbackId)?.status === "pending-review") {
+          setFeedbackStatus(db, item.feedbackId, "rejected", by.decidedBy);
+        }
+        closeItem(db, item.id, outcome, SETTLER[by.decidedBy]);
+      }
+      audit(db, by.decidedBy, `proposal.${status}`, `p${String(id)}`, {
+        session: by.sessionId ?? "",
+        ...by.grant ? { grant: by.grant } : {},
+        ...by.ticketId === void 0 ? {} : { ticket: by.ticketId },
+        ...entry2 === null ? {} : { entry: entry2.id, revision: entry2.revision }
+      });
+    };
+    if (action === "withdraw") {
+      settle2("withdrawn", null);
+      return { outcome: "withdrawn", proposalId: id, note: "Withdrawn. Nothing was changed." };
+    }
+    if (action === "reject") {
+      settle2("rejected", null);
+      const shown3 = proposalText(view.kind, view.payload);
+      const blocked = by.block !== false && shown3 !== null;
+      if (blocked) {
+        addBlock(
+          db,
+          {
+            text: shown3,
+            scope: view.scope,
+            scopeKey: view.scopeKey,
+            reason: "rejected-proposal",
+            proposalId: id
+          },
+          by.decidedBy
+        );
+      }
+      return {
+        outcome: "rejected",
+        proposalId: id,
+        note: blocked ? "Rejected. The same text will not be proposed again in this scope." : "Rejected."
+      };
+    }
+    const stale = staleness(db, view);
+    if (stale !== null) return refused("stale", stale);
+    const conflict = items.find((item) => item.reason === "conflict" && item.entryId !== null);
+    if (conflict !== void 0 && by.onConflict === void 0) {
+      return refused(
+        "conflict-needs-resolution",
+        `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`
+      );
+    }
+    const entry = applyProposal(db, view, {
+      actor: by.decidedBy,
+      confidence: by.confidence,
+      entryId: by.entryId,
+      conflict: conflict?.entryId == null || by.onConflict === void 0 ? void 0 : { mode: by.onConflict, entryId: conflict.entryId }
+    });
+    settle2("approved", entry);
+    for (const r of db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(entry.id)) {
+      retireItemsOfEntry(db, text(r, "id"), SETTLER[by.decidedBy]);
+    }
+    const copy = db.sqlite.prepare(
+      "INSERT INTO evidence_reference (entry_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const e of view.evidence) copy.run(entry.id, e.kind, e.pointer, e.digest, now);
+    return { outcome: "approved", proposalId: id, entry };
+  });
+}
+function undoApproval(db, id, actor) {
+  return withTransaction(db, () => {
+    const view = mustProposal(db, id);
+    if (view.status === "rejected") {
+      if (liftBlock(db, id, actor) === 0) {
+        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
+      }
+      return {
+        outcome: "undone",
+        proposalId: id,
+        note: "The block is lifted. The proposal stays rejected."
+      };
+    }
+    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
+      return refused(
+        "not-undoable",
+        view.undoneAt === null ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(id)} was already undone.`
+      );
+    }
+    const result = getEntry(db, view.resultEntryId);
+    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
+      return refused(
+        "not-undoable",
+        result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`
+      );
+    }
+    const reason2 = `Undo of proposal ${String(id)}`;
+    if (view.kind === "revision" || view.kind === "import-edit") {
+      const before = entryAtRevision(db, result.id, result.revision - 1);
+      if (before === null) return refused("not-undoable", "The earlier revision is gone.");
+      reviseEntry(db, result.id, result.revision, before, reason2, actor);
+    } else {
+      archiveEntry(db, result.id, actor);
+      retireItemsOfEntry(db, result.id, actor === "owner-cli" ? "owner-cli" : "system");
+      const replaced = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(result.id);
+      for (const r of replaced) {
+        const restored = text(r, "id");
+        restoreSuperseded(db, restored, actor);
+        reopenRetiredItems(db, restored, view.decidedAt ?? view.createdAt, actor);
+      }
+    }
+    db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = ?").run(db.now().toISOString(), id);
+    audit(db, actor, "proposal.undone", `p${String(id)}`, { entry: result.id });
+    return {
+      outcome: "undone",
+      proposalId: id,
+      note: `Undone. ${reason2} is recorded in the entry's history.`
+    };
+  });
+}
+
+// src/learning/standing.ts
+function neverDecays(entry) {
+  return entry.type === "decision" || entry.stability === "bedrock";
+}
+function decayFactor(ageDays) {
+  if (!Number.isFinite(ageDays) || ageDays <= 0) return 1;
+  return Math.pow(0.5, ageDays / TUNING.feedbackHalfLifeDays);
+}
+function severityWeight(severity) {
+  const index = Math.min(5, Math.max(1, Math.trunc(severity ?? 1))) - 1;
+  return TUNING.harmSeverityWeight[index] ?? 1;
+}
+function deriveMaturity(helpful, harmful, flagged) {
+  if (flagged) return "flagged";
+  const total = helpful + harmful;
+  const harmShare = total > 0 ? harmful / total : 0;
+  if (helpful >= TUNING.provenHelpful && harmShare < TUNING.provenMaxHarmShare) return "proven";
+  if (helpful >= TUNING.establishedHelpful) return "established";
+  return "candidate";
+}
+var TIER = {
+  flagged: -1,
+  candidate: 0,
+  established: 1,
+  proven: 2
+};
+function computeStanding(input) {
+  const { entry, now } = input;
+  const fixed = neverDecays(entry);
+  let helpful = 0;
+  let harmful = 0;
+  let events = 0;
+  let lastConfirmed = entry.lastConfirmed;
+  let liveHarm = false;
+  let liveSevere = false;
+  const liveSessions = /* @__PURE__ */ new Set();
+  for (const event of input.events) {
+    if (!(event.weight > 0)) continue;
+    events += 1;
+    const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
+    const factor = fixed ? 1 : decayFactor(age);
+    if (event.kind === "helpful") {
+      helpful += event.weight * factor;
+      if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;
+      continue;
+    }
+    harmful += event.weight * severityWeight(event.severity) * factor;
+    if (!event.underReview) continue;
+    liveHarm = true;
+    if ((event.severity ?? 0) >= TUNING.suppressSeverity) liveSevere = true;
+    if (event.sessionId !== null) liveSessions.add(event.sessionId);
+  }
+  const total = helpful + harmful;
+  const flagged = liveHarm || harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare;
+  const suppressed = !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
+  const maturity = deriveMaturity(helpful, harmful, flagged);
+  return {
+    helpful,
+    harmful,
+    score: helpful - harmful,
+    events,
+    maturity,
+    tier: TIER[maturity],
+    suppressed,
+    flagged,
+    lastConfirmed
+  };
+}
+function isStale(entry, standing, now) {
+  if (entry.stability !== "drift") return false;
+  const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
+  return Number.isFinite(days) && days > TUNING.driftDays;
+}
+var CHUNK2 = 400;
+function standingFor(db, entries, now, without = null) {
+  const facts = /* @__PURE__ */ new Map();
+  const ids2 = [...new Set(entries.map((e) => e.id))];
+  for (let start = 0; start < ids2.length; start += CHUNK2) {
+    const chunk = ids2.slice(start, start + CHUNK2);
+    const found = db.sqlite.prepare(
+      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id,
+                EXISTS (SELECT 1 FROM review_item r
+                        WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
+         FROM feedback_event f
+         WHERE f.status = 'applied' AND f.id IS NOT ?
+           AND f.entry_id IN (${chunk.map(() => "?").join(", ")})
+         ORDER BY f.id`
+    ).all(without, ...chunk);
+    for (const r of found) {
+      const severity = r["severity"];
+      const weight = r["weight"];
+      const id = text(r, "entry_id");
+      const list3 = facts.get(id) ?? [];
+      list3.push({
+        kind: text(r, "kind") === "harmful" ? "harmful" : "helpful",
+        severity: typeof severity === "number" ? severity : null,
+        weight: typeof weight === "number" ? weight : 0,
+        at: text(r, "created_at"),
+        sessionId: textOrNull(r, "session_id"),
+        underReview: int2(r, "under_review") === 1
+      });
+      facts.set(id, list3);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    out.set(entry.id, computeStanding({ entry, events: facts.get(entry.id) ?? [], now }));
+  }
+  return out;
+}
+function standingOf(db, entry, now = db.now(), without = null) {
+  return standingFor(db, [entry], now, without).get(entry.id) ?? computeStanding({ entry, events: [], now });
+}
+
+// src/learning/review.ts
+function intOrNull2(r, key) {
+  const value = r[key];
+  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
+}
+function fromRow2(r) {
+  return {
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    reason: text(r, "reason"),
+    state: text(r, "state"),
+    escalation: textOrNull(r, "escalation"),
+    projectId: textOrNull(r, "project_id"),
+    entryId: textOrNull(r, "entry_id"),
+    proposalId: intOrNull2(r, "proposal_id"),
+    feedbackId: intOrNull2(r, "feedback_id"),
+    raisedSessionId: textOrNull(r, "raised_session_id"),
+    raisedProcessId: textOrNull(r, "raised_process_id"),
+    outcome: textOrNull(r, "outcome"),
+    settledBy: textOrNull(r, "settled_by"),
+    createdAt: text(r, "created_at"),
+    settledAt: textOrNull(r, "settled_at")
+  };
+}
+function openItem(db, item) {
+  return withTransaction(db, () => {
+    const escalation = item.escalation ?? (item.kind === "flag" ? "born-flag" : null);
+    const result = db.sqlite.prepare(
+      `INSERT INTO review_item (kind, reason, project_id, proposal_id, feedback_id, entry_id,
+           raised_session_id, raised_process_id, state, escalation, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      item.kind,
+      item.reason,
+      item.projectId,
+      item.proposalId ?? null,
+      item.feedbackId ?? null,
+      item.entryId ?? null,
+      item.raisedSessionId ?? null,
+      item.raisedProcessId ?? null,
+      escalation === null ? "open" : "escalated",
+      escalation,
+      db.now().toISOString()
+    );
+    const id = Number(result.lastInsertRowid);
+    audit(
+      db,
+      "system",
+      escalation === null ? "review.opened" : "review.escalated",
+      `r${String(id)}`,
+      {
+        kind: item.kind,
+        reason: item.reason,
+        ...escalation === null ? {} : { escalation }
+      }
+    );
+    return id;
+  });
+}
+function getItemRow(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM review_item WHERE id = ?").get(id);
+  return r === void 0 ? null : fromRow2(r);
+}
+function closeItem(db, id, outcome, by) {
+  withTransaction(db, () => {
+    const item = getItemRow(db, id);
+    if (item === null || item.state === "closed") return;
+    db.sqlite.prepare(
+      "UPDATE review_item SET state = 'closed', outcome = ?, settled_by = ?, settled_at = ? WHERE id = ?"
+    ).run(outcome, by, db.now().toISOString(), id);
+    audit(db, by, "review.settled", `r${String(id)}`, { outcome });
+  });
+}
+function openItemsOfProposal(db, proposalId) {
+  return db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? AND state <> 'closed' ORDER BY id").all(proposalId).map(fromRow2);
+}
+function clip(value, max) {
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+}
+function headline(db, item) {
+  if (item.proposalId !== null) {
+    const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
+    if (p !== void 0) {
+      const shown3 = (() => {
+        try {
+          const payload = JSON.parse(text(p, "payload"));
+          return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
+        } catch {
+          return "";
+        }
+      })();
+      return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown3}`, 160);
+    }
+  }
+  return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
+}
+function blocks(db, item, known) {
+  if (item.entryId === null) return 0;
+  const entry = known === void 0 ? getEntry(db, item.entryId) : known.entry(item.entryId);
+  if (entry === null) return 0;
+  const suppressed = known === void 0 ? standingOf(db, entry).suppressed : known.suppressed(entry.id);
+  if (entry.state === "active" && suppressed) return 2;
+  const reported = item.feedbackId !== null && item.reason !== "contested-helpful";
+  return entry.critical || reported && neverDecays(entry) ? 1 : 0;
+}
+function countAssessments(db, itemId) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_assessment WHERE item_id = ?").get(itemId) ?? {},
+    "n"
+  );
+}
+function entryFacts(db, items) {
+  const entries = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (item.entryId !== null && !entries.has(item.entryId)) {
+      entries.set(item.entryId, getEntry(db, item.entryId));
+    }
+  }
+  const active = [...entries.values()].filter(
+    (e) => e !== null && e.state === "active"
+  );
+  const standing = standingFor(db, active, db.now());
+  return {
+    entry: (id) => entries.get(id) ?? null,
+    suppressed: (id) => standing.get(id)?.suppressed === true
+  };
+}
+function summarise(db, item, known) {
+  return {
+    id: item.id,
+    kind: item.kind,
+    reason: item.reason,
+    state: item.state,
+    escalation: item.escalation,
+    projectId: item.projectId,
+    entryId: item.entryId,
+    proposalId: item.proposalId,
+    feedbackId: item.feedbackId,
+    headline: headline(db, item),
+    blocks: blocks(db, item, known),
+    assessments: countAssessments(db, item.id),
+    createdAt: item.createdAt
+  };
+}
+function severityOf(db, feedbackId) {
+  if (feedbackId === null) return 0;
+  const event = getFeedback(db, feedbackId);
+  return event?.kind === "harmful" ? event.severity ?? 0 : 0;
+}
+function listQueue(db, filter) {
+  const states = filter.for === "owner" ? "state <> 'closed'" : "state = 'open'";
+  const items = db.sqlite.prepare(`SELECT * FROM review_item WHERE ${states} ORDER BY id`).all().map(fromRow2).filter((item) => filter.projectId === void 0 || item.projectId === filter.projectId).filter((item) => filter.kind === void 0 || item.kind === filter.kind).filter((item) => filter.only === void 0 || filter.only(item));
+  const known = entryFacts(db, items);
+  const found = items.map((item) => ({
+    summary: summarise(db, item, known),
+    severity: severityOf(db, item.feedbackId)
+  }));
+  const group = (s) => s.state === "escalated" ? 0 : 1;
+  return found.sort(
+    (a, b) => b.summary.blocks - a.summary.blocks || group(a.summary) - group(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
+  ).slice(0, filter.limit ?? 50).map((x) => x.summary);
+}
+function countOpenItems(db) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_item WHERE state <> 'closed'").get() ?? {},
+    "n"
+  );
+}
+function assessmentFromRow(r) {
+  return {
+    id: int2(r, "id"),
+    itemId: int2(r, "item_id"),
+    verdict: text(r, "verdict"),
+    reasoning: text(r, "reasoning"),
+    assessor: text(r, "assessor") === "owner" ? "owner" : "review-agent",
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    createdAt: text(r, "created_at")
+  };
+}
+function assessmentsOf(db, itemId) {
+  return db.sqlite.prepare("SELECT * FROM review_assessment WHERE item_id = ? ORDER BY id").all(itemId).map(assessmentFromRow);
+}
+function assessmentsToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM review_assessment WHERE session_id = ? AND created_at >= ?"
+    ).get(sessionId, since) ?? {},
+    "n"
+  );
+}
+function evidenceOfEntry(db, entryId) {
+  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(entryId).map((r) => ({
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    pointer: text(r, "pointer"),
+    digest: textOrNull(r, "digest"),
+    createdAt: text(r, "created_at")
+  }));
+}
+function keepsSuppressed(db, item) {
+  if (item.entryId === null || item.feedbackId === null) return false;
+  const event = getFeedback(db, item.feedbackId);
+  if (event?.kind !== "harmful" || event.status !== "applied" || !(event.weight > 0)) return false;
+  const entry = getEntry(db, item.entryId);
+  if (entry === null || entry.state !== "active" || !standingOf(db, entry).suppressed) return false;
+  return !standingOf(db, entry, db.now(), event.id).suppressed;
+}
+function noteFor(db, item) {
+  if (item.state === "closed") {
+    return `Settled as ${item.outcome ?? "closed"}. A reviewer from a different session who disagrees can say so; the item then goes to the owner.`;
+  }
+  if (item.kind === "flag" || item.state === "escalated") {
+    return "This waits for the owner. A reviewing agent cannot settle it.";
+  }
+  switch (item.reason) {
+    case "harmful-mark":
+      return keepsSuppressed(db, item) ? "A harm report that keeps the entry out of automatic context. reject: the report is struck out. confirm: it goes to the owner, who alone retires or restores an entry. escalate: when unsure." : "A harm report. confirm: the report stands and is counted. reject: it is struck out. escalate: when unsure.";
+    case "unsure-restatement":
+      return "A proposal that looks like a restatement of the entry. confirm: it is one, so it counts as a confirmation and the proposal is withdrawn. reject: it is something new, so it waits as a proposal. escalate: when unsure.";
+    case "contested-helpful":
+      return "Praise for an entry that is under a harm report. confirm: it counts. reject: it does not. escalate: when unsure.";
+    default:
+      return "A proposal. Your verdict is advice for whoever decides it; the proposal stays open and is not trusted knowledge.";
+  }
+}
+function getItem(db, id) {
+  const item = getItemRow(db, id);
+  if (item === null) return null;
+  const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
+  const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
+  const entry = entryId === null ? null : getEntry(db, entryId);
+  return {
+    ...summarise(db, item),
+    proposal,
+    mark: item.feedbackId === null ? null : getFeedback(db, item.feedbackId),
+    entry,
+    standing: entry !== null && entry.state === "active" ? standingOf(db, entry) : null,
+    evidence: [
+      ...proposal?.evidence ?? [],
+      ...entry === null ? [] : evidenceOfEntry(db, entry.id)
+    ],
+    history: entry === null ? [] : revisionHistory(db, entry.id),
+    feedback: entry === null ? [] : feedbackOf(db, entry.id),
+    assessments: assessmentsOf(db, id),
+    note: noteFor(db, item)
+  };
+}
+function proposalIsOpen(db, proposalId) {
+  if (proposalId === null) return false;
+  const r = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(proposalId);
+  return r !== void 0 && text(r, "status") === "open";
+}
+function requeueProposal(db, item) {
+  if (!proposalIsOpen(db, item.proposalId) || item.proposalId === null) return;
+  if (openItemsOfProposal(db, item.proposalId).length > 0) return;
+  const target = db.sqlite.prepare("SELECT target_entry_id FROM proposal WHERE id = ?").get(item.proposalId);
+  openItem(db, {
+    kind: "discovery",
+    reason: "proposal",
+    projectId: item.projectId,
+    proposalId: item.proposalId,
+    entryId: target === void 0 ? null : textOrNull(target, "target_entry_id"),
+    raisedSessionId: item.raisedSessionId
+  });
+}
+function settleMarkItem(db, id, outcome, by) {
+  withTransaction(db, () => {
+    const item = getItemRow(db, id);
+    if (item === null || item.state === "closed" || item.feedbackId === null) return;
+    const event = getFeedback(db, item.feedbackId);
+    if (event !== null) {
+      if (outcome === "rejected") {
+        if (event.status !== "rejected") setFeedbackStatus(db, event.id, "rejected", by);
+      } else if (event.status === "pending-review") {
+        setFeedbackStatus(db, event.id, outcome === "retired" ? "rejected" : "applied", by);
+      }
+    }
+    closeItem(db, id, outcome, by);
+    if (item.reason !== "unsure-restatement") return;
+    if (outcome === "rejected" && item.proposalId !== null) {
+      reopenWithdrawnRestatement(db, item.proposalId, by);
+    }
+    if (!proposalIsOpen(db, item.proposalId)) return;
+    if (item.proposalId !== null && (outcome === "confirmed" || outcome === "restored")) {
+      decide(db, item.proposalId, "withdraw", {
+        decidedBy: "system",
+        sessionId: null,
+        reason: `${RESTATEMENT_REASON}${item.entryId ?? "an existing entry"} instead.`
+      });
+    } else {
+      requeueProposal(db, item);
+    }
+  });
+}
+var RESTATEMENT_REASON = "Counted as a confirmation of ";
+function reopenWithdrawnRestatement(db, proposalId, by) {
+  const r = db.sqlite.prepare("SELECT status, decided_by, decision_reason FROM proposal WHERE id = ?").get(proposalId);
+  if (r === void 0 || text(r, "status") !== "withdrawn" || text(r, "decided_by") !== "system" || !text(r, "decision_reason").startsWith(RESTATEMENT_REASON)) {
+    return;
+  }
+  db.sqlite.prepare(
+    `UPDATE proposal SET status = 'open', decided_by = NULL, decided_at = NULL,
+         decided_session_id = NULL, decision_reason = NULL WHERE id = ?`
+  ).run(proposalId);
+  audit(db, by, "proposal.reopened", `p${String(proposalId)}`, {
+    why: "the restatement was found to be something new"
+  });
+}
+function reopenRetiredItems(db, entryId, since, actor) {
+  return withTransaction(db, () => {
+    const items = db.sqlite.prepare(
+      `SELECT r.* FROM review_item r JOIN feedback_event f ON f.id = r.feedback_id
+         WHERE r.entry_id = ? AND r.state = 'closed' AND r.outcome = 'retired'
+           AND r.settled_at >= ? AND f.kind = 'harmful' AND f.status = 'applied'
+         ORDER BY r.id`
+    ).all(entryId, since).map(fromRow2);
+    for (const item of items) {
+      db.sqlite.prepare(
+        `UPDATE review_item SET state = 'escalated', escalation = 'demotion', outcome = NULL,
+             settled_by = NULL, settled_at = NULL WHERE id = ?`
+      ).run(item.id);
+      audit(db, actor, "review.escalated", `r${String(item.id)}`, {
+        escalation: "demotion",
+        why: "the approval that retired the entry was undone"
+      });
+    }
+    return items.length;
+  });
+}
+function isCheckFlag(item) {
+  return item.reason === "needs-owner" && item.proposalId === null && item.feedbackId === null;
+}
+function closeCheckFlags(db, entryId, by) {
+  return withTransaction(db, () => {
+    const flags = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2).filter(isCheckFlag);
+    for (const flag of flags) closeItem(db, flag.id, "retired", by);
+    return flags.length;
+  });
+}
+function retireItemsOfEntry(db, entryId, by) {
+  return withTransaction(db, () => {
+    const items = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2);
+    let closed = closeCheckFlags(db, entryId, by);
+    for (const item of items.filter((i) => !isCheckFlag(i))) {
+      if (item.feedbackId !== null) {
+        settleMarkItem(db, item.id, "retired", by);
+      } else if (item.reason === "conflict") {
+        closeItem(db, item.id, "retired", by);
+        requeueProposal(db, item);
+      } else {
+        continue;
+      }
+      closed += 1;
+    }
+    return closed;
+  });
+}
+function escalate(db, id, escalation, actor) {
+  db.sqlite.prepare(
+    "UPDATE review_item SET state = 'escalated', escalation = ? WHERE id = ? AND state = 'open'"
+  ).run(escalation, id);
+  audit(db, actor, "review.escalated", `r${String(id)}`, { escalation });
+}
+function record2(db, input, by) {
+  db.sqlite.prepare(
+    `INSERT INTO review_assessment (item_id, verdict, reasoning, assessor, session_id,
+         process_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    input.itemId,
+    input.verdict,
+    input.reasoning,
+    by.assessor,
+    by.sessionId,
+    by.processId ?? null,
+    db.now().toISOString()
+  );
+  audit(db, by.assessor, "review.assessed", `r${String(input.itemId)}`, {
+    verdict: input.verdict,
+    session: by.sessionId ?? ""
+  });
+}
+function recordOwnerAssessment(db, itemId, verdict2, reasoning) {
+  record2(db, { itemId, verdict: verdict2, reasoning }, { assessor: "owner", sessionId: null });
+}
+function reassess(db, item, input, by) {
+  const refused2 = (note2) => ({
+    outcome: "refused",
+    state: "closed",
+    note: note2,
+    why: "not-assessable"
+  });
+  if (item.settledBy !== "review-agent" || item.feedbackId === null) {
+    return refused2(`Item ${String(item.id)} is already settled.`);
+  }
+  const settling = assessmentsOf(db, item.id).filter((a) => a.assessor === "review-agent").at(-1);
+  const mine = new Set([by.sessionId, by.processId ?? null].filter((x) => x !== null));
+  if (settling === void 0 || settling.sessionId !== null && mine.has(settling.sessionId) || settling.processSessionId !== null && mine.has(settling.processSessionId)) {
+    return refused2(`Item ${String(item.id)} is already settled.`);
+  }
+  if (settling.verdict === input.verdict) {
+    return refused2(`Item ${String(item.id)} is already settled that way.`);
+  }
+  record2(db, input, by);
+  db.sqlite.prepare(
+    `UPDATE review_item SET state = 'escalated', escalation = 'disagreement', outcome = NULL,
+         settled_by = NULL, settled_at = NULL WHERE id = ?`
+  ).run(item.id);
+  audit(db, by.assessor, "review.escalated", `r${String(item.id)}`, {
+    escalation: "disagreement",
+    was: item.outcome ?? ""
+  });
+  const event = getFeedback(db, item.feedbackId);
+  if (event?.kind === "harmful") reinstateFeedback(db, event.id, by.assessor);
+  return {
+    outcome: "escalated",
+    state: "escalated",
+    note: "Two reviewers disagree, so this now waits for the owner. Nothing else was changed."
+  };
+}
+function assess(db, input, by) {
+  return withTransaction(db, () => {
+    const item = getItemRow(db, input.itemId);
+    if (item === null) throw new NotFoundError(`Review item ${String(input.itemId)}`);
+    if (item.state === "closed") return reassess(db, item, input, by);
+    if (item.kind === "flag" || item.state === "escalated") {
+      return {
+        outcome: "refused",
+        state: item.state,
+        note: `Item ${String(item.id)} waits for the owner. A reviewing agent cannot settle a flag or an escalated item.`,
+        why: "not-assessable"
+      };
+    }
+    record2(db, input, by);
+    const settler = by.assessor === "owner" ? "owner-cli" : "review-agent";
+    if (item.kind === "discovery" || item.feedbackId === null) {
+      if (item.proposalId !== null) {
+        db.sqlite.prepare("UPDATE proposal SET assessment = ? WHERE id = ? AND status = 'open'").run(input.verdict, item.proposalId);
+      }
+      return {
+        outcome: "recorded",
+        state: "open",
+        note: "Recorded as advice. The proposal stays open: only the owner, or an agent the owner gave an approver grant, makes it trusted."
+      };
+    }
+    if (input.verdict === "escalate") {
+      escalate(db, item.id, "reviewer", by.assessor);
+      return { outcome: "escalated", state: "escalated", note: "Sent to the owner." };
+    }
+    if (input.verdict === "confirm" && item.reason === "harmful-mark" && keepsSuppressed(db, item)) {
+      escalate(db, item.id, "demotion", by.assessor);
+      return {
+        outcome: "escalated",
+        state: "escalated",
+        note: "This report keeps the entry out of automatic context. Only the owner retires or restores an entry, so it now waits for them; the entry stays out meanwhile."
+      };
+    }
+    settleMarkItem(db, item.id, input.verdict === "confirm" ? "confirmed" : "rejected", settler);
+    return {
+      outcome: "settled",
+      state: "closed",
+      note: input.verdict === "confirm" ? "Settled: the mark stands." : "Settled: the mark was struck out and no longer counts."
+    };
+  });
 }
 
 // src/safety/redact.ts
@@ -23998,41 +25433,6 @@ function persistable(value, policy) {
   };
   const out = walk2(value, 0);
   return { value: out, report };
-}
-
-// src/text/tokens.ts
-var STOPWORDS = new Set(
-  "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
-);
-var ACTION_WORDS = new Set(
-  "add create make build write implement fix change update edit modify remove delete drop rename move copy install uninstall configure setup set run start stop restart open close show list find search look check explain describe tell give draft design review refactor test deploy release push commit merge use using new put place rotate scaffold generate translate analyse analyze record register enable disable load save read apply handle".split(" ").map(stem)
-);
-function stem(word) {
-  let w = word;
-  if (w.length > 4 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
-  else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
-  if (w.length > 5 && w.endsWith("ing")) w = w.slice(0, -3);
-  else if (w.length > 4 && w.endsWith("ed")) w = w.slice(0, -2);
-  if (w.length > 5 && w.endsWith("ion")) w = w.slice(0, -3);
-  if (w.length > 5 && w.endsWith("al")) w = w.slice(0, -2);
-  if (w.length > 4 && w.endsWith("e")) w = w.slice(0, -1);
-  return w;
-}
-function isStopword(word) {
-  return STOPWORDS.has(word);
-}
-function words(text2) {
-  return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-}
-function tokenize(text2) {
-  return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
-}
-function isActionWord(token) {
-  return ACTION_WORDS.has(token);
-}
-function topicTokens(tokens) {
-  const topical = tokens.filter((t) => !isActionWord(t));
-  return topical.length > 0 ? topical : [...tokens];
 }
 
 // src/storage/store.ts
@@ -24368,6 +25768,8 @@ function reviseEntry(db, id, expectedRevision, patch, reason2, actor = "owner") 
     run(db, "UPDATE entry SET current_revision = ? WHERE id = ?", next, id);
     reindex(db, id);
     audit(db, actor, "entry.revised", id, { revision: next, reason: reason2 });
+    closeCheckFlags(db, id, "system");
+    if (current.stability === "bedrock") recheckDependents(db, id);
     return mustGet(db, id);
   });
 }
@@ -24380,8 +25782,24 @@ function supersedeEntry(db, oldId, replacement, reason2, actor = "owner") {
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", e.id, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason: reason2 });
+    closeCheckFlags(db, oldId, "system");
+    if (old.stability === "bedrock") {
+      recheckDependents(db, oldId);
+      moveDependencies(db, oldId, e.id);
+    }
     return mustGet(db, e.id);
   });
+}
+function recheckDependents(db, id) {
+  for (const dependent of dependentsOf(db, id)) {
+    const found = getEntry(db, dependent);
+    if (found === null || found.state !== "active" || found.stability !== "drift") continue;
+    recordCheck(db, found.id, found.revision, "recheck");
+  }
+}
+function moveDependencies(db, from, to) {
+  run(db, "UPDATE OR IGNORE entry_depends SET on_entry_id = ? WHERE on_entry_id = ?", to, from);
+  run(db, "DELETE FROM entry_depends WHERE on_entry_id = ?", from);
 }
 function archiveEntry(db, id, actor = "owner") {
   withTransaction(db, () => {
@@ -24389,6 +25807,7 @@ function archiveEntry(db, id, actor = "owner") {
     run(db, "UPDATE entry SET state = 'archived' WHERE id = ?", id);
     reindex(db, id);
     audit(db, actor, "entry.archived", id);
+    closeCheckFlags(db, id, "system");
   });
 }
 function privacyDelete(db, id, actorType, category, alsoProposals = []) {
@@ -24985,13 +26404,23 @@ function wrap(lines) {
 function inline(text2) {
   return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
 }
-function clip(text2, max) {
+function clip2(text2, max) {
   const safe = inline(text2);
   return safe.length > max ? `${safe.slice(0, max - 1)}\u2026` : safe;
 }
+function checkNote(entry) {
+  const how = entry.verify ? `: ${inline(entry.verify)}` : "";
+  if (entry.check === "failed") {
+    return " \u2014 check failed: path not found; find the right value and propose a correction";
+  }
+  if (entry.check === "recheck") return ` \u2014 needs re-checking${how}`;
+  if (entry.check === "passed") return "";
+  if (entry.stale === true) return ` \u2014 may be out of date; check first${how}`;
+  return how === "" ? "" : ` \u2014 check before relying on it${how}`;
+}
 function entryLine(entry) {
   const flag = entry.critical ? " (critical)" : "";
-  const check = entry.stale === true ? ` \u2014 may be out of date; check first${entry.verify ? `: ${inline(entry.verify)}` : ""}` : entry.verify ? ` \u2014 check before relying on it: ${inline(entry.verify)}` : "";
+  const check = checkNote(entry);
   const record3 = entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";
   const harm = entry.flagged === true ? " \u2014 reported harmful, under review; check before relying on it" : "";
   return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm} (${inline(entry.id)})`;
@@ -25128,7 +26557,7 @@ function renderSessionStart(status, extra) {
     lines.push(
       "Other sessions on this project, live or in the last day (their own notes, not verified):",
       ...others.slice(0, 3).map(
-        (o) => `- ${inline(o.status)}${o.area ? ` in ${clip(o.area, 60)}` : ""}: ${clip(o.summary, 200)} (${inline(o.sessionId)})`
+        (o) => `- ${inline(o.status)}${o.area ? ` in ${clip2(o.area, 60)}` : ""}: ${clip2(o.summary, 200)} (${inline(o.sessionId)})`
       )
     );
   }
@@ -25203,182 +26632,6 @@ function renderDecisionPrompt(view, action) {
     );
   }
   return wrap(lines);
-}
-
-// src/config/tuning.ts
-var TUNING = {
-  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
-  partialCoverage: 0.5,
-  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
-  deltaShare: 0.5,
-  /** ...and at least this many topic words are uncovered. */
-  deltaMinWords: 3,
-  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
-  driftDays: 45,
-  /** A non-critical entry below this effective confidence is left out of packs and the index. */
-  packFloor: 2,
-  /** An agent's contradiction never lowers confidence below this. */
-  contradictFloor: 2,
-  /** How many `verify` paths one retrieval checks at most. */
-  maxChecks: 16,
-  /** Fixed allowance for the pack's own framing lines. */
-  baseTokens: 40,
-  /** An artifact is offered when at least this many topic words of the task name it. */
-  artifactMinWords: 2,
-  /** How many weak matches to offer as anchors when nothing matches properly. */
-  maxAnchors: 3,
-  /** How many uncovered words of the task are listed, and how long each may be. */
-  maxUnresolved: 12,
-  maxWordLength: 40,
-  /** How much of the task text and of a project purpose is echoed back. */
-  maxEchoChars: 240,
-  maxPurposeChars: 160,
-  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
-  maxOverflowIds: 20,
-  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
-  /** The weight of a feedback event halves every this many days. */
-  feedbackHalfLifeDays: 90,
-  /** Base weight of one mark, by who made it. */
-  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
-  /** Multiplier of a harmful mark, by severity 1 to 5. */
-  harmSeverityWeight: [1, 2, 4, 6, 10],
-  establishedHelpful: 2,
-  provenHelpful: 6,
-  provenMaxHarmShare: 0.1,
-  flaggedMinHarm: 4,
-  flaggedHarmShare: 0.4,
-  harmSessionsToSuppress: 3,
-  suppressSeverity: 5,
-  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
-  dedupSure: 0.95,
-  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
-  dedupOverlap: 0.85,
-  /** Opposite direction and at least this overlap: a conflict for the owner. */
-  conflictOverlap: 0.75,
-  /** At least this overlap: named to the owner as similar, nothing more. */
-  similarHint: 0.6,
-  /** Overlap is only considered when at least this many words are shared. */
-  dedupMinShared: 3,
-  /**
-   * A sure restatement also needs at least this share of its ordered word pairs in common, so
-   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
-   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
-   */
-  dedupOrder: 0.5
-};
-
-// src/learning/standing.ts
-function neverDecays(entry) {
-  return entry.type === "decision" || entry.stability === "bedrock";
-}
-function decayFactor(ageDays) {
-  if (!Number.isFinite(ageDays) || ageDays <= 0) return 1;
-  return Math.pow(0.5, ageDays / TUNING.feedbackHalfLifeDays);
-}
-function severityWeight(severity) {
-  const index = Math.min(5, Math.max(1, Math.trunc(severity ?? 1))) - 1;
-  return TUNING.harmSeverityWeight[index] ?? 1;
-}
-function deriveMaturity(helpful, harmful, flagged) {
-  if (flagged) return "flagged";
-  const total = helpful + harmful;
-  const harmShare = total > 0 ? harmful / total : 0;
-  if (helpful >= TUNING.provenHelpful && harmShare < TUNING.provenMaxHarmShare) return "proven";
-  if (helpful >= TUNING.establishedHelpful) return "established";
-  return "candidate";
-}
-var TIER = {
-  flagged: -1,
-  candidate: 0,
-  established: 1,
-  proven: 2
-};
-function computeStanding(input) {
-  const { entry, now } = input;
-  const fixed = neverDecays(entry);
-  let helpful = 0;
-  let harmful = 0;
-  let events = 0;
-  let lastConfirmed = entry.lastConfirmed;
-  let liveHarm = false;
-  let liveSevere = false;
-  const liveSessions = /* @__PURE__ */ new Set();
-  for (const event of input.events) {
-    if (!(event.weight > 0)) continue;
-    events += 1;
-    const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
-    const factor = fixed ? 1 : decayFactor(age);
-    if (event.kind === "helpful") {
-      helpful += event.weight * factor;
-      if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;
-      continue;
-    }
-    harmful += event.weight * severityWeight(event.severity) * factor;
-    if (!event.underReview) continue;
-    liveHarm = true;
-    if ((event.severity ?? 0) >= TUNING.suppressSeverity) liveSevere = true;
-    if (event.sessionId !== null) liveSessions.add(event.sessionId);
-  }
-  const total = helpful + harmful;
-  const flagged = liveHarm || harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare;
-  const suppressed = !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
-  const maturity = deriveMaturity(helpful, harmful, flagged);
-  return {
-    helpful,
-    harmful,
-    score: helpful - harmful,
-    events,
-    maturity,
-    tier: TIER[maturity],
-    suppressed,
-    flagged,
-    lastConfirmed
-  };
-}
-function isStale(entry, standing, now) {
-  if (entry.stability !== "drift") return false;
-  const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
-  return Number.isFinite(days) && days > TUNING.driftDays;
-}
-var CHUNK2 = 400;
-function standingFor(db, entries, now, without = null) {
-  const facts = /* @__PURE__ */ new Map();
-  const ids2 = [...new Set(entries.map((e) => e.id))];
-  for (let start = 0; start < ids2.length; start += CHUNK2) {
-    const chunk = ids2.slice(start, start + CHUNK2);
-    const found = db.sqlite.prepare(
-      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id,
-                EXISTS (SELECT 1 FROM review_item r
-                        WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
-         FROM feedback_event f
-         WHERE f.status = 'applied' AND f.id IS NOT ?
-           AND f.entry_id IN (${chunk.map(() => "?").join(", ")})
-         ORDER BY f.id`
-    ).all(without, ...chunk);
-    for (const r of found) {
-      const severity = r["severity"];
-      const weight = r["weight"];
-      const id = text(r, "entry_id");
-      const list3 = facts.get(id) ?? [];
-      list3.push({
-        kind: text(r, "kind") === "harmful" ? "harmful" : "helpful",
-        severity: typeof severity === "number" ? severity : null,
-        weight: typeof weight === "number" ? weight : 0,
-        at: text(r, "created_at"),
-        sessionId: textOrNull(r, "session_id"),
-        underReview: int2(r, "under_review") === 1
-      });
-      facts.set(id, list3);
-    }
-  }
-  const out = /* @__PURE__ */ new Map();
-  for (const entry of entries) {
-    out.set(entry.id, computeStanding({ entry, events: facts.get(entry.id) ?? [], now }));
-  }
-  return out;
-}
-function standingOf(db, entry, now = db.now(), without = null) {
-  return standingFor(db, [entry], now, without).get(entry.id) ?? computeStanding({ entry, events: [], now });
 }
 
 // src/memory/effective.ts
@@ -25487,9 +26740,104 @@ function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Ma
   return out;
 }
 
+// src/memory/verify.ts
+import fs7 from "node:fs";
+var PREFIX = /^\s*path-exists\s*:/i;
+var DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
+var FORBIDDEN = /[<>"|?*\p{Cc}]/u;
+function remote(p) {
+  return p.startsWith("//") || p === "/dev" || p.startsWith("/dev/");
+}
+function checkablePath(verify, projectRoot) {
+  if (verify === null || !PREFIX.test(verify)) return null;
+  const asked = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
+  if (asked === "" || FORBIDDEN.test(asked) || remote(asked)) return null;
+  const drive = /^[A-Za-z]:\//.test(asked);
+  const rest = drive ? asked.slice(3) : asked;
+  if (rest.includes(":")) return null;
+  for (const segment of rest.split("/")) {
+    if (segment.startsWith("..") && /^[. ]*$/.test(segment)) return null;
+    if (DEVICE.test((segment.split(".")[0] ?? "").trimEnd())) return null;
+  }
+  if (drive || asked.startsWith("/")) return asked;
+  if (projectRoot === null) return null;
+  const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+  const inside2 = rest.split("/").filter((s) => s !== "" && s !== ".").join("/");
+  if (root === "" || remote(root) || inside2 === "") return null;
+  return `${root}/${inside2}`;
+}
+function present(p) {
+  fs7.lstatSync(p);
+  return true;
+}
+function runCheck(entry, projectRoot, exists = present) {
+  const target = checkablePath(entry.verify, projectRoot);
+  if (target === null) return null;
+  try {
+    return exists(target) ? "passed" : "failed";
+  } catch (err) {
+    const code = err.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "failed" : null;
+  }
+}
+function checkInProject(db, entry) {
+  const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
+  if (roots.length === 0) return runCheck(entry, null);
+  let found = null;
+  for (const root of roots) {
+    const outcome = runCheck(entry, root);
+    if (outcome === "passed") return outcome;
+    found ??= outcome;
+  }
+  return found;
+}
+function flagForOwner(db, entry) {
+  const waiting = db.sqlite.prepare(
+    `SELECT 1 AS x FROM review_item WHERE entry_id = ? AND state <> 'closed'
+         AND reason = 'needs-owner' AND proposal_id IS NULL AND feedback_id IS NULL`
+  ).get(entry.id);
+  if (waiting !== void 0) return;
+  openItem(db, {
+    kind: "flag",
+    reason: "needs-owner",
+    projectId: entry.projectId,
+    entryId: entry.id,
+    escalation: "born-flag"
+  });
+}
+function verifyOnUse(db, entries, onWrite) {
+  const found = /* @__PURE__ */ new Map();
+  const checked2 = [];
+  let looked = 0;
+  for (const entry of entries) {
+    if (looked >= TUNING.maxChecks) break;
+    if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
+    looked += 1;
+    const outcome = checkInProject(db, entry);
+    if (outcome === null) continue;
+    found.set(entry.id, outcome);
+    checked2.push(entry);
+  }
+  if (checked2.length === 0) return found;
+  let before = 0;
+  let after = 0;
+  const written = bestEffort(db, () => {
+    before = watermark(db);
+    for (const entry of checked2) {
+      const outcome = found.get(entry.id);
+      if (outcome === void 0) continue;
+      recordCheck(db, entry.id, entry.revision, outcome);
+      if (outcome === "failed" && entry.stability === "bedrock") flagForOwner(db, entry);
+    }
+    after = watermark(db);
+  });
+  if (written) onWrite?.(before, after);
+  return found;
+}
+
 // src/artifacts/memory-files.ts
 import { spawnSync } from "node:child_process";
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import path10 from "node:path";
 
 // src/domain/memory-files.ts
@@ -25506,7 +26854,7 @@ var MEMORY_ROLES = [
 
 // src/config/executables.ts
 import { spawn } from "node:child_process";
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import path9 from "node:path";
 var windows = process.platform === "win32";
 function isFull(entry) {
@@ -25514,7 +26862,7 @@ function isFull(entry) {
 }
 function real2(file) {
   try {
-    return fs7.realpathSync.native(file);
+    return fs8.realpathSync.native(file);
   } catch {
     return path9.resolve(file);
   }
@@ -25529,8 +26877,8 @@ function isWithin(file, folder) {
 }
 function isProgram(file) {
   try {
-    if (!fs7.statSync(file).isFile()) return false;
-    if (!windows) fs7.accessSync(file, fs7.constants.X_OK);
+    if (!fs8.statSync(file).isFile()) return false;
+    if (!windows) fs8.accessSync(file, fs8.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -25613,7 +26961,7 @@ function placeRank(rel) {
   return 2;
 }
 function gitList(root, timeoutMs) {
-  if (!fs8.existsSync(path10.join(root, ".git"))) return null;
+  if (!fs9.existsSync(path10.join(root, ".git"))) return null;
   const args = [
     "-c",
     "core.fsmonitor=false",
@@ -25643,7 +26991,7 @@ function walk(root) {
     if (depth2 > 12 || out.length > MAX_CANDIDATES * 4) return;
     let entries;
     try {
-      entries = fs8.readdirSync(dir, { withFileTypes: true });
+      entries = fs9.readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -25915,8 +27263,8 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     complete: true
   };
   blankWithheld(db, project.id);
-  if (root === void 0 || !fs8.existsSync(root)) return empty;
-  const realRoot = fs8.realpathSync(root);
+  if (root === void 0 || !fs9.existsSync(root)) return empty;
+  const realRoot = fs9.realpathSync(root);
   const hardStop = options.budgetMs === void 0 ? void 0 : Math.max(options.budgetMs, 0) * 3;
   const candidates = listCandidates(
     root,
@@ -25940,17 +27288,17 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   let read = 0;
   let changed = 0;
   let complete = true;
-  const present = /* @__PURE__ */ new Set();
+  const present2 = /* @__PURE__ */ new Set();
   for (const rel of candidates) {
     if (hardStop !== void 0 && read >= MIN_READS && clock() - started > hardStop) {
       complete = false;
       break;
     }
-    present.add(rel);
+    present2.add(rel);
     const abs = path10.join(root, ...rel.split("/"));
     let stat;
     try {
-      stat = fs8.statSync(abs);
+      stat = fs9.statSync(abs);
     } catch {
       continue;
     }
@@ -25966,7 +27314,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     }
     let realAbs;
     try {
-      realAbs = fs8.realpathSync(abs);
+      realAbs = fs9.realpathSync(abs);
     } catch {
       continue;
     }
@@ -25981,7 +27329,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     let contentCache;
     const content = () => {
       if (contentCache === void 0) {
-        contentCache = tooBig ? null : decodeText(fs8.readFileSync(abs));
+        contentCache = tooBig ? null : decodeText(fs9.readFileSync(abs));
       }
       return contentCache;
     };
@@ -26055,8 +27403,8 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   let archived = 0;
   if (complete) {
     for (const [rel, prior] of known) {
-      if (present.has(rel) || int2(prior, "missing") === 1) continue;
-      if (fs8.existsSync(path10.join(root, ...rel.split("/")))) continue;
+      if (present2.has(rel) || int2(prior, "missing") === 1) continue;
+      if (fs9.existsSync(path10.join(root, ...rel.split("/")))) continue;
       db.sqlite.prepare(
         "UPDATE memory_file SET missing = 1, checked_at = ? WHERE project_id = ? AND path = ?"
       ).run(at(), project.id, rel);
@@ -26126,7 +27474,7 @@ function setMemoryOverride(db, project, file, choice, role) {
 }
 
 // src/artifacts/position.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path11 from "node:path";
 var MAX_TASK_BYTES = 1024 * 1024;
 var MAX_DEPTH2 = 32;
@@ -26212,12 +27560,12 @@ function liveFile(db, project, rel) {
   const root = project.roots[0];
   if (root === void 0) return null;
   try {
-    const realRoot = fs9.realpathSync(root);
-    const file = fs9.realpathSync(path11.join(root, ...rel.split("/")));
+    const realRoot = fs10.realpathSync(root);
+    const file = fs10.realpathSync(path11.join(root, ...rel.split("/")));
     if (!isInside2(file, realRoot)) return null;
     const owner = projectForPath(db, path11.join(root, path11.relative(realRoot, file)));
     if (owner?.id !== project.id) return null;
-    const stat = fs9.statSync(file);
+    const stat = fs10.statSync(file);
     return stat.isFile() ? { file, stat } : null;
   } catch {
     return null;
@@ -26236,7 +27584,7 @@ function projectPosition(db, project) {
     if (live === null) continue;
     let raw = null;
     try {
-      if (live.stat.size <= MAX_TASK_BYTES) raw = decodeText(fs9.readFileSync(live.file));
+      if (live.stat.size <= MAX_TASK_BYTES) raw = decodeText(fs10.readFileSync(live.file));
     } catch {
       continue;
     }
@@ -27064,9 +28412,12 @@ function capabilityOf(request) {
 }
 var RUNG_ORDER = { area: 0, project: 1, domain: 2, instance: 3 };
 var SOURCE_ORDER = { stated: 0, observed: 1, inferred: 2 };
-function trustOf(entry, standing, effective, now) {
+function trustOf(entry, standing, effective, now, fresh) {
   const confirmedAt = effective?.confirmedAt ?? entry.lastConfirmed;
+  const latest = effective?.check ?? null;
   return {
+    // A pass is only news in the pack that made it; a failure stands until something answers it.
+    check: fresh === "passed" || latest !== "passed" ? latest : null,
     confidence: effective?.confidence ?? entry.confidence,
     stale: isStale(entry, { lastConfirmed: confirmedAt }, now),
     confirmedAt,
@@ -27170,6 +28521,7 @@ function toPackEntry(s) {
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
+    ...s.check === null ? {} : { check: s.check },
     // A candidate is the ordinary case and is not spelled out.
     ...s.standing === null || s.standing.maturity === "candidate" ? {} : { maturity: s.standing.maturity },
     ...s.standing?.flagged === true ? { flagged: true } : {}
@@ -27330,7 +28682,7 @@ function resolveContext(db, request) {
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
   const now = db.now();
-  const stamp = watermark(db);
+  let stamp = watermark(db);
   const ordinaryCandidates = searchEntries(db, request.task, { project: target }, 500);
   const criticalCandidates = searchEntries(
     db,
@@ -27342,14 +28694,34 @@ function resolveContext(db, request) {
   );
   const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
-  const effective = effectiveFor(db, candidates, standing, now);
+  const before = effectiveFor(db, candidates, standing, now);
   const suppressed = [];
   const floored = [];
-  const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, effective.get(e.id))).filter((s) => s !== null).filter((s) => {
+  const offered = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, before.get(e.id))).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
     suppressed.push(s.entry.id);
     return false;
-  }).filter((s) => {
+  }).sort(compare);
+  const checks2 = verifyOnUse(
+    db,
+    [...offered.filter((s) => s.entry.critical), ...offered.filter((s) => !s.entry.critical)].map(
+      (s) => s.entry
+    ),
+    (from, to) => {
+      if (from === stamp) stamp = to;
+    }
+  );
+  const after = effectiveFor(
+    db,
+    offered.map((s) => s.entry),
+    standing,
+    now,
+    checks2
+  );
+  const matched = offered.map((s) => ({
+    ...s,
+    ...trustOf(s.entry, s.standing, after.get(s.entry.id), now, checks2.get(s.entry.id))
+  })).filter((s) => {
     if (!belowFloor(s)) return true;
     floored.push(s.entry.id);
     return false;
@@ -27635,157 +29007,8 @@ function sameBinding(a, b) {
 }
 
 // src/storage/remove-project.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path12 from "node:path";
-
-// src/learning/dedup.ts
-var CUES = /* @__PURE__ */ new Set([
-  "never",
-  "not",
-  "no",
-  "avoid",
-  "stop",
-  "without",
-  "forbid",
-  "forbidden",
-  "prohibit",
-  "prohibited",
-  "ban",
-  "banned",
-  "disallow",
-  "refuse",
-  "neither",
-  "nor"
-]);
-var MODALS = /* @__PURE__ */ new Set(["always", "must", "should", "shall", "ensure", "require"]);
-function expanded(input) {
-  return words(
-    plain(input).toLowerCase().replace(/n['’]t\b/g, " not").replace(/\bcannot\b/g, "can not")
-  );
-}
-function contentHash(input) {
-  return sha256(words(plain(input)).join(" "));
-}
-function polarity(input) {
-  const list3 = expanded(input);
-  let cues = 0;
-  list3.forEach((word, index) => {
-    if (!CUES.has(word)) return;
-    if (word === "not" && list3[index + 1] === "only") return;
-    cues += 1;
-  });
-  return cues % 2 === 1 ? "do-not" : "do";
-}
-function coreTokens(input) {
-  return tokenize(
-    expanded(input).filter((w) => !CUES.has(w) && !MODALS.has(w)).join(" ")
-  );
-}
-function bigrams(input) {
-  const tokens = coreTokens(input);
-  const pairs = /* @__PURE__ */ new Set();
-  for (let i = 1; i < tokens.length; i += 1) pairs.add(`${tokens[i - 1] ?? ""} ${tokens[i] ?? ""}`);
-  return [...pairs];
-}
-function tokenHash(input) {
-  if (new Set(coreTokens(input)).size < 2) return "";
-  return sha256(`${polarity(input)}:${bigrams(input).sort().join("|")}`);
-}
-function sameOrder(a, b) {
-  const left = bigrams(a);
-  const right = bigrams(b);
-  if (left.length === 0 && right.length === 0) return true;
-  return overlap(left, right) >= TUNING.dedupOrder;
-}
-function overlap(a, b) {
-  const left = new Set(a);
-  const right = new Set(b);
-  if (left.size === 0 || right.size === 0) return 0;
-  const shared2 = [...left].filter((t) => right.has(t)).length;
-  return shared2 / (left.size + right.size - shared2);
-}
-function classifyAgainst(input, candidates) {
-  const hash2 = contentHash(input);
-  const tokens = [...new Set(coreTokens(input))];
-  const direction = polarity(input);
-  let sure = null;
-  let conflict = null;
-  let unsure = null;
-  let similar = null;
-  const better = (now, id, j) => now === null || j > now.j ? { id, j } : now;
-  for (const candidate of candidates) {
-    if (contentHash(candidate.text) === hash2)
-      return { kind: "duplicate", entryId: candidate.id, sure: true };
-    const other = [...new Set(coreTokens(candidate.text))];
-    const shared2 = tokens.filter((t) => other.includes(t)).length;
-    const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
-    if (shared2 === 0 || shared2 < needed) continue;
-    const j = overlap(tokens, other);
-    const same = polarity(candidate.text) === direction;
-    if (same && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
-      sure = better(sure, candidate.id, j);
-    } else if (same && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
-    else if (same && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
-    else if (!same && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
-    if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
-  }
-  if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
-  if (conflict !== null) return { kind: "conflict", entryId: conflict.id };
-  if (unsure !== null) return { kind: "duplicate", entryId: unsure.id, sure: false };
-  return { kind: "none", similarTo: similar?.id ?? null };
-}
-function isBlocked(db, input, scope) {
-  const tokens = tokenHash(input);
-  const found = db.sqlite.prepare(
-    `SELECT 1 AS x FROM blocked_content
-       WHERE (content_hash = ? OR (? <> '' AND token_hash = ?))
-         AND (scope = 'everywhere' OR (scope = ? AND scope_key = ?)) LIMIT 1`
-  ).get(contentHash(input), tokens, tokens, scope.scope, scope.scopeKey);
-  return found !== void 0;
-}
-function findSimilar(db, input, scope, skipEntryId = null) {
-  if (isBlocked(db, input, scope)) return { kind: "blocked" };
-  const open2 = db.sqlite.prepare(
-    `SELECT id FROM proposal WHERE status = 'open' AND content_hash = ? AND scope = ?
-         AND scope_key = ? ORDER BY id LIMIT 1`
-  ).get(contentHash(input), scope.scope, scope.scopeKey);
-  if (open2 !== void 0) return { kind: "open-duplicate", proposalId: int2(open2, "id") };
-  const candidates = searchEntries(db, input, { project: scope.project }).filter((e) => e.id !== skipEntryId).map((e) => ({ id: e.id, text: e.text }));
-  return classifyAgainst(input, candidates);
-}
-function addBlock(db, block, actor) {
-  db.sqlite.prepare(
-    `INSERT OR IGNORE INTO blocked_content (content_hash, token_hash, scope, scope_key, reason,
-         proposal_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    contentHash(block.text),
-    tokenHash(block.text),
-    block.scope,
-    block.scopeKey,
-    block.reason,
-    block.proposalId ?? null,
-    block.entryId ?? null,
-    db.now().toISOString()
-  );
-  audit(db, actor, "block.added", block.entryId ?? `p${String(block.proposalId ?? 0)}`, {
-    reason: block.reason,
-    scope: block.scope
-  });
-}
-function liftBlock(db, proposalId, actor) {
-  const rows4 = db.sqlite.prepare(
-    "SELECT id FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
-  ).all(proposalId);
-  if (rows4.length === 0) return 0;
-  db.sqlite.prepare("DELETE FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'").run(proposalId);
-  audit(db, actor, "block.lifted", `p${String(proposalId)}`, { rows: rows4.length });
-  return rows4.length;
-}
-function blocksOf(db, input) {
-  return db.sqlite.prepare("SELECT scope FROM blocked_content WHERE content_hash = ? ORDER BY id").all(contentHash(input)).map((r) => text(r, "scope"));
-}
-
-// src/storage/remove-project.ts
 var ProjectInUseError = class extends Error {
   constructor(projectId, links) {
     super(
@@ -27843,7 +29066,7 @@ function removeProject(db, storeDir, id, options = {}) {
   checkpoint(db);
   const root = path12.resolve(storeDir, "artifacts");
   const copies = path12.resolve(root, projectId);
-  if (path12.dirname(copies) === root) fs10.rmSync(copies, { recursive: true, force: true });
+  if (path12.dirname(copies) === root) fs11.rmSync(copies, { recursive: true, force: true });
   return report;
 }
 function removeInTransaction(db, projectId, dryRun) {
@@ -28034,7 +29257,7 @@ function removeInTransaction(db, projectId, dryRun) {
 }
 
 // src/storage/export.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import path13 from "node:path";
 var BANNER = "<!-- Generated by Project Brain for reading. Editing this file changes nothing by itself: the store is the source of truth. An edit returns only through `brain import <this file>`, as a proposal to approve. -->";
 function maturityLine(standing) {
@@ -28115,12 +29338,12 @@ function sessionLines(db, projectId) {
 }
 function exportMarkdown(db, storeDir) {
   const dir = path13.join(storeDir, "export");
-  fs11.mkdirSync(dir, { recursive: true });
+  fs12.mkdirSync(dir, { recursive: true });
   const files = [];
   const write = (name, lines, banner = BANNER) => {
     const file = path13.join(dir, `${name.replace(/[^a-z0-9._-]/gi, "_")}.md`);
     if (!isInside2(file, dir)) throw new Error("Refusing to export outside the store.");
-    fs11.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
+    fs12.writeFileSync(file, `${[banner, "", ...lines].join("\n")}
 `, "utf8");
     files.push(file);
   };
@@ -28177,1012 +29400,6 @@ function exportMarkdown(db, storeDir) {
   }
   writeSessions("no-project", "outside any project", null);
   return { dir, files };
-}
-
-// src/learning/feedback.ts
-var AlreadyMarkedError = class extends Error {
-  constructor(entryId, feedbackId) {
-    super(`This session has already marked ${entryId}.`);
-    this.entryId = entryId;
-    this.feedbackId = feedbackId;
-    this.name = "AlreadyMarkedError";
-  }
-  entryId;
-  feedbackId;
-};
-function fromRow(r) {
-  const severity = r["severity"];
-  const weight = r["weight"];
-  return {
-    id: int2(r, "id"),
-    entryId: text(r, "entry_id"),
-    kind: text(r, "kind"),
-    severity: typeof severity === "number" ? severity : null,
-    weight: typeof weight === "number" ? weight : 0,
-    reason: text(r, "reason"),
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    projectId: textOrNull(r, "project_id"),
-    source: text(r, "source"),
-    origin: text(r, "origin"),
-    status: text(r, "status"),
-    createdAt: text(r, "created_at")
-  };
-}
-function getFeedback(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM feedback_event WHERE id = ?").get(id);
-  return r === void 0 ? null : fromRow(r);
-}
-function recordFeedback(db, write) {
-  return withTransaction(db, () => {
-    if (write.sessionId !== null) {
-      const ids2 = [write.sessionId, write.processSessionId ?? write.sessionId];
-      const existing = db.sqlite.prepare(
-        `SELECT id FROM feedback_event WHERE entry_id = ?
-             AND (session_id IN (?, ?) OR process_session_id IN (?, ?)) ORDER BY id LIMIT 1`
-      ).get(write.entryId, ...ids2, ...ids2);
-      if (existing !== void 0) throw new AlreadyMarkedError(write.entryId, int2(existing, "id"));
-    }
-    const weight = write.counted ? TUNING.markWeight[write.source] : 0;
-    const result = db.sqlite.prepare(
-      `INSERT INTO feedback_event (entry_id, kind, severity, weight, reason, session_id,
-           process_session_id, project_id, source, origin, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      write.entryId,
-      write.kind,
-      write.severity,
-      weight,
-      write.reason,
-      write.sessionId,
-      write.processSessionId ?? null,
-      write.projectId,
-      write.source,
-      write.origin,
-      write.status,
-      db.now().toISOString()
-    );
-    const id = Number(result.lastInsertRowid);
-    audit(db, write.source, "feedback.recorded", write.entryId, {
-      feedback: id,
-      kind: write.kind,
-      origin: write.origin,
-      status: write.status,
-      counted: write.counted
-    });
-    return getFeedback(db, id);
-  });
-}
-function setFeedbackStatus(db, id, status, actor) {
-  withTransaction(db, () => {
-    const current = getFeedback(db, id);
-    if (current === null || current.status === status) return;
-    const allowed = current.status === "pending-review" && status !== "pending-review" || current.status === "applied" && status === "rejected";
-    if (!allowed)
-      throw new Error(`Feedback ${String(id)} cannot go from ${current.status} to ${status}.`);
-    db.sqlite.prepare("UPDATE feedback_event SET status = ? WHERE id = ?").run(status, id);
-    audit(db, actor, "feedback.status", current.entryId, { feedback: id, status });
-  });
-}
-function reinstateFeedback(db, id, actor) {
-  withTransaction(db, () => {
-    const current = getFeedback(db, id);
-    if (current?.status !== "rejected") return;
-    db.sqlite.prepare("UPDATE feedback_event SET status = 'applied' WHERE id = ?").run(id);
-    audit(db, actor, "feedback.status", current.entryId, {
-      feedback: id,
-      status: "applied",
-      why: "disagreement"
-    });
-  });
-}
-function feedbackOf(db, entryId) {
-  return db.sqlite.prepare("SELECT * FROM feedback_event WHERE entry_id = ? ORDER BY id").all(entryId).map(fromRow);
-}
-function marksToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM feedback_event WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
-    "n"
-  );
-}
-
-// src/learning/review.ts
-function intOrNull(r, key) {
-  const value = r[key];
-  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
-}
-function fromRow2(r) {
-  return {
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    reason: text(r, "reason"),
-    state: text(r, "state"),
-    escalation: textOrNull(r, "escalation"),
-    projectId: textOrNull(r, "project_id"),
-    entryId: textOrNull(r, "entry_id"),
-    proposalId: intOrNull(r, "proposal_id"),
-    feedbackId: intOrNull(r, "feedback_id"),
-    raisedSessionId: textOrNull(r, "raised_session_id"),
-    raisedProcessId: textOrNull(r, "raised_process_id"),
-    outcome: textOrNull(r, "outcome"),
-    settledBy: textOrNull(r, "settled_by"),
-    createdAt: text(r, "created_at"),
-    settledAt: textOrNull(r, "settled_at")
-  };
-}
-function openItem(db, item) {
-  return withTransaction(db, () => {
-    const escalation = item.escalation ?? (item.kind === "flag" ? "born-flag" : null);
-    const result = db.sqlite.prepare(
-      `INSERT INTO review_item (kind, reason, project_id, proposal_id, feedback_id, entry_id,
-           raised_session_id, raised_process_id, state, escalation, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      item.kind,
-      item.reason,
-      item.projectId,
-      item.proposalId ?? null,
-      item.feedbackId ?? null,
-      item.entryId ?? null,
-      item.raisedSessionId ?? null,
-      item.raisedProcessId ?? null,
-      escalation === null ? "open" : "escalated",
-      escalation,
-      db.now().toISOString()
-    );
-    const id = Number(result.lastInsertRowid);
-    audit(
-      db,
-      "system",
-      escalation === null ? "review.opened" : "review.escalated",
-      `r${String(id)}`,
-      {
-        kind: item.kind,
-        reason: item.reason,
-        ...escalation === null ? {} : { escalation }
-      }
-    );
-    return id;
-  });
-}
-function getItemRow(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM review_item WHERE id = ?").get(id);
-  return r === void 0 ? null : fromRow2(r);
-}
-function closeItem(db, id, outcome, by) {
-  withTransaction(db, () => {
-    const item = getItemRow(db, id);
-    if (item === null || item.state === "closed") return;
-    db.sqlite.prepare(
-      "UPDATE review_item SET state = 'closed', outcome = ?, settled_by = ?, settled_at = ? WHERE id = ?"
-    ).run(outcome, by, db.now().toISOString(), id);
-    audit(db, by, "review.settled", `r${String(id)}`, { outcome });
-  });
-}
-function openItemsOfProposal(db, proposalId) {
-  return db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? AND state <> 'closed' ORDER BY id").all(proposalId).map(fromRow2);
-}
-function clip2(value, max) {
-  const flat = value.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
-}
-function headline(db, item) {
-  if (item.proposalId !== null) {
-    const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
-    if (p !== void 0) {
-      const shown3 = (() => {
-        try {
-          const payload = JSON.parse(text(p, "payload"));
-          return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
-        } catch {
-          return "";
-        }
-      })();
-      return clip2(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown3}`, 160);
-    }
-  }
-  return clip2(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
-}
-function blocks(db, item, known) {
-  if (item.entryId === null) return 0;
-  const entry = known === void 0 ? getEntry(db, item.entryId) : known.entry(item.entryId);
-  if (entry === null) return 0;
-  const suppressed = known === void 0 ? standingOf(db, entry).suppressed : known.suppressed(entry.id);
-  if (entry.state === "active" && suppressed) return 2;
-  const reported = item.feedbackId !== null && item.reason !== "contested-helpful";
-  return entry.critical || reported && neverDecays(entry) ? 1 : 0;
-}
-function countAssessments(db, itemId) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_assessment WHERE item_id = ?").get(itemId) ?? {},
-    "n"
-  );
-}
-function entryFacts(db, items) {
-  const entries = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    if (item.entryId !== null && !entries.has(item.entryId)) {
-      entries.set(item.entryId, getEntry(db, item.entryId));
-    }
-  }
-  const active = [...entries.values()].filter(
-    (e) => e !== null && e.state === "active"
-  );
-  const standing = standingFor(db, active, db.now());
-  return {
-    entry: (id) => entries.get(id) ?? null,
-    suppressed: (id) => standing.get(id)?.suppressed === true
-  };
-}
-function summarise(db, item, known) {
-  return {
-    id: item.id,
-    kind: item.kind,
-    reason: item.reason,
-    state: item.state,
-    escalation: item.escalation,
-    projectId: item.projectId,
-    entryId: item.entryId,
-    proposalId: item.proposalId,
-    feedbackId: item.feedbackId,
-    headline: headline(db, item),
-    blocks: blocks(db, item, known),
-    assessments: countAssessments(db, item.id),
-    createdAt: item.createdAt
-  };
-}
-function severityOf(db, feedbackId) {
-  if (feedbackId === null) return 0;
-  const event = getFeedback(db, feedbackId);
-  return event?.kind === "harmful" ? event.severity ?? 0 : 0;
-}
-function listQueue(db, filter) {
-  const states = filter.for === "owner" ? "state <> 'closed'" : "state = 'open'";
-  const items = db.sqlite.prepare(`SELECT * FROM review_item WHERE ${states} ORDER BY id`).all().map(fromRow2).filter((item) => filter.projectId === void 0 || item.projectId === filter.projectId).filter((item) => filter.kind === void 0 || item.kind === filter.kind).filter((item) => filter.only === void 0 || filter.only(item));
-  const known = entryFacts(db, items);
-  const found = items.map((item) => ({
-    summary: summarise(db, item, known),
-    severity: severityOf(db, item.feedbackId)
-  }));
-  const group = (s) => s.state === "escalated" ? 0 : 1;
-  return found.sort(
-    (a, b) => b.summary.blocks - a.summary.blocks || group(a.summary) - group(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
-  ).slice(0, filter.limit ?? 50).map((x) => x.summary);
-}
-function countOpenItems(db) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_item WHERE state <> 'closed'").get() ?? {},
-    "n"
-  );
-}
-function assessmentFromRow(r) {
-  return {
-    id: int2(r, "id"),
-    itemId: int2(r, "item_id"),
-    verdict: text(r, "verdict"),
-    reasoning: text(r, "reasoning"),
-    assessor: text(r, "assessor") === "owner" ? "owner" : "review-agent",
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    createdAt: text(r, "created_at")
-  };
-}
-function assessmentsOf(db, itemId) {
-  return db.sqlite.prepare("SELECT * FROM review_assessment WHERE item_id = ? ORDER BY id").all(itemId).map(assessmentFromRow);
-}
-function assessmentsToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare(
-      "SELECT COUNT(*) AS n FROM review_assessment WHERE session_id = ? AND created_at >= ?"
-    ).get(sessionId, since) ?? {},
-    "n"
-  );
-}
-function evidenceOfEntry(db, entryId) {
-  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(entryId).map((r) => ({
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    pointer: text(r, "pointer"),
-    digest: textOrNull(r, "digest"),
-    createdAt: text(r, "created_at")
-  }));
-}
-function keepsSuppressed(db, item) {
-  if (item.entryId === null || item.feedbackId === null) return false;
-  const event = getFeedback(db, item.feedbackId);
-  if (event?.kind !== "harmful" || event.status !== "applied" || !(event.weight > 0)) return false;
-  const entry = getEntry(db, item.entryId);
-  if (entry === null || entry.state !== "active" || !standingOf(db, entry).suppressed) return false;
-  return !standingOf(db, entry, db.now(), event.id).suppressed;
-}
-function noteFor(db, item) {
-  if (item.state === "closed") {
-    return `Settled as ${item.outcome ?? "closed"}. A reviewer from a different session who disagrees can say so; the item then goes to the owner.`;
-  }
-  if (item.kind === "flag" || item.state === "escalated") {
-    return "This waits for the owner. A reviewing agent cannot settle it.";
-  }
-  switch (item.reason) {
-    case "harmful-mark":
-      return keepsSuppressed(db, item) ? "A harm report that keeps the entry out of automatic context. reject: the report is struck out. confirm: it goes to the owner, who alone retires or restores an entry. escalate: when unsure." : "A harm report. confirm: the report stands and is counted. reject: it is struck out. escalate: when unsure.";
-    case "unsure-restatement":
-      return "A proposal that looks like a restatement of the entry. confirm: it is one, so it counts as a confirmation and the proposal is withdrawn. reject: it is something new, so it waits as a proposal. escalate: when unsure.";
-    case "contested-helpful":
-      return "Praise for an entry that is under a harm report. confirm: it counts. reject: it does not. escalate: when unsure.";
-    default:
-      return "A proposal. Your verdict is advice for whoever decides it; the proposal stays open and is not trusted knowledge.";
-  }
-}
-function getItem(db, id) {
-  const item = getItemRow(db, id);
-  if (item === null) return null;
-  const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
-  const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
-  const entry = entryId === null ? null : getEntry(db, entryId);
-  return {
-    ...summarise(db, item),
-    proposal,
-    mark: item.feedbackId === null ? null : getFeedback(db, item.feedbackId),
-    entry,
-    standing: entry !== null && entry.state === "active" ? standingOf(db, entry) : null,
-    evidence: [
-      ...proposal?.evidence ?? [],
-      ...entry === null ? [] : evidenceOfEntry(db, entry.id)
-    ],
-    history: entry === null ? [] : revisionHistory(db, entry.id),
-    feedback: entry === null ? [] : feedbackOf(db, entry.id),
-    assessments: assessmentsOf(db, id),
-    note: noteFor(db, item)
-  };
-}
-function proposalIsOpen(db, proposalId) {
-  if (proposalId === null) return false;
-  const r = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(proposalId);
-  return r !== void 0 && text(r, "status") === "open";
-}
-function requeueProposal(db, item) {
-  if (!proposalIsOpen(db, item.proposalId) || item.proposalId === null) return;
-  if (openItemsOfProposal(db, item.proposalId).length > 0) return;
-  const target = db.sqlite.prepare("SELECT target_entry_id FROM proposal WHERE id = ?").get(item.proposalId);
-  openItem(db, {
-    kind: "discovery",
-    reason: "proposal",
-    projectId: item.projectId,
-    proposalId: item.proposalId,
-    entryId: target === void 0 ? null : textOrNull(target, "target_entry_id"),
-    raisedSessionId: item.raisedSessionId
-  });
-}
-function settleMarkItem(db, id, outcome, by) {
-  withTransaction(db, () => {
-    const item = getItemRow(db, id);
-    if (item === null || item.state === "closed" || item.feedbackId === null) return;
-    const event = getFeedback(db, item.feedbackId);
-    if (event !== null) {
-      if (outcome === "rejected") {
-        if (event.status !== "rejected") setFeedbackStatus(db, event.id, "rejected", by);
-      } else if (event.status === "pending-review") {
-        setFeedbackStatus(db, event.id, outcome === "retired" ? "rejected" : "applied", by);
-      }
-    }
-    closeItem(db, id, outcome, by);
-    if (item.reason !== "unsure-restatement") return;
-    if (outcome === "rejected" && item.proposalId !== null) {
-      reopenWithdrawnRestatement(db, item.proposalId, by);
-    }
-    if (!proposalIsOpen(db, item.proposalId)) return;
-    if (item.proposalId !== null && (outcome === "confirmed" || outcome === "restored")) {
-      decide(db, item.proposalId, "withdraw", {
-        decidedBy: "system",
-        sessionId: null,
-        reason: `${RESTATEMENT_REASON}${item.entryId ?? "an existing entry"} instead.`
-      });
-    } else {
-      requeueProposal(db, item);
-    }
-  });
-}
-var RESTATEMENT_REASON = "Counted as a confirmation of ";
-function reopenWithdrawnRestatement(db, proposalId, by) {
-  const r = db.sqlite.prepare("SELECT status, decided_by, decision_reason FROM proposal WHERE id = ?").get(proposalId);
-  if (r === void 0 || text(r, "status") !== "withdrawn" || text(r, "decided_by") !== "system" || !text(r, "decision_reason").startsWith(RESTATEMENT_REASON)) {
-    return;
-  }
-  db.sqlite.prepare(
-    `UPDATE proposal SET status = 'open', decided_by = NULL, decided_at = NULL,
-         decided_session_id = NULL, decision_reason = NULL WHERE id = ?`
-  ).run(proposalId);
-  audit(db, by, "proposal.reopened", `p${String(proposalId)}`, {
-    why: "the restatement was found to be something new"
-  });
-}
-function reopenRetiredItems(db, entryId, since, actor) {
-  return withTransaction(db, () => {
-    const items = db.sqlite.prepare(
-      `SELECT r.* FROM review_item r JOIN feedback_event f ON f.id = r.feedback_id
-         WHERE r.entry_id = ? AND r.state = 'closed' AND r.outcome = 'retired'
-           AND r.settled_at >= ? AND f.kind = 'harmful' AND f.status = 'applied'
-         ORDER BY r.id`
-    ).all(entryId, since).map(fromRow2);
-    for (const item of items) {
-      db.sqlite.prepare(
-        `UPDATE review_item SET state = 'escalated', escalation = 'demotion', outcome = NULL,
-             settled_by = NULL, settled_at = NULL WHERE id = ?`
-      ).run(item.id);
-      audit(db, actor, "review.escalated", `r${String(item.id)}`, {
-        escalation: "demotion",
-        why: "the approval that retired the entry was undone"
-      });
-    }
-    return items.length;
-  });
-}
-function retireItemsOfEntry(db, entryId, by) {
-  return withTransaction(db, () => {
-    const items = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2);
-    let closed = 0;
-    for (const item of items) {
-      if (item.feedbackId !== null) {
-        settleMarkItem(db, item.id, "retired", by);
-      } else if (item.reason === "conflict") {
-        closeItem(db, item.id, "retired", by);
-        requeueProposal(db, item);
-      } else {
-        continue;
-      }
-      closed += 1;
-    }
-    return closed;
-  });
-}
-function escalate(db, id, escalation, actor) {
-  db.sqlite.prepare(
-    "UPDATE review_item SET state = 'escalated', escalation = ? WHERE id = ? AND state = 'open'"
-  ).run(escalation, id);
-  audit(db, actor, "review.escalated", `r${String(id)}`, { escalation });
-}
-function record2(db, input, by) {
-  db.sqlite.prepare(
-    `INSERT INTO review_assessment (item_id, verdict, reasoning, assessor, session_id,
-         process_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    input.itemId,
-    input.verdict,
-    input.reasoning,
-    by.assessor,
-    by.sessionId,
-    by.processId ?? null,
-    db.now().toISOString()
-  );
-  audit(db, by.assessor, "review.assessed", `r${String(input.itemId)}`, {
-    verdict: input.verdict,
-    session: by.sessionId ?? ""
-  });
-}
-function recordOwnerAssessment(db, itemId, verdict2, reasoning) {
-  record2(db, { itemId, verdict: verdict2, reasoning }, { assessor: "owner", sessionId: null });
-}
-function reassess(db, item, input, by) {
-  const refused2 = (note2) => ({
-    outcome: "refused",
-    state: "closed",
-    note: note2,
-    why: "not-assessable"
-  });
-  if (item.settledBy !== "review-agent" || item.feedbackId === null) {
-    return refused2(`Item ${String(item.id)} is already settled.`);
-  }
-  const settling = assessmentsOf(db, item.id).filter((a) => a.assessor === "review-agent").at(-1);
-  const mine = new Set([by.sessionId, by.processId ?? null].filter((x) => x !== null));
-  if (settling === void 0 || settling.sessionId !== null && mine.has(settling.sessionId) || settling.processSessionId !== null && mine.has(settling.processSessionId)) {
-    return refused2(`Item ${String(item.id)} is already settled.`);
-  }
-  if (settling.verdict === input.verdict) {
-    return refused2(`Item ${String(item.id)} is already settled that way.`);
-  }
-  record2(db, input, by);
-  db.sqlite.prepare(
-    `UPDATE review_item SET state = 'escalated', escalation = 'disagreement', outcome = NULL,
-         settled_by = NULL, settled_at = NULL WHERE id = ?`
-  ).run(item.id);
-  audit(db, by.assessor, "review.escalated", `r${String(item.id)}`, {
-    escalation: "disagreement",
-    was: item.outcome ?? ""
-  });
-  const event = getFeedback(db, item.feedbackId);
-  if (event?.kind === "harmful") reinstateFeedback(db, event.id, by.assessor);
-  return {
-    outcome: "escalated",
-    state: "escalated",
-    note: "Two reviewers disagree, so this now waits for the owner. Nothing else was changed."
-  };
-}
-function assess(db, input, by) {
-  return withTransaction(db, () => {
-    const item = getItemRow(db, input.itemId);
-    if (item === null) throw new NotFoundError(`Review item ${String(input.itemId)}`);
-    if (item.state === "closed") return reassess(db, item, input, by);
-    if (item.kind === "flag" || item.state === "escalated") {
-      return {
-        outcome: "refused",
-        state: item.state,
-        note: `Item ${String(item.id)} waits for the owner. A reviewing agent cannot settle a flag or an escalated item.`,
-        why: "not-assessable"
-      };
-    }
-    record2(db, input, by);
-    const settler = by.assessor === "owner" ? "owner-cli" : "review-agent";
-    if (item.kind === "discovery" || item.feedbackId === null) {
-      if (item.proposalId !== null) {
-        db.sqlite.prepare("UPDATE proposal SET assessment = ? WHERE id = ? AND status = 'open'").run(input.verdict, item.proposalId);
-      }
-      return {
-        outcome: "recorded",
-        state: "open",
-        note: "Recorded as advice. The proposal stays open: only the owner, or an agent the owner gave an approver grant, makes it trusted."
-      };
-    }
-    if (input.verdict === "escalate") {
-      escalate(db, item.id, "reviewer", by.assessor);
-      return { outcome: "escalated", state: "escalated", note: "Sent to the owner." };
-    }
-    if (input.verdict === "confirm" && item.reason === "harmful-mark" && keepsSuppressed(db, item)) {
-      escalate(db, item.id, "demotion", by.assessor);
-      return {
-        outcome: "escalated",
-        state: "escalated",
-        note: "This report keeps the entry out of automatic context. Only the owner retires or restores an entry, so it now waits for them; the entry stays out meanwhile."
-      };
-    }
-    settleMarkItem(db, item.id, input.verdict === "confirm" ? "confirmed" : "rejected", settler);
-    return {
-      outcome: "settled",
-      state: "closed",
-      note: input.verdict === "confirm" ? "Settled: the mark stands." : "Settled: the mark was struck out and no longer counts."
-    };
-  });
-}
-
-// src/learning/proposals.ts
-function intOrNull2(r, key) {
-  const value = r[key];
-  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
-}
-function pitfallText(pitfall, instead) {
-  const avoid = `Avoid: ${pitfall.replace(/[.\s]+$/, "")}.`;
-  return instead === void 0 ? avoid : `${avoid} Instead: ${instead.replace(/[.\s]+$/, "")}.`;
-}
-function proposalText(kind, payload) {
-  if (kind === "pitfall" && payload.pitfall !== void 0) {
-    return pitfallText(payload.pitfall, payload.instead);
-  }
-  return payload.entry?.text ?? payload.patch?.text ?? null;
-}
-function insertProposal(db, row3) {
-  return withTransaction(db, () => {
-    const payload = canonicalJson(row3.payload);
-    const shown3 = proposalText(row3.kind, row3.payload);
-    const now = db.now().toISOString();
-    const result = db.sqlite.prepare(
-      `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
-           target_revision, source_class, origin, session_id, process_session_id, content_hash,
-           token_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
-    ).run(
-      row3.projectId,
-      row3.kind,
-      payload,
-      row3.scope,
-      row3.scopeKey,
-      row3.targetEntryId,
-      row3.targetRevision,
-      row3.sourceClass,
-      row3.origin,
-      row3.sessionId,
-      row3.processSessionId ?? null,
-      // A proposal without text of its own (a promotion) is told apart by its whole payload.
-      shown3 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown3),
-      shown3 === null ? "" : tokenHash(shown3),
-      now
-    );
-    const id = Number(result.lastInsertRowid);
-    const add = db.sqlite.prepare(
-      "INSERT INTO evidence_reference (proposal_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
-    );
-    for (const e of row3.evidence) add.run(id, e.kind, e.pointer, e.digest ?? null, now);
-    audit(
-      db,
-      row3.origin === "agent" ? "agent" : row3.origin,
-      "proposal.submitted",
-      `p${String(id)}`,
-      {
-        kind: row3.kind,
-        scope: row3.scope,
-        evidence: row3.evidence.length
-      }
-    );
-    return id;
-  });
-}
-function evidenceOf(db, proposalId) {
-  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE proposal_id = ? ORDER BY id").all(proposalId).map((r) => ({
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    pointer: text(r, "pointer"),
-    digest: textOrNull(r, "digest"),
-    createdAt: text(r, "created_at")
-  }));
-}
-function parsePayload(raw) {
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value === "object" && value !== null) {
-      const record3 = value;
-      return { ...record3, reason: typeof record3.reason === "string" ? record3.reason : "" };
-    }
-  } catch {
-  }
-  return { reason: "" };
-}
-function getProposal(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM proposal WHERE id = ?").get(id);
-  if (r === void 0) return null;
-  return {
-    id: int2(r, "id"),
-    projectId: textOrNull(r, "project_id"),
-    kind: text(r, "kind"),
-    payload: parsePayload(text(r, "payload")),
-    scope: text(r, "scope"),
-    scopeKey: text(r, "scope_key"),
-    targetEntryId: textOrNull(r, "target_entry_id"),
-    targetRevision: intOrNull2(r, "target_revision"),
-    sourceClass: text(r, "source_class"),
-    origin: text(r, "origin"),
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    contentHash: text(r, "content_hash"),
-    status: text(r, "status"),
-    assessment: textOrNull(r, "assessment"),
-    decidedBy: textOrNull(r, "decided_by"),
-    decidedGrant: textOrNull(r, "decided_grant"),
-    decidedSessionId: textOrNull(r, "decided_session_id"),
-    decidedAt: textOrNull(r, "decided_at"),
-    decisionReason: textOrNull(r, "decision_reason"),
-    resultEntryId: textOrNull(r, "result_entry_id"),
-    resultRevision: intOrNull2(r, "result_revision"),
-    undoneAt: textOrNull(r, "undone_at"),
-    createdAt: text(r, "created_at"),
-    evidence: evidenceOf(db, id)
-  };
-}
-function mustProposal(db, id) {
-  const view = getProposal(db, id);
-  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return view;
-}
-function proposalsToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
-    "n"
-  );
-}
-function countOpenProposals(db) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE status = 'open'").get() ?? {},
-    "n"
-  );
-}
-function proposedBy(db, entryId, ids2) {
-  const known = ids2.filter((id) => id !== "");
-  if (known.length === 0) return false;
-  const list3 = known.map(() => "?").join(", ");
-  return db.sqlite.prepare(
-    `SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND status = 'approved'
-           AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
-  ).get(entryId, ...known, ...known) !== void 0;
-}
-function generateEntryId(db, scope, scopeKey, shown3) {
-  const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
-  const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
-  const slug = [...new Set(tokenize(shown3))].slice(0, 4).join("-") || "note";
-  const base = `${prefix}-${slug}`.slice(0, 70);
-  const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
-  if (!taken(base)) return base;
-  for (let n = 2; ; n += 1) {
-    const candidate = `${base}-${String(n)}`;
-    if (!taken(candidate)) return candidate;
-  }
-}
-function entryInput(db, view, entry, options) {
-  return {
-    id: options.entryId ?? entry.id ?? generateEntryId(db, view.scope, view.scopeKey, entry.text),
-    type: entry.type,
-    scope: view.scope,
-    scopeKey: view.scopeKey,
-    text: entry.text,
-    triggers: [...entry.triggers],
-    examples: [...entry.examples],
-    stability: entry.stability ?? (entry.type === "fact" ? "drift" : "decision"),
-    source: view.sourceClass,
-    confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
-    critical: entry.critical,
-    sensitive: entry.sensitive,
-    verify: entry.verify,
-    fits: entry.fits,
-    variantOf: entry.variantOf
-  };
-}
-function definedPatch(patch) {
-  return { ...patch };
-}
-function activeTarget(db, view) {
-  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
-  if (target === null) throw new NotFoundError(`Entry ${view.targetEntryId ?? ""}`);
-  return target;
-}
-function applyProposal(db, view, options) {
-  const p = view.payload;
-  const actor = options.actor;
-  switch (view.kind) {
-    case "new-entry": {
-      if (p.entry === void 0) throw new Error("This proposal has no entry to create.");
-      const input = entryInput(db, view, p.entry, options);
-      if (options.conflict?.mode === "supersede") {
-        return supersedeEntry(db, options.conflict.entryId, input, p.reason, actor);
-      }
-      if (options.conflict?.mode === "keep-both") {
-        return createEntry(
-          db,
-          {
-            ...input,
-            variantOf: options.conflict.entryId,
-            fits: input.fits ?? `Kept beside ${options.conflict.entryId}: ${p.reason}`.slice(0, 200)
-          },
-          { actor }
-        );
-      }
-      return createEntry(db, input, { actor });
-    }
-    case "revision":
-    case "import-edit": {
-      if (p.patch === void 0 || view.targetRevision === null) {
-        throw new Error("This proposal has no change to apply.");
-      }
-      return reviseEntry(
-        db,
-        activeTarget(db, view).id,
-        view.targetRevision,
-        definedPatch(p.patch),
-        p.reason,
-        actor
-      );
-    }
-    case "supersede": {
-      if (p.entry === void 0) throw new Error("This proposal has no replacement.");
-      return supersedeEntry(
-        db,
-        activeTarget(db, view).id,
-        entryInput(db, view, p.entry, options),
-        p.reason,
-        actor
-      );
-    }
-    case "pitfall": {
-      const old = activeTarget(db, view);
-      const shown3 = pitfallText(p.pitfall ?? "", p.instead);
-      return supersedeEntry(
-        db,
-        old.id,
-        {
-          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown3),
-          type: "constraint",
-          scope: old.scope,
-          scopeKey: old.scopeKey,
-          text: shown3,
-          triggers: [...old.triggers],
-          examples: [],
-          stability: "decision",
-          source: view.sourceClass,
-          confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
-          critical: old.critical,
-          sensitive: old.sensitive
-        },
-        p.reason,
-        actor
-      );
-    }
-    case "promotion": {
-      const old = activeTarget(db, view);
-      return supersedeEntry(
-        db,
-        old.id,
-        {
-          id: options.entryId ?? generateEntryId(db, view.scope, view.scopeKey, old.text),
-          type: old.type,
-          scope: view.scope,
-          scopeKey: view.scopeKey,
-          text: old.text,
-          triggers: [...old.triggers],
-          examples: [...old.examples],
-          stability: old.stability,
-          source: old.source,
-          confidence: old.confidence,
-          critical: old.critical,
-          sensitive: old.sensitive,
-          verify: old.verify,
-          fits: old.fits
-        },
-        p.reason,
-        actor
-      );
-    }
-  }
-}
-var SETTLER = {
-  "owner-cli": "owner-cli",
-  "owner-chat": "owner-chat",
-  "owner-chat-unverified": "owner-chat",
-  "approver-agent": "approver-agent",
-  proposer: "system",
-  system: "system"
-};
-function refused(why2, note2) {
-  return { outcome: "refused", why: why2, note: note2 };
-}
-function staleness(db, view) {
-  if (view.targetEntryId === null) return null;
-  const target = getEntry(db, view.targetEntryId);
-  if (target === null) return `Entry ${view.targetEntryId} no longer exists.`;
-  if (target.state !== "active") {
-    return `Entry ${target.id} is ${target.state} now. The proposal stays open; reject it or propose again.`;
-  }
-  if ((view.kind === "revision" || view.kind === "import-edit") && target.revision !== view.targetRevision) {
-    return `Entry ${target.id} is at revision ${String(target.revision)}, not ${String(view.targetRevision ?? 0)}. The proposal stays open; it was written against an older revision.`;
-  }
-  return null;
-}
-function decide(db, id, action, by) {
-  return withTransaction(db, () => {
-    const view = mustProposal(db, id);
-    if (view.status !== "open") {
-      return refused("not-open", `Proposal ${String(id)} is already ${view.status}.`);
-    }
-    const items = openItemsOfProposal(db, id);
-    const now = db.now().toISOString();
-    const settle2 = (status, entry2) => {
-      db.sqlite.prepare(
-        `UPDATE proposal SET status = ?, decided_by = ?, decided_grant = ?, decided_session_id = ?,
-             decided_at = ?, decision_reason = ?, result_entry_id = ?, result_revision = ?
-           WHERE id = ?`
-      ).run(
-        status,
-        by.decidedBy,
-        by.decidedBy === "approver-agent" ? by.grant ?? null : null,
-        by.sessionId,
-        now,
-        by.reason ?? null,
-        entry2?.id ?? null,
-        entry2?.revision ?? null,
-        id
-      );
-      const outcome = status === "approved" ? "approved" : status === "rejected" ? "rejected" : "withdrawn";
-      for (const item of items) {
-        if (item.feedbackId !== null && getFeedback(db, item.feedbackId)?.status === "pending-review") {
-          setFeedbackStatus(db, item.feedbackId, "rejected", by.decidedBy);
-        }
-        closeItem(db, item.id, outcome, SETTLER[by.decidedBy]);
-      }
-      audit(db, by.decidedBy, `proposal.${status}`, `p${String(id)}`, {
-        session: by.sessionId ?? "",
-        ...by.grant ? { grant: by.grant } : {},
-        ...by.ticketId === void 0 ? {} : { ticket: by.ticketId },
-        ...entry2 === null ? {} : { entry: entry2.id, revision: entry2.revision }
-      });
-    };
-    if (action === "withdraw") {
-      settle2("withdrawn", null);
-      return { outcome: "withdrawn", proposalId: id, note: "Withdrawn. Nothing was changed." };
-    }
-    if (action === "reject") {
-      settle2("rejected", null);
-      const shown3 = proposalText(view.kind, view.payload);
-      const blocked = by.block !== false && shown3 !== null;
-      if (blocked) {
-        addBlock(
-          db,
-          {
-            text: shown3,
-            scope: view.scope,
-            scopeKey: view.scopeKey,
-            reason: "rejected-proposal",
-            proposalId: id
-          },
-          by.decidedBy
-        );
-      }
-      return {
-        outcome: "rejected",
-        proposalId: id,
-        note: blocked ? "Rejected. The same text will not be proposed again in this scope." : "Rejected."
-      };
-    }
-    const stale = staleness(db, view);
-    if (stale !== null) return refused("stale", stale);
-    const conflict = items.find((item) => item.reason === "conflict" && item.entryId !== null);
-    if (conflict !== void 0 && by.onConflict === void 0) {
-      return refused(
-        "conflict-needs-resolution",
-        `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`
-      );
-    }
-    const entry = applyProposal(db, view, {
-      actor: by.decidedBy,
-      confidence: by.confidence,
-      entryId: by.entryId,
-      conflict: conflict?.entryId == null || by.onConflict === void 0 ? void 0 : { mode: by.onConflict, entryId: conflict.entryId }
-    });
-    settle2("approved", entry);
-    for (const r of db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(entry.id)) {
-      retireItemsOfEntry(db, text(r, "id"), SETTLER[by.decidedBy]);
-    }
-    const copy = db.sqlite.prepare(
-      "INSERT INTO evidence_reference (entry_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
-    );
-    for (const e of view.evidence) copy.run(entry.id, e.kind, e.pointer, e.digest, now);
-    return { outcome: "approved", proposalId: id, entry };
-  });
-}
-function undoApproval(db, id, actor) {
-  return withTransaction(db, () => {
-    const view = mustProposal(db, id);
-    if (view.status === "rejected") {
-      if (liftBlock(db, id, actor) === 0) {
-        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
-      }
-      return {
-        outcome: "undone",
-        proposalId: id,
-        note: "The block is lifted. The proposal stays rejected."
-      };
-    }
-    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
-      return refused(
-        "not-undoable",
-        view.undoneAt === null ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(id)} was already undone.`
-      );
-    }
-    const result = getEntry(db, view.resultEntryId);
-    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
-      return refused(
-        "not-undoable",
-        result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`
-      );
-    }
-    const reason2 = `Undo of proposal ${String(id)}`;
-    if (view.kind === "revision" || view.kind === "import-edit") {
-      const before = entryAtRevision(db, result.id, result.revision - 1);
-      if (before === null) return refused("not-undoable", "The earlier revision is gone.");
-      reviseEntry(db, result.id, result.revision, before, reason2, actor);
-    } else {
-      archiveEntry(db, result.id, actor);
-      retireItemsOfEntry(db, result.id, actor === "owner-cli" ? "owner-cli" : "system");
-      const replaced = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(result.id);
-      for (const r of replaced) {
-        const restored = text(r, "id");
-        restoreSuperseded(db, restored, actor);
-        reopenRetiredItems(db, restored, view.decidedAt ?? view.createdAt, actor);
-      }
-    }
-    db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = ?").run(db.now().toISOString(), id);
-    audit(db, actor, "proposal.undone", `p${String(id)}`, { entry: result.id });
-    return {
-      outcome: "undone",
-      proposalId: id,
-      note: `Undone. ${reason2} is recorded in the entry's history.`
-    };
-  });
 }
 
 // src/install/hosts.ts
@@ -29324,7 +29541,7 @@ function provesOwnerWords(host) {
 var UNPROVEN_RECORD = "record.unproven_host";
 
 // src/config/pilot-list.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os2 from "node:os";
 import path14 from "node:path";
 function pilotListFile(home = os2.homedir()) {
@@ -29332,7 +29549,7 @@ function pilotListFile(home = os2.homedir()) {
 }
 function readPilotList(home = os2.homedir()) {
   try {
-    const raw = JSON.parse(fs12.readFileSync(pilotListFile(home), "utf8"));
+    const raw = JSON.parse(fs13.readFileSync(pilotListFile(home), "utf8"));
     const list3 = raw.projects;
     if (!Array.isArray(list3)) return [];
     return list3.flatMap((p) => {
@@ -29361,8 +29578,8 @@ function setPiloted(project, on, home = os2.homedir()) {
   const others = readPilotList(home).filter((p) => p.id !== project.id);
   const next = on ? [...others, { id: project.id, roots: [...project.roots] }] : others;
   const file = pilotListFile(home);
-  fs12.mkdirSync(path14.dirname(file), { recursive: true });
-  fs12.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
+  fs13.mkdirSync(path14.dirname(file), { recursive: true });
+  fs13.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
 `);
   return next;
 }
@@ -30360,7 +30577,7 @@ function renderTargets(t) {
 }
 
 // src/sessions/observe.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import path16 from "node:path";
 
 // src/sessions/capture-store.ts
@@ -30532,7 +30749,7 @@ function isHostTranscript(file, home) {
   if (path16.extname(file).toLowerCase() !== ".jsonl") return false;
   let real3;
   try {
-    real3 = fs13.realpathSync(file);
+    real3 = fs14.realpathSync(file);
   } catch {
     return false;
   }
@@ -30739,8 +30956,8 @@ function recordOf(o) {
 var OBSERVED_PER_DAY = 48;
 function sameFile(a, b) {
   try {
-    const ra = path16.normalize(fs13.realpathSync(a));
-    const rb = path16.normalize(fs13.realpathSync(b));
+    const ra = path16.normalize(fs14.realpathSync(a));
+    const rb = path16.normalize(fs14.realpathSync(b));
     return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
   } catch {
     return false;
@@ -30751,7 +30968,7 @@ function transcriptFor(stored, given, hostSessionId, home) {
   const candidate = known ? stored : given;
   if (candidate === null) return null;
   if (!isHostTranscript(candidate, home)) return null;
-  const real3 = fs13.realpathSync(candidate);
+  const real3 = fs14.realpathSync(candidate);
   if (!known && path16.basename(real3, path16.extname(real3)) !== hostSessionId) return null;
   return real3;
 }
@@ -30846,14 +31063,14 @@ function observedToday(db, sessionId) {
   return int2(found ?? {}, "n");
 }
 function readNewLines(file, offset) {
-  const size = fs13.statSync(file).size;
+  const size = fs14.statSync(file).size;
   const from = size < offset ? 0 : offset;
   if (size === from) return null;
-  const fd = fs13.openSync(file, "r");
+  const fd = fs14.openSync(file, "r");
   try {
     const length = Math.min(size - from, MAX_READ_BYTES);
     const buffer = Buffer.alloc(length);
-    fs13.readSync(fd, buffer, 0, length, from);
+    fs14.readSync(fd, buffer, 0, length, from);
     const lastNewline = buffer.lastIndexOf(10);
     if (lastNewline === -1) {
       if (length < MAX_READ_BYTES) {
@@ -30867,31 +31084,31 @@ function readNewLines(file, offset) {
     const lines = buffer.subarray(0, lastNewline + 1).toString("utf8").split("\n").filter((l) => l.trim() !== "");
     return { lines, from, next, more: next < size, skipped: false };
   } finally {
-    fs13.closeSync(fd);
+    fs14.closeSync(fd);
   }
 }
 function linesBefore(file, offset) {
   const start = Math.max(0, offset - LOOK_BACK_BYTES);
   if (offset <= start) return [];
-  const fd = fs13.openSync(file, "r");
+  const fd = fs14.openSync(file, "r");
   try {
     const buffer = Buffer.alloc(offset - start);
-    fs13.readSync(fd, buffer, 0, buffer.length, start);
+    fs14.readSync(fd, buffer, 0, buffer.length, start);
     const lines = buffer.toString("utf8").split("\n");
     return start === 0 ? lines : lines.slice(1);
   } finally {
-    fs13.closeSync(fd);
+    fs14.closeSync(fd);
   }
 }
 function latestPrompts(file, count) {
   const found = [];
-  const fd = fs13.openSync(file, "r");
+  const fd = fs14.openSync(file, "r");
   try {
-    let end = fs13.fstatSync(fd).size;
+    let end = fs14.fstatSync(fd).size;
     while (end > 0 && found.length < count) {
       const start = Math.max(0, end - MAX_READ_BYTES);
       const buffer = Buffer.alloc(end - start);
-      fs13.readSync(fd, buffer, 0, buffer.length, start);
+      fs14.readSync(fd, buffer, 0, buffer.length, start);
       const first = start === 0 ? 0 : buffer.indexOf(10) + 1;
       const here = [];
       for (let at = first; at < buffer.length; ) {
@@ -30906,13 +31123,13 @@ function latestPrompts(file, count) {
     }
     return found.slice(0, count);
   } finally {
-    fs13.closeSync(fd);
+    fs14.closeSync(fd);
   }
 }
 function nextNewline(fd, from, size) {
   const piece = Buffer.alloc(1024 * 1024);
   for (let at = from; at < size; at += piece.length) {
-    const n = fs13.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
+    const n = fs14.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
     const i = piece.subarray(0, n).indexOf(10);
     if (i !== -1) return at + i;
   }
@@ -30920,16 +31137,16 @@ function nextNewline(fd, from, size) {
 }
 
 // src/sessions/capture.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 var MAX_READINGS = 4;
 var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
 var CHOICE_HINTS = 2;
 function placeNewSession(db, sessionId, options) {
   try {
     let size = 0;
-    if (fs14.existsSync(options.transcript)) {
+    if (fs15.existsSync(options.transcript)) {
       if (!isHostTranscript(options.transcript, options.home)) return;
-      size = fs14.statSync(options.transcript).size;
+      size = fs15.statSync(options.transcript).size;
     }
     if (size === 0 && (options.source === "resume" || options.source === "fork")) return;
     placeCapture(db, sessionId, size);
@@ -30958,7 +31175,7 @@ function peek(db, sessionId, options) {
     if (file === null) return null;
     const lines = [];
     const stored = getCaptureOffset(db, sessionId);
-    const replaced = fs14.statSync(file).size < stored;
+    const replaced = fs15.statSync(file).size < stored;
     const unplaced = replaced || stored === 0 && captureMovedAt(db, sessionId) === null;
     let cursor = unplaced ? latestPrompts(file, 1)[0]?.at ?? 0 : stored;
     let spanFrom = cursor;
@@ -31121,7 +31338,7 @@ function renderCaptureAsk(hints, options = { ownerWords: true }) {
 }
 
 // src/service/learning-ops.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import path18 from "node:path";
 
 // src/domain/learning.ts
@@ -31736,7 +31953,7 @@ function itemBlock(detail2) {
 }
 
 // src/service/session-ops.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 
 // src/sessions/pilot-capture.ts
 import path17 from "node:path";
@@ -32101,7 +32318,7 @@ function createSessionOps(ctx) {
       ctx.requireEnabled();
       let bytes;
       try {
-        const stat = fs15.statSync(request.file);
+        const stat = fs16.statSync(request.file);
         if (!stat.isFile()) return;
         bytes = stat.size;
       } catch {
@@ -33250,7 +33467,8 @@ function createLearningOps(ctx) {
         withTransaction(db, () => {
           const item = getItemRow(db, request.id);
           if (item === null) throw new NotFoundError(`Review item ${String(request.id)}`);
-          if (item.feedbackId === null) {
+          const checkFlag = isCheckFlag(item);
+          if (item.feedbackId === null && !checkFlag) {
             throw new Error(
               `Review item ${String(request.id)} waits on a proposal. Decide it with "brain approve" or "brain reject".`
             );
@@ -33267,6 +33485,10 @@ function createLearningOps(ctx) {
               outcome === "rejected" ? "reject" : "confirm",
               reason2
             );
+          }
+          if (checkFlag) {
+            closeItem(db, item.id, outcome, "owner-cli");
+            return;
           }
           settleMarkItem(db, item.id, outcome, "owner-cli");
         });
@@ -33424,6 +33646,14 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
         return report;
       }, missing);
     },
+    addDependency(request) {
+      const entryId = request.entryId.trim();
+      const onId = request.onId.trim();
+      ctx.write((db) => {
+        addDependency(db, entryId, onId);
+      });
+      return { entryId, on: onId };
+    },
     archiveEntry(request) {
       return ctx.write(
         (db) => withTransaction(db, () => {
@@ -33511,7 +33741,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs16.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path18.join(storeDir, f));
+          const backups = fs17.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path18.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -33585,7 +33815,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       });
     },
     importMarkdown(file) {
-      const blocks2 = parseExport(fs16.readFileSync(file, "utf8"));
+      const blocks2 = parseExport(fs17.readFileSync(file, "utf8"));
       return ctx.write((db) => {
         const result = { proposed: [], unchanged: 0, refused: [] };
         let unchanged = 0;
@@ -33874,7 +34104,7 @@ function createBrainService(options) {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
     const file = path19.join(store.dir, DB_FILENAME);
-    const exists = fs17.existsSync(file);
+    const exists = fs18.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
@@ -34031,7 +34261,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs17.existsSync(path19.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs18.existsSync(path19.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -34508,13 +34738,13 @@ function isStoreSidecar(name) {
   return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
 }
 function probeStore(dir) {
-  const stat = fs17.statSync(dir, { throwIfNoEntry: false });
+  const stat = fs18.statSync(dir, { throwIfNoEntry: false });
   if (stat === void 0) return { kind: "missing" };
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
-  const names = fs17.readdirSync(dir);
+  const names = fs18.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
   const file = path19.join(dir, DB_FILENAME);
-  if (!fs17.existsSync(file)) {
+  if (!fs18.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
   const current = MIGRATIONS.length;
@@ -34552,7 +34782,7 @@ function backupStore(dir, now) {
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
     const file = path19.join(dir, name);
-    if (fs17.existsSync(file)) {
+    if (fs18.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
     sqlite.prepare("VACUUM INTO ?").run(file);
@@ -34567,7 +34797,7 @@ function checkRows(sqlite, pragma) {
 }
 function diagnoseStore(dir) {
   const probe = probeStore(dir);
-  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs17.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
+  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs18.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
   if (probe.kind !== "store" && probe.kind !== "newer-schema") {
     return { probe, integrity: null, fts: [], backups };
   }
@@ -34636,7 +34866,7 @@ function parseRecord(text2) {
   return safe ? value : null;
 }
 function contents(dir, inside2 = "") {
-  return fs18.readdirSync(path20.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
+  return fs19.readdirSync(path20.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
     const relative = inside2 === "" ? entry.name : `${inside2}/${entry.name}`;
     if (entry.isDirectory()) return contents(dir, relative);
     return [{ path: relative, link: !entry.isFile() }];
@@ -34645,30 +34875,30 @@ function contents(dir, inside2 = "") {
 function inspectOpencodePlugin(home, env) {
   const dir = opencodePluginDir(home, env);
   const refused2 = (reason2) => ({ state: "refused", dir, reason: reason2 });
-  const found = fs18.lstatSync(dir, { throwIfNoEntry: false });
+  const found = fs19.lstatSync(dir, { throwIfNoEntry: false });
   if (found === void 0) return { state: "absent", dir };
   if (found.isSymbolicLink()) return refused2(`${dir} is a link or junction, not a folder.`);
   if (!found.isDirectory()) return refused2(`${dir} is not a folder.`);
   const recordFile = path20.join(dir, RECORD);
-  const record3 = fs18.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs18.readFileSync(recordFile, "utf8")) : null;
+  const record3 = fs19.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs19.readFileSync(recordFile, "utf8")) : null;
   if (record3 === null) {
     return refused2(
       `${dir} carries no Project Brain install record (${RECORD}), so it is not known to be ours. Look at it, then remove or rename it yourself.`
     );
   }
-  const present = new Map(contents(dir).map((f) => [f.path, f.link]));
-  present.delete(RECORD);
+  const present2 = new Map(contents(dir).map((f) => [f.path, f.link]));
+  present2.delete(RECORD);
   const changed = [];
   const missing = [];
   for (const [file, hash2] of Object.entries(record3.files)) {
-    const link = present.get(file);
-    present.delete(file);
+    const link = present2.get(file);
+    present2.delete(file);
     if (link === void 0) missing.push(file);
-    else if (link || sha256(fs18.readFileSync(path20.join(dir, file), "utf8")) !== hash2) {
+    else if (link || sha256(fs19.readFileSync(path20.join(dir, file), "utf8")) !== hash2) {
       changed.push(file);
     }
   }
-  return { state: "installed", dir, record: record3, changed, missing, unknown: [...present.keys()] };
+  return { state: "installed", dir, record: record3, changed, missing, unknown: [...present2.keys()] };
 }
 function planOpencodeInstall(request) {
   const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
@@ -34680,12 +34910,12 @@ function planOpencodeInstall(request) {
     ...PLUGIN_FILES.map((file) => [file, path20.join(source, file)])
   ];
   for (const [file, from] of wanted) {
-    if (!fs18.existsSync(from)) {
+    if (!fs19.existsSync(from)) {
       return refuse2(
         `Cannot install the OpenCode plugin: ${from} is missing. Run this command with the brain.mjs of a built Project Brain checkout (pnpm build).`
       );
     }
-    files.set(file, fs18.readFileSync(from, "utf8"));
+    files.set(file, fs19.readFileSync(from, "utf8"));
   }
   if (!path20.isAbsolute(request.nodePath)) {
     return refuse2("Cannot install: the path of the running Node is not absolute.");
@@ -34730,19 +34960,19 @@ function renameRetrying(rename, from, to) {
   }
 }
 function applyOpencodeInstall(plan2, options = {}) {
-  const rename = options.rename ?? fs18.renameSync;
-  fs18.mkdirSync(path20.dirname(plan2.dir), { recursive: true });
-  const staged = fs18.mkdtempSync(path20.join(plan2.configDir, ".project-brain-new-"));
+  const rename = options.rename ?? fs19.renameSync;
+  fs19.mkdirSync(path20.dirname(plan2.dir), { recursive: true });
+  const staged = fs19.mkdtempSync(path20.join(plan2.configDir, ".project-brain-new-"));
   const aside = `${staged}-old`;
   try {
     for (const [file, body] of plan2.files) {
       const target = path20.join(staged, file);
-      fs18.mkdirSync(path20.dirname(target), { recursive: true });
-      fs18.writeFileSync(target, body, "utf8");
+      fs19.mkdirSync(path20.dirname(target), { recursive: true });
+      fs19.writeFileSync(target, body, "utf8");
     }
-    fs18.writeFileSync(path20.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+    fs19.writeFileSync(path20.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
-    const replacing = fs18.existsSync(plan2.dir);
+    const replacing = fs19.existsSync(plan2.dir);
     if (replacing) renameRetrying(rename, plan2.dir, aside);
     try {
       renameRetrying(rename, staged, plan2.dir);
@@ -34759,10 +34989,10 @@ function applyOpencodeInstall(plan2, options = {}) {
       throw err;
     }
   } finally {
-    fs18.rmSync(staged, { recursive: true, force: true });
+    fs19.rmSync(staged, { recursive: true, force: true });
   }
   try {
-    fs18.rmSync(aside, { recursive: true, force: true });
+    fs19.rmSync(aside, { recursive: true, force: true });
   } catch (err) {
     throw new Error(
       `installed, but the old install could not be removed (${reason(err)}). It is left in ${aside}: delete it yourself.`,
@@ -34793,7 +35023,7 @@ function planOpencodeUninstall(home, env) {
 }
 function applyOpencodeUninstall(plan2, options = {}) {
   const remove = options.remove ?? ((file) => {
-    fs18.rmSync(file, { force: true });
+    fs19.rmSync(file, { force: true });
   });
   const folders = /* @__PURE__ */ new Set();
   for (const file of [...plan2.remove, RECORD]) {
@@ -34812,20 +35042,20 @@ function applyOpencodeUninstall(plan2, options = {}) {
   const deepestFirst = [...folders].sort((a, b) => b.length - a.length);
   for (const folder of [...deepestFirst, "."]) {
     const full = path20.join(plan2.dir, folder);
-    if (fs18.existsSync(full) && fs18.readdirSync(full).length === 0) fs18.rmdirSync(full);
+    if (fs19.existsSync(full) && fs19.readdirSync(full).length === 0) fs19.rmdirSync(full);
   }
 }
 
 // src/install/doctor.ts
-import fs21 from "node:fs";
+import fs22 from "node:fs";
 import path23 from "node:path";
 
 // src/install/setup.ts
-import fs20 from "node:fs";
+import fs21 from "node:fs";
 import path22 from "node:path";
 
 // src/install/shim.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import path21 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
@@ -34880,7 +35110,7 @@ function hasShimShape(file, text2) {
   return SHAPES[path21.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs19.existsSync(f.path) ? fs19.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs20.existsSync(f.path) ? fs20.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -34900,7 +35130,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs19.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs20.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -34925,11 +35155,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs19.existsSync(file.path)) continue;
-    const text2 = fs19.readFileSync(file.path, "utf8");
+    if (!fs20.existsSync(file.path)) continue;
+    const text2 = fs20.readFileSync(file.path, "utf8");
     const recorded = hashes.get(path21.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs19.rmSync(file.path, { force: true });
+      fs20.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -34937,7 +35167,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs19.rmSync(receiptFile, { force: true });
+  fs20.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -34979,7 +35209,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs20.existsSync(path22.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs21.existsSync(path22.join(a, ".git")));
 }
 function refuse(reason2) {
   return { ok: false, reason: reason2 };
@@ -35091,7 +35321,7 @@ function earlierSetupEvidence(home, configFile) {
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
     [path22.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs20.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs21.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -35148,8 +35378,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused2) {
-  fs20.mkdirSync(dir, { recursive: true });
-  const real3 = fs20.realpathSync.native(dir);
+  fs21.mkdirSync(dir, { recursive: true });
+  const real3 = fs21.realpathSync.native(dir);
   for (const spelling of [dir, real3]) {
     const problem2 = locationProblem(spelling, refused2, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -35229,7 +35459,7 @@ function shimReceipt(configFile) {
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs20.existsSync(dir)) {
+  if (!fs21.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -35288,7 +35518,7 @@ async function removeShimCommand(options, ui) {
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
   const dir = path22.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs20.existsSync(path22.join(dir, STORE_FILENAME))) return null;
+  if (!fs21.existsSync(path22.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -35370,7 +35600,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs20.existsSync(path22.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs21.existsSync(path22.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -35482,7 +35712,7 @@ function sameFile2(a, b) {
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs21.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs22.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -35630,7 +35860,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs21.readFileSync(file, "utf8");
+  const text2 = fs22.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -35664,7 +35894,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs21.existsSync(where)) {
+  if (where === null || !fs22.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -35672,7 +35902,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs21.existsSync(readFrom)) {
+  if (readFrom !== null && !fs22.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -35708,7 +35938,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs21.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs22.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -35718,7 +35948,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs21.existsSync(target)) {
+  if (target === null || !fs22.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -35758,7 +35988,7 @@ function openCodeFindings(ctx, label) {
     ...changed.map((file) => `${file} was changed`),
     ...missing.map((file) => `${file} is missing`),
     ...unknown2.map((file) => `${file} is not ours`),
-    ...fs21.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
+    ...fs22.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
   ];
   if (wrong.length > 0) {
     return [
@@ -35774,7 +36004,7 @@ function openCodeFindings(ctx, label) {
       `the installed copy cannot read the store: it reads schema v${String(record3.schema)} and the store is at v${String(store)}.`
     );
   }
-  const running = fs21.existsSync(ctx.bundlePath) ? sha256(fs21.readFileSync(ctx.bundlePath, "utf8")) : null;
+  const running = fs22.existsSync(ctx.bundlePath) ? sha256(fs22.readFileSync(ctx.bundlePath, "utf8")) : null;
   if (running !== null && record3.files["brain.mjs"] !== running) {
     return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
   }
@@ -35800,8 +36030,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs21.existsSync(file)) return null;
-  const text2 = fs21.readFileSync(file, "utf8");
+  if (!fs22.existsSync(file)) return null;
+  const text2 = fs22.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -35811,7 +36041,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs21.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs22.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -35835,7 +36065,7 @@ function shimSection(ctx) {
       return {
         title,
         findings: [
-          target !== null && !fs21.existsSync(target) ? problem(
+          target !== null && !fs22.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -36430,7 +36660,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
 }
 
 // src/service/benchmark.ts
-import fs22 from "node:fs";
+import fs23 from "node:fs";
 import os4 from "node:os";
 import path24 from "node:path";
 function isProposalCase(c) {
@@ -36528,16 +36758,16 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs22.readFileSync(path24.join(dir, name), "utf8"));
+  return JSON.parse(fs23.readFileSync(path24.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs22.mkdtempSync(path24.join(os4.tmpdir(), "pb-benchmark-"));
+  const tmp = fs23.mkdtempSync(path24.join(os4.tmpdir(), "pb-benchmark-"));
   try {
     const nowhere = path24.join(tmp, "no-project");
-    fs22.mkdirSync(nowhere);
+    fs23.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
       storeFlag: path24.join(tmp, "store"),
@@ -36583,7 +36813,7 @@ function runBenchmark(fixturesDir) {
       metrics
     };
   } finally {
-    fs22.rmSync(tmp, { recursive: true, force: true });
+    fs23.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -36725,6 +36955,9 @@ var HELP = [
   "Controls (each needs you at an interactive terminal, except backup)",
   "  brain archive <entry-id> [--block]   take an entry out of use; --block also stops its",
   "                                  text being proposed again in the same scope",
+  "  brain depends <entry-id> <on-entry-id>",
+  "                                  record that one entry rests on another: when that one is a",
+  "                                  bedrock fact and changes, this one is checked again",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -37051,12 +37284,17 @@ async function walkQueue(service, io2, queue, ask2) {
     if (detail2.state === "closed") continue;
     const proposal = detail2.proposal?.status === "open" ? detail2.proposal : null;
     const restatement = detail2.reason === "unsure-restatement" && proposal !== null;
-    const choices = restatement ? ["same", "new"] : detail2.feedbackId !== null ? ["restore", "strike", "retire"] : proposal === null ? [] : detail2.reason === "conflict" ? ["supersede", "keep-both", "reject"] : ["approve", "reject"];
+    const checkFlag = detail2.reason === "needs-owner" && detail2.proposalId === null && detail2.feedbackId === null && detail2.entryId !== null;
+    const choices = checkFlag ? ["dismiss", "retire"] : restatement ? ["same", "new"] : detail2.feedbackId !== null ? ["restore", "strike", "retire"] : proposal === null ? [] : detail2.reason === "conflict" ? ["supersede", "keep-both", "reject"] : ["approve", "reject"];
     const options = [...choices, "skip", "why", "quit"];
     io2.out(`
 Item ${String(position)} of ${String(queue.length)}`);
     io2.out(service.describeItem(listed.id));
-    if (restatement) {
+    if (checkFlag) {
+      io2.out(
+        "A check of this entry failed. dismiss: close the flag (it returns if the check still fails). retire: archive the entry. To correct it, propose a revision."
+      );
+    } else if (restatement) {
       io2.out(
         "same: it restates the entry, so it counts as a confirmation and the proposal is withdrawn. new: it is something new and waits as a proposal."
       );
@@ -37083,7 +37321,9 @@ Item ${String(position)} of ${String(queue.length)}`);
           io2.out(json(service.why(subject)));
           continue;
         }
-        if (choice === "same" || choice === "new") {
+        if (choice === "dismiss") {
+          service.ownerCloseItem({ id: detail2.id, outcome: "rejected" });
+        } else if (choice === "same" || choice === "new") {
           service.ownerCloseItem({
             id: detail2.id,
             outcome: choice === "same" ? "confirmed" : "rejected"
@@ -37228,7 +37468,7 @@ ${HELP}`);
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
         const fixtures = given !== void 0 ? path25.resolve(cwd, given) : repo === void 0 ? void 0 : path25.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs23.existsSync(path25.join(fixtures, "cases.json"))) {
+        if (fixtures === void 0 || !fs24.existsSync(path25.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -37407,7 +37647,7 @@ ${HELP}`);
           return 2;
         }
         const root = path25.resolve(cwd, folder);
-        if (!fs23.existsSync(root) || !fs23.statSync(root).isDirectory()) {
+        if (!fs24.existsSync(root) || !fs24.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -37428,7 +37668,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs23.readFileSync(path25.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs24.readFileSync(path25.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -37560,6 +37800,17 @@ ${HELP}`);
         const question = `Type yes to archive ${id}${block ? " and block its text from being proposed again" : ""}: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.archiveEntry({ id, block })));
+        return 0;
+      }
+      case "depends": {
+        const usage = "brain depends <entry-id> <on-entry-id>";
+        const id = need(rest[0] ?? "", usage);
+        const on = id === null ? null : need(rest[1] ?? "", usage);
+        if (id === null || on === null) return 2;
+        if (!ownerAtTerminal("brain depends")) return 1;
+        const question = `Type yes to record that ${id} rests on ${on}: `;
+        if (!await confirmed(question)) return 1;
+        io2.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
       case "forget": {

@@ -1,0 +1,310 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runCli, type CliIo } from "../src/cli/main.js";
+import { DAY_MS } from "../src/config/limits.js";
+import type { EntryInput, EntryRecord } from "../src/domain/entry.js";
+import type { ContextPack, PackEntry } from "../src/domain/pack.js";
+import { dependentsOf } from "../src/memory/records.js";
+import { checkablePath, runCheck, verifyOnUse } from "../src/memory/verify.js";
+import { renderPack } from "../src/render/pack-text.js";
+import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
+import { createEntry, getEntry, reviseEntry, supersedeEntry } from "../src/storage/store.js";
+import { cleanup, testBrain, tmpDir } from "./helpers.js";
+
+afterEach(cleanup);
+
+const START = new Date("2026-01-01T08:00:00Z");
+const TASK = "beacon launch";
+const FAILED = "check failed: path not found; find the right value and propose a correction";
+
+function world() {
+  let now = START;
+  const brain = testBrain(() => now);
+  const root = tmpDir("pb-shop-");
+  fs.writeFileSync(path.join(root, "here.txt"), "x");
+  brain.service.seed({ version: 1, projects: [{ id: "shop", name: "Shop", root }], entries: [] });
+  const file = path.join(brain.storeDir, DB_FILENAME);
+  const withDb = <T>(work: (db: BrainDb) => T): T => {
+    const db = openDb(file, { now: () => now });
+    try {
+      return work(db);
+    } finally {
+      db.close();
+    }
+  };
+  const input = (id: string, over: Partial<EntryInput> = {}): EntryInput => ({
+    id,
+    scope: "project",
+    scopeKey: "shop",
+    type: "fact",
+    text: `Beacon launch note ${id}.`,
+    triggers: [TASK],
+    stability: "drift",
+    ...over,
+  });
+  const rows = (sql: string): Record<string, unknown>[] =>
+    withDb((db) => db.sqlite.prepare(sql).all() as Record<string, unknown>[]);
+  return {
+    ...brain,
+    root,
+    file,
+    withDb,
+    input,
+    rows,
+    add(id: string, over: Partial<EntryInput> = {}): void {
+      withDb((db) => createEntry(db, input(id, over)));
+    },
+    advance(days: number): void {
+      now = new Date(now.getTime() + days * DAY_MS);
+    },
+    pack(): ContextPack {
+      return brain.service.getContext({ cwd: root, task: TASK });
+    },
+    flags: () =>
+      rows("SELECT * FROM review_item WHERE reason = 'needs-owner' AND state <> 'closed'"),
+  };
+}
+
+const shown = (pack: ContextPack, id: string): PackEntry | undefined =>
+  pack.subjectKit.find((e) => e.id === id);
+
+describe("which paths are checked", () => {
+  const root = "D:/work/shop";
+
+  it("accepts a local absolute path, or a relative one inside the project", () => {
+    expect(checkablePath("path-exists: C:\\tools\\x.exe", null)).toBe("C:/tools/x.exe");
+    expect(checkablePath("PATH-EXISTS:/etc/hosts", null)).toBe("/etc/hosts");
+    expect(checkablePath("path-exists: src/main.ts", root)).toBe("D:/work/shop/src/main.ts");
+    expect(checkablePath("path-exists: ./a/./b", `${root}/`)).toBe("D:/work/shop/a/b");
+  });
+
+  it.each([
+    "\\\\server\\share\\x",
+    "//server/share",
+    "\\\\?\\C:\\x",
+    "\\\\.\\pipe\\x",
+    "\\??\\C:\\x",
+    "/dev/zero",
+    "..\\outside",
+    "a/../../outside",
+    "a/.. /outside",
+    "C:x",
+    "C:",
+    "C:/x:stream",
+    "http://example.test/x",
+    "logs/nul",
+    "C:/work/COM1.txt",
+    "a*b",
+    "a\0b",
+    "",
+    ".",
+  ])("refuses %j and never looks", (asked) => {
+    const seen: string[] = [];
+    const exists = (p: string): boolean => {
+      seen.push(p);
+      return true;
+    };
+    expect(checkablePath(`path-exists: ${asked}`, root)).toBeNull();
+    const entry = { verify: `path-exists: ${asked}` } as EntryRecord;
+    expect(runCheck(entry, root, exists)).toBeNull();
+    expect(seen).toEqual([]);
+  });
+
+  it("refuses a relative path with no project, a project on a share, and other verify text", () => {
+    expect(checkablePath("path-exists: src/main.ts", null)).toBeNull();
+    expect(checkablePath("path-exists: src/main.ts", "//server/share")).toBeNull();
+    expect(checkablePath("ask the owner", root)).toBeNull();
+    expect(checkablePath("run: path-exists: x", root)).toBeNull();
+    expect(checkablePath(null, root)).toBeNull();
+  });
+
+  it("answers only for a path that is there or not there", () => {
+    const entry = { verify: "path-exists: a" } as EntryRecord;
+    const failing = (code: string) => () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    expect(runCheck(entry, root, () => true)).toBe("passed");
+    expect(runCheck(entry, root, failing("ENOENT"))).toBe("failed");
+    expect(runCheck(entry, root, failing("ENOTDIR"))).toBe("failed");
+    expect(runCheck(entry, root, failing("EACCES"))).toBeNull();
+  });
+});
+
+describe("checking on use", () => {
+  it("a pass brings a 100-day-old fact back to full confidence", () => {
+    const w = world();
+    w.add("found", { verify: "path-exists: here.txt" });
+    w.add("unchecked", { verify: "ask the owner" });
+    w.advance(100);
+    const pack = w.pack();
+    expect(shown(pack, "found")).toMatchObject({ check: "passed", stale: false });
+    expect(shown(pack, "unchecked")).toMatchObject({ stale: true });
+    expect(shown(pack, "unchecked")?.check).toBeUndefined();
+    // The passed one is ordered by its full confidence, and is not asked to be checked again.
+    expect(pack.subjectKit.map((e) => e.id)).toEqual(["found", "unchecked"]);
+    const text = renderPack(pack);
+    expect(text).not.toContain("path-exists");
+    expect(text).toContain("may be out of date; check first: ask the owner");
+    expect(w.rows("SELECT entry_id, outcome FROM entry_check")).toEqual([
+      { entry_id: "found", outcome: "passed" },
+    ]);
+  });
+
+  it("saves a fact that had faded out", () => {
+    const w = world();
+    w.add("found", { verify: "path-exists: here.txt" });
+    w.add("gone", { verify: "path-exists: gone.txt" });
+    w.advance(200);
+    expect(w.pack().subjectKit.map((e) => e.id)).toEqual(["found"]);
+  });
+
+  it("says so when the path is missing", () => {
+    const w = world();
+    w.add("gone", { verify: "path-exists: gone.txt" });
+    const pack = w.pack();
+    expect(shown(pack, "gone")?.check).toBe("failed");
+    expect(renderPack(pack)).toContain(FAILED);
+    expect(w.flags()).toEqual([]);
+  });
+
+  it("opens one owner flag for a failed bedrock fact and leaves the entry alone", () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock", verify: "path-exists: gone.txt" });
+    const first = w.pack();
+    w.pack();
+    expect(w.flags()).toHaveLength(1);
+    expect(w.flags()[0]).toMatchObject({
+      kind: "flag",
+      entry_id: "rock",
+      escalation: "born-flag",
+    });
+    expect(w.withDb((db) => getEntry(db, "rock"))).toMatchObject({ revision: 1, state: "active" });
+    // Writing the check down does not make the pack's own continuation look out of date.
+    expect(first.resolution.revisionWatermark).toBe(
+      w.rows("SELECT MAX(id) AS id FROM audit_event")[0]?.["id"],
+    );
+  });
+
+  it("lets the owner dismiss the flag, and closes it when the entry changes", () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock", verify: "path-exists: gone.txt" });
+    w.pack();
+    const id = Number(w.flags()[0]?.["id"]);
+    w.service.ownerCloseItem({ id, outcome: "rejected" });
+    expect(w.flags()).toEqual([]);
+    w.pack();
+    expect(w.flags()).toHaveLength(1);
+    w.service.archiveEntry({ id: "rock" });
+    expect(w.flags()).toEqual([]);
+  });
+
+  it("marks only the declared drifting dependents of a replaced bedrock fact", () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock" });
+    w.add("leans");
+    w.add("firm", { stability: "decision" });
+    w.add("apart");
+    w.service.addDependency({ entryId: "leans", onId: "rock" });
+    w.service.addDependency({ entryId: "firm", onId: "rock" });
+    w.withDb((db) =>
+      supersedeEntry(db, "rock", w.input("rock-2", { stability: "bedrock" }), "moved"),
+    );
+    expect(w.rows("SELECT entry_id, outcome FROM entry_check")).toEqual([
+      { entry_id: "leans", outcome: "recheck" },
+    ]);
+    expect(w.withDb((db) => dependentsOf(db, "rock-2"))).toEqual(["firm", "leans"]);
+    expect(w.withDb((db) => dependentsOf(db, "rock"))).toEqual([]);
+    const pack = w.pack();
+    expect(shown(pack, "leans")?.check).toBe("recheck");
+    expect(shown(pack, "apart")?.check).toBeUndefined();
+    expect(renderPack(pack)).toContain("needs re-checking");
+  });
+
+  it("marks dependents when a bedrock fact is revised", () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock" });
+    w.add("plain");
+    w.add("leans");
+    w.add("other");
+    w.service.addDependency({ entryId: "leans", onId: "rock" });
+    w.service.addDependency({ entryId: "other", onId: "plain" });
+    for (const id of ["rock", "plain"]) {
+      w.withDb((db) => reviseEntry(db, id, 1, { text: `${id} changed` }, "changed", "owner"));
+    }
+    expect(w.rows("SELECT entry_id, outcome FROM entry_check")).toEqual([
+      { entry_id: "leans", outcome: "recheck" },
+    ]);
+  });
+
+  it("keeps a critical rule whose check fails", () => {
+    const w = world();
+    w.add("rule", {
+      critical: true,
+      type: "constraint",
+      stability: "decision",
+      confidence: 1,
+      verify: "path-exists: gone.txt",
+    });
+    expect(shown(w.pack(), "rule")?.check).toBe("failed");
+  });
+
+  it("checks at most sixteen entries, and none that is sensitive", () => {
+    const w = world();
+    w.add("secret", { sensitive: true, verify: "path-exists: here.txt" });
+    for (let n = 0; n < 20; n += 1) {
+      w.add(`n${String(n).padStart(2, "0")}`, { verify: "path-exists: here.txt" });
+    }
+    w.pack();
+    expect(w.rows("SELECT DISTINCT entry_id FROM entry_check")).toHaveLength(16);
+    expect(w.rows("SELECT * FROM entry_check WHERE entry_id = 'secret'")).toEqual([]);
+  });
+
+  it("still answers when the store cannot be written", () => {
+    const w = world();
+    w.add("found", { verify: "path-exists: here.txt" });
+    w.add("gone", { verify: "path-exists: gone.txt" });
+    const holder = openDb(w.file);
+    holder.sqlite.exec("BEGIN IMMEDIATE");
+    try {
+      const pack = w.pack();
+      expect(shown(pack, "found")?.check).toBe("passed");
+      expect(shown(pack, "gone")?.check).toBe("failed");
+    } finally {
+      holder.sqlite.exec("ROLLBACK");
+      holder.close();
+    }
+    expect(w.rows("SELECT * FROM entry_check")).toEqual([]);
+    const db = openDb(w.file);
+    db.sqlite.exec("PRAGMA query_only = 1");
+    const entry = getEntry(db, "found") as EntryRecord;
+    expect(verifyOnUse(db, [entry]).get("found")).toBe("passed");
+    db.close();
+  });
+});
+
+describe("brain depends", () => {
+  it("is for the owner at a terminal", async () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock" });
+    w.add("leans");
+    const run = async (interactive: boolean, yes: boolean): Promise<number | null> => {
+      const io = {
+        out: () => undefined,
+        err: () => undefined,
+        confirm: () => Promise.resolve(yes),
+        interactive,
+        env: { PROJECT_BRAIN_HOME: w.storeDir },
+        cwd: w.root,
+        moduleDir: tmpDir("pb-module-"),
+        home: w.home,
+      } as unknown as CliIo;
+      return runCli(["depends", "leans", "rock"], io);
+    };
+    expect(await run(false, true)).toBe(1);
+    expect(await run(true, false)).toBe(1);
+    expect(w.withDb((db) => dependentsOf(db, "rock"))).toEqual([]);
+    expect(await run(true, true)).toBe(0);
+    expect(w.withDb((db) => dependentsOf(db, "rock"))).toEqual(["leans"]);
+  });
+});

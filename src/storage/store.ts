@@ -17,7 +17,8 @@ import {
   type Stability,
   type Visibility,
 } from "../domain/entry.js";
-import { forgetMemoryRecords } from "../memory/records.js";
+import { dependentsOf, forgetMemoryRecords, recordCheck } from "../memory/records.js";
+import { closeCheckFlags } from "../learning/review.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable } from "../safety/redact.js";
 import { isStopword, tokenize, words } from "../text/tokens.js";
@@ -474,6 +475,8 @@ export function reviseEntry(
     run(db, "UPDATE entry SET current_revision = ? WHERE id = ?", next, id);
     reindex(db, id);
     audit(db, actor, "entry.revised", id, { revision: next, reason });
+    closeCheckFlags(db, id, "system");
+    if (current.stability === "bedrock") recheckDependents(db, id);
     return mustGet(db, id);
   });
 }
@@ -494,8 +497,28 @@ export function supersedeEntry(
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", e.id, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason });
+    closeCheckFlags(db, oldId, "system");
+    if (old.stability === "bedrock") {
+      recheckDependents(db, oldId);
+      moveDependencies(db, oldId, e.id);
+    }
     return mustGet(db, e.id);
   });
+}
+
+/** A bedrock fact changed: the drifting facts declared to rest on it need checking again. */
+function recheckDependents(db: BrainDb, id: string): void {
+  for (const dependent of dependentsOf(db, id)) {
+    const found = getEntry(db, dependent);
+    if (found === null || found.state !== "active" || found.stability !== "drift") continue;
+    recordCheck(db, found.id, found.revision, "recheck");
+  }
+}
+
+/** What rested on a replaced entry now rests on its replacement. */
+function moveDependencies(db: BrainDb, from: string, to: string): void {
+  run(db, "UPDATE OR IGNORE entry_depends SET on_entry_id = ? WHERE on_entry_id = ?", to, from);
+  run(db, "DELETE FROM entry_depends WHERE on_entry_id = ?", from);
 }
 
 /** Take an entry out of normal retrieval. Its history stays. */
@@ -505,6 +528,7 @@ export function archiveEntry(db: BrainDb, id: string, actor = "owner"): void {
     run(db, "UPDATE entry SET state = 'archived' WHERE id = ?", id);
     reindex(db, id);
     audit(db, actor, "entry.archived", id);
+    closeCheckFlags(db, id, "system");
   });
 }
 

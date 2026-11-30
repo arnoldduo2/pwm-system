@@ -41,6 +41,11 @@ export interface PackEntry {
   readonly verify?: string | null;
   /** True when a drifting fact has gone unconfirmed long enough to lose confidence. */
   readonly stale?: boolean;
+  /**
+   * "passed": checked just now. "failed": the last check of this version found nothing.
+   * "recheck": something it rests on has changed.
+   */
+  readonly check?: "passed" | "failed" | "recheck";
   /** Track record from feedback. Left out for a candidate, the ordinary case. */
   readonly maturity?: "established" | "proven" | "flagged";
   /** True when it has been reported harmful and that is not settled yet. */

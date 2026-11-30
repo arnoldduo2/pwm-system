@@ -548,6 +548,26 @@ export function reopenRetiredItems(
   });
 }
 
+/** A flag a failed check raised: no mark and no proposal stands behind it. */
+export function isCheckFlag(
+  item: Pick<ReviewItemRow, "reason" | "proposalId" | "feedbackId">,
+): boolean {
+  return item.reason === "needs-owner" && item.proposalId === null && item.feedbackId === null;
+}
+
+/** The entry was changed or taken out: what a check of its old version flagged is answered. */
+export function closeCheckFlags(db: BrainDb, entryId: string, by: SettledBy): number {
+  return withTransaction(db, () => {
+    const flags = db.sqlite
+      .prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id")
+      .all(entryId)
+      .map(fromRow)
+      .filter(isCheckFlag);
+    for (const flag of flags) closeItem(db, flag.id, "retired", by);
+    return flags.length;
+  });
+}
+
 /**
  * An entry was archived, superseded or deleted: nothing is left for its open items to decide.
  * Items a mark raised close as `retired`. A conflict or restatement item naming the entry
@@ -559,8 +579,8 @@ export function retireItemsOfEntry(db: BrainDb, entryId: string, by: SettledBy):
       .prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id")
       .all(entryId)
       .map(fromRow);
-    let closed = 0;
-    for (const item of items) {
+    let closed = closeCheckFlags(db, entryId, by);
+    for (const item of items.filter((i) => !isCheckFlag(i))) {
       if (item.feedbackId !== null) {
         settleMarkItem(db, item.id, "retired", by);
       } else if (item.reason === "conflict") {
