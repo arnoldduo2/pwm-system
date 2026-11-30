@@ -22906,6 +22906,7 @@ import path20 from "node:path";
 
 // src/service/brain-service.ts
 import fs17 from "node:fs";
+import crypto4 from "node:crypto";
 import os3 from "node:os";
 import path19 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
@@ -27342,6 +27343,54 @@ function resolveContext(db, request) {
     });
   }
   return pack;
+}
+
+// src/retrieval/continuation.ts
+import { randomBytes } from "node:crypto";
+var ContinuationStore = class {
+  constructor(ttlMs = 6e4, now = () => Date.now()) {
+    this.ttlMs = ttlMs;
+    this.now = now;
+  }
+  ttlMs;
+  now;
+  values = /* @__PURE__ */ new Map();
+  start(binding, items, pageSize) {
+    const size = this.validPageSize(pageSize);
+    const first = items.slice(0, size);
+    if (first.length >= items.length) return { items: first, next: null, complete: true };
+    const handle = this.issue({ binding, items, position: first.length, expiresAt: this.now() + this.ttlMs });
+    return { items: first, next: handle, complete: false };
+  }
+  next(handle, binding, pageSize) {
+    const stored = this.values.get(handle);
+    if (stored === void 0 || stored.expiresAt <= this.now()) {
+      this.values.delete(handle);
+      throw new Error("continuation is expired or unknown; restart the search");
+    }
+    if (!sameBinding(stored.binding, binding)) {
+      throw new Error("continuation does not belong to this task or scope; restart the search");
+    }
+    this.values.delete(handle);
+    const size = this.validPageSize(pageSize);
+    const items = stored.items.slice(stored.position, stored.position + size);
+    const position = stored.position + items.length;
+    if (position >= stored.items.length) return { items, next: null, complete: true };
+    const next = this.issue({ ...stored, position, expiresAt: this.now() + this.ttlMs });
+    return { items, next, complete: false };
+  }
+  issue(value) {
+    const handle = randomBytes(24).toString("base64url");
+    this.values.set(handle, value);
+    return handle;
+  }
+  validPageSize(size) {
+    if (!Number.isInteger(size) || size < 1 || size > 128) throw new Error("page size must be 1..128");
+    return size;
+  }
+};
+function sameBinding(a, b) {
+  return a.taskDigest === b.taskDigest && a.projectId === b.projectId && a.area === b.area && a.revision === b.revision && a.types.length === b.types.length && a.types.every((type, index) => type === b.types[index]);
 }
 
 // src/storage/remove-project.ts
@@ -33545,6 +33594,7 @@ function reportedLines(host, lines) {
 }
 function createBrainService(options) {
   const limits = options.limits ?? DEFAULT_LIMITS;
+  const continuations = new ContinuationStore();
   const home = options.home ?? os3.homedir();
   const hostPlanDirs = [path19.join(home, ".claude", "plans")];
   const userConfigFile = options.userConfigFile ?? defaultUserConfigFile(home);
@@ -33566,6 +33616,18 @@ function createBrainService(options) {
   }
   function requireEnabled() {
     if (isDisabled(options.env)) throw new BrainDisabledError();
+  }
+  function taskDigest(task) {
+    return crypto4.createHash("sha256").update(task).digest("hex");
+  }
+  function continuationBinding(request) {
+    return {
+      taskDigest: taskDigest(request.task),
+      projectId: request.project?.trim() || null,
+      area: request.area?.trim() || null,
+      types: [...request.types ?? []],
+      revision: request.revision
+    };
   }
   function open2(file) {
     return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
@@ -33767,10 +33829,29 @@ function createBrainService(options) {
             } catch {
             }
           }
-          return resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
+          const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
+          const omitted = pack.resolution.overflowCritical ?? [];
+          if (omitted.length === 0) return pack;
+          const page = continuations.start(
+            continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
+            omitted,
+            Math.min(8, limits.maxEntries)
+          );
+          return {
+            ...pack,
+            resolution: { ...pack.resolution, continuationHandle: page.next }
+          };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd })
       );
+    },
+    continueContext(request) {
+      requireEnabled();
+      return continuations.next(
+        request.handle,
+        continuationBinding(request),
+        request.pageSize ?? 8
+      ).items;
     },
     searchMemory(request) {
       requireEnabled();
@@ -35482,7 +35563,7 @@ function renderDoctor(report) {
 }
 
 // src/mcp/server.ts
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 
 // node_modules/.pnpm/@modelcontextprotocol+server@2.4.0/node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -35601,7 +35682,7 @@ function endOnSignals(server, signals, exit) {
     });
   }
 }
-function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUUID(), options = { chatApproval: false }) {
+function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUUID(), options = { chatApproval: false }) {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION });
   const launchHost = options.host !== void 0 && findHost(options.host.trim()) !== void 0 ? options.host.trim() : "unknown";
   const adoptFrom = advertisementOf(launchHost).events["session-start"] === "hook" ? launchHost : void 0;
@@ -35663,6 +35744,22 @@ function createMcpServer(service, launchCwd, processSessionId = crypto4.randomUU
       })
     },
     ({ query, cwd, project }) => guarded(() => service.searchMemory({ ...where(cwd), query, project }))
+  );
+  server.registerTool(
+    "continue_context",
+    {
+      description: "Continue a previously truncated critical context result using its short-lived opaque handle.",
+      inputSchema: object({
+        handle: string2().trim().min(20),
+        task: string2().trim().min(1),
+        cwd: Cwd,
+        project: OtherProject,
+        area: string2().optional(),
+        revision: number2().int().nonnegative(),
+        pageSize: number2().int().min(1).max(128).optional()
+      })
+    },
+    ({ handle, task, cwd, project, area, revision, pageSize }) => guarded(() => service.continueContext({ ...where(cwd), handle, task, project, area, revision, pageSize }))
   );
   server.registerTool(
     "get_entry",

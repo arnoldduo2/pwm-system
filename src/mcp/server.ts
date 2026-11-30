@@ -316,6 +316,24 @@ export function createMcpServer(
   );
 
   server.registerTool(
+    "continue_context",
+    {
+      description: "Continue a previously truncated critical context result using its short-lived opaque handle.",
+      inputSchema: z.object({
+        handle: z.string().trim().min(20),
+        task: z.string().trim().min(1),
+        cwd: Cwd,
+        project: OtherProject,
+        area: z.string().optional(),
+        revision: z.number().int().nonnegative(),
+        pageSize: z.number().int().min(1).max(128).optional(),
+      }),
+    },
+    ({ handle, task, cwd, project, area, revision, pageSize }) =>
+      guarded(() => service.continueContext({ ...where(cwd), handle, task, project, area, revision, pageSize })),
+  );
+
+  server.registerTool(
     "get_entry",
     {
       description: "Read one stored entry in full by its id.",

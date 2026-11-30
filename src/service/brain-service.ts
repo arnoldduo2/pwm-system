@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -44,6 +45,7 @@ import type { Maturity, Standing } from "../domain/learning.js";
 import type { ContextPack, ProjectPointer } from "../domain/pack.js";
 import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
 import { packWithoutStore, resolveContext } from "../retrieval/resolve.js";
+import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
 import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
 import {
@@ -266,6 +268,7 @@ export interface BrainService extends SessionOps, LearningOps {
    */
   backup(): { file: string };
   getContext(request: ContextRequest): ContextPack;
+  continueContext(request: ContextContinuationRequest): readonly string[];
   searchMemory(request: Where & { query: string; project?: string | undefined }): SearchHit[];
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
@@ -368,6 +371,16 @@ export interface BrainService extends SessionOps, LearningOps {
   captureReport(request: Where & { project?: string | undefined }): CaptureReport;
 }
 
+export interface ContextContinuationRequest extends Where {
+  readonly handle: string;
+  readonly task: string;
+  readonly project?: string | undefined;
+  readonly area?: string | undefined;
+  readonly types?: readonly string[] | undefined;
+  readonly revision: number;
+  readonly pageSize?: number | undefined;
+}
+
 export interface BrainServiceOptions {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Directory of the running module. Never used to find the store: there is no dev fallback. */
@@ -412,6 +425,7 @@ function reportedLines(host: string, lines: readonly string[]): readonly string[
 
 export function createBrainService(options: BrainServiceOptions): BrainService {
   const limits = options.limits ?? DEFAULT_LIMITS;
+  const continuations = new ContinuationStore<string>();
   const home = options.home ?? os.homedir();
   /** Folders outside any project where hosts keep plans. More are added with each host adapter. */
   const hostPlanDirs = [path.join(home, ".claude", "plans")];
@@ -449,6 +463,20 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
   function requireEnabled(): void {
     if (isDisabled(options.env)) throw new BrainDisabledError();
+  }
+
+  function taskDigest(task: string): string {
+    return crypto.createHash("sha256").update(task).digest("hex");
+  }
+
+  function continuationBinding(request: { task: string; project?: string; area?: string; types?: readonly string[]; revision: number }): ContinuationBinding {
+    return {
+      taskDigest: taskDigest(request.task),
+      projectId: request.project?.trim() || null,
+      area: request.area?.trim() || null,
+      types: [...(request.types ?? [])],
+      revision: request.revision,
+    };
   }
 
   function open(file: string): BrainDb {
@@ -709,10 +737,30 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               // The heartbeat is a convenience.
             }
           }
-          return resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
+          const pack = resolveContext(db, { ...base, cwd: sessionCwd(db, request) });
+          const omitted = pack.resolution.overflowCritical ?? [];
+          if (omitted.length === 0) return pack;
+          const page = continuations.start(
+            continuationBinding({ ...request, revision: pack.resolution.revisionWatermark }),
+            omitted,
+            Math.min(8, limits.maxEntries),
+          );
+          return {
+            ...pack,
+            resolution: { ...pack.resolution, continuationHandle: page.next },
+          };
         },
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );
+    },
+
+    continueContext(request: ContextContinuationRequest): readonly string[] {
+      requireEnabled();
+      return continuations.next(
+        request.handle,
+        continuationBinding(request),
+        request.pageSize ?? 8,
+      ).items;
     },
 
     searchMemory(request): SearchHit[] {

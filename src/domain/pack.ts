@@ -118,6 +118,8 @@ export interface Resolution {
   readonly revisionWatermark: number;
   readonly omitted: number;
   readonly expansionHandle: string | null;
+  /** Opaque handle for continuing a bounded critical-result page, when available. */
+  readonly continuationHandle?: string | null;
   readonly estimatedTokens: number;
   readonly limits: PackLimits;
   readonly overflow: boolean;
