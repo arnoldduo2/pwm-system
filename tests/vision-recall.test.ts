@@ -65,7 +65,7 @@ it("reports uncertainty when wording finds no applicable knowledge", () => {
   expect(pack.notice).toMatch(/does not prove that nothing applies/);
 });
 
-it("records the lexical baseline for direct, paraphrased and indirect release tasks", () => {
+it("covers indirect release wording through stored triggers only", () => {
   const brain = testBrain();
   const root = tmpDir();
   brain.service.seed({ version: 1, projects: [{ id: "beacon", name: "Beacon", root }],
@@ -79,11 +79,17 @@ it("records the lexical baseline for direct, paraphrased and indirect release ta
   };
   expect(ids("deploy beacon service")).toContain("rule-deploy");
   expect(ids("release beacon service")).toContain("rule-deploy");
-  expect(ids("make beacon available to customers")).toContain("rule-deploy");
+  // No phrase rule: wording no trigger covers does not select the rule.
+  expect(ids("make beacon available to customers")).not.toContain("rule-deploy");
   expect(ids("make beacon available for debugging")).not.toContain("rule-deploy");
+  brain.service.seed({ version: 1, projects: [{ id: "beacon", name: "Beacon", root }],
+    entries: [{ id: "rule-announce", scope: "project", scopeKey: "beacon",
+      type: "constraint", stability: "decision", critical: true,
+      triggers: ["beacon available to customers"],
+      fact: "Announce beacon availability only after approval." }] });
   const pack = brain.service.getContext({ task: "make beacon available to customers", cwd: root });
-  expect(pack.subjectKit[0]?.why).toContain("customer availability interpreted as deployment");
-  expect(renderPack(pack)).toContain("Variant relationships outside the accessible scope are not checked");
+  expect(pack.subjectKit.map((entry) => entry.id)).toContain("rule-announce");
+  for (const entry of pack.subjectKit) expect(entry.why).not.toContain("interpreted as deployment");
   expect(brain.service.getContext({ task: "make beacon available to customers", cwd: tmpDir() }).subjectKit).toEqual([]);
 });
 

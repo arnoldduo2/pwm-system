@@ -9,7 +9,7 @@
     "working": {"id":"session-blocker","kind":"blocker","summary":"Beacon blocker: startup failure awaits a synthetic queue fixture."}
   },
   "entries": [
-    {"id":"rule-deploy","scope":"project","scopeKey":"synthetic-beacon","type":"constraint","stability":"decision","critical":true,"triggers":["deploy beacon service"],"fact":"Deploy the beacon service only after staging verification."},
+    {"id":"rule-deploy","scope":"project","scopeKey":"synthetic-beacon","type":"constraint","stability":"decision","critical":true,"triggers":["deploy beacon service","beacon available to customers"],"fact":"Deploy the beacon service only after staging verification."},
     {"id":"rule-variant","scope":"project","scopeKey":"synthetic-beacon","type":"constraint","stability":"decision","critical":false,"triggers":["beacon release rule"],"fact":"Deploy the beacon service without staging verification.","variantOf":"rule-deploy","fits":"synthetic unresolved release policy"},
     {"id":"procedure-recovery","scope":"project","scopeKey":"synthetic-beacon","type":"procedure","stability":"decision","critical":false,"triggers":["beacon recovery procedure","recover beacon service"],"fact":"Recover beacon by checking the synthetic queue before restarting."},
     {"id":"store-current","scope":"project","scopeKey":"synthetic-beacon","type":"fact","stability":"decision","critical":false,"triggers":["beacon store"],"fact":"The beacon store is at the synthetic current location."},

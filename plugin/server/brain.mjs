@@ -26957,7 +26957,7 @@ function toPackEntry(s) {
     scope: s.entry.scope,
     text: s.entry.text,
     critical: s.entry.critical,
-    why: s.relatedTo !== void 0 ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"${s.inferredRelease === true ? " (customer availability interpreted as deployment)" : ""}`,
+    why: s.relatedTo !== void 0 ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"`,
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
@@ -27120,10 +27120,6 @@ function resolveContext(db, request) {
   const frame = boundedFrame(request);
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
-  const criticalTaskSet = new Set(taskSet);
-  if (/\b(?:make|making)\b.{0,80}\bavailable\s+to\s+customers?\b/i.test(request.task)) {
-    criticalTaskSet.add("deploy");
-  }
   const now = db.now();
   const ordinaryCandidates = searchEntries(db, request.task, { project: target }, 500);
   const criticalCandidates = searchEntries(
@@ -27138,13 +27134,7 @@ function resolveContext(db, request) {
   const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 2048)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
   const suppressed = [];
-  const matched = candidates.map((e) => {
-    const state = standing.get(e.id) ?? null;
-    const original = score(e, taskSet, now, state);
-    if (!e.critical || criticalTaskSet.size === taskSet.size) return original;
-    const expanded2 = score(e, criticalTaskSet, now, state);
-    return expanded2 !== null && [...expanded2.covered].some((t) => taskSet.has(t) && !isActionWord(t)) ? { ...expanded2, inferredRelease: true } : original;
-  }).filter((s) => s !== null).filter((s) => {
+  const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null)).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
     suppressed.push(s.entry.id);
     return false;

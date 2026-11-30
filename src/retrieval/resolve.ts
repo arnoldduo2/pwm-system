@@ -89,7 +89,6 @@ function capabilityOf(
 
 interface Scored {
   readonly entry: EntryRecord;
-  readonly inferredRelease?: boolean;
   readonly relatedTo?: string;
   /** Every topic word of one of its phrases is in the task. */
   readonly strong: boolean;
@@ -247,7 +246,7 @@ function toPackEntry(s: Scored): PackEntry {
     scope: s.entry.scope,
     text: s.entry.text,
     critical: s.entry.critical,
-    why: s.relatedTo !== undefined ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"${s.inferredRelease === true ? " (customer availability interpreted as deployment)" : ""}`,
+    why: s.relatedTo !== undefined ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"`,
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
@@ -486,13 +485,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const frame = boundedFrame(request);
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
-  // A customer-facing availability request can describe a release without naming it.
-  // This deliberately narrow cue only broadens critical-rule scoring; the original query
-  // still supplies candidates and a shared topical word is required below.
-  const criticalTaskSet = new Set(taskSet);
-  if (/\b(?:make|making)\b.{0,80}\bavailable\s+to\s+customers?\b/i.test(request.task)) {
-    criticalTaskSet.add("deploy");
-  }
   const now = db.now();
 
   // Scoring is cheap and in memory, so the candidate limit is generous: the right entry must not
@@ -516,16 +508,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const standing = standingFor(db, candidates, now);
   const suppressed: string[] = [];
   const matched = candidates
-    .map((e) => {
-      const state = standing.get(e.id) ?? null;
-      const original = score(e, taskSet, now, state);
-      if (!e.critical || criticalTaskSet.size === taskSet.size) return original;
-      const expanded = score(e, criticalTaskSet, now, state);
-      // The inferred action alone is never enough to select a rule for another topic.
-      return expanded !== null && [...expanded.covered].some((t) => taskSet.has(t) && !isActionWord(t))
-        ? { ...expanded, inferredRelease: true }
-        : original;
-    })
+    .map((e) => score(e, taskSet, now, standing.get(e.id) ?? null))
     .filter((s): s is Scored => s !== null)
     .filter((s) => {
       if (s.standing?.suppressed !== true) return true;
