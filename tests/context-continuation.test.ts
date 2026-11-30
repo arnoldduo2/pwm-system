@@ -98,20 +98,19 @@ describe("critical candidate scoring", () => {
     ]);
     const pack = w.service.getContext({ cwd: w.root, task: TASK });
     expect(shown(pack)).toEqual(["zz-target-0000"]);
-    expect(pack.resolution.criticalCandidatesTruncated).toBe(false);
   });
 
-  it("scores 2048, flags and renders what was left unscored, and continues over the rest", () => {
-    const w = world(rules(2500));
+  it("reaches every match beyond 2048", () => {
+    const w = world(rules(2100));
+    const started = performance.now();
     const pack = w.service.getContext({ cwd: w.root, task: TASK });
-    expect(pack.resolution.criticalCandidatesTruncated).toBe(true);
-    expect(renderPack(pack)).toContain("Critical candidate scan incomplete");
-    const omitted = pack.resolution.overflowCritical ?? [];
-    const all = drain(w.service, pack, w.root);
-    expect(shown(pack).length + (pack.resolution.overflowCriticalCount ?? 0)).toBe(2048);
-    expect(new Set(all).size).toBe(pack.resolution.overflowCriticalCount);
-    expect(all.slice(0, omitted.length)).toEqual(omitted);
-  }, 60_000);
+    console.log(`getContext at 2100 critical rules: ${(performance.now() - started).toFixed(0)} ms`);
+    const ids = [...shown(pack), ...drain(w.service, pack, w.root)];
+    expect(ids).toHaveLength(2100);
+    expect(new Set(ids).size).toBe(2100);
+    expect(pack.notice).not.toContain("scan incomplete");
+    expect(renderPack(pack)).not.toContain("scan incomplete");
+  }, 120_000);
 });
 
 describe("context continuation", () => {

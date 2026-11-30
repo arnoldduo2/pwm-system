@@ -24939,7 +24939,7 @@ var TUNING = {
 
 // src/domain/pack.ts
 function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.criticalCandidatesTruncated === true || pack.resolution.variantTraversalIncomplete === true;
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
 }
 
 // src/render/pack-text.ts
@@ -24994,9 +24994,6 @@ function renderPack(pack, extra = []) {
   }
   if (pack.resolution.variantTraversalIncomplete === true) {
     lines.push("Variant relationship scan incomplete; inspect related entries before acting.");
-  }
-  if (pack.resolution.criticalCandidatesTruncated === true) {
-    lines.push("Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting.");
   }
   if (pack.lookup) {
     lines.push(
@@ -27129,12 +27126,11 @@ function resolveContext(db, request) {
     db,
     request.task,
     { project: target },
-    2049,
+    -1,
     true,
     (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup === null || projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))
   );
-  const criticalCandidatesTruncated = criticalCandidates.length > 2048;
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 2048)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
+  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
   const suppressed = [];
   const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null)).filter((s) => s !== null).filter((s) => {
@@ -27267,7 +27263,6 @@ function resolveContext(db, request) {
       version: 1,
       notice: [
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        criticalCandidatesTruncated ? "Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting." : "",
         overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit. Read them with get_entry before acting.` : ""
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
@@ -27291,7 +27286,6 @@ function resolveContext(db, request) {
         limits: request.limits,
         overflow,
         overflowCritical: [...overflowCritical],
-        criticalCandidatesTruncated,
         variantTraversalIncomplete,
         variantScanPerformed: hasRelationship,
         unresolved: shownUnresolved

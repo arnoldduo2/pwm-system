@@ -492,13 +492,13 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const ordinaryCandidates = searchEntries(db, request.task, { project: target }, 500);
   // Keep critical candidates independent of the ordinary FTS rank cap. Both searches use
   // the same canonical state, approval and scope filters; scoring still decides relevance.
-  const criticalCandidates = searchEntries(db, request.task, { project: target }, 2049, true,
+  // Every critical match is scored: no limit, so none can be dropped unseen.
+  const criticalCandidates = searchEntries(db, request.task, { project: target }, -1, true,
     (scope, scopeKey, projectId, type) =>
       (request.only === undefined || request.only.some((allowed) => allowed === type)) &&
       (lookup === null || projectId === target?.id) &&
       (scope !== "area" || (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))));
-  const criticalCandidatesTruncated = criticalCandidates.length > 2048;
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 2048)].map((e) => [e.id, e])).values()]
+  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()]
     .filter((e) => !e.sensitive)
     .filter((e) => request.only === undefined || request.only.includes(e.type))
     .filter((e) => lookup === null || e.projectId === target?.id)
@@ -674,7 +674,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       version: 1,
       notice: [
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        criticalCandidatesTruncated ? "Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting." : "",
         overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit. Read them with get_entry before acting.` : "",
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
@@ -698,7 +697,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         limits: request.limits,
         overflow,
         overflowCritical: [...overflowCritical],
-        criticalCandidatesTruncated,
         variantTraversalIncomplete,
         variantScanPerformed: hasRelationship,
         unresolved: shownUnresolved,

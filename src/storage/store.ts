@@ -634,6 +634,7 @@ export interface ScopeFilter {
  * Active entries that share at least one word with the query and that this scope may read:
  * instance entries, entries of the project's domains, and the project's own entries.
  * Other projects' entries are never returned, whatever the query says.
+ * A `limit` of -1 means no limit (SQLite reads a negative LIMIT that way).
  */
 export function searchEntries(
   db: BrainDb,

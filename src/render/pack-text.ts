@@ -109,9 +109,6 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   if (pack.resolution.variantTraversalIncomplete === true) {
     lines.push("Variant relationship scan incomplete; inspect related entries before acting.");
   }
-  if (pack.resolution.criticalCandidatesTruncated === true) {
-    lines.push("Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting.");
-  }
   if (pack.lookup) {
     lines.push(
       `Asked about another project: ${inline(pack.lookup.name)}${pack.lookup.root === null ? "" : ` at ${inline(pack.lookup.root)}`}. The knowledge below is that project's.`,

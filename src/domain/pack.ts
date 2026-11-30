@@ -110,7 +110,6 @@ export interface ProjectPointer {
 }
 
 export interface Resolution {
-  readonly criticalCandidatesTruncated?: boolean;
   readonly variantTraversalIncomplete?: boolean;
   readonly variantScanPerformed?: boolean;
   readonly taskFrame: TaskFrame;
@@ -187,7 +186,6 @@ export function packHasContent(pack: ContextPack): boolean {
     (pack.recentActivity?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
     (pack.resolution.overflowCritical?.length ?? 0) > 0 ||
-    pack.resolution.criticalCandidatesTruncated === true ||
     pack.resolution.variantTraversalIncomplete === true
   );
 }

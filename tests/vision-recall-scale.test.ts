@@ -21,11 +21,9 @@ describe("synthetic retrieval scale measurement", () => {
       times.push(performance.now() - start);
     }
     times.sort((a, b) => a - b);
-    console.log(`scale: records=2001 critical=601 variants=200 warm_runs=5 median_ms=${times[2]?.toFixed(1) ?? "unavailable"} max_ms=${times[4]?.toFixed(1) ?? "unavailable"} critical_truncated=${String(last.resolution.criticalCandidatesTruncated)} variant_incomplete=${String(last.resolution.variantTraversalIncomplete)} overflow=${String(last.resolution.overflowCritical?.length ?? 0)}`);
+    console.log(`scale: records=2001 critical=601 variants=200 warm_runs=5 median_ms=${times[2]?.toFixed(1) ?? "unavailable"} max_ms=${times[4]?.toFixed(1) ?? "unavailable"} variant_incomplete=${String(last.resolution.variantTraversalIncomplete)} overflow=${String(last.resolution.overflowCriticalCount ?? 0)}`);
     // This scale intentionally overflows the bounded pack; assert the stable diagnostic signal
     // rather than a latency or hard truncation threshold.
     expect((last.resolution.overflowCritical?.length ?? 0)).toBeGreaterThan(0);
-    // The root may fall outside the bounded critical candidate set; its family is not
-    // guaranteed to be traversed in this measurement.
   });
 });

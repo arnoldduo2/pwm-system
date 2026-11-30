@@ -4,7 +4,7 @@ import { renderPack } from "../src/render/pack-text.js";
 
 afterEach(cleanup);
 
-it("excludes unrelated areas before applying the critical scan limit", () => {
+it("leaves unrelated areas out of the critical search", () => {
   const brain = testBrain();
   const root = tmpDir();
   brain.service.seed({ version: 1, projects: [{ id: "p", name: "P", root }], entries:
@@ -15,9 +15,8 @@ it("excludes unrelated areas before applying the critical scan limit", () => {
         scopeKey: "p", type: "constraint" as const, stability: "decision" as const, critical: true,
         triggers: ["beacon launch"], fact: "Beacon launch requires review." }] });
   const pack = brain.service.getContext({ cwd: root, task: "beacon launch" });
-  expect(pack.resolution.criticalCandidatesTruncated).toBe(false);
   expect(pack.subjectKit.map((entry) => entry.id)).toContain("z-eligible");
-  expect(renderPack(pack)).not.toContain("Critical candidate scan incomplete");
+  expect(renderPack(pack)).not.toContain("scan incomplete");
 });
 
 it("names every matched critical constraint that cannot fit the entry limit", () => {
