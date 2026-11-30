@@ -157,7 +157,7 @@ gate's safety list, with the owner reviewing that diff before the commit.
 | --- | --- |
 | `build`, `typecheck`, `lint`, `format:check`, `test` chained (agentrun `20261129-133246-9cc546`) | The script exited 0; agentrun recorded the run as failed because a process it had started was still running 5 s later and was killed. Where that process came from was not investigated |
 | `pnpm test` alone (agentrun `20261129-133441-f58272`) | Exit 0: 59 files, 1053 passed, 2 skipped |
-| `node scripts/gate.mjs --all` (agentrun `20261129-133559-3a77df`) | Exit 0: secrets, bundle, benchmark and safety, including the three added files. Benchmark: 0 critical constraints missed, 0 wrong-project knowledge, 100% right knowledge; one limitation already recorded (`related-02`) |
+| `node scripts/gate.mjs --all` (agentrun `20261129-133559-3a77df`) | Exit 0: secrets, bundle, benchmark and safety, including the three added files. Benchmark: 0 critical constraints missed, 0 wrong-project knowledge, 100% right knowledge; three limitations already recorded (`delta-04`, `related-01`, `related-02`) |
 | Rebuilt `plugin/server/brain.mjs` | SHA-256 `a30b86f13eed5620e347e635aaca92825a7a4f5d6f0322f6f8777f8e73d59280`. No new migration |
 | `brain files --refresh`, `pwm-system` | Exit 0: 47 memory files, 18 skipped; 2 new or changed read, 0 with new content, 0 gone |
 | `brain files --refresh`, `vision-os-desktop` | Exit 0: 59 memory files, 48 skipped; 1 new or changed read, 1 with new content, 0 gone |
@@ -171,11 +171,13 @@ Server processes started before the rebuild keep the old code until restarted.
 ## Not verified
 
 - The owner's judgement of the new status answer.
-- `scripts/gate-mutations.mjs` on this version.
 - The OpenCode form of an unanswered question: no real case has been observed.
 - Time cost of the summary rule: not measured. It reads no file; it adds two keyed lookups to the memory
   file queries and one query to each refresh.
 - Whether a blanked summary remains in the database's write-ahead log or in copies of the database.
+
+On 2026-11-30, `node scripts/gate-mutations.mjs` passed (agentrun
+`20261130-132033-228016`): the unchanged copy passed and all six deliberately harmful changes were blocked.
 
 ## Open
 
