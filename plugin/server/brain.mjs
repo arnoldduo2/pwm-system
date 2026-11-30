@@ -27272,7 +27272,7 @@ function resolveContext(db, request) {
       version: 1,
       notice: [
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. Call continue_context until it is complete, then read each id with get_entry before acting.` : ""
+        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : ""
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
@@ -35867,7 +35867,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
   server.registerTool(
     "continue_context",
     {
-      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. A handle lasts ten minutes. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
+      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
       inputSchema: object({
         handle: string2().trim().min(20),
         task: string2().trim().min(1),

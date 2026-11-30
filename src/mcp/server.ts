@@ -341,7 +341,7 @@ export function createMcpServer(
     "continue_context",
     {
       description:
-        "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. A handle lasts ten minutes. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
+        "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
       inputSchema: z.object({
         handle: z.string().trim().min(20),
         task: z.string().trim().min(1),

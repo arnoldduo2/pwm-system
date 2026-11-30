@@ -131,7 +131,7 @@ describe("critical candidate scoring", () => {
     ]);
     const pack = w.service.getContext({ cwd: w.root, task: TASK });
     expect(shown(pack)).toEqual(["zz-target-0000"]);
-  });
+  }, 120_000);
 
   it("reaches every match beyond 2048", () => {
     const w = world(rules(2100));

@@ -685,7 +685,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       version: 1,
       notice: [
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. Call continue_context until it is complete, then read each id with get_entry before acting.` : "",
+        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : "",
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
