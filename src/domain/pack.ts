@@ -25,6 +25,9 @@ export interface ProjectCard {
 }
 
 export interface PackEntry {
+  readonly trust?: "approved-knowledge";
+  readonly expansion?: { readonly tool: "get_entry"; readonly id: string };
+  readonly revision?: number;
   readonly id: string;
   readonly type: "fact" | "decision" | "procedure" | "constraint" | "skill";
   readonly scope: ScopeRung;
@@ -46,6 +49,8 @@ export interface PackEntry {
 
 /** What another session on the same project is doing, from its latest checkpoint. */
 export interface SessionItem {
+  readonly trust?: "unverified-working-note";
+  readonly expansion?: { readonly tool: "get_session"; readonly id: string };
   readonly sessionId: string;
   readonly status: string;
   readonly summary: string;
@@ -56,6 +61,8 @@ export interface SessionItem {
 
 /** A pointer to the saved record of one stretch of a session. The body is read on request. */
 export interface RecordPointer {
+  readonly trust?: "unverified-episode";
+  readonly expansion?: { readonly tool: "get_session"; readonly id: string };
   readonly id: string;
   readonly sessionId: string;
   readonly title: string;
@@ -67,6 +74,8 @@ export interface RecordPointer {
 
 /** A recent topic from another session that the task may be following up on. Unverified. */
 export interface ActivityItem {
+  readonly trust?: "unverified-working-note";
+  readonly provenance?: { readonly tool: "get_session"; readonly id: string };
   readonly id: number;
   readonly topic: string;
   readonly asked: string;
@@ -101,6 +110,9 @@ export interface ProjectPointer {
 }
 
 export interface Resolution {
+  readonly criticalCandidatesTruncated?: boolean;
+  readonly variantTraversalIncomplete?: boolean;
+  readonly variantScanPerformed?: boolean;
   readonly taskFrame: TaskFrame;
   readonly matchClass: MatchClass;
   readonly revisionWatermark: number;
@@ -170,6 +182,8 @@ export function packHasContent(pack: ContextPack): boolean {
     (pack.sessionRecords?.length ?? 0) > 0 ||
     (pack.recentActivity?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
-    (pack.resolution.overflowCritical?.length ?? 0) > 0
+    (pack.resolution.overflowCritical?.length ?? 0) > 0 ||
+    pack.resolution.criticalCandidatesTruncated === true ||
+    pack.resolution.variantTraversalIncomplete === true
   );
 }

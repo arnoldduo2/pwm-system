@@ -167,6 +167,8 @@ describe("the advertisement (4.1.1)", () => {
     const adapter = createMcpOnlyAdapter("cursor");
     expect(adapter.hookNames).toEqual({});
     expect(adapter.handle("session-start", "{}")).toBe("");
+    // There is no MCP close-session tool; idle sessions expire instead.
+    expect(adapter.advertisement.events["session-close"]).toBe("none");
     expect(adapter.capabilities).toMatchObject({ sessionStart: false, taskStartInjection: false });
     expect(missingCapabilities(adapter.advertisement)).toEqual([
       "automatic-context",

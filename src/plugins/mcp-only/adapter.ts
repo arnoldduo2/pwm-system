@@ -18,7 +18,7 @@ export const MCP_ONLY_EVENTS: Readonly<Record<LifecycleEvent, Delivery>> = {
   "artifact-written": "none",
   "approval-prompt": "none",
   "task-end": "none",
-  "session-close": "tool",
+  "session-close": "none",
   command: "none",
 };
 

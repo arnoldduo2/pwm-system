@@ -291,6 +291,21 @@ export function getEntry(db: BrainDb, id: string): EntryRecord | null {
   return r === undefined ? null : entryFromRow(db, r);
 }
 
+/** Active approved members of a variant family. Callers enforce scope and sensitivity. */
+export function* relatedEntries(db: BrainDb, id: string, parent: string | null, eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean): Generator<EntryRecord> {
+  db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) =>
+    typeof scope === "string" && typeof scopeKey === "string" &&
+    (typeof projectId === "string" || projectId === null) && typeof type === "string" &&
+    eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+  const statement = db.sqlite.prepare(`${ENTRY_SELECT}
+    WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
+      AND (e.id = ? OR e.variant_of = ?)
+      AND variant_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1
+    ORDER BY e.id LIMIT 129`);
+  for (const r of statement.iterate(parent ?? "", id)) yield entryFromRow(db, r);
+}
+
+
 function mustGet(db: BrainDb, id: string): EntryRecord {
   const entry = getEntry(db, id);
   if (entry === null) throw new NotFoundError(`Entry ${id}`);
@@ -625,6 +640,8 @@ export function searchEntries(
   query: string,
   filter: ScopeFilter,
   limit = 60,
+  criticalOnly = false,
+  eligible?: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean,
 ): EntryRecord[] {
   const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
   // Stopwords match nearly every entry and crowd real matches out of the candidate limit.
@@ -636,9 +653,17 @@ export function searchEntries(
   const domains = project?.domains ?? [];
   const domainClause =
     domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
+  if (eligible !== undefined) {
+    db.sqlite.function("critical_eligible", (scope, scopeKey, projectId, type) =>
+      typeof scope === "string" && typeof scopeKey === "string" &&
+      (typeof projectId === "string" || projectId === null) && typeof type === "string" &&
+      eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+  }
   const sql = `${ENTRY_SELECT}
     JOIN entry_fts f ON f.entry_id = e.id
     WHERE entry_fts MATCH ? AND e.state = 'active' AND r.status = 'approved'
+      ${criticalOnly ? "AND r.critical = 1 AND r.sensitive = 0" : ""}
+      ${eligible === undefined ? "" : "AND critical_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1"}
       AND ( e.scope = 'instance'
          OR (e.scope = 'domain' AND ${domainClause})
          OR (e.scope IN ('project', 'area') AND e.project_id = ?) )

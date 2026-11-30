@@ -103,6 +103,15 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
   // What this host misses, inside the block and counted in the size limit.
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
+  if (pack.resolution.variantScanPerformed === true) {
+    lines.push("Variant relationships outside the accessible scope are not checked.");
+  }
+  if (pack.resolution.variantTraversalIncomplete === true) {
+    lines.push("Variant relationship scan incomplete; inspect related entries before acting.");
+  }
+  if (pack.resolution.criticalCandidatesTruncated === true) {
+    lines.push("Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting.");
+  }
   if (pack.lookup) {
     lines.push(
       `Asked about another project: ${inline(pack.lookup.name)}${pack.lookup.root === null ? "" : ` at ${inline(pack.lookup.root)}`}. The knowledge below is that project's.`,

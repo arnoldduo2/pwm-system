@@ -73,7 +73,7 @@ describe("migration v15", () => {
       .run();
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(15);
+    expect(MIGRATIONS).toHaveLength(16);
     expect(getCaptureMark(db, "s1")).toBe("msg_1");
     expect(getObserveMark(db, "s1")).toBeNull();
     db.close();

@@ -23795,6 +23795,11 @@ var MIGRATIONS = [
   // place), as `transcript_offset` is apart from `capture_offset`.
   `
   ALTER TABLE session ADD COLUMN observe_mark TEXT;
+  `,
+  // v16: variant-family expansion is keyed by the parent entry. Keep this separate so existing
+  // stores receive the performance fix without rewriting their entry history.
+  `
+  CREATE INDEX entry_variant_of ON entry (variant_of, state);
   `
 ];
 
@@ -24164,6 +24169,15 @@ function getEntry(db, id) {
   const r = row(db, `${ENTRY_SELECT} WHERE e.id = ?`, id);
   return r === void 0 ? null : entryFromRow(db, r);
 }
+function* relatedEntries(db, id, parent, eligible) {
+  db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+  const statement = db.sqlite.prepare(`${ENTRY_SELECT}
+    WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
+      AND (e.id = ? OR e.variant_of = ?)
+      AND variant_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1
+    ORDER BY e.id LIMIT 129`);
+  for (const r of statement.iterate(parent ?? "", id)) yield entryFromRow(db, r);
+}
 function mustGet(db, id) {
   const entry = getEntry(db, id);
   if (entry === null) throw new NotFoundError(`Entry ${id}`);
@@ -24398,7 +24412,7 @@ function revisionHistory(db, id) {
     createdAt: text(r, "created_at")
   }));
 }
-function searchEntries(db, query, filter, limit = 60) {
+function searchEntries(db, query, filter, limit = 60, criticalOnly = false, eligible) {
   const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
   const content = all.filter((w) => !isStopword(w));
   const terms = content.length > 0 ? content : all;
@@ -24407,9 +24421,14 @@ function searchEntries(db, query, filter, limit = 60) {
   const project = filter.project;
   const domains = project?.domains ?? [];
   const domainClause = domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
+  if (eligible !== void 0) {
+    db.sqlite.function("critical_eligible", (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+  }
   const sql = `${ENTRY_SELECT}
     JOIN entry_fts f ON f.entry_id = e.id
     WHERE entry_fts MATCH ? AND e.state = 'active' AND r.status = 'approved'
+      ${criticalOnly ? "AND r.critical = 1 AND r.sensitive = 0" : ""}
+      ${eligible === void 0 ? "" : "AND critical_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1"}
       AND ( e.scope = 'instance'
          OR (e.scope = 'domain' AND ${domainClause})
          OR (e.scope IN ('project', 'area') AND e.project_id = ?) )
@@ -24863,7 +24882,7 @@ function locateProjectArtifact(file, context) {
 
 // src/domain/pack.ts
 function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0;
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.criticalCandidatesTruncated === true || pack.resolution.variantTraversalIncomplete === true;
 }
 
 // src/render/pack-text.ts
@@ -24913,6 +24932,15 @@ function renderPack(pack, extra = []) {
   const matchClass = pack.resolution.matchClass;
   lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
+  if (pack.resolution.variantScanPerformed === true) {
+    lines.push("Variant relationships outside the accessible scope are not checked.");
+  }
+  if (pack.resolution.variantTraversalIncomplete === true) {
+    lines.push("Variant relationship scan incomplete; inspect related entries before acting.");
+  }
+  if (pack.resolution.criticalCandidatesTruncated === true) {
+    lines.push("Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting.");
+  }
   if (pack.lookup) {
     lines.push(
       `Asked about another project: ${inline(pack.lookup.name)}${pack.lookup.root === null ? "" : ` at ${inline(pack.lookup.root)}`}. The knowledge below is that project's.`
@@ -26217,7 +26245,7 @@ function storedHostSessionId(hostSessionId) {
   return hostSessionId.length <= 120 ? hostSessionId : `sha256:${sha256(hostSessionId)}`;
 }
 function stateOf(db, lastSeenAt, endedAt) {
-  const age = db.now().getTime() - Date.parse(lastSeenAt);
+  const age = db.now().getTime() - Date.parse(endedAt ?? lastSeenAt);
   if (age > ACTIVE_MS + RECENT_MS) return "expired";
   if (endedAt !== null) return "ended";
   return age <= ACTIVE_MS ? "active" : "recent";
@@ -26403,11 +26431,11 @@ function endSession(db, id) {
 function listSessions(db, projectId, limit = 20) {
   const found = projectId === null ? rows2(
     db,
-    "SELECT * FROM session WHERE project_id IS NULL ORDER BY last_seen_at DESC LIMIT ?",
+    "SELECT * FROM session WHERE project_id IS NULL ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
     limit * 3
   ) : rows2(
     db,
-    "SELECT * FROM session WHERE project_id = ? ORDER BY last_seen_at DESC LIMIT ?",
+    "SELECT * FROM session WHERE project_id = ? ORDER BY COALESCE(ended_at, last_seen_at) DESC LIMIT ?",
     projectId,
     limit * 3
   );
@@ -26671,6 +26699,8 @@ function matchingSessions(db, project, taskTokens, ownSessionId2, limit) {
       score: score2,
       at: checkpoint2.createdAt,
       item: {
+        trust: "unverified-working-note",
+        expansion: { tool: "get_session", id: session.id },
         sessionId: session.id,
         status: `${session.state}, ${checkpoint2.kind}`,
         summary: checkpoint2.summary,
@@ -26692,6 +26722,8 @@ function otherLiveSessions(db, project, ownSessionId2, limit) {
     const checkpoint2 = latestCheckpoint(db, session.id);
     if (checkpoint2 === null) continue;
     items.push({
+      trust: "unverified-working-note",
+      expansion: { tool: "get_session", id: session.id },
       sessionId: session.id,
       status: `${session.state}, ${checkpoint2.kind}`,
       summary: checkpoint2.summary,
@@ -26722,6 +26754,8 @@ function matchingRecords(db, project, taskTokens, limit, options = {}) {
   if (limit <= 0) return [];
   if (options.recent === true) {
     return recordsOfProject(db, project?.id ?? null, SESSION_TUNING.recordWindow).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).slice(0, limit).map((record3) => ({
+      trust: "unverified-episode",
+      expansion: { tool: "get_session", id: record3.id },
       id: record3.id,
       sessionId: record3.sessionId,
       title: record3.title,
@@ -26746,6 +26780,8 @@ function matchingRecords(db, project, taskTokens, limit, options = {}) {
     (a, b) => b.phase - a.phase || b.total - a.total || b.inTitle - a.inTitle || b.record.createdAt.localeCompare(a.record.createdAt) || a.record.id.localeCompare(b.record.id)
   );
   return scored.slice(0, limit).map(({ record: record3 }) => ({
+    trust: "unverified-episode",
+    expansion: { tool: "get_session", id: record3.id },
     id: record3.id,
     sessionId: record3.sessionId,
     title: record3.title,
@@ -26774,6 +26810,8 @@ function matchingActivity(db, projectId, taskTokens, ownSessionId2, limit) {
       hits,
       coverage,
       item: {
+        trust: "unverified-working-note",
+        provenance: { tool: "get_session", id: note2.sessionId },
         id: note2.id,
         topic: note2.topic,
         asked: note2.asked,
@@ -26890,7 +26928,10 @@ function compare(a, b) {
   return Number(b.strong) - Number(a.strong) || RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] || b.coverage - a.coverage || b.textOverlap - a.textOverlap || b.tier - a.tier || b.confidence - a.confidence || b.entry.lastConfirmed.localeCompare(a.entry.lastConfirmed) || a.entry.id.localeCompare(b.entry.id);
 }
 function areaApplies(entry, project, area, cwd) {
-  const relative = entry.scopeKey.slice(entry.scopeKey.indexOf(":") + 1);
+  return areaKeyApplies(entry.scopeKey, project, area, cwd);
+}
+function areaKeyApplies(scopeKey, project, area, cwd) {
+  const relative = scopeKey.slice(scopeKey.indexOf(":") + 1);
   const asked = area === "unknown" ? null : area.replaceAll("\\", "/").replace(/^\.?\//, "");
   if (asked !== null) {
     const a = asked.toLowerCase();
@@ -26904,11 +26945,14 @@ function toPackEntry(s) {
   const how = s.strong ? "matches" : "partly matches";
   return {
     id: s.entry.id,
+    trust: "approved-knowledge",
+    expansion: { tool: "get_entry", id: s.entry.id },
+    revision: s.entry.revision,
     type: s.entry.type,
     scope: s.entry.scope,
     text: s.entry.text,
     critical: s.entry.critical,
-    why: `${how} "${s.matchedPhrase.slice(0, 80)}"`,
+    why: s.relatedTo !== void 0 ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"${s.inferredRelease === true ? " (customer availability interpreted as deployment)" : ""}`,
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
@@ -27071,19 +27115,80 @@ function resolveContext(db, request) {
   const frame = boundedFrame(request);
   const taskTokens = tokenize(request.task);
   const taskSet = new Set(taskTokens);
+  const criticalTaskSet = new Set(taskSet);
+  if (/\b(?:make|making)\b.{0,80}\bavailable\s+to\s+customers?\b/i.test(request.task)) {
+    criticalTaskSet.add("deploy");
+  }
   const now = db.now();
-  const candidates = searchEntries(db, request.task, { project: target }, 500).filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter(
-    (e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd)
+  const ordinaryCandidates = searchEntries(db, request.task, { project: target }, 500);
+  const criticalCandidates = searchEntries(
+    db,
+    request.task,
+    { project: target },
+    513,
+    true,
+    (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup === null || projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))
   );
+  const criticalCandidatesTruncated = criticalCandidates.length > 512;
+  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates.slice(0, 512)].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
   const standing = standingFor(db, candidates, now);
   const suppressed = [];
-  const matched = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null)).filter((s) => s !== null).filter((s) => {
+  const matched = candidates.map((e) => {
+    const state = standing.get(e.id) ?? null;
+    const original = score(e, taskSet, now, state);
+    if (!e.critical || criticalTaskSet.size === taskSet.size) return original;
+    const expanded2 = score(e, criticalTaskSet, now, state);
+    return expanded2 !== null && [...expanded2.covered].some((t) => taskSet.has(t) && !isActionWord(t)) ? { ...expanded2, inferredRelease: true } : original;
+  }).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
     suppressed.push(s.entry.id);
     return false;
   }).sort(compare);
   const anySolid = matched.some((s) => s.solid);
-  const scored = anySolid ? matched.filter((s) => s.solid || s.entry.critical && s.topical) : matched.filter((s) => s.topical).slice(0, TUNING.maxAnchors);
+  const scored = anySolid ? matched.filter((s) => s.solid || s.entry.critical && s.topical) : [
+    ...matched.filter((s) => s.topical && s.entry.critical),
+    ...matched.filter((s) => s.topical && !s.entry.critical).slice(0, TUNING.maxAnchors)
+  ];
+  const seen = new Set(scored.map((s) => s.entry.id));
+  const visited = /* @__PURE__ */ new Set();
+  const queue = [...scored];
+  let variantTraversalIncomplete = false;
+  let relatedCount = 0;
+  while (queue.length > 0) {
+    const match = queue.shift();
+    if (match === void 0 || visited.has(match.entry.id)) continue;
+    visited.add(match.entry.id);
+    let neighbors = 0;
+    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup !== null ? projectId === target?.id : scope === "instance" || scope === "domain" && (target?.domains.includes(scopeKey) ?? false) || (scope === "project" || scope === "area") && projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd)))) {
+      if (++neighbors > 128) {
+        variantTraversalIncomplete = true;
+        break;
+      }
+      if (seen.has(e.id) || e.sensitive || request.only !== void 0 && !request.only.includes(e.type)) continue;
+      const allowed = lookup !== null ? e.projectId === target?.id : e.scope === "instance" || e.scope === "domain" && (target?.domains.includes(e.scopeKey) ?? false) || (e.scope === "project" || e.scope === "area") && e.projectId === target?.id;
+      if (!allowed || e.scope === "area" && (target === null || !areaApplies(e, target, frame.area, request.cwd))) continue;
+      const state = standingFor(db, [e], now).get(e.id) ?? null;
+      if (state?.suppressed === true) continue;
+      if (relatedCount >= 128) {
+        variantTraversalIncomplete = true;
+        break;
+      }
+      seen.add(e.id);
+      relatedCount += 1;
+      const related = {
+        ...match,
+        entry: e,
+        relatedTo: match.entry.id,
+        standing: state,
+        stale: isStale(e, state ?? { lastConfirmed: e.lastConfirmed }, now),
+        confidence: e.confidence,
+        tier: state?.tier ?? 0
+      };
+      scored.push(related);
+      queue.push(related);
+    }
+    if (variantTraversalIncomplete) break;
+  }
   const ordered = [
     ...scored.filter((s) => s.entry.critical),
     ...scored.filter((s) => !s.entry.critical)
@@ -27155,7 +27260,11 @@ function resolveContext(db, request) {
     return {
       kind: "context-pack",
       version: 1,
-      notice: overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit. Read them with get_entry before acting.` : hasAnything ? null : NOTHING_KNOWN,
+      notice: [
+        variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
+        criticalCandidatesTruncated ? "Critical candidate scan incomplete; narrow the task and inspect applicable constraints before acting." : "",
+        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit. Read them with get_entry before acting.` : ""
+      ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
       ...capabilityOf(request),
@@ -27177,6 +27286,9 @@ function resolveContext(db, request) {
         limits: request.limits,
         overflow,
         overflowCritical: [...overflowCritical],
+        criticalCandidatesTruncated,
+        variantTraversalIncomplete,
+        variantScanPerformed: visited.size > 0,
         unresolved: shownUnresolved
       },
       mentionedProjects: [...mentionedProjects],
@@ -29335,7 +29447,7 @@ var MCP_ONLY_EVENTS = {
   "artifact-written": "none",
   "approval-prompt": "none",
   "task-end": "none",
-  "session-close": "tool",
+  "session-close": "none",
   command: "none"
 };
 function mcpOnlyAdvertisement(hostId) {

@@ -590,4 +590,9 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE session ADD COLUMN observe_mark TEXT;
   `,
+  // v16: variant-family expansion is keyed by the parent entry. Keep this separate so existing
+  // stores receive the performance fix without rewriting their entry history.
+  `
+  CREATE INDEX entry_variant_of ON entry (variant_of, state);
+  `,
 ];

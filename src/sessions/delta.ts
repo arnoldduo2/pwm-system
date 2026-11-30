@@ -54,6 +54,8 @@ export function matchingSessions(
       score,
       at: checkpoint.createdAt,
       item: {
+        trust: "unverified-working-note",
+        expansion: { tool: "get_session", id: session.id },
         sessionId: session.id,
         status: `${session.state}, ${checkpoint.kind}`,
         summary: checkpoint.summary,
@@ -88,6 +90,8 @@ export function otherLiveSessions(
     const checkpoint = latestCheckpoint(db, session.id);
     if (checkpoint === null) continue;
     items.push({
+      trust: "unverified-working-note",
+      expansion: { tool: "get_session", id: session.id },
       sessionId: session.id,
       status: `${session.state}, ${checkpoint.kind}`,
       summary: checkpoint.summary,
@@ -135,6 +139,8 @@ export function matchingRecords(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
       .slice(0, limit)
       .map((record) => ({
+        trust: "unverified-episode" as const,
+        expansion: { tool: "get_session" as const, id: record.id },
         id: record.id,
         sessionId: record.sessionId,
         title: record.title,
@@ -167,6 +173,8 @@ export function matchingRecords(
         a.record.id.localeCompare(b.record.id),
     );
   return scored.slice(0, limit).map(({ record }) => ({
+    trust: "unverified-episode" as const,
+    expansion: { tool: "get_session" as const, id: record.id },
     id: record.id,
     sessionId: record.sessionId,
     title: record.title,
@@ -206,6 +214,8 @@ export function matchingActivity(
       hits,
       coverage,
       item: {
+        trust: "unverified-working-note",
+        provenance: { tool: "get_session", id: note.sessionId },
         id: note.id,
         topic: note.topic,
         asked: note.asked,

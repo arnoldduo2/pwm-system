@@ -118,6 +118,19 @@ describe("session ledger", () => {
     expect(state()).toBeUndefined();
   });
 
+  it("keeps a late-closed session visible for a day after its close", () => {
+    const w = world();
+    const session = w.open("late-close", w.shop);
+    w.advance(25 * HOUR);
+    w.service.closeSession({ host: "claude-code", hostSessionId: "late-close" });
+    const state = () =>
+      w.service.listSessions({ cwd: w.shop }).find((item) => item.session.id === session.id)
+        ?.session.state;
+    expect(state()).toBe("ended");
+    w.advance(25 * HOUR);
+    expect(state()).toBeUndefined();
+  });
+
   it("creates no store from a hook, and stays out of the way under the kill switch", () => {
     const brain = testBrain();
     expect(
@@ -155,7 +168,7 @@ describe("checkpoints and cross-session awareness", () => {
       hostSession: w.host("b"),
     });
     expect(related.sessionDelta).toEqual([
-      expect.objectContaining({ sessionId: a.id, status: "active, blocker", area: "src/cart" }),
+      expect.objectContaining({ sessionId: a.id, status: "active, blocker", area: "src/cart", trust: "unverified-working-note", expansion: { tool: "get_session", id: a.id } }),
     ]);
     expect(renderPack(related)).toContain("Other sessions working on this now or recently");
 
@@ -323,6 +336,8 @@ describe("session records", () => {
     });
     expect(byPhase.sessionRecords?.[0]).toMatchObject({
       id: record.id,
+      trust: "unverified-episode",
+      expansion: { tool: "get_session", id: record.id },
       span: "P0 to P1",
       status: "completed",
     });
