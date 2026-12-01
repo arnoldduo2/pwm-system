@@ -145,8 +145,13 @@ function parsePayload(raw: string): ProposalPayload {
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value === "object" && value !== null) {
-      const record = value as Partial<ProposalPayload>;
-      return { ...record, reason: typeof record.reason === "string" ? record.reason : "" };
+      const { instead, ...record } = value as Partial<ProposalPayload>;
+      return {
+        ...record,
+        // Stored as null when the proposal left it out; readers expect it to be absent.
+        ...(typeof instead === "string" ? { instead } : {}),
+        reason: typeof record.reason === "string" ? record.reason : "",
+      };
     }
   } catch {
     // A payload from before schema 5 that is not JSON: shown as empty, never applied.

@@ -24410,8 +24410,13 @@ function parsePayload(raw) {
   try {
     const value = JSON.parse(raw);
     if (typeof value === "object" && value !== null) {
-      const record3 = value;
-      return { ...record3, reason: typeof record3.reason === "string" ? record3.reason : "" };
+      const { instead, ...record3 } = value;
+      return {
+        ...record3,
+        // Stored as null when the proposal left it out; readers expect it to be absent.
+        ...typeof instead === "string" ? { instead } : {},
+        reason: typeof record3.reason === "string" ? record3.reason : ""
+      };
     }
   } catch {
   }
