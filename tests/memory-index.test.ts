@@ -124,7 +124,12 @@ describe("the memory index", () => {
     w.add("weak", { source: "inferred", confidence: 1 });
     expect(allIds(w).sort()).toEqual(["house", "mine", "stack"]);
     expect(JSON.stringify(w.index())).not.toContain("Hidden body");
-    expect(w.index(1, w.vault).lines.flatMap((l) => l.ids).sort()).toEqual(["house", "theirs"]);
+    expect(
+      w
+        .index(1, w.vault)
+        .lines.flatMap((l) => l.ids)
+        .sort(),
+    ).toEqual(["house", "theirs"]);
     expect(() => w.service.getIndex({ cwd: w.root, project: "vault" })).toThrow(/private/);
   });
 

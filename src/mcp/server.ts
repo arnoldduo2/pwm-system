@@ -357,8 +357,7 @@ export function createMcpServer(
         project: OtherProject,
       }),
     },
-    ({ page, cwd, project }) =>
-      guarded(() => service.getIndex({ ...where(cwd), page, project })),
+    ({ page, cwd, project }) => guarded(() => service.getIndex({ ...where(cwd), page, project })),
   );
 
   server.registerTool(

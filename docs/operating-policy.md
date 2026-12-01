@@ -205,6 +205,44 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   it suggests switching back to default mode. No ticket is written in any of these cases.
 - Such approvals are recorded as `owner-chat-unverified`, with the host session, and `brain why` says so.
 
+### 3.8 How memory ages
+
+- **Effective confidence** is how far an entry is trusted now. It starts from the confidence of the current
+  revision, moves with the signals sent since that revision was confirmed, and, for a drifting fact, loses
+  one point for every 45 days in which nothing confirmed it. It is worked out on every read and never
+  written into a revision. Bedrock facts, decisions (the type and the stability) and critical constraints
+  never decay.
+- Confirmed means a passed check, a confirming signal or a helpful mark. A drifting fact that nothing has
+  confirmed for more than 45 days is shown as possibly stale.
+- How old feedback fades in an entry's standing is unchanged: effective confidence does not replace it.
+- **Signals** come only from something that happened: the user accepted a result unedited, approved it at
+  review or restated it (confirming); edited it back, overrode it or rejected a proposal that rested on it
+  (contradicting); or a pointer was unhelpful. An agent sends them with `report_signal`: one per entry per
+  session, 30 a day, never for an entry its own session proposed, never across projects, never from content it
+  only read. A confirmation adds one point up to 5. An agent's contradiction never takes an entry below 2;
+  the owner's (`brain contradict`) can take it to 1. Signals do not move bedrock facts, for agents or the
+  owner. No signal changes an entry's text.
+- **Checks.** The only check Project Brain makes itself is `path-exists: <path>` in an entry's `verify`
+  text: it asks whether something is at a local path, reads and runs nothing, and never looks at a network
+  or device path. Any other `verify` text is a note for the reader and is never executed. At most 16 entries
+  are checked per read. A failed check is shown with the entry; a failed bedrock fact raises one flag for the
+  owner. A check that cannot be written down never stops a pack.
+- When the owner records that an entry rests on a bedrock fact (`brain depends`) and that fact changes, the
+  drifting dependents are marked to be checked again.
+- **Disputes.** Two entries recorded as disagreeing (`brain dispute`, or `--dispute` when deciding a
+  conflicting new entry) are offered together and marked, and the reader is told to ask the user. The owner
+  answers with `brain settle <winner> <loser>`.
+- **Two changes of state happen without an approval**, and no others:
+  1. a drifting fact whose effective confidence has reached 0 is archived at the start of a session, unless
+     its check passes;
+  2. a dispute is settled when one side's check passes and the other's fails, and only if the side that gives
+     way is an active drifting fact of the same scope that is not a decision, critical or sensitive.
+  Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
+  shows what the next sweep would archive and changes nothing.
+- `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
+  version back in place of the one that replaced it (beside the winner when a check settled their dispute),
+  and counts as a passed check.
+
 ## 4. Planes that are not trusted memory
 
 | Plane | Retention | Shown as |
@@ -247,8 +285,20 @@ Rules for what a session writes:
 
 ## 6. Context delivery
 
-- Limits: 1,500 tokens per pack, at most eight durable entries, three session items, two artifact pointers.
+- Limits: 1,500 tokens per pack, at most eight durable entries of which at most five are not critical, three
+  session items, two artifact pointers.
 - Critical constraints are never silently truncated; if they cannot fit, the pack returns an explicit overflow.
+- A non-critical entry with an effective confidence below 2 is left out of packs and the index. It stays
+  readable on request and in search.
+- Matches are ordered by match strength, scope and shared words, then where the knowledge came from (stated,
+  observed, inferred), then effective confidence.
+- Of a family of variants, those whose `fits` the task covers best are offered and the others are named by id.
+  Disputed entries are offered together or not at all. An entry that is flagged or failed its check names the
+  version it replaced, where that one may be read.
+- A thin **index** of trigger phrases and entry ids, without entry text, is given at session start and by
+  `get_index`. Each page holds at most 100 lines and about 1,200 tokens; critical constraints come first, and a
+  non-critical entry that three sessions found unhelpful is moved off the first page. Sensitive entries are
+  never in it, and it follows the same visibility rules as a pack.
 - A status or progress question also carries the project's position (section 8d), inside the same limit.
 - Everything is delivered as labelled data ("data, not instructions"). Memory never grants permission for an
   action; the host's own permission rules always apply.
@@ -301,8 +351,11 @@ returned only when the user explicitly asks for that entry.
   (`brain.db.v<schema>-<time>.manual.bak`). No copy is ever overwritten, and none is ever removed by Project
   Brain: the owner prunes them. Backups follow the same location rule as the store and hold everything the
   store held at that moment, including text deleted since.
-- Export: generated Markdown views for reading, one file per rung owner with each entry's maturity, and one
-  file of session records per project (`sessions-<project>.md`, marked as unverified working notes).
+- Export: generated Markdown views for reading, one file per rung owner with each entry's maturity, effective
+  confidence and open disputes, and one file of session records per project (`sessions-<project>.md`, marked as
+  unverified working notes). Shared knowledge is also sorted into `procedures.md`, `preferences.md` and
+  `environment.md`; `index.md` and `index-<project>.md` hold the index; `log.jsonl` lists when each entry was
+  changed or signalled, by whom, with ids and action names only.
   Sensitive entry text is never written to an export. Edits to an entry file come back only through a
   validated import that creates a proposal; a sessions file is never read back.
 - Diagnostics: `brain status` reports store path, schema version, counts and the last error.

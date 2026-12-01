@@ -28,8 +28,7 @@ export function chooseVariants<T extends { entry: EntryRecord }>(
     ...family.filter((m) => !m.entry.critical).map((m) => shares.get(m.entry.id) ?? 0),
   );
   const chosen = (m: T): boolean =>
-    m.entry.critical ||
-    (best > 0 ? shares.get(m.entry.id) === best : direct.has(m.entry.id));
+    m.entry.critical || (best > 0 ? shares.get(m.entry.id) === best : direct.has(m.entry.id));
   return {
     keep: family.filter(chosen),
     others: family.filter((m) => !chosen(m)).map((m) => m.entry.id),

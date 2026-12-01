@@ -227,9 +227,7 @@ function writeLog(db: BrainDb): string {
             ? "decay"
             : ACTIONS[kind];
       if (action === undefined) return [];
-      return [
-        `${JSON.stringify({ at: text(r, "at"), id: text(r, "subject"), action, actor })}\n`,
-      ];
+      return [`${JSON.stringify({ at: text(r, "at"), id: text(r, "subject"), action, actor })}\n`];
     })
     .join("");
 }
@@ -311,11 +309,7 @@ export function exportMarkdown(db: BrainDb, storeDir: string): ExportResult {
             "",
           ]),
     ]);
-    write(`index-${project.id}`, [
-      `# Index: ${project.name}`,
-      "",
-      ...indexLines(db, project),
-    ]);
+    write(`index-${project.id}`, [`# Index: ${project.name}`, "", ...indexLines(db, project)]);
     writeSessions(project.id, project.name, project.id);
   }
   writeSessions("no-project", "outside any project", null);

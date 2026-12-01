@@ -266,8 +266,7 @@ export interface ApplyOptions {
   readonly entryId?: string | undefined;
   /** How a conflict with an existing entry was answered. */
   readonly conflict?:
-    | { readonly mode: "supersede" | "keep-both" | "dispute"; readonly entryId: string }
-    | undefined;
+    { readonly mode: "supersede" | "keep-both" | "dispute"; readonly entryId: string } | undefined;
 }
 
 function entryInput(

@@ -63,9 +63,11 @@ export function recordCheck(
   entryId: string,
   revision: number,
   outcome: CheckOutcome,
+  /** Checks made for one read share one time, so recording them cannot order the entries. */
+  when: Date = db.now(),
 ): void {
   withTransaction(db, () => {
-    const at = db.now().toISOString();
+    const at = when.toISOString();
     const latest = db.sqlite
       .prepare(
         "SELECT outcome, at FROM entry_check WHERE entry_id = ? AND revision = ? ORDER BY at DESC, id DESC LIMIT 1",

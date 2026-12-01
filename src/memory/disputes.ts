@@ -40,10 +40,7 @@ export function settle(db: BrainDb, winner: string, loser: string, actor = "owne
 }
 
 /** Which side a check upheld and which it did not, or null when it did not tell them apart. */
-function verdict(
-  dispute: Dispute,
-  outcomes: ReadonlyMap<string, CheckOutcome>,
-): Settled | null {
+function verdict(dispute: Dispute, outcomes: ReadonlyMap<string, CheckOutcome>): Settled | null {
   const a = outcomes.get(dispute.a);
   const b = outcomes.get(dispute.b);
   if (a === "passed" && b === "failed") return { winner: dispute.a, loser: dispute.b };

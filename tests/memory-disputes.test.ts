@@ -157,9 +157,7 @@ describe("a disputed fact", () => {
     expect(w.open("new")).toBe(0);
     expect(
       w.withDb((db) =>
-        db.sqlite
-          .prepare("SELECT actor FROM audit_event WHERE kind = 'entry.superseded'")
-          .get(),
+        db.sqlite.prepare("SELECT actor FROM audit_event WHERE kind = 'entry.superseded'").get(),
       ),
     ).toEqual({ actor: "brain-check" });
     w.service.reinstate({ id: "old" });
@@ -188,19 +186,23 @@ describe("a disputed fact", () => {
     w.add("a");
     w.add("b");
     w.add("c");
-    expect(() => { w.withDb((db) => { settle(db, "a", "b"); }); }).toThrow(/dispute/);
+    expect(() => {
+      w.withDb((db) => {
+        settle(db, "a", "b");
+      });
+    }).toThrow(/dispute/);
     expect(w.service.openDispute({ first: "a", second: "b" })).toEqual({ disputed: ["a", "b"] });
     w.dispute("b", "c");
     w.service.settleDispute({ winner: "a", loser: "b" });
     expect(w.state("b")).toMatchObject({ state: "superseded", supersededBy: "a" });
     expect(w.open("c")).toBe(0);
     w.dispute("a", "c");
-    w.withDb((db) => { archiveEntry(db, "c"); });
+    w.withDb((db) => {
+      archiveEntry(db, "c");
+    });
     expect(w.open("a")).toBe(0);
     expect(
-      w.withDb((db) =>
-        db.sqlite.prepare("SELECT closed_by FROM dispute ORDER BY id").all(),
-      ),
+      w.withDb((db) => db.sqlite.prepare("SELECT closed_by FROM dispute ORDER BY id").all()),
     ).toEqual([{ closed_by: "owner" }, { closed_by: "retired" }, { closed_by: "retired" }]);
   });
 

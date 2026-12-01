@@ -142,10 +142,11 @@ export function verifyOnUse(
   let after = 0;
   const written = bestEffort(db, () => {
     before = watermark(db);
+    const when = db.now();
     for (const entry of checked) {
       const outcome = found.get(entry.id);
       if (outcome === undefined) continue;
-      recordCheck(db, entry.id, entry.revision, outcome);
+      recordCheck(db, entry.id, entry.revision, outcome, when);
       if (outcome === "failed" && entry.stability === "bedrock") flagForOwner(db, entry);
     }
     after = watermark(db);

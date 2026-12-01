@@ -711,14 +711,14 @@ async function walkQueue(
     const choices: readonly string[] = checkFlag
       ? ["dismiss", "retire"]
       : restatement
-      ? ["same", "new"]
-      : detail.feedbackId !== null
-        ? ["restore", "strike", "retire"]
-        : proposal === null
-          ? []
-          : detail.reason === "conflict"
-            ? ["supersede", "keep-both", "reject", "dispute"]
-            : ["approve", "reject"];
+        ? ["same", "new"]
+        : detail.feedbackId !== null
+          ? ["restore", "strike", "retire"]
+          : proposal === null
+            ? []
+            : detail.reason === "conflict"
+              ? ["supersede", "keep-both", "reject", "dispute"]
+              : ["approve", "reject"];
     const options = [...choices, "skip", "why", "quit"];
     io.out(`\nItem ${String(position)} of ${String(queue.length)}`);
     io.out(service.describeItem(listed.id));

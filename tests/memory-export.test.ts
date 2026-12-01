@@ -98,7 +98,9 @@ describe("the exported memory files", () => {
     w.withDb((db) => reviseEntry(db, "disk", 1, { text: "New." }, "quoted private reason"));
     w.service.ownerSignal({ entryId: "disk", signal: "approved-at-review" });
     w.service.ownerSignal({ entryId: "disk", signal: "overridden" });
-    w.withDb((db) => { archiveEntry(db, "disk", "decay"); });
+    w.withDb((db) => {
+      archiveEntry(db, "disk", "decay");
+    });
     w.service.reinstate({ id: "disk" });
     const log = w.export()("log.jsonl");
     expect(log).not.toContain("quoted");

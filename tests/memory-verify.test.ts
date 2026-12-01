@@ -18,15 +18,15 @@ const START = new Date("2026-01-01T08:00:00Z");
 const TASK = "beacon launch";
 const FAILED = "check failed: path not found; find the right value and propose a correction";
 
-function world() {
+function world(clock?: () => Date) {
   let now = START;
-  const brain = testBrain(() => now);
+  const brain = testBrain(clock ?? (() => now));
   const root = tmpDir("pb-shop-");
   fs.writeFileSync(path.join(root, "here.txt"), "x");
   brain.service.seed({ version: 1, projects: [{ id: "shop", name: "Shop", root }], entries: [] });
   const file = path.join(brain.storeDir, DB_FILENAME);
   const withDb = <T>(work: (db: BrainDb) => T): T => {
-    const db = openDb(file, { now: () => now });
+    const db = openDb(file, { now: clock ?? (() => now) });
     try {
       return work(db);
     } finally {
@@ -258,6 +258,22 @@ describe("checking on use", () => {
     w.pack();
     expect(w.rows("SELECT DISTINCT entry_id FROM entry_check")).toHaveLength(16);
     expect(w.rows("SELECT * FROM entry_check WHERE entry_id = 'secret'")).toEqual([]);
+  });
+
+  it("does not order checked entries by how long each check took to record", () => {
+    let tick = START.getTime();
+    const w = world(() => new Date((tick += 1)));
+    // The same confirmation time for all, so only the checks could tell them apart.
+    w.withDb((db) => {
+      for (let n = 0; n < 8; n += 1) {
+        const input = w.input(`n${String(n)}`, { verify: "path-exists: here.txt" });
+        createEntry(db, input, { lastConfirmed: START.toISOString() });
+      }
+    });
+    const ids = (): string[] => w.pack().subjectKit.map((e) => e.id);
+    expect(ids()).toEqual(["n0", "n1", "n2", "n3", "n4"]);
+    expect(ids()).toEqual(["n0", "n1", "n2", "n3", "n4"]);
+    expect(w.rows("SELECT DISTINCT at FROM entry_check")).toHaveLength(1);
   });
 
   it("still answers when the store cannot be written", () => {

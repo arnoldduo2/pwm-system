@@ -23821,9 +23821,9 @@ function bestEffort(db, write) {
     }
   }
 }
-function recordCheck(db, entryId, revision, outcome) {
+function recordCheck(db, entryId, revision, outcome, when = db.now()) {
   withTransaction(db, () => {
-    const at = db.now().toISOString();
+    const at = when.toISOString();
     const latest = db.sqlite.prepare(
       "SELECT outcome, at FROM entry_check WHERE entry_id = ? AND revision = ? ORDER BY at DESC, id DESC LIMIT 1"
     ).get(entryId, revision);
@@ -27038,10 +27038,11 @@ function verifyOnUse(db, entries, onWrite) {
   let after = 0;
   const written = bestEffort(db, () => {
     before = watermark(db);
+    const when = db.now();
     for (const entry of checked2) {
       const outcome = found.get(entry.id);
       if (outcome === void 0) continue;
-      recordCheck(db, entry.id, entry.revision, outcome);
+      recordCheck(db, entry.id, entry.revision, outcome, when);
       if (outcome === "failed" && entry.stability === "bedrock") flagForOwner(db, entry);
     }
     after = watermark(db);
@@ -30044,10 +30045,8 @@ function writeLog(db) {
     const actor = text(r, "actor");
     const action = kind === "memory.signal" ? SIGNAL_ACTIONS[textOrNull(r, "signal") ?? ""] : kind === "entry.archived" && actor === "decay" ? "decay" : ACTIONS[kind];
     if (action === void 0) return [];
-    return [
-      `${JSON.stringify({ at: text(r, "at"), id: text(r, "subject"), action, actor })}
-`
-    ];
+    return [`${JSON.stringify({ at: text(r, "at"), id: text(r, "subject"), action, actor })}
+`];
   }).join("");
 }
 function exportMarkdown(db, storeDir) {
@@ -30114,11 +30113,7 @@ function exportMarkdown(db, storeDir) {
         ""
       ]
     ]);
-    write(`index-${project.id}`, [
-      `# Index: ${project.name}`,
-      "",
-      ...indexLines(db, project)
-    ]);
+    write(`index-${project.id}`, [`# Index: ${project.name}`, "", ...indexLines(db, project)]);
     writeSessions(project.id, project.name, project.id);
   }
   writeSessions("no-project", "outside any project", null);
