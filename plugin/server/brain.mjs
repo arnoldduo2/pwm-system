@@ -33300,6 +33300,7 @@ var TOOL_ACTIONS = [
   { suffix: "__reject_proposal", action: "reject" },
   { suffix: "__resolve_conflict", action: "resolve" }
 ];
+var WORDING = /* @__PURE__ */ new Set(["text", "triggers", "examples", "fits"]);
 var Reason = line(300, "The reason");
 var Reasoning = line(600, "The reasoning");
 function entryInReach(entry, here) {
@@ -33822,11 +33823,15 @@ function createLearningOps(ctx) {
     if (openItemsOfProposal(db, view.id).some((item) => item.reason === "conflict")) {
       return "a conflict with an existing entry";
     }
-    const keeps = view.kind === "revision" || view.kind === "import-edit";
-    if (!keeps && target !== null && openDisputesOf(db, [target.id]).length > 0) {
+    if (target === null || openDisputesOf(db, [target.id]).length === 0) return null;
+    if (view.kind !== "revision" && view.kind !== "import-edit") {
       return "a change that would end an open dispute";
     }
-    return null;
+    return maySettle(db, target, p.patch ?? {}) ? "a change that could let a check settle an open dispute" : null;
+  }
+  function maySettle(db, side, patch) {
+    if (Object.keys(patch).some((field) => !WORDING.has(field))) return true;
+    return confidenceNow(db, side) < TUNING.packFloor;
   }
   function terminalOnly(id, beyond) {
     return `Not done in chat: this is ${beyond}. Chat approval is for ordinary knowledge only. Decide it at a terminal with "brain approve ${String(id)}" or "brain reject ${String(id)}" (or "brain review").`;

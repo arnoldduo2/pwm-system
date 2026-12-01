@@ -103,6 +103,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   the `sensitive` setting. Sensitive text is never shown in a prompt or a review item, so whoever answered
   would be deciding blind;
 - a conflict between a proposal and an existing entry;
+- on an entry with an open dispute: any supersede or pitfall; a revision or import edit that changes more than
+  its wording (text, triggers, examples, `fits`), such as `verify`; and any revision of a side now trusted
+  below 2, since revising confirms it afresh. Each could answer the dispute, or let a check settle it;
 - privacy deletion (`forget`), `undo`, and archiving an entry;
 - anything it is not sure about. Escalating is always available and is never counted against it.
 

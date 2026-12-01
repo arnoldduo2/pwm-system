@@ -10,7 +10,7 @@ import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { archiveEntry, createEntry, getEntry, supersedeEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
-import { learningWorld, queuedId } from "./learning-world.js";
+import { learningWorld, queuedId, type LearningWorld } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -473,6 +473,73 @@ describe("a disputed fact", () => {
       expect(approve(id)).toMatchObject({ outcome: "refused", why: "needs-owner" });
     }
     expect(w.withDb((db) => getEntry(db, "bay"))?.state).toBe("active");
+  });
+
+  /** Revisions of both sides of a dispute, proposed by an agent; and both agent routes. */
+  const bothSides = (w: LearningWorld, patches: Record<string, Record<string, unknown>>) => {
+    const proposals = Object.entries(patches).map(([entryId, patch]) =>
+      queuedId(
+        w.service.submitProposal({
+          cwd: w.shop,
+          hostSession: w.mcp("proposer"),
+          input: {
+            kind: "revision",
+            entryId,
+            expectedRevision: 1,
+            patch,
+            sourceClass: "stated",
+            reason: "r",
+          },
+        }),
+      ),
+    );
+    const token = w.service.createGrant({ role: "approver", name: "a1" }).token;
+    const agent = w.with({ env: { PROJECT_BRAIN_GRANT: token }, now: w.clock });
+    w.service.openSession({ host: "claude-code", hostSessionId: "host-1", cwd: w.shop });
+    const refusedEverywhere = (id: number): void => {
+      expect(
+        agent.agentDecide({ cwd: w.shop, hostSession: w.mcp("approver"), id, action: "approve" }),
+      ).toMatchObject({ outcome: "refused", why: "needs-owner" });
+      expect(
+        w.service.prepareChatDecision({
+          host: "claude-code",
+          hostSessionId: "host-1",
+          cwd: w.shop,
+          toolName: "mcp__plugin_project-brain_project-brain__approve_proposal",
+          toolInput: { id },
+          permissionMode: "default",
+        }),
+      ).toMatchObject({ decision: "deny" });
+      expect(
+        w.service.approveProposal({ cwd: w.shop, hostSession: w.mcp("anyone"), id }),
+      ).toMatchObject({ outcome: "refused", why: "needs-owner" });
+    };
+    return { proposals, refusedEverywhere };
+  };
+
+  it("keeps revisions that would let a check settle it from every agent route", () => {
+    const w = disputedSide();
+    openAgainstDeploy(w);
+    // One revision makes a side fail its check, the other makes the other side pass.
+    const { proposals, refusedEverywhere } = bothSides(w, {
+      bay: { verify: "path-exists: gone.txt" },
+      "shop-deploy": { verify: "path-exists: ." },
+    });
+    for (const id of proposals) refusedEverywhere(id);
+    expect(w.withDb((db) => openDisputesOf(db, ["bay"]))).toHaveLength(1);
+    const [first] = proposals;
+    expect(w.service.ownerDecide({ id: first ?? 0, action: "approve" }).outcome).toBe("approved");
+  });
+
+  // A revision confirms the entry afresh, which makes a faded side trusted enough to win.
+  it("keeps any revision of a faded side from every agent route", () => {
+    const w = disputedSide();
+    openAgainstDeploy(w);
+    w.advance(200 * 86_400_000);
+    const { proposals, refusedEverywhere } = bothSides(w, {
+      bay: { text: "The loading bay opens at six sharp." },
+    });
+    for (const id of proposals) refusedEverywhere(id);
   });
 
   it("can be the answer to a conflict at the terminal, never in chat", () => {

@@ -3,6 +3,7 @@ import path from "node:path";
 import * as z from "zod/v4";
 import { UNPROVEN_RECORD, provesOwnerWords } from "../config/host-trust.js";
 import { DAY_MS, type PackLimits } from "../config/limits.js";
+import { TUNING } from "../config/tuning.js";
 import {
   Id,
   projectOfScope,
@@ -426,6 +427,9 @@ const TOOL_ACTIONS: readonly { suffix: string; action: TicketAction }[] = [
   { suffix: "__reject_proposal", action: "reject" },
   { suffix: "__resolve_conflict", action: "resolve" },
 ];
+
+/** The fields of a revision that cannot change what a check settles. */
+const WORDING: ReadonlySet<string> = new Set(["text", "triggers", "examples", "fits"]);
 
 const Reason = line(300, "The reason");
 const Reasoning = line(600, "The reasoning");
@@ -1098,13 +1102,25 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     if (openItemsOfProposal(db, view.id).some((item) => item.reason === "conflict")) {
       return "a conflict with an existing entry";
     }
+    if (target === null || openDisputesOf(db, [target.id]).length === 0) return null;
     // Replacing or retiring a side would answer the dispute, which is the owner's to answer.
-    // A revision keeps the entry, and the dispute with it.
-    const keeps = view.kind === "revision" || view.kind === "import-edit";
-    if (!keeps && target !== null && openDisputesOf(db, [target.id]).length > 0) {
+    if (view.kind !== "revision" && view.kind !== "import-edit") {
       return "a change that would end an open dispute";
     }
-    return null;
+    // A revision keeps the entry and the dispute, but may still change what a check settles.
+    return maySettle(db, target, p.patch ?? {})
+      ? "a change that could let a check settle an open dispute"
+      : null;
+  }
+
+  /**
+   * Whether revising a side of a dispute could change what a check settles on its own: it
+   * touches more than the wording, or the side is now trusted too little to win, which any
+   * revision would undo by confirming it afresh.
+   */
+  function maySettle(db: BrainDb, side: EntryRecord, patch: object): boolean {
+    if (Object.keys(patch).some((field) => !WORDING.has(field))) return true;
+    return confidenceNow(db, side) < TUNING.packFloor;
   }
 
   /** What a person in chat is told when a proposal must be decided at a terminal. */
