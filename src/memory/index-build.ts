@@ -153,15 +153,23 @@ function paginate(all: readonly Draft[]): Draft[][] {
   return pages;
 }
 
-export function buildIndex(db: BrainDb, project: ProjectRecord | null, page = 1): MemoryIndex {
-  const all = drafts(db, project);
-  const pages = paginate(all);
+/** Every page of the index, built once. */
+export function indexPages(db: BrainDb, project: ProjectRecord | null): MemoryIndex[] {
+  const pages = paginate(drafts(db, project));
   const later = pages.slice(1).flat();
-  return {
-    page,
+  const demoted = later.reduce((n, d) => n + d.line.ids.length, 0);
+  const criticalDemoted = later.reduce((n, d) => n + d.critical, 0);
+  return pages.map((lines, at) => ({
+    page: at + 1,
     pages: pages.length,
-    lines: (pages[page - 1] ?? []).map((d) => d.line),
-    demoted: later.reduce((n, d) => n + d.line.ids.length, 0),
-    criticalDemoted: later.reduce((n, d) => n + d.critical, 0),
-  };
+    lines: lines.map((d) => d.line),
+    demoted,
+    criticalDemoted,
+  }));
+}
+
+/** One page. A page past the last is empty and says how many there are. */
+export function buildIndex(db: BrainDb, project: ProjectRecord | null, page = 1): MemoryIndex {
+  const all = indexPages(db, project);
+  return all[page - 1] ?? { ...(all[0] as MemoryIndex), page, lines: [] };
 }

@@ -560,7 +560,15 @@ describe("export", () => {
     const names = result.files.map((f) => path.basename(f)).sort();
     // One sessions file per project that has records, and one for sessions outside any.
     expect(names).toEqual([
+      "environment.md",
+      "index-depot.md",
+      "index-shop.md",
+      "index-vault.md",
+      "index.md",
       "instance.md",
+      "log.jsonl",
+      "preferences.md",
+      "procedures.md",
       "project-depot.md",
       "project-shop.md",
       "project-vault.md",
