@@ -1,7 +1,7 @@
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
-import { renderPack, renderSessionStart } from "../render/pack-text.js";
+import { renderIndex, renderPack, renderSessionStart } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
 import type { BrainService } from "../service/brain-service.js";
 import type { HookInput, HookResult } from "./contract/hook-input.js";
@@ -104,9 +104,12 @@ export function handleLifecycle(
     quietly(() => service.sweepAging());
     // Like git status: notice new and changed memory files, briefly.
     quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
+    // The index is a convenience: failing to build it never holds up the session.
+    const index = quietly(() => renderIndex(service.getIndex({ cwd }))) ?? [];
     return {
       kind: "text",
       text: renderSessionStart(status, {
+        index,
         sessionId: sessionInfo?.id ?? null,
         compacted: source === "compact",
         others:

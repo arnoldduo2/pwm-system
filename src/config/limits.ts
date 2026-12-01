@@ -34,6 +34,10 @@ export const CAPTURE_ENV = "PROJECT_BRAIN_CAPTURE";
 export const HINT_MAX = 160;
 
 /** One day. Daily caps count what a session wrote in the last `DAY_MS`. */
+/** One page of the memory index: what is injected at session start, or one answer of get_index. */
+export const INDEX_MAX_LINES = 100;
+export const INDEX_MAX_TOKENS = 1200;
+
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Setting this env var to "1" stops hooks and retrieval; the store is left untouched. */

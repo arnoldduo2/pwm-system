@@ -1,6 +1,8 @@
 import {
   packHasContent,
   type ContextPack,
+  type IndexLine,
+  type MemoryIndex,
   type PackEntry,
   type ProjectPosition,
   type SessionItem,
@@ -230,6 +232,29 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   return wrap(lines);
 }
 
+export const INDEX_HEADING = "Index (task words -> entry ids; read one with get_entry):";
+
+export function indexLine(line: IndexLine): string {
+  return `${line.triggers.join(" | ")} -> ${line.ids.join(", ")}`;
+}
+
+export function indexFooter(demoted: number, critical: number): string {
+  const rules = critical === 0 ? "" : ` (${String(critical)} of them critical)`;
+  return `${String(demoted)} more entries${rules} are on later pages: call get_index with page.`;
+}
+
+/** The lines a host shows for one page of an index: nothing when the page is empty. */
+export function renderIndex(index: MemoryIndex): string[] {
+  if (index.lines.length === 0 && index.demoted === 0) return [];
+  return [
+    INDEX_HEADING,
+    ...index.lines.map(indexLine),
+    ...(index.page === 1 && index.demoted > 0
+      ? [indexFooter(index.demoted, index.criticalDemoted)]
+      : []),
+  ];
+}
+
 export interface SessionStartExtra {
   /** The session's Project Brain id, when it was registered. */
   readonly sessionId: string | null;
@@ -237,6 +262,8 @@ export interface SessionStartExtra {
   readonly compacted: boolean;
   /** Other sessions live on the same project. */
   readonly others: readonly SessionItem[];
+  /** The first page of the memory index, already rendered line by line. */
+  readonly index?: readonly string[];
 }
 
 /** One short block at session start saying the memory layer is there and what it holds. */
@@ -281,6 +308,8 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
       `This conversation was just compacted. Before continuing, call save_session_record (session: ${inline(sessionId)}, trigger: compaction) with a record of the stretch that was compacted: title, span (phases covered), achieved, decisions with why, questions answered, choices made, and openItems. Short summaries in your own words, no pasted conversation and no secrets.`,
     );
   }
+  // Built from defused phrases and ids; each line is defused again as a whole.
+  lines.push(...(extra?.index ?? []).map(inline));
   return wrap(lines);
 }
 

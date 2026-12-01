@@ -98,6 +98,7 @@ export const CLI_COMMANDS = [
   "entry",
   "history",
   "find",
+  "index",
   "projects",
   "project",
   "seed",
@@ -164,6 +165,7 @@ const VALUE_FLAGS = new Set([
   "trigger",
   "severity",
   "category",
+  "page",
   "fixtures",
 ]);
 const SWITCHES = new Set([
@@ -243,6 +245,8 @@ const HELP = [
   '  brain constraints "<task>" [--project <name>] [--area <folder>] [--role <role>]',
   "                                  the same pack, narrowed to constraints",
   '  brain search "<topic>" [--project <name>]',
+  "  brain index [--project <name>] [--page <n>]",
+  "                                  task phrases and the entries they point at, best first",
   "  brain entry <id>                one entry in full",
   "  brain history <id>              how an entry changed",
   '  brain find "<words>"            which registered project is meant, and where it lives',
@@ -961,6 +965,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const query = need(words, 'brain search "<topic>"');
         if (query === null) return 2;
         io.out(json(service.searchMemory({ query, ...reader, project: flag("project") })));
+        return 0;
+      }
+      case "index": {
+        const page = flag("page");
+        if (page !== undefined && !/^[1-9][0-9]{0,3}$/.test(page)) {
+          io.err("Usage: brain index [--project <name>] [--page <n>]");
+          return 2;
+        }
+        const number = page === undefined ? undefined : Number(page);
+        io.out(json(service.getIndex({ ...reader, project: flag("project"), page: number })));
         return 0;
       }
       case "entry": {

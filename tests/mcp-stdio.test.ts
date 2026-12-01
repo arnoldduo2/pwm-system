@@ -28,6 +28,7 @@ const ORDINARY_TOOLS = [
   "get_constraints",
   "get_context",
   "get_entry",
+  "get_index",
   "get_revision_history",
   "get_session",
   "list_artifacts",
@@ -373,6 +374,7 @@ describe("bundled MCP server over stdio", () => {
         args: { id: "eq-migrations", cwd: root },
         argv: ["entry", "eq-migrations", "--cwd", root],
       },
+      { tool: "get_index", args: { cwd: root }, argv: ["index", "--cwd", root] },
       {
         tool: "get_revision_history",
         args: { id: "eq-migrations", cwd: root },

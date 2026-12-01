@@ -31,6 +31,7 @@ Asking costs a few hundred tokens. Rediscovering the same thing by reading files
 | The same, about a different project | `get_context` with `project` set to that project's name or alias |
 | Which project the user means, and where it lives | `find_project` |
 | Look something up by topic | `search_memory`, then `get_entry` for one entry in full |
+| See what there is to ask about | `get_index` (page 1 is shown at session start; `page` for the rest) |
 | How an entry changed | `get_revision_history` |
 | Earlier plans and documents | `list_artifacts`, then `get_artifact` (pass `section` to read one heading) |
 | Keep a plan you just wrote | `track_artifact` with its path, and `phase` if it has one |

@@ -60,6 +60,23 @@ export interface PackEntry {
   readonly flagged?: boolean;
 }
 
+/** One line of the memory index: task phrases and the entries they point at. */
+export interface IndexLine {
+  readonly triggers: readonly string[];
+  readonly ids: readonly string[];
+}
+
+/** One page of the memory index. It holds pointers only. */
+export interface MemoryIndex {
+  readonly page: number;
+  readonly pages: number;
+  readonly lines: readonly IndexLine[];
+  /** Entries that are not on page 1. */
+  readonly demoted: number;
+  /** How many of those are critical. */
+  readonly criticalDemoted: number;
+}
+
 /** What another session on the same project is doing, from its latest checkpoint. */
 export interface SessionItem {
   readonly trust?: "unverified-working-note";

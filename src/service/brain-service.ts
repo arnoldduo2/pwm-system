@@ -43,7 +43,7 @@ import type {
   RevisionRecord,
 } from "../domain/entry.js";
 import type { Maturity, Standing } from "../domain/learning.js";
-import type { ContextPack, ProjectPointer } from "../domain/pack.js";
+import type { ContextPack, MemoryIndex, ProjectPointer } from "../domain/pack.js";
 import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
 import { areasOf, eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
@@ -78,6 +78,7 @@ import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
 import { effectiveFor } from "../memory/effective.js";
 import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
+import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
 import { reinstateEntry } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
@@ -313,6 +314,10 @@ export interface BrainService extends SessionOps, LearningOps {
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
   findProject(query: string): ProjectPointer[];
+  /** One page of the memory index for the session's project, or for one named. Pointers only. */
+  getIndex(
+    request: Where & { project?: string | undefined; page?: number | undefined },
+  ): MemoryIndex;
   listArtifacts(request: Where & { project?: string | undefined }): ArtifactRecord[];
   getArtifact(
     request: Where & {
@@ -875,6 +880,22 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           changed,
         };
       }, () => { throw new Error("continuation is expired or unknown; restart the search"); });
+    },
+
+    getIndex(request): MemoryIndex {
+      requireEnabled();
+      return read(
+        (db) => {
+          const cwd = sessionCwd(db, request);
+          const named = request.project !== undefined && request.project.trim() !== "";
+          const project = resolveProject(db, cwd, request.project);
+          if (named) traceLookup(db, cwd, project?.id ?? null, "get_index");
+          // Without a name the project is the folder's own: a private one is read only there.
+          assertReadable(db, cwd, project?.id ?? null);
+          return buildIndex(db, project, request.page ?? 1);
+        },
+        () => ({ page: 1, pages: 1, lines: [], demoted: 0, criticalDemoted: 0 }),
+      );
     },
 
     searchMemory(request): SearchHit[] {
