@@ -414,6 +414,34 @@ describe("when the drive or the project folder is not there", () => {
     expect(renderPack(pack).split(line(`${letter}:/`))).toHaveLength(2);
   });
 
+  // The root's drive is there, so only the root itself can tell that nothing can be said.
+  it("says nothing of an absolute path under a project folder that is gone", () => {
+    const w = world();
+    const root = w.pack().projectCard.root ?? "";
+    const elsewhere = tmpDir("pb-else-");
+    fs.writeFileSync(path.join(elsewhere, "there.txt"), "x");
+    const inside = `path-exists: ${w.root}/here.txt`;
+    w.add("old", { verify: inside });
+    w.add("new", { verify: `path-exists: ${elsewhere}/there.txt` });
+    w.add("house", { scope: "instance", scopeKey: "", verify: inside });
+    w.withDb((db) => openDispute(db, "old", "new"));
+    fs.rmSync(w.root, { recursive: true, force: true });
+    const pack = w.pack();
+    expect(shown(pack, "old")?.check).toBeUndefined();
+    expect(w.rows("SELECT entry_id, outcome FROM entry_check")).toEqual([
+      { entry_id: "new", outcome: "passed" },
+    ]);
+    expect(w.rows("SELECT 1 FROM dispute WHERE closed_at IS NULL")).toHaveLength(1);
+    expect(pack.missing?.map((m) => m.toLowerCase())).toEqual([root.toLowerCase()]);
+    w.advance(400);
+    expect(
+      w.service
+        .agingPreview()
+        .unchecked.map((e) => e.id)
+        .sort(),
+    ).toEqual(["house", "old"]);
+  });
+
   it("archives nothing while it cannot look, and the preview says which", () => {
     const w = world();
     w.add("inside", { verify: "path-exists: here.txt" });

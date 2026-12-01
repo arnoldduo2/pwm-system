@@ -9,7 +9,7 @@ import { TUNING } from "../config/tuning.js";
 import type { EntryRecord } from "../domain/entry.js";
 import { openItem } from "../learning/review.js";
 import type { BrainDb } from "../storage/db.js";
-import { getProject, watermark } from "../storage/store.js";
+import { getProject, isInside, listProjects, watermark } from "../storage/store.js";
 import { bestEffort, recordCheck, type CheckOutcome } from "./records.js";
 
 const PREFIX = /^\s*path-exists\s*:/i;
@@ -68,18 +68,34 @@ function look(p: string, exists: (p: string) => boolean): CheckOutcome | null {
   }
 }
 
+/** A project folder as a path to look at: forward slashes, no trailing one but a drive's. */
+function folder(root: string): string {
+  const slashed = root.replaceAll("\\", "/").replace(/\/+$/, "");
+  return slashed === "" || slashed.endsWith(":") ? `${slashed}/` : slashed;
+}
+
 /**
- * What a checkable path stands on: the project folder for a path written relative to it, else
- * the drive or volume root.
+ * What a checkable path stands on: the project folder for a path written relative to it. An
+ * absolute path stands on the project folder it lies under, if it lies under one of
+ * `registered`, and else on the drive or volume root.
  */
-function standsOn(verify: string, target: string, projectRoot: string | null): string {
+function standsOn(
+  verify: string,
+  target: string,
+  projectRoot: string | null,
+  registered: () => readonly string[],
+): string {
   const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
   const drive = /^[A-Za-z]:\//;
   if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
-    const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-    return root.endsWith(":") ? `${root}/` : root;
+    return folder(projectRoot);
   }
-  return drive.test(target) ? target.slice(0, 3) : "/";
+  // The innermost one: when an outer folder is gone, so is this.
+  const [holder] = registered()
+    .map(folder)
+    .filter((root) => !remote(root) && isInside(target, root))
+    .sort((a, b) => b.length - a.length);
+  return holder ?? (drive.test(target) ? target.slice(0, 3) : "/");
 }
 
 /**
@@ -92,12 +108,14 @@ export function runCheck(
   projectRoot: string | null,
   exists: (p: string) => boolean = present,
   onMissing?: (base: string) => void,
+  /** Project folders an absolute path may lie under. Asked only when nothing is at the path. */
+  registered: () => readonly string[] = () => (projectRoot === null ? [] : [projectRoot]),
 ): CheckOutcome | null {
   const target = checkablePath(entry.verify, projectRoot);
   if (target === null) return null;
   const outcome = look(target, exists);
   if (outcome !== "failed") return outcome;
-  const base = standsOn(entry.verify ?? "", target, projectRoot);
+  const base = standsOn(entry.verify ?? "", target, projectRoot, registered);
   const there = look(base, exists);
   if (there === "passed") return outcome;
   if (there === "failed") onMissing?.(base);
@@ -138,9 +156,15 @@ function checkInProject(
   for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
     // A folder not looked in may be the one that holds it.
     if (index > 0 && spent()) return { outcome: null, missing: null };
-    const outcome = runCheck(entry, root, exists, (base) => {
-      missing.push(base);
-    });
+    const outcome = runCheck(
+      entry,
+      root,
+      exists,
+      (base) => {
+        missing.push(base);
+      },
+      () => listProjects(db).flatMap((p) => p.roots),
+    );
     if (outcome === "passed") return { outcome, missing: null };
     found ??= outcome;
   }

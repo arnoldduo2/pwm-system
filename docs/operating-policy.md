@@ -235,8 +235,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   are checked per read, and looking stops after one second (a single look that hangs cannot be cut short): an
   entry not reached gets no result. A failed check is shown with the entry; a failed bedrock fact raises one flag for the
   owner. A check that cannot be written down never stops a pack.
-- When the drive or volume root of a path, or the project folder a relative path belongs to, is not there, the
-  check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at
+- When the drive or volume root of a path is not there, or the project folder it stands on (the one a relative
+  path belongs to, or any registered project folder an absolute path lies under), the check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at
   session start says what was not found (owner decision of 2026-12-01). It names only the drive or project folder,
   and only for knowledge that may be read there; a sensitive entry never puts anything in it.
 - When the owner records that an entry rests on a bedrock fact (`brain depends`) and that fact changes, the

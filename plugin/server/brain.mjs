@@ -27031,21 +27031,25 @@ function look(p, exists) {
     return code === "ENOENT" || code === "ENOTDIR" ? "failed" : null;
   }
 }
-function standsOn(verify, target, projectRoot) {
+function folder(root) {
+  const slashed = root.replaceAll("\\", "/").replace(/\/+$/, "");
+  return slashed === "" || slashed.endsWith(":") ? `${slashed}/` : slashed;
+}
+function standsOn(verify, target, projectRoot, registered) {
   const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
   const drive = /^[A-Za-z]:\//;
   if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
-    const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-    return root.endsWith(":") ? `${root}/` : root;
+    return folder(projectRoot);
   }
-  return drive.test(target) ? target.slice(0, 3) : "/";
+  const [holder] = registered().map(folder).filter((root) => !remote(root) && isInside2(target, root)).sort((a, b) => b.length - a.length);
+  return holder ?? (drive.test(target) ? target.slice(0, 3) : "/");
 }
-function runCheck(entry, projectRoot, exists = present, onMissing) {
+function runCheck(entry, projectRoot, exists = present, onMissing, registered = () => projectRoot === null ? [] : [projectRoot]) {
   const target = checkablePath(entry.verify, projectRoot);
   if (target === null) return null;
   const outcome = look(target, exists);
   if (outcome !== "failed") return outcome;
-  const base = standsOn(entry.verify ?? "", target, projectRoot);
+  const base = standsOn(entry.verify ?? "", target, projectRoot, registered);
   const there = look(base, exists);
   if (there === "passed") return outcome;
   if (there === "failed") onMissing?.(base);
@@ -27061,9 +27065,15 @@ function checkInProject(db, entry, exists = present, spent = () => false) {
   const missing = [];
   for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
     if (index > 0 && spent()) return { outcome: null, missing: null };
-    const outcome = runCheck(entry, root, exists, (base) => {
-      missing.push(base);
-    });
+    const outcome = runCheck(
+      entry,
+      root,
+      exists,
+      (base) => {
+        missing.push(base);
+      },
+      () => listProjects(db).flatMap((p) => p.roots)
+    );
     if (outcome === "passed") return { outcome, missing: null };
     found ??= outcome;
   }
@@ -27363,12 +27373,12 @@ function real2(file) {
     return path9.resolve(file);
   }
 }
-function wayFrom(folder, file) {
+function wayFrom(folder2, file) {
   const key = (p) => windows ? p.toLowerCase() : p;
-  return path9.relative(key(real2(folder)), key(real2(file)));
+  return path9.relative(key(real2(folder2)), key(real2(file)));
 }
-function isWithin(file, folder) {
-  const way = wayFrom(folder, file);
+function isWithin(file, folder2) {
+  const way = wayFrom(folder2, file);
   return way !== ".." && !way.startsWith(`..${path9.sep}`) && !path9.isAbsolute(way);
 }
 function isProgram(file) {
@@ -30399,8 +30409,8 @@ function canon(p) {
   const resolved = path14.resolve(p);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
-function isPiloted(folder, list3) {
-  const here = canon(folder);
+function isPiloted(folder2, list3) {
+  const here = canon(folder2);
   return list3.some(
     (p) => p.roots.some((root) => {
       const rel = path14.relative(canon(root), here);
@@ -36142,8 +36152,8 @@ function applyOpencodeUninstall(plan2, options = {}) {
     }
   }
   const deepestFirst = [...folders].sort((a, b) => b.length - a.length);
-  for (const folder of [...deepestFirst, "."]) {
-    const full = path20.join(plan2.dir, folder);
+  for (const folder2 of [...deepestFirst, "."]) {
+    const full = path20.join(plan2.dir, folder2);
     if (fs19.existsSync(full) && fs19.readdirSync(full).length === 0) fs19.rmdirSync(full);
   }
 }
@@ -38795,16 +38805,16 @@ ${HELP}`);
           io2.out(json(service.removeProject(target)));
           return 0;
         }
-        const folder = rest[0] === "add" ? rest[1] ?? "" : "";
+        const folder2 = rest[0] === "add" ? rest[1] ?? "" : "";
         const id = flag("id") ?? "";
         const name = flag("name") ?? "";
-        if (folder === "" || id === "" || name === "") {
+        if (folder2 === "" || id === "" || name === "") {
           io2.err(
             "Usage: brain project add <folder> --id <id> --name <name> [--alias a,b] [--domain x,y] [--purpose <text>] [--private]"
           );
           return 2;
         }
-        const root = path25.resolve(cwd, folder);
+        const root = path25.resolve(cwd, folder2);
         if (!fs24.existsSync(root) || !fs24.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
