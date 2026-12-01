@@ -29167,12 +29167,14 @@ function resolveContext(db, request) {
     ...matched.filter((s) => s.topical && s.entry.critical),
     ...matched.filter((s) => s.topical && !s.entry.critical).slice(0, TUNING.maxAnchors)
   ];
-  const seen = new Set(scored.map((s) => s.entry.id));
+  const anyMatchSolid = judged.some((s) => s.solid);
+  const faded = judged.filter((s) => belowFloor(s) && (anyMatchSolid ? s.solid : s.topical));
+  const queue = [...scored, ...faded];
+  const seen = new Set(queue.map((s) => s.entry.id));
   const visited = /* @__PURE__ */ new Set();
-  const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
-  let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
+  let hasRelationship = queue.some((s) => s.entry.variantOf !== null);
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === void 0 || visited.has(match.entry.id)) continue;
@@ -29196,12 +29198,9 @@ function resolveContext(db, request) {
       relatedCount += 1;
       const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
       const related = { ...match, entry: e, relatedTo: match.entry.id, ...trust };
-      if (belowFloor(related)) {
-        floored.push(e.id);
-        continue;
-      }
-      scored.push(related);
       queue.push(related);
+      if (belowFloor(related)) floored.push(e.id);
+      else scored.push(related);
     }
     if (variantTraversalIncomplete) break;
   }

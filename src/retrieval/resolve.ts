@@ -668,13 +668,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         ...matched.filter((s) => s.topical && !s.entry.critical).slice(0, TUNING.maxAnchors),
       ];
 
+  // Trusted too little to be offered, a match still leads to its relatives: a critical rule is
+  // never lost because the entry that names it has faded.
+  const anyMatchSolid = judged.some((s) => s.solid);
+  const faded = judged.filter((s) => belowFloor(s) && (anyMatchSolid ? s.solid : s.topical));
+
   // Expand a matched variant family only after checking every member's governance and scope.
-  const seen = new Set(scored.map((s) => s.entry.id));
+  const queue = [...scored, ...faded];
+  const seen = new Set(queue.map((s) => s.entry.id));
   const visited = new Set<string>();
-  const queue = [...scored];
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
-  let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
+  let hasRelationship = queue.some((s) => s.entry.variantOf !== null);
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === undefined || visited.has(match.entry.id)) continue;
@@ -692,12 +697,10 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       relatedCount += 1;
       const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
       const related = { ...match, entry: e, relatedTo: match.entry.id, ...trust };
-      if (belowFloor(related)) {
-        floored.push(e.id);
-        continue;
-      }
-      scored.push(related);
+      // Left out of the pack below the floor, but still a step towards its own relatives.
       queue.push(related);
+      if (belowFloor(related)) floored.push(e.id);
+      else scored.push(related);
     }
     if (variantTraversalIncomplete) break;
   }

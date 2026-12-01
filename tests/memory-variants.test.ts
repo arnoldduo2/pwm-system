@@ -1,5 +1,6 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DAY_MS } from "../src/config/limits.js";
 import type { EntryInput, EntryRecord } from "../src/domain/entry.js";
 import type { ContextPack, PackEntry } from "../src/domain/pack.js";
 import { chooseVariants, families } from "../src/memory/variants.js";
@@ -33,18 +34,22 @@ function world() {
   return {
     ...brain,
     root,
-    add(id: string, over: Partial<EntryInput> = {}): void {
+    add(id: string, over: Partial<EntryInput> = {}, daysOld = 0): void {
       withDb((db) =>
-        createEntry(db, {
-          id,
-          scope: "project",
-          scopeKey: "shop",
-          type: "procedure",
-          text: `Way ${id}.`,
-          triggers: [`unrelated ${id}`],
-          stability: "decision",
-          ...over,
-        }),
+        createEntry(
+          db,
+          {
+            id,
+            scope: "project",
+            scopeKey: "shop",
+            type: "procedure",
+            text: `Way ${id}.`,
+            triggers: [`unrelated ${id}`],
+            stability: "decision",
+            ...over,
+          },
+          { lastConfirmed: new Date(Date.now() - daysOld * DAY_MS).toISOString() },
+        ),
       );
     },
     pack(task: string): ContextPack {
@@ -121,6 +126,36 @@ describe("variants chosen by the context they fit", () => {
     expect(ids(pack)).toEqual(["ocr"]);
     expect(all(pack)[0]?.otherVariants).toEqual(["digital"]);
     expect(JSON.stringify(pack)).not.toMatch(/foreign|hidden/);
+  });
+
+  const critical = { critical: true, type: "constraint" } as const;
+  const weak = { source: "inferred", confidence: 1, triggers: ["extract pdf text"] } as const;
+
+  it("reaches a critical variant through one too little trusted to be offered", () => {
+    const w = world();
+    w.add("matched", { triggers: ["extract pdf text"] });
+    w.add("middle", { variantOf: "matched", source: "inferred", confidence: 1 });
+    w.add("warning", { variantOf: "middle", ...critical });
+    expect(ids(w.pack("extract pdf text"))).toEqual(["matched", "warning"]);
+    expect(w.rejected()).toContain("middle");
+  });
+
+  it("offers the critical variant of a matched entry that is below the floor", () => {
+    const w = world();
+    w.add("faint", { ...weak });
+    w.add("warning", { variantOf: "faint", ...critical });
+    expect(ids(w.pack("extract pdf text"))).toEqual(["warning"]);
+  });
+
+  it("does the same for a drifting fact that has aged below the floor", () => {
+    const w = world();
+    w.add(
+      "aged",
+      { type: "fact", stability: "drift", confidence: 3, triggers: ["extract pdf text"] },
+      100,
+    );
+    w.add("warning", { variantOf: "aged", ...critical });
+    expect(ids(w.pack("extract pdf text"))).toEqual(["warning"]);
   });
 
   it("keeps the best share, and every member that ties for it", () => {
