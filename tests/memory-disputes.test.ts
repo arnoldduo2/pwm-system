@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PackLimits } from "../src/config/limits.js";
 import type { EntryInput } from "../src/domain/entry.js";
 import type { ContextPack, PackEntry } from "../src/domain/pack.js";
-import { settle } from "../src/memory/disputes.js";
-import { openDispute, openDisputesOf } from "../src/memory/records.js";
+import { autoSettle, settle } from "../src/memory/disputes.js";
+import { openDispute, openDisputesOf, type CheckOutcome } from "../src/memory/records.js";
 import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { archiveEntry, createEntry, getEntry, supersedeEntry } from "../src/storage/store.js";
@@ -179,6 +179,80 @@ describe("a disputed fact", () => {
     other.dispute("a", "b");
     expect(ids(other.pack())).toEqual(["a", "b"]);
     expect(other.open("a")).toBe(1);
+  });
+
+  /** What a check would settle between "old" (failed) and "new" (passed). */
+  const ruled = (w: ReturnType<typeof world>) => {
+    const outcomes = new Map<string, CheckOutcome>([
+      ["old", "failed"],
+      ["new", "passed"],
+    ]);
+    return w.withDb((db) => {
+      const [dispute] = openDisputesOf(db, ["old"]);
+      return dispute === undefined ? undefined : autoSettle(db, dispute, outcomes);
+    });
+  };
+
+  it.each([
+    ["critical", { critical: true, type: "constraint" }],
+    ["sensitive", { sensitive: true }],
+  ] as const)("never lets a check retire a %s side", (_name, over) => {
+    const w = world();
+    w.add("old", over);
+    w.add("new");
+    w.dispute("old", "new");
+    expect(ruled(w)).toBeNull();
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.open("old")).toBe(1);
+  });
+
+  // Disputes never join two projects, so scopes differ only within what one project reads.
+  it("never lets a check settle against a side of a wider scope", () => {
+    const w = world();
+    w.add("old", { scope: "instance", scopeKey: "" });
+    w.add("new");
+    w.dispute("old", "new");
+    expect(ruled(w)).toBeNull();
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.open("old")).toBe(1);
+  });
+
+  it("does not bring the other side out of a private project", () => {
+    const w = world();
+    w.service.seed({
+      version: 1,
+      projects: [{ id: "vault", name: "Vault", root: tmpDir("pb-vault-"), visibility: "private" }],
+      entries: [],
+    });
+    w.add("a", { scope: "instance", scopeKey: "" });
+    w.add("vaulted", { scopeKey: "vault" }, false);
+    w.dispute("a", "vaulted");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["a"]);
+    expect(entry(pack, "a")?.disputedUnreadable).toBe(true);
+    expect(JSON.stringify(pack)).not.toContain("vaulted");
+  });
+
+  // The rule is reached only through the dispute, so it stands behind the ordinary side.
+  it("holds a pair as critical when the rule stands behind the ordinary side", () => {
+    const w = world();
+    for (const id of ["a", "b", "c", "d"]) w.add(id, { confidence: 5 });
+    w.add("fact", { confidence: 3 });
+    w.add("rule", { critical: true, type: "constraint" }, false);
+    w.dispute("fact", "rule");
+    expect(ids(w.pack())).toEqual(["a", "b", "c", "d", "fact", "rule"]);
+    expect([...(w.pack({ maxTokens: 1 }).resolution.overflowCritical ?? [])].sort()).toEqual([
+      "fact",
+      "rule",
+    ]);
+    let trimmed = 0;
+    for (let maxTokens = 10; maxTokens <= 300; maxTokens += 5) {
+      const shown = ids(w.pack({ maxTokens }));
+      const ordinary = shown.filter((id) => id !== "fact" && id !== "rule");
+      if (!shown.includes("rule")) expect(ordinary).toEqual([]);
+      else if (ordinary.length < 4) trimmed += 1;
+    }
+    expect(trimmed).toBeGreaterThan(0);
   });
 
   it("is shown, not settled, when the upheld side is too little trusted to be offered", () => {

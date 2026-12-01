@@ -267,6 +267,21 @@ describe("falling back", () => {
     expect(w.service.getEntry({ cwd: w.root, id: "open" }).previous).toBeUndefined();
   });
 
+  it("never names a previous version held by a private project", () => {
+    const w = world();
+    w.service.seed({
+      version: 1,
+      projects: [{ id: "vault", name: "Vault", root: tmpDir("pb-vault-"), visibility: "private" }],
+      entries: [],
+    });
+    w.add("vaulted", { scopeKey: "vault" });
+    w.replace("vaulted", "shared", "brought out", { verify: "path-exists: gone.txt" });
+    const pack = w.service.getContext({ cwd: w.root, task: TASK });
+    expect(pack.subjectKit[0]).toMatchObject({ id: "shared", check: "failed" });
+    expect(pack.subjectKit[0]?.fallback).toBeUndefined();
+    expect(JSON.stringify(pack)).not.toContain("vaulted");
+  });
+
   it("forgetting a successor or a predecessor removes the reasons that may quote it", () => {
     const w = world();
     w.add("p1");

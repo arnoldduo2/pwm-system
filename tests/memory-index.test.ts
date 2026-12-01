@@ -11,6 +11,7 @@ import { createBrainService } from "../src/service/brain-service.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { createEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
+import { learningWorld } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -153,6 +154,24 @@ describe("the memory index", () => {
     expect(w.index().lines.flatMap((l) => l.ids)).toEqual(["rule"]);
     expect(w.index().demoted).toBe(1);
     expect(w.index(2).lines.flatMap((l) => l.ids)).toEqual(["poor"]);
+  });
+
+  it("leaves out an entry that harm reports took out of packs", () => {
+    const w = learningWorld();
+    const listed = (): string[] => w.service.getIndex({ cwd: w.shop }).lines.flatMap((l) => l.ids);
+    expect(listed()).toContain("shop-deploy");
+    for (const session of ["one", "two", "three"]) {
+      w.service.markEntry({
+        cwd: w.shop,
+        hostSession: w.mcp(session),
+        entryId: "shop-deploy",
+        kind: "harmful",
+        severity: 2,
+        reason: "Following it went wrong.",
+      });
+    }
+    expect(listed()).not.toContain("shop-deploy");
+    expect(listed()).toContain("shop-ledger");
   });
 
   it("defuses a phrase that holds the end label", () => {
