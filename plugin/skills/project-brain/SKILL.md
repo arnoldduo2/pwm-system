@@ -44,6 +44,7 @@ Asking costs a few hundred tokens. Rediscovering the same thing by reading files
 | The same, for a fact you observed / a decision the user stated | `submit_finding` / `propose_decision` |
 | Take back a proposal this session made | `withdraw_proposal` |
 | Say how an entry you relied on worked out | `mark_entry` |
+| Say what the user did with work an entry shaped | `report_signal` |
 | Whether the layer is on and what it holds | `brain_status` |
 
 ## Proposing knowledge
@@ -86,6 +87,16 @@ Feedback is how the store learns which entries hold up. Mark an entry with `mark
 - A harmful mark does not delete or change anything. It is reviewed; several of them, or one of severity 5, keep an ordinary entry out of automatic context until then. Decisions and critical constraints stay in, shown as reported.
 
 In a pack, an entry shown as `established` or `proven` has a good track record. One shown as "reported harmful, under review" must be checked before you rely on it.
+
+## Telling the memory what the user did
+
+`report_signal` takes an entry id and one signal. Send it only when the user did something you saw:
+
+- `accepted-unedited`: they accepted work the entry shaped, without editing it. `restated`: they said the same thing again.
+- `edited-back`, `overridden`, `rejected-proposal`: they edited it back, overrode it or rejected it.
+- `unhelpful`: a pointer or entry you were given did not help with the task.
+
+Silence is not a signal: send nothing when the user did not react. One signal per entry per session. An entry of another project, an entry this session proposed and a bedrock fact are refused, as is a signal that rests on something you only read. A signal changes how far an entry is trusted, never its text.
 
 ## Leaving a trail: checkpoints and session records
 

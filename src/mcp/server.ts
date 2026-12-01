@@ -5,6 +5,7 @@ import { VERSION } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
 import { ARTIFACT_KINDS, ENTRY_TYPES, SCOPES, STABILITIES } from "../domain/entry.js";
 import {
+  AGENT_SIGNALS,
   CONTENT_CLASSES,
   EVIDENCE_CLASSES,
   foldProposal,
@@ -166,6 +167,14 @@ const ProposalShape = z.object({
     .describe("Up to five pointers to where this can be checked. Pointers only, never content."),
   cwd: Cwd,
 });
+
+const SIGNAL_DESCRIPTION = [
+  "Say what the user did with work that an entry shaped. `accepted-unedited`: they kept it as it",
+  "was. `restated`: they said the same thing again. `edited-back`, `overridden`,",
+  "`rejected-proposal`: they changed it back, did it another way or turned it down.",
+  "`unhelpful`: a pointer or entry did not help. Send nothing when the user said and did nothing:",
+  "silence is not agreement. One signal per entry per session; it never rewrites an entry.",
+].join(" ");
 
 const MARK_DESCRIPTION = [
   "Say how an entry from Project Brain worked out after you actually relied on it.",
@@ -653,6 +662,26 @@ export function createMcpServer(
       guarded(() =>
         service.markEntry({ ...where(cwd), entryId, kind, severity, reason, sourceClass }),
       ),
+  );
+
+  server.registerTool(
+    "report_signal",
+    {
+      description: SIGNAL_DESCRIPTION,
+      inputSchema: z.object({
+        entryId: Line.describe("The id of the entry, as shown in brackets in a context pack."),
+        signal: z.enum(AGENT_SIGNALS),
+        sourceClass: z
+          .enum(CONTENT_CLASSES)
+          .optional()
+          .describe(
+            "Default observed: you saw what the user did. `stated`: the user told you. Anything you only read is refused.",
+          ),
+        cwd: Cwd,
+      }),
+    },
+    ({ entryId, signal, sourceClass, cwd }) =>
+      guarded(() => service.reportSignal({ ...where(cwd), entryId, signal, sourceClass })),
   );
 
   server.registerTool(

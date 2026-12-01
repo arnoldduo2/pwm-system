@@ -374,6 +374,37 @@ export type MarkResult =
     }
   | { readonly outcome: "refused"; readonly why: MarkRefusal; readonly note: string };
 
+// --- Signals ----------------------------------------------------------------------------------
+
+/** What a session may report. `approved-at-review` is the owner's alone. */
+export const AGENT_SIGNALS = [
+  "accepted-unedited",
+  "restated",
+  "edited-back",
+  "overridden",
+  "rejected-proposal",
+  "unhelpful",
+] as const;
+
+export const SignalInput = z.object({
+  entryId: z.string().trim().min(1).max(128),
+  signal: z.enum(AGENT_SIGNALS),
+  sourceClass: z.string().trim().min(1).max(40).default("observed"),
+});
+
+export interface SignalRequest {
+  readonly entryId: string;
+  readonly signal: string;
+  readonly sourceClass?: string | undefined;
+}
+
+export interface SignalResult {
+  readonly outcome: "recorded" | "refused";
+  /** The effective confidence now. 0 when the entry is not this session's to know about. */
+  readonly confidence: number;
+  readonly note: string;
+}
+
 // --- Review queue -----------------------------------------------------------------------------
 
 export type ReviewKind = "discovery" | "mark" | "flag";

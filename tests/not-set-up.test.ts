@@ -149,6 +149,7 @@ const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   },
   get_constraints: { task: "add a migration" },
   mark_entry: { entryId: "e1", kind: "helpful" },
+  report_signal: { entryId: "e1", signal: "unhelpful" },
   withdraw_proposal: { id: 1 },
   approve_proposal: { id: 1 },
   reject_proposal: { id: 1 },

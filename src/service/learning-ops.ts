@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";
 import { UNPROVEN_RECORD, provesOwnerWords } from "../config/host-trust.js";
-import type { PackLimits } from "../config/limits.js";
+import { DAY_MS, type PackLimits } from "../config/limits.js";
 import {
   Id,
   projectOfScope,
@@ -12,11 +12,13 @@ import {
   type Scope,
 } from "../domain/entry.js";
 import {
+  AGENT_SIGNALS,
   AssessInput,
   GRANT_ROLES,
   MarkInput,
   ProposalInput,
   ProposedEntry,
+  SignalInput,
   isSourceClass,
   type AssessRefusal,
   type AssessResult,
@@ -38,6 +40,8 @@ import {
   type ReviewItemSummary,
   type ReviewKind,
   type ReviewOutcome,
+  type SignalRequest,
+  type SignalResult,
   type SourceClass,
   type WhyReport,
 } from "../domain/learning.js";
@@ -84,8 +88,15 @@ import {
   type ReviewItemRow,
 } from "../learning/review.js";
 import { settle } from "../memory/disputes.js";
-import { addDependency, openDispute } from "../memory/records.js";
-import { neverDecays, standingOf } from "../learning/standing.js";
+import { effectiveFor } from "../memory/effective.js";
+import {
+  addDependency,
+  hasSignalled,
+  openDispute,
+  recordSignal,
+  signalsSince,
+} from "../memory/records.js";
+import { neverDecays, standingFor, standingOf } from "../learning/standing.js";
 import { consumeTicket, issueTicket, type TicketAction } from "../learning/tickets.js";
 import { why as whyOf } from "../learning/why.js";
 import {
@@ -201,6 +212,11 @@ export interface LearningOps {
    * project, so feedback never crosses projects. A mark never changes the entry itself.
    */
   markEntry(request: SessionWhere & MarkRequest): MarkResult;
+  /**
+   * Any session: what the user did with work an entry shaped. One signal per entry per session,
+   * under the same scope and source rules as a mark. It changes effective confidence only.
+   */
+  reportSignal(request: SessionWhere & SignalRequest): SignalResult;
   /** The originating session only, while the proposal is open. */
   withdrawProposal(request: SessionWhere & { id: number }): DecisionResult;
   /** A person in chat. Needs the hook's unused, unexpired ticket for exactly what was shown. */
@@ -269,6 +285,11 @@ export interface LearningOps {
   ownerUndo(id: number): DecisionResult;
   /** The owner's own mark: weighs more than a session's, opens no review item, any project. */
   ownerMark(request: MarkRequest): MarkResult;
+  /** The owner's own confirmation (`brain confirm`) or contradiction (`brain contradict`). */
+  ownerSignal(request: {
+    entryId: string;
+    signal: "approved-at-review" | "overridden";
+  }): SignalResult;
   /**
    * Settle a review item that a mark raised. `restored` (or `confirmed`) leaves the mark
    * counted and ends its hold on the entry; `rejected` also strikes the mark out. A reason,
@@ -1291,6 +1312,27 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     return { outcome, feedbackId: event.id, reviewItemId, standing, note };
   }
 
+  function confidenceNow(db: BrainDb, entry: EntryRecord): number {
+    const now = db.now();
+    const effective = effectiveFor(db, [entry], standingFor(db, [entry], now), now);
+    return effective.get(entry.id)?.confidence ?? 0;
+  }
+
+  function refusedSignal(
+    db: BrainDb,
+    actor: string,
+    entryId: string,
+    why: string,
+    note: string,
+    confidence = 0,
+  ): SignalResult {
+    audit(db, actor, "signal.refused", entryId, { why });
+    return { outcome: "refused", confidence, note };
+  }
+
+  const BEDROCK_NOTE =
+    "Not saved: a bedrock fact is not moved by signals. If it is wrong, tell the user and propose a revision.";
+
   function presentedGrant(db: BrainDb): GrantInfo | null {
     return resolveGrant(db, ctx.env[GRANT_ENV]);
   }
@@ -1457,6 +1499,119 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
           return applyMark(db, mark, entry, { actor, projectId: here?.id ?? null });
         });
       });
+    },
+
+    reportSignal(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const checked = SignalInput.safeParse({
+          entryId: request.entryId,
+          signal: request.signal,
+          ...(request.sourceClass === undefined ? {} : { sourceClass: request.sourceClass }),
+        });
+        if (!checked.success) {
+          return refusedSignal(
+            db,
+            "agent",
+            "-",
+            "invalid",
+            `Not saved: a signal is one of ${AGENT_SIGNALS.join(", ")}, about one entry id.`,
+          );
+        }
+        const { entryId, signal, sourceClass: from } = checked.data;
+        return withTransaction(db, () => {
+          const refuse = (why: string, note: string, confidence = 0): SignalResult =>
+            refusedSignal(db, "agent", entryId, why, note, confidence);
+          const actor = actorOf(db, request);
+          if (actor === null) {
+            return refuse("invalid", "Not saved: the host did not say which session this is.");
+          }
+          const entry = getEntry(db, entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+          ctx.assertReadable(db, request.cwd, entry.projectId);
+          const here = projectForPath(db, request.cwd);
+          const claimed = request.claimedCwd?.trim() ?? "";
+          const elsewhere = claimed === "" ? null : projectForPath(db, claimed);
+          const crossClaim =
+            elsewhere !== null && elsewhere.id !== here?.id && entry.scope !== "instance";
+          if (!entryInReach(entry, here) || crossClaim) {
+            return refuse(
+              "scope",
+              "Not saved: that entry belongs to a different project than the one this session was started in. Signals never cross projects.",
+            );
+          }
+          const now = confidenceNow(db, entry);
+          if (!isSourceClass(from)) {
+            return refuse(
+              "source",
+              `Not saved: a signal must come from what you saw yourself, or from what the user said. "${from}" content that was only read cannot move an entry.`,
+              now,
+            );
+          }
+          if (entry.state !== "active") {
+            return refuse("invalid", `Not saved: ${entry.id} is ${entry.state}.`, now);
+          }
+          if (entry.stability === "bedrock") return refuse("bedrock", BEDROCK_NOTE, now);
+          if (proposedBy(db, entry.id, idsOf(actor))) {
+            return refuse(
+              "own-entry",
+              `Not saved: this session proposed ${entry.id}, and a session cannot move the trust of its own entry.`,
+              now,
+            );
+          }
+          if (hasSignalled(db, entry.id, idsOf(actor))) {
+            return refuse(
+              "already",
+              `Not saved: this session has already sent a signal about ${entry.id}.`,
+              now,
+            );
+          }
+          const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+          if (signalsSince(db, actor.session.id, since) >= DAILY_CAP.signal) {
+            return refuse("cap", "This session has reached its daily limit of signals.", now);
+          }
+          recordSignal(db, {
+            entryId: entry.id,
+            signal,
+            sessionId: actor.session.id,
+            projectId: here?.id ?? null,
+          });
+          return {
+            outcome: "recorded",
+            confidence: confidenceNow(db, entry),
+            note: `Recorded for ${entry.id}. Its text is unchanged.`,
+          };
+        });
+      });
+    },
+
+    ownerSignal(request) {
+      const entryId = request.entryId.trim();
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const entry = getEntry(db, entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+          const now = confidenceNow(db, entry);
+          if (entry.state !== "active") {
+            const note = `Not saved: ${entry.id} is ${entry.state}.`;
+            return refusedSignal(db, "owner", entry.id, "invalid", note, now);
+          }
+          if (entry.stability === "bedrock") {
+            return refusedSignal(db, "owner", entry.id, "bedrock", BEDROCK_NOTE, now);
+          }
+          recordSignal(db, {
+            entryId: entry.id,
+            signal: request.signal,
+            sessionId: null,
+            projectId: null,
+          });
+          return {
+            outcome: "recorded" as const,
+            confidence: confidenceNow(db, entry),
+            note: `Recorded for ${entry.id}. Its text is unchanged.`,
+          };
+        }),
+      );
     },
 
     withdrawProposal(request) {

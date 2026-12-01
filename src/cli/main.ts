@@ -123,6 +123,8 @@ export const CLI_COMMANDS = [
   "reject",
   "undo",
   "mark",
+  "confirm",
+  "contradict",
   "import",
   "promote",
   "pilot",
@@ -277,6 +279,8 @@ const HELP = [
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
+  "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
+  "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
   "  brain import <file.md>          turn edits to an exported file into proposals",
   '  brain promote <rec-id> <n> --trigger "phrase | phrase"   raise a recorded decision',
   "  brain grant <approver|reviewer> <name> [--project <id>]  let a named agent decide",
@@ -1308,6 +1312,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (!(await confirmed(question))) return 1;
         io.out(json(service.settleDispute({ winner, loser })));
         return 0;
+      }
+      case "confirm":
+      case "contradict": {
+        const id = need(rest[0] ?? "", `brain ${command} <entry-id>`);
+        if (id === null) return 2;
+        if (!ownerAtTerminal(`brain ${command}`)) return 1;
+        if (!(await confirmed(`Type yes to ${command} ${id}: `))) return 1;
+        const signal = command === "confirm" ? "approved-at-review" : "overridden";
+        const result = service.ownerSignal({ entryId: id, signal });
+        io.out(json(result));
+        return result.outcome === "recorded" ? 0 : 1;
       }
       case "reinstate": {
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");

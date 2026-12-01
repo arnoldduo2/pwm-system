@@ -244,6 +244,7 @@ export const DAILY_CAP = {
   activity: 30,
   proposal: 20,
   mark: 40,
+  signal: 30,
   assessment: 100,
 } as const;
 

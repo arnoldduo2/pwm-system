@@ -117,6 +117,24 @@ export function recordSignal(
   });
 }
 
+/** Whether any of these sessions has already sent a signal about the entry. */
+export function hasSignalled(db: BrainDb, entryId: string, sessionIds: readonly string[]): boolean {
+  const found = db.sqlite.prepare(
+    "SELECT 1 AS x FROM entry_signal WHERE entry_id = ? AND session_id = ?",
+  );
+  return sessionIds.some((id) => found.get(entryId, id) !== undefined);
+}
+
+/** How many signals one session sent in the day before now. */
+export function signalsSince(db: BrainDb, sessionId: string, since: string): number {
+  return int(
+    db.sqlite
+      .prepare("SELECT COUNT(*) AS n FROM entry_signal WHERE session_id = ? AND at >= ?")
+      .get(sessionId, since) ?? {},
+    "n",
+  );
+}
+
 function mustBeActive(db: BrainDb, id: string): EntryRecord {
   const found = getEntry(db, id);
   if (found === null) throw new NotFoundError(`Entry ${id}`);

@@ -23836,6 +23836,31 @@ function recordCheck(db, entryId, revision, outcome) {
     audit(db, "system", "memory.check", entryId, { revision, outcome });
   });
 }
+function recordSignal(db, w) {
+  return withTransaction(db, () => {
+    if (w.sessionId !== null && db.sqlite.prepare("SELECT 1 AS x FROM entry_signal WHERE entry_id = ? AND session_id = ?").get(w.entryId, w.sessionId) !== void 0) {
+      return "already";
+    }
+    const source = w.sessionId === null ? "owner" : "agent";
+    db.sqlite.prepare(
+      "INSERT INTO entry_signal (entry_id, signal, session_id, source, project_id, at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(w.entryId, w.signal, w.sessionId, source, w.projectId, db.now().toISOString());
+    audit(db, source, "memory.signal", w.entryId, { signal: w.signal });
+    return "recorded";
+  });
+}
+function hasSignalled(db, entryId, sessionIds) {
+  const found = db.sqlite.prepare(
+    "SELECT 1 AS x FROM entry_signal WHERE entry_id = ? AND session_id = ?"
+  );
+  return sessionIds.some((id) => found.get(entryId, id) !== void 0);
+}
+function signalsSince(db, sessionId, since) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM entry_signal WHERE session_id = ? AND at >= ?").get(sessionId, since) ?? {},
+    "n"
+  );
+}
 function mustBeActive(db, id) {
   const found = getEntry(db, id);
   if (found === null) throw new NotFoundError(`Entry ${id}`);
@@ -28231,6 +28256,7 @@ var DAILY_CAP = {
   activity: 30,
   proposal: 20,
   mark: 40,
+  signal: 30,
   assessment: 100
 };
 function writtenToday(db, table, sessionId) {
@@ -31931,6 +31957,19 @@ var MarkInput = object({
   path: ["severity"],
   message: "only a harmful mark has a severity"
 });
+var AGENT_SIGNALS = [
+  "accepted-unedited",
+  "restated",
+  "edited-back",
+  "overridden",
+  "rejected-proposal",
+  "unhelpful"
+];
+var SignalInput = object({
+  entryId: string2().trim().min(1).max(128),
+  signal: _enum(AGENT_SIGNALS),
+  sourceClass: string2().trim().min(1).max(40).default("observed")
+});
 var AssessInput = object({
   itemId: number2().int().positive(),
   verdict: _enum(["confirm", "reject", "escalate"]),
@@ -33599,6 +33638,16 @@ function createLearningOps(ctx) {
     const note2 = !counted ? `Recorded, but not counted: this session proposed ${entry.id}, and a session cannot change the standing of its own entry.` : contested ? `Recorded. ${entry.id} is under review after a harm report, so a reviewer decides whether this counts.` : mark2.kind === "helpful" ? `Counted as a confirmation of ${entry.id}.` : session === null ? `Recorded against ${entry.id}. To take it out of use, archive it or approve a pitfall.` : standing.suppressed ? `Recorded. ${entry.id} is out of automatic context packs until the reports against it are reviewed.` : `Recorded against ${entry.id} and queued for review. The entry stays in use, marked as reported, until that is settled.`;
     return { outcome, feedbackId: event.id, reviewItemId, standing, note: note2 };
   }
+  function confidenceNow(db, entry) {
+    const now = db.now();
+    const effective = effectiveFor(db, [entry], standingFor(db, [entry], now), now);
+    return effective.get(entry.id)?.confidence ?? 0;
+  }
+  function refusedSignal(db, actor, entryId, why2, note2, confidence = 0) {
+    audit(db, actor, "signal.refused", entryId, { why: why2 });
+    return { outcome: "refused", confidence, note: note2 };
+  }
+  const BEDROCK_NOTE = "Not saved: a bedrock fact is not moved by signals. If it is wrong, tell the user and propose a revision.";
   function presentedGrant(db) {
     return resolveGrant(db, ctx.env[GRANT_ENV]);
   }
@@ -33729,6 +33778,115 @@ function createLearningOps(ctx) {
           return applyMark(db, mark2, entry, { actor, projectId: here?.id ?? null });
         });
       });
+    },
+    reportSignal(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const checked2 = SignalInput.safeParse({
+          entryId: request.entryId,
+          signal: request.signal,
+          ...request.sourceClass === void 0 ? {} : { sourceClass: request.sourceClass }
+        });
+        if (!checked2.success) {
+          return refusedSignal(
+            db,
+            "agent",
+            "-",
+            "invalid",
+            `Not saved: a signal is one of ${AGENT_SIGNALS.join(", ")}, about one entry id.`
+          );
+        }
+        const { entryId, signal, sourceClass: from } = checked2.data;
+        return withTransaction(db, () => {
+          const refuse2 = (why2, note2, confidence = 0) => refusedSignal(db, "agent", entryId, why2, note2, confidence);
+          const actor = actorOf(db, request);
+          if (actor === null) {
+            return refuse2("invalid", "Not saved: the host did not say which session this is.");
+          }
+          const entry = getEntry(db, entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+          ctx.assertReadable(db, request.cwd, entry.projectId);
+          const here = projectForPath(db, request.cwd);
+          const claimed = request.claimedCwd?.trim() ?? "";
+          const elsewhere = claimed === "" ? null : projectForPath(db, claimed);
+          const crossClaim = elsewhere !== null && elsewhere.id !== here?.id && entry.scope !== "instance";
+          if (!entryInReach(entry, here) || crossClaim) {
+            return refuse2(
+              "scope",
+              "Not saved: that entry belongs to a different project than the one this session was started in. Signals never cross projects."
+            );
+          }
+          const now = confidenceNow(db, entry);
+          if (!isSourceClass(from)) {
+            return refuse2(
+              "source",
+              `Not saved: a signal must come from what you saw yourself, or from what the user said. "${from}" content that was only read cannot move an entry.`,
+              now
+            );
+          }
+          if (entry.state !== "active") {
+            return refuse2("invalid", `Not saved: ${entry.id} is ${entry.state}.`, now);
+          }
+          if (entry.stability === "bedrock") return refuse2("bedrock", BEDROCK_NOTE, now);
+          if (proposedBy(db, entry.id, idsOf(actor))) {
+            return refuse2(
+              "own-entry",
+              `Not saved: this session proposed ${entry.id}, and a session cannot move the trust of its own entry.`,
+              now
+            );
+          }
+          if (hasSignalled(db, entry.id, idsOf(actor))) {
+            return refuse2(
+              "already",
+              `Not saved: this session has already sent a signal about ${entry.id}.`,
+              now
+            );
+          }
+          const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+          if (signalsSince(db, actor.session.id, since) >= DAILY_CAP.signal) {
+            return refuse2("cap", "This session has reached its daily limit of signals.", now);
+          }
+          recordSignal(db, {
+            entryId: entry.id,
+            signal,
+            sessionId: actor.session.id,
+            projectId: here?.id ?? null
+          });
+          return {
+            outcome: "recorded",
+            confidence: confidenceNow(db, entry),
+            note: `Recorded for ${entry.id}. Its text is unchanged.`
+          };
+        });
+      });
+    },
+    ownerSignal(request) {
+      const entryId = request.entryId.trim();
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const entry = getEntry(db, entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+          const now = confidenceNow(db, entry);
+          if (entry.state !== "active") {
+            const note2 = `Not saved: ${entry.id} is ${entry.state}.`;
+            return refusedSignal(db, "owner", entry.id, "invalid", note2, now);
+          }
+          if (entry.stability === "bedrock") {
+            return refusedSignal(db, "owner", entry.id, "bedrock", BEDROCK_NOTE, now);
+          }
+          recordSignal(db, {
+            entryId: entry.id,
+            signal: request.signal,
+            sessionId: null,
+            projectId: null
+          });
+          return {
+            outcome: "recorded",
+            confidence: confidenceNow(db, entry),
+            note: `Recorded for ${entry.id}. Its text is unchanged.`
+          };
+        })
+      );
     },
     withdrawProposal(request) {
       ctx.requireEnabled();
@@ -36762,6 +36920,13 @@ var ProposalShape = object({
   evidence: array(object({ kind: _enum(EVIDENCE_CLASSES), pointer: Line, digest: Line.optional() })).max(20).optional().describe("Up to five pointers to where this can be checked. Pointers only, never content."),
   cwd: Cwd
 });
+var SIGNAL_DESCRIPTION = [
+  "Say what the user did with work that an entry shaped. `accepted-unedited`: they kept it as it",
+  "was. `restated`: they said the same thing again. `edited-back`, `overridden`,",
+  "`rejected-proposal`: they changed it back, did it another way or turned it down.",
+  "`unhelpful`: a pointer or entry did not help. Send nothing when the user said and did nothing:",
+  "silence is not agreement. One signal per entry per session; it never rewrites an entry."
+].join(" ");
 var MARK_DESCRIPTION = [
   "Say how an entry from Project Brain worked out after you actually relied on it.",
   "`helpful`: you followed it and it was right. `harmful`: following it was wrong or caused a",
@@ -37109,6 +37274,21 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     ({ entryId, kind, severity, reason: reason2, sourceClass, cwd }) => guarded(
       () => service.markEntry({ ...where(cwd), entryId, kind, severity, reason: reason2, sourceClass })
     )
+  );
+  server.registerTool(
+    "report_signal",
+    {
+      description: SIGNAL_DESCRIPTION,
+      inputSchema: object({
+        entryId: Line.describe("The id of the entry, as shown in brackets in a context pack."),
+        signal: _enum(AGENT_SIGNALS),
+        sourceClass: _enum(CONTENT_CLASSES).optional().describe(
+          "Default observed: you saw what the user did. `stated`: the user told you. Anything you only read is refused."
+        ),
+        cwd: Cwd
+      })
+    },
+    ({ entryId, signal, sourceClass, cwd }) => guarded(() => service.reportSignal({ ...where(cwd), entryId, signal, sourceClass }))
   );
   server.registerTool(
     "withdraw_proposal",
@@ -37497,6 +37677,8 @@ var HELP = [
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
+  "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
+  "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
   "  brain import <file.md>          turn edits to an exported file into proposals",
   '  brain promote <rec-id> <n> --trigger "phrase | phrase"   raise a recorded decision',
   "  brain grant <approver|reviewer> <name> [--project <id>]  let a named agent decide",
@@ -38392,6 +38574,17 @@ ${HELP}`);
         if (!await confirmed(question)) return 1;
         io2.out(json(service.settleDispute({ winner, loser })));
         return 0;
+      }
+      case "confirm":
+      case "contradict": {
+        const id = need(rest[0] ?? "", `brain ${command} <entry-id>`);
+        if (id === null) return 2;
+        if (!ownerAtTerminal(`brain ${command}`)) return 1;
+        if (!await confirmed(`Type yes to ${command} ${id}: `)) return 1;
+        const signal = command === "confirm" ? "approved-at-review" : "overridden";
+        const result = service.ownerSignal({ entryId: id, signal });
+        io2.out(json(result));
+        return result.outcome === "recorded" ? 0 : 1;
       }
       case "reinstate": {
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
