@@ -197,7 +197,11 @@ describe("ageing out", () => {
 // Owner rule: an entry that leads to a critical rule through variant links is never retired
 // without the owner, whichever way the links point.
 describe("an entry that leads to a critical rule", () => {
-  const rule = { critical: true, type: "constraint", triggers: ["unrelated words"] } as const;
+  const rule: Partial<EntryInput> = {
+    critical: true,
+    type: "constraint",
+    triggers: ["unrelated words"],
+  };
   const packIds = (w: ReturnType<typeof world>): string[] =>
     w.service.getContext({ cwd: w.root, task: TASK }).subjectKit.map((e) => e.id);
 
