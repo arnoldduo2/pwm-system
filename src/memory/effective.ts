@@ -65,7 +65,8 @@ export function computeEffective(entry: EntryRecord, facts: EffectiveFacts, now:
       confirmedAt = later(confirmedAt, s.at);
       if (entry.stability !== "bedrock") confidence = Math.min(5, confidence + 1);
     } else if (CONTRADICTING.has(s.signal) && entry.stability !== "bedrock") {
-      // An agent stops at the floor and never raises; only the owner goes below it, to 1.
+      // An agent's report stops at the floor and never raises; only the owner's goes below it, to
+      // 1. Age is taken off afterwards, so the two add up.
       confidence =
         s.source === "owner"
           ? Math.max(1, confidence - 1)

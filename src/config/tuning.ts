@@ -13,7 +13,7 @@ export const TUNING = {
   driftDays: 45,
   /** A non-critical entry below this effective confidence is left out of packs and the index. */
   packFloor: 2,
-  /** An agent's contradiction never lowers confidence below this. */
+  /** An agent's report step lowers confidence no further than this. Age is subtracted afterwards. */
   contradictFloor: 2,
   /** How many `verify` paths one retrieval checks at most. */
   maxChecks: 16,

@@ -44,7 +44,8 @@ sections 3, 3b, 3d, 3e, 9 as the source.
 1. The index is injected at session start.
 2. Project Brain checks local paths itself.
 3. A check may auto-supersede only an ordinary drift loser; everything else waits for the owner.
-4. Agent-reported contradictions lower confidence to 2 at the least; only the owner takes it to 1.
+4. An agent's contradiction report lowers confidence no further than 2 in the report step; only the owner's
+   goes to 1. Age is subtracted afterwards, so a report on an old fact can hide it (confirmed 2026-12-01).
 
 ## Calls made in this plan (owner to check)
 
@@ -284,7 +285,7 @@ source, other project, entry the session proposed (recorded as refused), one per
 Bedrock is refused. Silence changes nothing. Skill text: send a signal only when the user accepted unedited work,
 restated, edited back, overrode or rejected; send `unhelpful` when a pointer did not help.
 
-- [ ] Failing tests: each refusal; agent contradiction stops at 2; owner `contradict` reaches 1; own proposal
+- [ ] Failing tests: each refusal; the agent report step stops at 2; owner `contradict` reaches 1; own proposal
   cannot be confirmed; tool listed; operating-policy wording is covered by Task 11.
 - [ ] Fail → implement → pass → commit `feat: report preference confirmation and contradiction`.
 

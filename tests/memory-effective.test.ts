@@ -68,7 +68,18 @@ describe("effective confidence", () => {
     expect(effective(e, day(1000)).confidence).toBe(4);
   });
 
-  it("never lets an agent take an entry below 2; the owner can reach 1", () => {
+  // Owner decision of 2026-12-01: age and agent reports add up.
+  it("subtracts age after the report step, so a report on an old fact can hide it", () => {
+    const e = entry({ confidence: 4 });
+    const signals = [signal("overridden", day(1))];
+    expect(effective(e, day(95)).confidence).toBe(2);
+    expect(effective(e, day(95), { signals }).confidence).toBe(1);
+    const low = entry({ confidence: 2 });
+    expect(effective(low, day(46), { signals }).confidence).toBe(1);
+    expect(effective(low, day(1), { signals }).confidence).toBe(2);
+  });
+
+  it("stops an agent's report step at 2; the owner's goes to 1", () => {
     const e = entry({ confidence: 4, stability: "decision" });
     const three = [1, 2, 3].map((n) => signal("overridden", day(n)));
     expect(effective(e, day(5), { signals: three }).confidence).toBe(2);

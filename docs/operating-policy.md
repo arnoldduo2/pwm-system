@@ -219,9 +219,11 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   review or restated it (confirming); edited it back, overrode it or rejected a proposal that rested on it
   (contradicting); or a pointer was unhelpful. An agent sends them with `report_signal`: one per entry per
   session, 30 a day, never for an entry its own session proposed, never across projects, never from content it
-  only read. A confirmation adds one point up to 5. An agent's contradiction never takes an entry below 2;
-  the owner's (`brain contradict`) can take it to 1. Signals do not move bedrock facts, for agents or the
-  owner. No signal changes an entry's text.
+  only read. A confirmation adds one point up to 5. A contradiction takes one point: an agent's report step
+  itself stops at 2, the owner's (`brain contradict`) at 1. The points a drifting fact has lost to age are
+  subtracted afterwards, so the two add up: a report on an old fact can leave it below 2, and so out of packs
+  and the index (owner decision of 2026-12-01). Signals do not move bedrock facts, for agents or the owner.
+  No signal changes an entry's text.
 - **Checks.** The only check Project Brain makes itself is `path-exists: <path>` in an entry's `verify`
   text: it asks whether something is at a local path, reads and runs nothing, and never looks at a network
   or device path. Any other `verify` text is a note for the reader and is never executed. At most 16 entries
