@@ -442,16 +442,65 @@ describe("when the drive or the project folder is not there", () => {
     ).toEqual(["house", "old"]);
   });
 
+  it("stands an absolute path on the innermost project folder it lies under", () => {
+    const outer = "C:/work";
+    const inner = "C:/work/shop";
+    const missing: string[] = [];
+    const looked = runCheck(
+      { verify: `path-exists: ${inner}/a.txt` },
+      null,
+      (p) => {
+        if (p === outer) return true;
+        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      },
+      (base) => missing.push(base),
+      () => [outer, inner],
+    );
+    expect(looked).toBeNull();
+    expect(missing).toEqual([inner]);
+  });
+
+  it("never names the folder of another private project", () => {
+    const w = world();
+    const vault = tmpDir("pb-vault-secret-");
+    w.service.seed({
+      version: 1,
+      projects: [{ id: "vault", name: "Vault", root: vault, visibility: "private" }],
+      entries: [],
+    });
+    w.add("peeks", { verify: `path-exists: ${vault.replaceAll("\\", "/")}/key.txt` });
+    w.add("theirs", { scopeKey: "vault", verify: "path-exists: key.txt" });
+    fs.rmSync(vault, { recursive: true, force: true });
+    const pack = w.pack();
+    expect(shown(pack, "peeks")?.check).toBeUndefined();
+    // The entry's own check text is its author's; it is the notice that must say nothing.
+    expect(pack.missing).toBeUndefined();
+    expect(renderPack(pack)).not.toContain("was not found");
+    expect(sessionStart(w)).not.toContain("was not found");
+    // Still no result: nothing is recorded, and the sweep leaves it for later.
+    w.advance(400);
+    expect(w.service.agingPreview().unchecked.map((e) => e.id)).toContain("peeks");
+    expect(w.withDb((db) => sweepDecayed(db))).not.toContain("peeks");
+    expect(w.rows("SELECT * FROM entry_check")).toEqual([]);
+    // From inside that project it is its own folder, and is named.
+    const own = w.service.missingFolders({ cwd: vault }).join(" ").toLowerCase();
+    expect(own).toContain("pb-vault-secret-");
+  });
+
   it("drops the notice before it drops a critical rule", () => {
     const w = world();
     w.add("rule", { critical: true, type: "constraint", verify: away });
     let keptWithout = 0;
-    for (let maxTokens = 10; maxTokens <= 600; maxTokens += 2) {
+    let whole = false;
+    // Upwards until both fit. Past that size nothing is trimmed, so there is nothing to see.
+    for (let maxTokens = 10; maxTokens <= 600 && !whole; maxTokens += 2) {
       const pack = w.with({ limits: { maxTokens } }).getContext({ cwd: w.root, task: TASK });
       if (shown(pack, "rule") === undefined) expect(pack.missing).toBeUndefined();
       else if (pack.missing === undefined) keptWithout += 1;
+      else whole = true;
     }
     expect(keptWithout).toBeGreaterThan(0);
+    expect(whole).toBe(true);
   });
 
   it("archives nothing while it cannot look, and the preview says which", () => {

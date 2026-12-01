@@ -17,7 +17,7 @@ import type { CheckOutcome } from "../memory/records.js";
 import { disputeGroups, settleByChecks } from "../memory/disputes.js";
 import { openDisputesOf, type Dispute } from "../memory/records.js";
 import { chooseVariants, families } from "../memory/variants.js";
-import { verifyOnUse } from "../memory/verify.js";
+import { mayNameFolder, verifyOnUse } from "../memory/verify.js";
 import {
   excludedArtifactIds,
   memoryRolesByArtifact,
@@ -40,7 +40,7 @@ import {
   searchEntries,
   watermark,
 } from "../storage/store.js";
-import { variantLinks } from "../storage/links.js";
+import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
 import { renderPack } from "../render/pack-text.js";
 import {
@@ -619,6 +619,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   };
   // Drives and folders that are not there: said once, whatever depended on them.
   const missing = new Set<string>();
+  const variantsNow = cachedLinks(db);
   // What matches is checked before it is judged, critical rules first: a check can restore a
   // fact that had faded. The check's own audit rows are not a change the caller needs to hear of.
   const checks = verifyOnUse(
@@ -632,11 +633,11 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     ],
     moveStamp,
     (base) => {
-      missing.add(base);
+      if (mayNameFolder(db, base, current?.id ?? null)) missing.add(base);
     },
   );
   // What a check just ruled against is gone; the side it upheld takes its place.
-  for (const { winner, loser } of settleByChecks(db, disputes, checks, moveStamp)) {
+  for (const { winner, loser } of settleByChecks(db, disputes, checks, moveStamp, variantsNow)) {
     const index = offered.findIndex((s) => s.entry.id === loser);
     const [gone] = index < 0 ? [] : offered.splice(index, 1);
     const kept = counterparts.find((e) => e.id === winner);
@@ -686,7 +687,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
   // Followed as they stand now: a replacement has the links of what it replaced.
-  const variants = variantLinks(db);
+  const variants = variantsNow();
   let hasRelationship = queue.some((s) => variants.parents(s.entry.id).size > 0);
   while (queue.length > 0) {
     const match = queue.shift();

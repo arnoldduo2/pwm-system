@@ -103,19 +103,58 @@ Choices made:
 
 One earlier limit is gone with this: an agent's report no longer confirms a faded side of a dispute.
 
+## Final check and fixes
+
+A final check of `8759b2a` found the points below. Tests were written first and run against `8759b2a`
+(20261201-135322-f8cbe6: 18 failed, for the missing behaviour; two guard tests passed there as expected, and one
+test had a wrong expectation that was corrected before the fix).
+
+| Finding | Change |
+| --- | --- |
+| An undone entry the owner had reinstated still counted as withdrawn once replaced, dropping its declared link and any rule behind it, unnamed | A reinstatement after the undo ends the withdrawal (`src/storage/links.ts`) |
+| The undo warning and the link view could pick different restored entries | Both take the oldest entry the approval replaced (`heirOfUndo`) |
+| Sweep, preview and reads took seconds to minutes with many audit rows, undone proposals or long chains | Links built once per sweep, preview or read and rebuilt only after a write; the log read in one pass; chain ends remembered; each variant family walked once; the sweep follows links before its write transaction and stops archiving after `sweepBudgetMs` (3000, new in `tuning.ts`) |
+| No warning from `brain forget` or `brain project remove` | Both warn before confirmation; sensitive rules and rules of other private projects are counted, not named |
+| The missing-folder notice could name another private project's folder | Filtered in packs and at session start (`mayNameFolder`) |
+| Four guards had no test | Tests for the revision filter, the 512 family limit, the innermost folder and the supersede warning; each seen to fail with its guard removed |
+| One slow test timed out under load | Its loop stops at the first size that holds both the rule and the notice, and asserts that size was reached; the earlier assertions are unchanged |
+
+No new migration or index: the log is read by one scan, linear in its length.
+
+Times in ms on temporary stores, one run each, before (20261201-134300-96dc5b) and after (20261201-140003-a28ca4).
+The shapes are the reviewer's probe (six of them): faded / replaced / undone / audit rows; "chain" means one
+chain of replacements with a variant link at each step. The probe was temporary and is not committed.
+
+| Shape | link map | pack | preview | sweep |
+| --- | --- | --- | --- | --- |
+| 200 / 100 / 0 / 1k | 1.0 -> 1.4 | 41 -> 41 | 106 -> 32 | 172 -> 107 |
+| 500 / 1000 / 0 / 1k | 1.7 -> 1.6 | 34 -> 25 | 1269 -> 107 | 1972 -> 412 |
+| 200 / 100 / 50 / 20k | 35 -> 2.7 | 91 -> 36 | 7783 -> 25 | 8469 -> 86 |
+| 200 / 100 / 200 / 50k | 757 -> 6.9 | 928 -> 45 | 190935 -> 35 | 226428 -> 98 |
+| 20 / chain 500 | 16 -> 2.3 | 29 -> 15 | 342 -> 4 | 354 -> 14 |
+| 20 / chain 2000 | 359 -> 2.9 | 330 -> 21 | 6088 -> 8 | 6474 -> 13 |
+
+Every sweep after the fix archived all its faded entries in one call. In the probe the extra audit rows are of a
+kind the link view does not read, and its undone proposals are copies of one: a log made mostly of replacement
+and undo events costs more, still in proportion to its length. `tests/memory-links-cost.test.ts` counts the work
+(maps built, statements, chain steps) rather than timing it.
+
 ## Checks
 
-Run in the worktree on the sources of the commit before this note, as separate agentrun runs:
+Run in the worktree on the sources of the final-check fix commit (this note is part of it), as separate agentrun
+runs:
 
 | Check | Result | Run |
 | --- | --- | --- |
-| build | passed | 20261201-131231-ff7dd7 |
-| typecheck | passed | 20261201-130820-1098f0 |
-| lint | passed | 20261201-130829-56797e |
-| test | 78 files, 1289 passed, 2 skipped | 20261201-131232-996b26 |
-| format:check | failed: 11 files, none newly added by this wave | 20261201-131344-38979f |
+| build | passed | 20261201-140051-3ed62c |
+| typecheck | passed | 20261201-140056-7d7eec |
+| lint | passed | 20261201-140105-eee49e |
+| test | 79 files, 1312 passed, 2 skipped | 20261201-140127-26fdfd |
+| format:check | failed: 11 files, none newly added by this wave | 20261201-140240-3966c3 |
 
-Typecheck and lint ran on the working tree that became `1024c44`. Before the passing test run, full runs failed
+The test run passed first time, the slow test included. Earlier in the wave, for the link and dispute changes:
+build 20261201-131231-ff7dd7, typecheck 20261201-130820-1098f0, lint 20261201-130829-56797e, test 20261201-131232-996b26
+(78 files, 1289 passed, 2 skipped). Typecheck and lint ran on the working tree that became `1024c44`. Before the passing test run, full runs failed
 on one test only, a 15 s timeout of "drops the notice before it drops a critical rule" in
 `tests/memory-verify.test.ts`: 130403-79e26e, 130536-1a9e29, 130859-0ecfa3, and a run of the earlier commit
 `e68ac44` (131105-278f56), which failed the same way although it had passed before. Alone it takes about 4 s. It
@@ -175,6 +214,9 @@ subject and pins that nothing else fades; `feedback` makes the entry it reads fa
 The link and dispute changes add `tests/memory-links.test.ts` and `tests/memory-held.test.ts`. No existing test
 and no safety file changed for them.
 
+The final-check fixes add `tests/memory-links-cost.test.ts`, extend `tests/memory-links.test.ts` and
+`tests/memory-verify.test.ts`, and change the loop of one existing test there (above). No safety file changed.
+
 ## Where this differs from the plan
 
 - "Feedback decay stops applying to non-drift entries" was first held back because it contradicted `learn-02`;
@@ -221,10 +263,13 @@ and no safety file changed for them.
 - Known and not fixed: old harm marks on entries that do not drift count in full again after go-live.
 - Forgetting one side of a dispute, or removing its project, removes the dispute record, so agent reports held
   against the other side count again.
-- `brain forget` of an active entry that leads to a critical rule cuts the way without the warning that archiving
-  gives.
-- A replacement holds the old links even where its wording matches other tasks than the old one did: the rule is
-  reachable from the replacement, not necessarily from the same task.
+- **A replacement or a settlement with different wording keeps the critical rule reachable from the
+  replacement, not from the old task wording.** A task that matched only the old entry no longer leads to the
+  rule, and nothing warns of that.
+- The sweep's time limit bounds its archiving. Reading the faded entries and following the links come first and
+  are not cut short; they grow in proportion to the store. `brain aging` has no limit.
+- A private project's folder is withheld from the missing-folder notice, but an entry's own `verify` text is
+  shown with the entry as its author wrote it.
 - The link warnings are given by the command line only and are not recorded.
 - Found and not fixed, outside this wave: a `pitfall` proposal without `instead` fails when the owner decides it
   (`pitfallText` in `src/learning/proposals.ts` receives null).
@@ -237,7 +282,7 @@ and no safety file changed for them.
 
 ## Not verified
 
-- No review of the fixes made after the re-check, or of the link and dispute changes after it.
+- No review of the final-check fixes.
 - A replacement approved in chat is not tested separately for its links; it is applied by the same code as the
   owner's and the approver's.
 - Tests for tasks 4 to 10 were written together with their code; they were not seen to fail first (tasks 2 and 3

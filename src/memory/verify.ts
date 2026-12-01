@@ -202,6 +202,22 @@ function flagForOwner(db: BrainDb, entry: EntryRecord): void {
   });
 }
 
+/**
+ * Whether a reader in this project, or in none, may be told this folder is not there. The folder
+ * of another private project, or one inside it, is never named.
+ */
+export function mayNameFolder(db: BrainDb, base: string, readerProjectId: string | null): boolean {
+  const projects = listProjects(db);
+  const own = projects.find((p) => p.id === readerProjectId)?.roots ?? [];
+  if (own.some((root) => folder(root).toLowerCase() === base.toLowerCase())) return true;
+  return !projects.some(
+    (p) =>
+      p.visibility === "private" &&
+      p.id !== readerProjectId &&
+      p.roots.some((root) => isInside(base, folder(root))),
+  );
+}
+
 /** The drives and folders the checks of these entries could not find. Writes nothing. */
 export function missingBases(
   db: BrainDb,

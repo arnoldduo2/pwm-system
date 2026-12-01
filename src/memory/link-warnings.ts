@@ -8,7 +8,13 @@ import type { EntryRecord, Scope } from "../domain/entry.js";
 import { getProposal } from "../learning/proposals.js";
 import { openItemsOfProposal } from "../learning/review.js";
 import type { BrainDb } from "../storage/db.js";
-import { criticalRelatives, variantLinks, type CriticalRelatives } from "../storage/links.js";
+import {
+  criticalBeyondProject,
+  criticalRelatives,
+  heirOfUndo,
+  variantLinks,
+  type CriticalRelatives,
+} from "../storage/links.js";
 import { getEntry, getProject, retiredByReinstating } from "../storage/store.js";
 
 export type LinkChange =
@@ -20,7 +26,9 @@ export type LinkChange =
       onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
     }
   | { action: "undo"; proposalId: number }
-  | { action: "reinstate"; entryId: string };
+  | { action: "reinstate"; entryId: string }
+  | { action: "forget"; entryId: string }
+  | { action: "remove-project"; projectId: string };
 
 interface Place {
   readonly scope: Scope;
@@ -40,8 +48,23 @@ function covers(db: BrainDb, to: Place, from: EntryRecord): boolean {
   return getProject(db, from.projectId)?.domains.includes(to.scopeKey) ?? false;
 }
 
-function named(found: CriticalRelatives): string {
-  const list = found.ids.join(", ");
+/**
+ * The rules by id. A sensitive one, or one of a private project other than the one the step is
+ * about, is counted and not named.
+ */
+function named(db: BrainDb, found: CriticalRelatives, subject: string | null): string {
+  const shown = found.ids.filter((id) => {
+    const rule = getEntry(db, id);
+    if (rule === null || rule.sensitive) return false;
+    if (rule.projectId === null || rule.projectId === subject) return true;
+    return getProject(db, rule.projectId)?.visibility !== "private";
+  });
+  const hidden = found.ids.length - shown.length;
+  const more =
+    hidden === 0
+      ? ""
+      : `${String(hidden)} more not named here (sensitive, or of another private project)`;
+  const list = [shown.join(", "), more].filter((part) => part !== "").join(", and ");
   if (!found.tooLarge) return `the critical rule(s) ${list}`;
   return `critical rules, possibly more than could be listed${list === "" ? "" : `, among them ${list}`}`;
 }
@@ -71,13 +94,26 @@ function replacing(db: BrainDb, from: EntryRecord, to: Place, toId: string | nul
   );
   if (!any(lost)) return null;
   const next = toId ?? "the replacement";
-  return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(lost)}. The rules stay active.`;
+  return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(db, lost, from.projectId)}. The rules stay active.`;
 }
 
-const archiving = (id: string, lost: CriticalRelatives, step: string): string | null =>
+/** An entry goes out of use with nothing in its place. */
+const archiving = (
+  db: BrainDb,
+  from: EntryRecord,
+  lost: CriticalRelatives,
+  step: string,
+): string | null =>
   any(lost)
-    ? `Warning: ${id} leads to ${named(lost)} through variant links. ${step} cuts that way to them: they stay active, but may no longer be offered with this subject.`
+    ? `Warning: ${from.id} leads to ${named(db, lost, from.projectId)} through variant links. ${step} cuts that way to them: they stay active, but may no longer be offered with this subject.`
     : null;
+
+function removing(db: BrainDb, projectId: string): string | null {
+  const lost = criticalBeyondProject(db, projectId);
+  return any(lost)
+    ? `Warning: entries of project ${projectId} lead to ${named(db, lost, projectId)} through variant links. Removing the project cuts that way to them: they stay active, but may no longer be offered with those subjects.`
+    : null;
+}
 
 const active = (db: BrainDb, id: string): EntryRecord | null => {
   const entry = getEntry(db, id.trim());
@@ -107,13 +143,11 @@ function undoing(db: BrainDb, proposalId: number): string | null {
   if (view.kind === "revision" || view.kind === "import-edit") return null;
   const result = view.resultEntryId === null ? null : active(db, view.resultEntryId);
   if (result === null) return null;
-  const found = db.sqlite
-    .prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded' ORDER BY id")
-    .get(result.id);
-  const restored = found === undefined ? null : getEntry(db, String(found["id"]));
+  const heir = heirOfUndo(db, result.id);
+  const restored = heir === null ? null : getEntry(db, heir);
   const before = criticalRelatives(db, result.id);
   if (restored === null)
-    return archiving(result.id, before, `Undoing proposal ${String(proposalId)}`);
+    return archiving(db, result, before, `Undoing proposal ${String(proposalId)}`);
   // What is reached from the restored entry once the undo is made.
   const after = criticalRelatives(
     db,
@@ -123,17 +157,21 @@ function undoing(db: BrainDb, proposalId: number): string | null {
   const kept = covers(db, restored, result)
     ? [...after.ids, restored.id]
     : after.ids.filter((rule) => followed(db, restored, rule));
-  return archiving(result.id, without(before, kept), `Undoing proposal ${String(proposalId)}`);
+  return archiving(db, result, without(before, kept), `Undoing proposal ${String(proposalId)}`);
 }
 
 /** What to tell the owner before this step, or null when no critical rule gets harder to reach. */
 export function linkWarning(db: BrainDb, change: LinkChange): string | null {
   switch (change.action) {
-    case "archive": {
+    case "archive":
+    case "forget": {
       const entry = active(db, change.entryId);
       if (entry === null) return null;
-      return archiving(entry.id, criticalRelatives(db, entry.id), "Archiving it");
+      const step = change.action === "archive" ? "Archiving it" : "Forgetting it";
+      return archiving(db, entry, criticalRelatives(db, entry.id), step);
     }
+    case "remove-project":
+      return removing(db, change.projectId.trim());
     case "settle": {
       const winner = active(db, change.winner);
       const loser = active(db, change.loser);

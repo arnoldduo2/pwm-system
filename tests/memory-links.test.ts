@@ -5,6 +5,8 @@ import { DAY_MS } from "../src/config/limits.js";
 import type { EntryInput } from "../src/domain/entry.js";
 import { autoSettle } from "../src/memory/disputes.js";
 import { openDispute, type CheckOutcome } from "../src/memory/records.js";
+import { withTransaction } from "../src/storage/db.js";
+import { criticalReach, criticalRelatives, variantLinks } from "../src/storage/links.js";
 import {
   createEntry,
   getEntry,
@@ -289,6 +291,255 @@ describe("undo and reinstate", () => {
   });
 });
 
+describe("an undone entry the owner brought back keeps the link it declared", () => {
+  /** "r" is approved as a variant of "way", undone, and brought back by the owner. */
+  function broughtBack(w: LearningWorld): number {
+    add(w, "way", { triggers: [TASK] });
+    const id = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("proposer"),
+        input: {
+          kind: "new-entry",
+          sourceClass: "stated",
+          reason: "another way",
+          entry: {
+            type: "procedure",
+            text: "A way kept for later.",
+            triggers: ["unrelated r"],
+            variantOf: "way",
+          },
+        },
+      }),
+    );
+    approve(w, id, "r");
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    w.service.reinstate({ id: "r" });
+    return id;
+  }
+
+  const supersedeR = (w: LearningWorld, extra: Record<string, unknown> = {}): number => {
+    const id = proposeSupersede(w, "r", { triggers: ["unrelated s"], ...extra });
+    approve(w, id, "s");
+    return id;
+  };
+
+  it("so a critical replacement of it is still reached, and warned about", () => {
+    const w = learningWorld();
+    broughtBack(w);
+    supersedeR(w, { type: "constraint", critical: true });
+    expect(ids(w)).toEqual(["s", "way"]);
+    expect(w.service.linkWarning({ action: "archive", entryId: "way" })).toContain(" s ");
+  });
+
+  it("so a critical variant of it is still reached after it is replaced", () => {
+    const w = learningWorld();
+    broughtBack(w);
+    add(w, "c", { variantOf: "r", type: "constraint", critical: true });
+    supersedeR(w);
+    expect(ids(w)).toEqual(["c", "way"]);
+    expect(w.service.linkWarning({ action: "archive", entryId: "way" })).toContain(" c ");
+  });
+
+  it("through a further replacement that is undone in turn", () => {
+    const w = learningWorld();
+    broughtBack(w);
+    const id = supersedeR(w);
+    add(w, "late", { variantOf: "s", type: "constraint", critical: true });
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    expect(ids(w)).toEqual(["late", "way"]);
+    // Brought back in turn, "s" takes back the links that were declared against it.
+    w.service.reinstate({ id: "s" });
+    expect(ids(w)).toEqual(["way"]);
+    expect(w.withDb((db) => variantLinks(db).parents("late"))).toEqual(new Set(["s"]));
+  });
+
+  it("but an undo made after an earlier reinstatement counts", () => {
+    const w = learningWorld();
+    add(w, "way", { triggers: [TASK] });
+    add(w, "other", { type: "constraint", critical: true });
+    const id = proposeSupersede(w, "way", { variantOf: "other" });
+    approve(w, id, "next");
+    w.service.archiveEntry({ id: "next" });
+    w.service.reinstate({ id: "next" });
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    expect(ids(w)).toEqual(["way"]);
+  });
+});
+
+describe("what an undo gives back", () => {
+  it("is where the links of the undone entry go, and what the warning looks at", () => {
+    const w = learningWorld();
+    add(w, "zeta", { triggers: [TASK] });
+    const id = replace(w, "zeta", "r");
+    // Replaced by "r" afterwards, so the undo gives it back too. Its id sorts first.
+    add(w, "alpha", { scope: "area", scopeKey: "shop:src" });
+    w.service.openDispute({ first: "r", second: "alpha" });
+    w.service.settleDispute({ winner: "r", loser: "alpha" });
+    add(w, "late", { variantOf: "r", type: "constraint", critical: true });
+    expect(w.service.linkWarning({ action: "undo", proposalId: id })).toBeNull();
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    expect(state(w, "alpha")).toBe("active");
+    expect(ids(w)).toEqual(["late", "zeta"]);
+  });
+});
+
+describe("guards of the link view", () => {
+  it("keeps the declared link of an entry whose revision was undone", () => {
+    const w = learningWorld();
+    add(w, "way", { triggers: [TASK] });
+    add(w, "rule", { variantOf: "way", type: "constraint", critical: true });
+    const id = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("proposer"),
+        input: {
+          kind: "revision",
+          sourceClass: "stated",
+          reason: "clearer",
+          entryId: "rule",
+          expectedRevision: 1,
+          patch: { text: "A clearer rule." },
+        },
+      }),
+    );
+    expect(w.service.ownerDecide({ id, action: "approve" }).outcome).toBe("approved");
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    approve(w, proposeSupersede(w, "rule", { type: "constraint", critical: true }), "newer");
+    expect(w.withDb((db) => leadsToCritical(db, "way"))).toBe(true);
+  });
+
+  it.each([
+    [500, false],
+    [600, true],
+  ])("takes a family of %i variants to hold a rule: %s", (size, expected) => {
+    const w = learningWorld();
+    w.withDb((db) => {
+      withTransaction(db, () => {
+        const mk = (id: string, variantOf: string | null) =>
+          createEntry(db, {
+            id,
+            scope: "project",
+            scopeKey: "shop",
+            type: "procedure",
+            text: `Way ${id}.`,
+            triggers: [`unrelated ${id}`],
+            stability: "decision",
+            variantOf,
+          });
+        mk("root", null);
+        for (let n = 1; n < size; n += 1) mk(`v${String(n)}`, "root");
+      });
+      expect(criticalRelatives(db, "root").tooLarge).toBe(expected);
+      expect(leadsToCritical(db, "v1")).toBe(expected);
+      expect(criticalReach(db, variantLinks(db))("v1")).toBe(expected);
+    });
+  });
+});
+
+describe("forgetting and removing a project", () => {
+  it("warn of the rules a forgotten entry leads to", () => {
+    const w = learningWorld();
+    family(w);
+    const warning = w.service.linkWarning({ action: "forget", entryId: "way" });
+    expect(warning).toContain("base");
+    expect(warning).toContain("rule");
+    expect(w.service.linkWarning({ action: "forget", entryId: "shop-deploy" })).toBeNull();
+  });
+
+  it("warn of the rules outside a removed project, never those that go with it", () => {
+    const w = learningWorld();
+    add(w, "house", { scope: "instance", scopeKey: "", type: "constraint", critical: true });
+    add(w, "way", { variantOf: "house", triggers: [TASK] });
+    add(w, "own", { variantOf: "way", type: "constraint", critical: true });
+    const warning = w.service.linkWarning({ action: "remove-project", projectId: "shop" });
+    expect(warning).toContain("house");
+    expect(warning).not.toContain("own");
+    expect(w.service.linkWarning({ action: "remove-project", projectId: "depot" })).toBeNull();
+    expect(w.service.linkWarning({ action: "remove-project", projectId: "nope" })).toBeNull();
+  });
+
+  it("count, but do not name, a sensitive rule or one of another private project", () => {
+    const w = learningWorld();
+    add(w, "vault-rule", { scopeKey: "vault", type: "constraint", critical: true });
+    add(w, "hidden-rule", {
+      scope: "instance",
+      scopeKey: "",
+      type: "constraint",
+      critical: true,
+      sensitive: true,
+    });
+    add(w, "way", { variantOf: "vault-rule", triggers: [TASK] });
+    add(w, "side", { variantOf: "hidden-rule" });
+    for (const [warning, count] of [
+      [w.service.linkWarning({ action: "remove-project", projectId: "shop" }), 2],
+      [w.service.linkWarning({ action: "archive", entryId: "way" }), 1],
+      [w.service.linkWarning({ action: "forget", entryId: "side" }), 1],
+    ] as const) {
+      expect(warning).toContain(`${String(count)} more`);
+      expect(warning).not.toContain("vault-rule");
+      expect(warning).not.toContain("hidden-rule");
+    }
+  });
+});
+
+describe("a new entry approved in place of one it conflicts with", () => {
+  const OLD = "The zanzibar ledger closes on the ninth weekday of each month.";
+  const NEW = "The zanzibar ledger never closes on the ninth weekday of each month.";
+
+  function conflicting(w: LearningWorld): number {
+    add(w, "ledger", { type: "constraint", text: OLD, triggers: ["zanzibar ledger"] });
+    add(w, "rule", { variantOf: "ledger", type: "constraint", critical: true });
+    const result = w.service.submitProposal({
+      cwd: w.shop,
+      hostSession: w.mcp("proposer"),
+      input: {
+        kind: "new-entry",
+        sourceClass: "stated",
+        reason: "it changed",
+        entry: { type: "constraint", text: NEW, triggers: ["zanzibar ledger"], sensitive: true },
+      },
+    });
+    if (result.outcome !== "conflict") throw new Error(JSON.stringify(result));
+    return result.proposalId;
+  }
+
+  it("is warned about when it cannot be led from, and only for supersede", () => {
+    const w = learningWorld();
+    const id = conflicting(w);
+    const change = { action: "approve", proposalId: id } as const;
+    expect(w.service.linkWarning({ ...change, onConflict: "supersede" })).toContain("rule");
+    expect(w.service.linkWarning({ ...change, onConflict: "keep-both" })).toBeNull();
+    expect(w.service.linkWarning(change)).toBeNull();
+  });
+
+  it("is warned about on brain approve --supersede", async () => {
+    const w = learningWorld();
+    const id = conflicting(w);
+    const seen: string[] = [];
+    const io = {
+      out: (t: string) => seen.push(t),
+      err: (t: string) => seen.push(t),
+      confirm: () => {
+        seen.push("ASKED");
+        return Promise.resolve(false);
+      },
+      interactive: true,
+      env: { PROJECT_BRAIN_HOME: w.storeDir },
+      cwd: w.shop,
+      moduleDir: tmpDir("pb-module-"),
+      bundlePath: path.join(w.storeDir, "brain.mjs"),
+      home: w.home,
+      appData: w.home,
+      now: w.clock,
+    } as unknown as CliIo;
+    expect(await runCli(["approve", String(id), "--supersede"], io)).toBe(1);
+    const warned = seen.findIndex((line) => line.startsWith("Warning"));
+    expect(seen[warned]).toContain("rule");
+    expect(warned).toBeLessThan(seen.indexOf("ASKED"));
+  });
+});
+
 describe("a link that cannot move is said, never lost in silence", () => {
   it("names the rules when the winner of a dispute is read in fewer places", () => {
     const w = learningWorld();
@@ -479,6 +730,27 @@ describe("the owner is warned before confirming", () => {
     expect(await runCli(["settle", "dawn", "wide"], settle.io)).toBe(1);
     expect(settle.seen[settle.at("Warning")]).toContain("wide-rule");
     expect(settle.at("Warning")).toBeLessThan(settle.at("ASKED"));
+  });
+
+  it("on brain forget", async () => {
+    const w = learningWorld();
+    family(w);
+    const t = terminal(w, false);
+    expect(await runCli(["forget", "way"], t.io)).toBe(1);
+    expect(t.seen[t.at("Warning")]).toContain("rule");
+    expect(t.at("Warning")).toBeLessThan(t.at("ASKED"));
+    expect(state(w, "way")).toBe("active");
+  });
+
+  it("on brain project remove", async () => {
+    const w = learningWorld();
+    add(w, "house", { scope: "instance", scopeKey: "", type: "constraint", critical: true });
+    add(w, "way", { variantOf: "house", triggers: [TASK] });
+    const t = terminal(w, false);
+    expect(await runCli(["project", "remove", "shop"], t.io)).toBe(1);
+    expect(t.seen[t.at("Warning")]).toContain("house");
+    expect(t.at("Warning")).toBeLessThan(t.at("ASKED"));
+    expect(state(w, "way")).toBe("active");
   });
 
   it("on brain approve", async () => {

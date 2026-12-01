@@ -7,6 +7,7 @@
 import { TUNING } from "../config/tuning.js";
 import { standingFor } from "../learning/standing.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
+import { cachedLinks, type VariantLinks } from "../storage/links.js";
 import {
   getEntry,
   leadsToCritical,
@@ -66,6 +67,8 @@ export function autoSettle(
   db: BrainDb,
   dispute: Dispute,
   outcomes: ReadonlyMap<string, CheckOutcome>,
+  /** The links of the caller's read, so they are not built again for each dispute. */
+  links: () => VariantLinks = cachedLinks(db),
 ): Settled | null {
   const found = dispute.closedAt === null ? verdict(dispute, outcomes) : null;
   if (found === null) return null;
@@ -73,7 +76,7 @@ export function autoSettle(
   const gone = getEntry(db, found.loser);
   if (kept?.state !== "active" || gone?.state !== "active") return null;
   if (gone.stability !== "drift" || gone.type === "decision") return null;
-  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id)) return null;
+  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id, links())) return null;
   // A fact of a narrower scope never takes the place of a wider one: others still read that one.
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
   // Nor does one too little trusted to be offered: that would leave neither to be read.
@@ -94,6 +97,7 @@ export function settleByChecks(
   disputes: readonly Dispute[],
   outcomes: ReadonlyMap<string, CheckOutcome>,
   onWrite?: (before: number, after: number) => void,
+  links: () => VariantLinks = cachedLinks(db),
 ): Settled[] {
   const done: Settled[] = [];
   for (const dispute of disputes) {
@@ -106,7 +110,7 @@ export function settleByChecks(
       before = watermark(db);
       // Asked again inside the write: an earlier settlement may have closed this one.
       const current = openDisputesOf(db, [dispute.a]).find((d) => d.id === dispute.id);
-      result = current === undefined ? null : autoSettle(db, current, outcomes);
+      result = current === undefined ? null : autoSettle(db, current, outcomes, links);
       after = watermark(db);
     });
     const settled = result as Settled | null;

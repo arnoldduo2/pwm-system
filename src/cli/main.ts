@@ -1144,6 +1144,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             "Files in the project's own folder are not touched.",
           ];
           io.out(lines.join("\n"));
+          warnOfLinks(service, { action: "remove-project", projectId: p.projectId });
           if (!(await confirmed(`Type yes to remove project ${p.projectId}: `))) return 1;
           io.out(json(service.removeProject(target)));
           return 0;
@@ -1390,6 +1391,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           return 2;
         }
         if (!ownerAtTerminal("brain forget")) return 1;
+        warnOfLinks(service, { action: "forget", entryId: id });
         const question = `This removes the text of ${id} for good, with the proposals, marks and assessments that quote it, and blocks it everywhere. It cannot be undone. Type yes to forget ${id}: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.forgetEntry({ id, category })));

@@ -8,20 +8,23 @@ import type { EntryRecord } from "../domain/entry.js";
 import { retireItemsOfEntry } from "../learning/review.js";
 import { standingFor } from "../learning/standing.js";
 import type { BrainDb } from "../storage/db.js";
+import { cachedLinks, criticalReach, variantLinks } from "../storage/links.js";
 import {
   activeDriftingEntries,
   activeEntries,
   archiveEntry,
   getEntry,
-  leadsToCritical,
+  watermark,
 } from "../storage/store.js";
 import { decays, effectiveFor } from "./effective.js";
 import { bestEffort, recordCheck, type CheckOutcome } from "./records.js";
-import { asksForCheck, budget, checkEntry } from "./verify.js";
+import { asksForCheck, budget, checkEntry, type Probe } from "./verify.js";
 
-/** The active entries that have faded to nothing. */
-export function decayedEntries(db: BrainDb): EntryRecord[] {
-  const drifting = activeDriftingEntries(db).filter(decays);
+/** The active entries that have faded to nothing, of all of them or of those named. */
+export function decayedEntries(db: BrainDb, only?: ReadonlySet<string>): EntryRecord[] {
+  const drifting = activeDriftingEntries(db).filter(
+    (e) => decays(e) && (only === undefined || only.has(e.id)),
+  );
   const now = db.now();
   const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
   return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
@@ -64,11 +67,12 @@ export function previewSweep(db: BrainDb): {
   const saved: EntryRecord[] = [];
   const unchecked: EntryRecord[] = [];
   const heldBack: EntryRecord[] = [];
+  const leads = criticalReach(db, variantLinks(db));
   for (const entry of decayedEntries(db)) {
     const { outcome, missing } = checkEntry(db, entry);
     if (missing !== null) unchecked.push(entry);
     else if (outcome === "passed") saved.push(entry);
-    else (leadsToCritical(db, entry.id) ? heldBack : archive).push(entry);
+    else (leads(entry.id) ? heldBack : archive).push(entry);
   }
   const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
   return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
@@ -76,13 +80,17 @@ export function previewSweep(db: BrainDb): {
 
 /**
  * Check the faded entries and archive those no check saves. Returns the ids archived. A store
- * that is busy or read-only is left as it is, for the next time.
+ * that is busy or read-only is left as it is, for the next time, and so is what a sweep does not
+ * reach within its time: it runs where a session waits for it.
  */
-export function sweepDecayed(db: BrainDb): string[] {
+export function sweepDecayed(db: BrainDb, probe: Probe = {}): string[] {
+  const clock = probe.clock ?? Date.now;
+  const started = clock();
+  const late = (): boolean => clock() - started > TUNING.sweepBudgetMs;
   const due = decayedEntries(db);
   if (due.length === 0) return [];
   // Paths are looked at before the write begins, so no one waits on the file system.
-  const spent = budget();
+  const spent = budget(probe.clock);
   const outcomes = new Map<string, CheckOutcome | null>();
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
@@ -92,16 +100,29 @@ export function sweepDecayed(db: BrainDb): string[] {
       if (missing === null) outcomes.set(entry.id, outcome);
     }
   }
+  // So are the variant links followed, once, before anyone has to wait for them.
+  const links = cachedLinks(db);
+  const reach = (): ((id: string) => boolean) => criticalReach(db, links());
+  const stamp = watermark(db);
+  let leads = reach();
   const archived: string[] = [];
   const written = bestEffort(db, () => {
+    // Followed again only if someone wrote meanwhile. What this sweep archives leads to no
+    // rule, so its own writes change no answer.
+    if (watermark(db) !== stamp) leads = reach();
+    let settled = false;
     // Asked again inside the write: someone may have confirmed or changed an entry meanwhile.
-    for (const entry of decayedEntries(db)) {
+    for (const entry of decayedEntries(db, new Set(outcomes.keys()))) {
       const outcome = outcomes.get(entry.id);
       if (outcome === undefined) continue;
-      if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
-      if (outcome === "passed") continue;
       // The way to a critical rule is only ever cut by the owner.
-      if (leadsToCritical(db, entry.id)) continue;
+      const keep = outcome === "passed" || leads(entry.id);
+      if (outcome === null && keep) continue;
+      // Not before one entry has left the faded ones, so that every sweep gets somewhere.
+      if (settled && late()) break;
+      if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
+      settled ||= outcome === "passed" || !keep;
+      if (keep) continue;
       archiveEntry(db, entry.id, "decay");
       retireItemsOfEntry(db, entry.id, "system");
       archived.push(entry.id);

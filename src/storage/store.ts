@@ -337,8 +337,8 @@ function mustGet(db: BrainDb, id: string): EntryRecord {
  * either direction and over any number of steps. Retiring such an entry could cut the way to the
  * rule, so only the owner does it. A family too large to walk counts as holding one.
  */
-export function leadsToCritical(db: BrainDb, id: string): boolean {
-  const found = criticalRelatives(db, id);
+export function leadsToCritical(db: BrainDb, id: string, links?: VariantLinks): boolean {
+  const found = criticalRelatives(db, id, links);
   return found.tooLarge || found.ids.length > 0;
 }
 

@@ -19,6 +19,8 @@ export const TUNING = {
   maxChecks: 16,
   /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
   checkBudgetMs: 1000,
+  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
+  sweepBudgetMs: 3000,
   /** Fixed allowance for the pack's own framing lines. */
   baseTokens: 40,
   /** An artifact is offered when at least this many topic words of the task name it. */

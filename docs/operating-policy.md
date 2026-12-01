@@ -245,7 +245,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - When the drive or volume root of a path is not there, or the project folder it stands on (the one a relative
   path belongs to, or any registered project folder an absolute path lies under), the check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at
   session start says what was not found (owner decision of 2026-12-01). It names only the drive or project folder,
-  and only for knowledge that may be read there; a sensitive entry never puts anything in it.
+  and only for knowledge that may be read there; a sensitive entry never puts anything in it, and the folder
+  of a private project, or one inside it, is named only to a reader in that project.
 - When the owner records that an entry rests on a bedrock fact (`brain depends`) and that fact changes, the
   drifting dependents are marked to be checked again.
 - **Disputes.** Two entries recorded as disagreeing (`brain dispute`, or `--dispute` when deciding a
@@ -260,7 +261,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   direction, any number of steps): it stays for the owner, and `brain aging` lists it as held back.
   Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
   shows what the next sweep would archive, and the other entries (not critical, effective confidence under 2)
-  that packs leave out, and changes nothing.
+  that packs leave out, and changes nothing. A sweep stops archiving once about three seconds have passed,
+  after at least one entry; the rest wait for the next session start.
 - **Variant links move with a replacement** (owner decision of 2026-12-01). Whatever replaces an entry (a
   supersede, a pitfall, a promotion, a settled dispute; decided by the owner, an approver agent, chat or a
   check) is followed as holding the old entry's variant links, as a variant of its parent and as the parent of
@@ -269,16 +271,25 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   read walks each entry once, so there is no circle to follow. Scope, privacy and sensitivity are judged at
   each read as before: a link never shows an entry to a reader who may not read it.
   - `brain undo` of a replacement gives the links back to the restored entry, together with the links made
-    to the replacement in the meantime. A link the undone proposal declared for its own entry goes with it.
+    to the replacement in the meantime. The entry that takes them is the one the approval itself replaced, not
+    one the replacement took the place of later. A link the undone proposal declared for its own entry goes with
+    it, until the owner reinstates that entry: from then on it keeps the link, whatever happens to it later. An
+    undo made after a reinstatement counts as usual.
   - `brain reinstate` of a replaced version gives it the links again, old and new. Reinstating the loser of a
     dispute gives it its own links back; links made to the winner afterwards stay with the winner.
+  - What moves is the link, not the wording that led to it. A replacement or a settlement whose wording differs
+    keeps the critical rule reachable **from the replacement**, not from the tasks that matched the old wording.
   - **Where a link cannot move**, the critical rules concerned stay active, and the owner is warned, with the
     rules named, before confirming: when archiving an entry that leads to a critical rule (`brain archive`,
-    or retiring in `brain review`); when an undo leaves nothing to take the links; and when `brain settle`,
+    or retiring in `brain review`), forgetting one (`brain forget`), or removing a project whose entries lead
+    to a critical rule outside it (`brain project remove`); when an undo leaves nothing to take the links; and
+    when `brain settle`,
     `brain approve`, `brain undo` or `brain reinstate` puts in an entry's place one that is sensitive, or
     that not every reader of the old one can read. In `brain review` such a step needs a further yes.
-    Approver agents and chat cannot make these cases: promotions, conflicts, disputes, sensitive text, undo
-    and archiving are the owner's.
+    A warning names rules by id only; a sensitive rule, or one of a private project other than the one the
+    step is about, is counted and not named.
+    Approver agents and chat cannot make these cases: promotions, conflicts, disputes, sensitive text, undo,
+    archiving, forgetting and project removal are the owner's.
 - `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
   version back in place of the one that replaced it, and counts as a passed check. An entry that lost a
   dispute, to a check or to the owner's answer, comes back beside the winner and retires nothing, and no

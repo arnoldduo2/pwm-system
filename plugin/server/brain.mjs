@@ -23988,6 +23988,8 @@ var TUNING = {
   maxChecks: 16,
   /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
   checkBudgetMs: 1e3,
+  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
+  sweepBudgetMs: 3e3,
   /** Fixed allowance for the pack's own framing lines. */
   baseTokens: 40,
   /** An artifact is offered when at least this many topic words of the task name it. */
@@ -25578,12 +25580,69 @@ function persistable(value, policy) {
 // src/storage/links.ts
 var NONE2 = /* @__PURE__ */ new Set();
 var UNDONE = `
-  SELECT p.result_entry_id AS id, e.state AS state,
-    (SELECT a.subject FROM audit_event a WHERE a.kind = 'entry.superseded'
-       AND json_extract(a.detail, '$.by') = p.result_entry_id ORDER BY a.id DESC LIMIT 1)
-      AS restored
+  SELECT p.id AS proposal, p.result_entry_id AS id
   FROM proposal p JOIN entry e ON e.id = p.result_entry_id
-  WHERE p.undone_at IS NOT NULL AND p.kind NOT IN ('revision', 'import-edit')`;
+  WHERE p.undone_at IS NOT NULL AND p.kind NOT IN ('revision', 'import-edit')
+    AND e.state <> 'active'`;
+var HISTORY = `
+  SELECT id, kind, subject,
+    CASE WHEN kind = 'entry.superseded' THEN json_extract(detail, '$.by') END AS successor
+  FROM audit_event
+  WHERE kind IN ('entry.superseded', 'entry.restored', 'entry.reinstated', 'entry.archived',
+    'proposal.undone')
+  ORDER BY id`;
+function withdrawnByUndo(db) {
+  const undone = db.sqlite.prepare(UNDONE).all();
+  if (undone.length === 0) return [];
+  const targets = new Set(undone.map((r) => String(r["id"])));
+  const replaced = /* @__PURE__ */ new Map();
+  const restored = /* @__PURE__ */ new Map();
+  const reinstated = /* @__PURE__ */ new Map();
+  const archived = /* @__PURE__ */ new Map();
+  const undoneAt = /* @__PURE__ */ new Map();
+  const push = (map, key, value) => {
+    const found2 = map.get(key);
+    if (found2 === void 0) map.set(key, [value]);
+    else found2.push(value);
+  };
+  for (const r of db.sqlite.prepare(HISTORY).iterate()) {
+    const at = Number(r["id"]);
+    const kind = String(r["kind"]);
+    const subject = String(r["subject"]);
+    if (kind === "entry.superseded") {
+      const successor = r["successor"];
+      if (typeof successor === "string" && targets.has(successor)) {
+        push(replaced, successor, subject);
+      }
+    } else if (kind === "entry.restored") push(restored, subject, at);
+    else if (kind === "proposal.undone") undoneAt.set(subject, at);
+    else if (targets.has(subject)) {
+      if (kind === "entry.reinstated") reinstated.set(subject, at);
+      else push(archived, subject, at);
+    }
+  }
+  const found = [];
+  for (const r of undone) {
+    const id = String(r["id"]);
+    const at = undoneAt.get(`p${String(r["proposal"])}`) ?? Number.POSITIVE_INFINITY;
+    if ((reinstated.get(id) ?? 0) > at) continue;
+    const began = (archived.get(id) ?? []).filter((n) => n < at).at(-1) ?? 0;
+    const heir = (replaced.get(id) ?? []).find(
+      (old) => (restored.get(old) ?? []).some((n) => n > began && n < at)
+    );
+    found.push({ id, heir: heir ?? null });
+  }
+  return found;
+}
+function heirOfUndo(db, result) {
+  const found = db.sqlite.prepare(
+    `SELECT a.subject AS id FROM audit_event a
+         JOIN entry e ON e.id = a.subject AND e.state = 'superseded' AND e.superseded_by = ?1
+       WHERE a.kind = 'entry.superseded' AND json_extract(a.detail, '$.by') = ?1
+       ORDER BY a.id LIMIT 1`
+  ).get(result);
+  return found === void 0 ? null : String(found["id"]);
+}
 function variantLinks(db, supposed) {
   const rows4 = db.sqlite.prepare(
     `SELECT id, state, variant_of, superseded_by FROM entry
@@ -25598,24 +25657,38 @@ function variantLinks(db, supposed) {
     }
   }
   const withdrawn = /* @__PURE__ */ new Set();
-  const handBack = (id, restored) => {
+  const handBack = (id, heir) => {
     withdrawn.add(id);
-    if (typeof restored === "string" && !next.has(id)) next.set(id, restored);
+    if (heir !== null && !next.has(id)) next.set(id, heir);
   };
-  for (const r of db.sqlite.prepare(UNDONE).all()) {
-    if (r["state"] !== "active") handBack(String(r["id"]), r["restored"]);
-  }
+  for (const { id, heir } of withdrawnByUndo(db)) handBack(id, heir);
   if (supposed !== void 0) {
     if (supposed.restored !== null) next.delete(supposed.restored);
     handBack(supposed.result, supposed.restored);
   }
+  const heads = /* @__PURE__ */ new Map();
+  let steps = 0;
   const bearer = (id) => {
     const seen = /* @__PURE__ */ new Set([id]);
     let at = id;
-    for (let to = next.get(at); to !== void 0 && !seen.has(to); to = next.get(at)) {
+    let circle = false;
+    for (; ; ) {
+      const known = heads.get(at);
+      if (known !== void 0) {
+        at = known;
+        break;
+      }
+      const to = next.get(at);
+      if (to === void 0) break;
+      if (seen.has(to)) {
+        circle = true;
+        break;
+      }
       seen.add(to);
       at = to;
+      steps += 1;
     }
+    if (!circle) for (const passed of seen) heads.set(passed, at);
     return at;
   };
   const neighbours = /* @__PURE__ */ new Map();
@@ -25639,7 +25712,21 @@ function variantLinks(db, supposed) {
   return {
     bearer,
     neighbours: (id) => neighbours.get(id) ?? NONE2,
-    parents: (id) => parents.get(id) ?? NONE2
+    parents: (id) => parents.get(id) ?? NONE2,
+    walked: () => steps
+  };
+}
+function cachedLinks(db) {
+  const stamp = db.sqlite.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM audit_event");
+  let at = -1;
+  let links = null;
+  return () => {
+    const now = Number(stamp.get()?.["n"]);
+    if (links === null || now !== at) {
+      links = variantLinks(db);
+      at = now;
+    }
+    return links;
   };
 }
 var FAMILY_LIMIT = 512;
@@ -25659,6 +25746,58 @@ function criticalRelatives(db, id, links = variantLinks(db)) {
       if (seen.size >= FAMILY_LIMIT) return { ids: found.sort(), tooLarge: true };
       seen.add(next);
       if (Number(row3["critical"]) === 1) found.push(next);
+    }
+  }
+  return { ids: found.sort(), tooLarge: false };
+}
+function criticalReach(db, links) {
+  const critical = /* @__PURE__ */ new Map();
+  for (const r of db.sqlite.prepare(
+    `SELECT e.id AS id, r.critical AS critical FROM entry e
+         JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE e.state = 'active'`
+  ).all()) {
+    critical.set(String(r["id"]), Number(r["critical"]) === 1);
+  }
+  const families2 = /* @__PURE__ */ new Map();
+  return (id) => {
+    if (!critical.has(id)) {
+      const found = criticalRelatives(db, id, links);
+      return found.tooLarge || found.ids.length > 0;
+    }
+    let family = families2.get(id);
+    if (family === void 0) {
+      family = { size: 0, rules: 0 };
+      const seen = /* @__PURE__ */ new Set([id]);
+      for (const from of seen) {
+        family.size += 1;
+        if (critical.get(from) === true) family.rules += 1;
+        families2.set(from, family);
+        for (const next of links.neighbours(from)) {
+          if (critical.has(next)) seen.add(next);
+        }
+      }
+    }
+    return family.size > FAMILY_LIMIT || family.rules > (critical.get(id) === true ? 1 : 0);
+  };
+}
+function criticalBeyondProject(db, projectId, links = variantLinks(db)) {
+  const own2 = db.sqlite.prepare("SELECT id FROM entry WHERE project_id = ? AND state = 'active' ORDER BY id").all(projectId).map((r) => String(r["id"]));
+  const member = db.sqlite.prepare(
+    `SELECT r.critical AS critical, e.project_id AS project FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE e.id = ? AND e.state = 'active'`
+  );
+  const seen = new Set(own2);
+  const found = [];
+  for (const from of seen) {
+    for (const next of links.neighbours(from)) {
+      if (seen.has(next)) continue;
+      const row3 = member.get(next);
+      if (row3 === void 0) continue;
+      if (seen.size >= own2.length + FAMILY_LIMIT) return { ids: found.sort(), tooLarge: true };
+      seen.add(next);
+      if (Number(row3["critical"]) === 1 && row3["project"] !== projectId) found.push(next);
     }
   }
   return { ids: found.sort(), tooLarge: false };
@@ -25894,8 +26033,8 @@ function mustGet(db, id) {
   if (entry === null) throw new NotFoundError(`Entry ${id}`);
   return entry;
 }
-function leadsToCritical(db, id) {
-  const found = criticalRelatives(db, id);
+function leadsToCritical(db, id, links) {
+  const found = criticalRelatives(db, id, links);
   return found.tooLarge || found.ids.length > 0;
 }
 function reindex(db, id) {
@@ -27235,6 +27374,14 @@ function flagForOwner(db, entry) {
     escalation: "born-flag"
   });
 }
+function mayNameFolder(db, base, readerProjectId) {
+  const projects = listProjects(db);
+  const own2 = projects.find((p) => p.id === readerProjectId)?.roots ?? [];
+  if (own2.some((root) => folder(root).toLowerCase() === base.toLowerCase())) return true;
+  return !projects.some(
+    (p) => p.visibility === "private" && p.id !== readerProjectId && p.roots.some((root) => isInside2(base, folder(root)))
+  );
+}
 function missingBases(db, entries, probe = {}) {
   const missing = /* @__PURE__ */ new Set();
   const asking = entries.filter((e) => asksForCheck(e.verify));
@@ -27280,8 +27427,10 @@ function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
 }
 
 // src/memory/aging.ts
-function decayedEntries(db) {
-  const drifting = activeDriftingEntries(db).filter(decays);
+function decayedEntries(db, only) {
+  const drifting = activeDriftingEntries(db).filter(
+    (e) => decays(e) && (only === void 0 || only.has(e.id))
+  );
   const now = db.now();
   const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
   return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
@@ -27306,19 +27455,23 @@ function previewSweep(db) {
   const saved = [];
   const unchecked = [];
   const heldBack = [];
+  const leads = criticalReach(db, variantLinks(db));
   for (const entry of decayedEntries(db)) {
     const { outcome, missing } = checkEntry(db, entry);
     if (missing !== null) unchecked.push(entry);
     else if (outcome === "passed") saved.push(entry);
-    else (leadsToCritical(db, entry.id) ? heldBack : archive).push(entry);
+    else (leads(entry.id) ? heldBack : archive).push(entry);
   }
   const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
   return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
 }
-function sweepDecayed(db) {
+function sweepDecayed(db, probe = {}) {
+  const clock = probe.clock ?? Date.now;
+  const started = clock();
+  const late = () => clock() - started > TUNING.sweepBudgetMs;
   const due = decayedEntries(db);
   if (due.length === 0) return [];
-  const spent = budget();
+  const spent = budget(probe.clock);
   const outcomes = /* @__PURE__ */ new Map();
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
@@ -27327,14 +27480,23 @@ function sweepDecayed(db) {
       if (missing === null) outcomes.set(entry.id, outcome);
     }
   }
+  const links = cachedLinks(db);
+  const reach = () => criticalReach(db, links());
+  const stamp = watermark(db);
+  let leads = reach();
   const archived = [];
   const written = bestEffort(db, () => {
-    for (const entry of decayedEntries(db)) {
+    if (watermark(db) !== stamp) leads = reach();
+    let settled = false;
+    for (const entry of decayedEntries(db, new Set(outcomes.keys()))) {
       const outcome = outcomes.get(entry.id);
       if (outcome === void 0) continue;
+      const keep = outcome === "passed" || leads(entry.id);
+      if (outcome === null && keep) continue;
+      if (settled && late()) break;
       if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
-      if (outcome === "passed") continue;
-      if (leadsToCritical(db, entry.id)) continue;
+      settled ||= outcome === "passed" || !keep;
+      if (keep) continue;
       archiveEntry(db, entry.id, "decay");
       retireItemsOfEntry(db, entry.id, "system");
       archived.push(entry.id);
@@ -27386,14 +27548,14 @@ function verdict(dispute, outcomes) {
   if (b === "passed" && a === "failed") return { winner: dispute.b, loser: dispute.a };
   return null;
 }
-function autoSettle(db, dispute, outcomes) {
+function autoSettle(db, dispute, outcomes, links = cachedLinks(db)) {
   const found = dispute.closedAt === null ? verdict(dispute, outcomes) : null;
   if (found === null) return null;
   const kept = getEntry(db, found.winner);
   const gone = getEntry(db, found.loser);
   if (kept?.state !== "active" || gone?.state !== "active") return null;
   if (gone.stability !== "drift" || gone.type === "decision") return null;
-  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id)) return null;
+  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id, links())) return null;
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
   const now = db.now();
   const standing = standingFor(db, [kept], now);
@@ -27402,7 +27564,7 @@ function autoSettle(db, dispute, outcomes) {
   settle2(db, found.winner, found.loser, CHECKER);
   return found;
 }
-function settleByChecks(db, disputes, outcomes, onWrite) {
+function settleByChecks(db, disputes, outcomes, onWrite, links = cachedLinks(db)) {
   const done = [];
   for (const dispute of disputes) {
     if (verdict(dispute, outcomes) === null) continue;
@@ -27412,7 +27574,7 @@ function settleByChecks(db, disputes, outcomes, onWrite) {
     const written = bestEffort(db, () => {
       before = watermark(db);
       const current = openDisputesOf(db, [dispute.a]).find((d) => d.id === dispute.id);
-      result = current === void 0 ? null : autoSettle(db, current, outcomes);
+      result = current === void 0 ? null : autoSettle(db, current, outcomes, links);
       after = watermark(db);
     });
     const settled = result;
@@ -29383,6 +29545,7 @@ function resolveContext(db, request) {
     if (from === stamp) stamp = to;
   };
   const missing = /* @__PURE__ */ new Set();
+  const variantsNow = cachedLinks(db);
   const checks2 = verifyOnUse(
     db,
     [
@@ -29394,10 +29557,10 @@ function resolveContext(db, request) {
     ],
     moveStamp,
     (base) => {
-      missing.add(base);
+      if (mayNameFolder(db, base, current?.id ?? null)) missing.add(base);
     }
   );
-  for (const { winner, loser } of settleByChecks(db, disputes, checks2, moveStamp)) {
+  for (const { winner, loser } of settleByChecks(db, disputes, checks2, moveStamp, variantsNow)) {
     const index = offered.findIndex((s) => s.entry.id === loser);
     const [gone] = index < 0 ? [] : offered.splice(index, 1);
     const kept2 = counterparts.find((e) => e.id === winner);
@@ -29433,7 +29596,7 @@ function resolveContext(db, request) {
   const visited = /* @__PURE__ */ new Set();
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
-  const variants = variantLinks(db);
+  const variants = variantsNow();
   let hasRelationship = queue.some((s) => variants.parents(s.entry.id).size > 0);
   while (queue.length > 0) {
     const match = queue.shift();
@@ -30396,8 +30559,16 @@ function covers(db, to, from) {
   if (to.scope !== "domain" || from.projectId === null) return false;
   return getProject(db, from.projectId)?.domains.includes(to.scopeKey) ?? false;
 }
-function named(found) {
-  const list3 = found.ids.join(", ");
+function named(db, found, subject) {
+  const shown3 = found.ids.filter((id) => {
+    const rule = getEntry(db, id);
+    if (rule === null || rule.sensitive) return false;
+    if (rule.projectId === null || rule.projectId === subject) return true;
+    return getProject(db, rule.projectId)?.visibility !== "private";
+  });
+  const hidden = found.ids.length - shown3.length;
+  const more = hidden === 0 ? "" : `${String(hidden)} more not named here (sensitive, or of another private project)`;
+  const list3 = [shown3.join(", "), more].filter((part) => part !== "").join(", and ");
   if (!found.tooLarge) return `the critical rule(s) ${list3}`;
   return `critical rules, possibly more than could be listed${list3 === "" ? "" : `, among them ${list3}`}`;
 }
@@ -30418,9 +30589,13 @@ function replacing(db, from, to, toId) {
   );
   if (!any2(lost)) return null;
   const next = toId ?? "the replacement";
-  return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(lost)}. The rules stay active.`;
+  return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(db, lost, from.projectId)}. The rules stay active.`;
 }
-var archiving = (id, lost, step) => any2(lost) ? `Warning: ${id} leads to ${named(lost)} through variant links. ${step} cuts that way to them: they stay active, but may no longer be offered with this subject.` : null;
+var archiving = (db, from, lost, step) => any2(lost) ? `Warning: ${from.id} leads to ${named(db, lost, from.projectId)} through variant links. ${step} cuts that way to them: they stay active, but may no longer be offered with this subject.` : null;
+function removing(db, projectId) {
+  const lost = criticalBeyondProject(db, projectId);
+  return any2(lost) ? `Warning: entries of project ${projectId} lead to ${named(db, lost, projectId)} through variant links. Removing the project cuts that way to them: they stay active, but may no longer be offered with those subjects.` : null;
+}
 var active = (db, id) => {
   const entry = getEntry(db, id.trim());
   return entry?.state === "active" ? entry : null;
@@ -30445,26 +30620,30 @@ function undoing(db, proposalId) {
   if (view.kind === "revision" || view.kind === "import-edit") return null;
   const result = view.resultEntryId === null ? null : active(db, view.resultEntryId);
   if (result === null) return null;
-  const found = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded' ORDER BY id").get(result.id);
-  const restored = found === void 0 ? null : getEntry(db, String(found["id"]));
+  const heir = heirOfUndo(db, result.id);
+  const restored = heir === null ? null : getEntry(db, heir);
   const before = criticalRelatives(db, result.id);
   if (restored === null)
-    return archiving(result.id, before, `Undoing proposal ${String(proposalId)}`);
+    return archiving(db, result, before, `Undoing proposal ${String(proposalId)}`);
   const after = criticalRelatives(
     db,
     restored.id,
     variantLinks(db, { result: result.id, restored: restored.id })
   );
   const kept = covers(db, restored, result) ? [...after.ids, restored.id] : after.ids.filter((rule) => followed(db, restored, rule));
-  return archiving(result.id, without(before, kept), `Undoing proposal ${String(proposalId)}`);
+  return archiving(db, result, without(before, kept), `Undoing proposal ${String(proposalId)}`);
 }
 function linkWarning(db, change) {
   switch (change.action) {
-    case "archive": {
+    case "archive":
+    case "forget": {
       const entry = active(db, change.entryId);
       if (entry === null) return null;
-      return archiving(entry.id, criticalRelatives(db, entry.id), "Archiving it");
+      const step = change.action === "archive" ? "Archiving it" : "Forgetting it";
+      return archiving(db, entry, criticalRelatives(db, entry.id), step);
     }
+    case "remove-project":
+      return removing(db, change.projectId.trim());
     case "settle": {
       const winner = active(db, change.winner);
       const loser = active(db, change.loser);
@@ -35746,7 +35925,7 @@ function createBrainService(options) {
             [...entriesOfScope(db, "instance"), ...here].filter(
               (e) => e.state === "active" && !e.sensitive
             )
-          );
+          ).filter((base) => mayNameFolder(db, base, project?.id ?? null));
         },
         () => []
       );
@@ -38447,16 +38626,16 @@ var UNINSTALL_RESULT = {
   "deleted-file": "Removed. The install had created this file, so it was deleted.",
   "removed-entry": "Removed our entry only, because the file was edited after the install. The pre-install copy, if any, is still at {backup}."
 };
-function install(args, io2, removing) {
+function install(args, io2, removing2) {
   const id = args.values.get("host");
-  if (id === "opencode") return openCode(args, io2, removing);
+  if (id === "opencode") return openCode(args, io2, removing2);
   const host = id === void 0 ? void 0 : findHost(id);
   if (host === void 0) {
     io2.err(`Name a host with --host <id>.
 ${hostList()}`);
     return 2;
   }
-  const storeArg = removing ? void 0 : args.values.get("store");
+  const storeArg = removing2 ? void 0 : args.values.get("store");
   let storeDir;
   if (storeArg !== void 0) {
     const check = validateStorePath(
@@ -38481,7 +38660,7 @@ Nothing was written.`);
   if (host.method === "json-merge" && host.configFile !== void 0 && host.serversKey !== void 0) {
     const file = args.values.get("config") ?? host.configFile({ home: io2.home, appData: io2.appData });
     const before = readIfExists(file);
-    const plan2 = removing ? planUninstall(before, host.serversKey, SERVER_NAME) : planInstall(before, host.serversKey, SERVER_NAME, entry, host.entryExtras);
+    const plan2 = removing2 ? planUninstall(before, host.serversKey, SERVER_NAME) : planInstall(before, host.serversKey, SERVER_NAME, entry, host.entryExtras);
     lines.push(`Config file: ${file}`, describeChange(plan2));
     if (!plan2.ok) {
       io2.err(lines.join("\n"));
@@ -38502,7 +38681,7 @@ Nothing was written.`);
       return 1;
     } else {
       try {
-        if (removing) {
+        if (removing2) {
           const outcome = applyUninstall(file, plan2);
           lines.push("", UNINSTALL_RESULT[outcome].replace("{backup}", backupPath(file)));
         } else {
@@ -38519,7 +38698,7 @@ Nothing was written.`);
         return 1;
       }
     }
-  } else if (removing) {
+  } else if (removing2) {
     lines.push(
       `Remove "${SERVER_NAME}" with the host's own MCP command or settings; this tool did not edit that host.`
     );
@@ -38532,22 +38711,22 @@ Nothing was written.`);
     lines.push(...host.manualSteps?.(entry) ?? []);
   }
   const storeEnv = entry.env?.[STORE_ENV];
-  if (!removing && storeEnv !== void 0 && host.method !== "json-merge") {
+  if (!removing2 && storeEnv !== void 0 && host.method !== "json-merge") {
     lines.push(
       `Also set the environment variable ${STORE_ENV}=${storeEnv} for that server in the host's MCP settings; without it the server will not find the store.`
     );
   }
   const hostName = entry.env?.[HOST_ENV];
-  if (!removing && hostName !== void 0 && host.method !== "json-merge") {
+  if (!removing2 && hostName !== void 0 && host.method !== "json-merge") {
     lines.push(
       `Also set the environment variable ${HOST_ENV}=${hostName} for that server, so it knows which host started it.`
     );
   }
-  if (!removing) lines.push(...snippetAdvice(host));
+  if (!removing2) lines.push(...snippetAdvice(host));
   io2.out(lines.join("\n"));
   return 0;
 }
-function openCode(args, io2, removing) {
+function openCode(args, io2, removing2) {
   if (args.values.has("config") || args.values.has("store")) {
     io2.err(
       "OpenCode takes no --config or --store: the plugin folder follows XDG_CONFIG_HOME, and the brain finds its store from `brain setup` (or PROJECT_BRAIN_HOME in OpenCode's environment). Nothing was written."
@@ -38557,7 +38736,7 @@ function openCode(args, io2, removing) {
   const yes = args.switches.has("yes");
   const lines = ["Host: OpenCode", ...(findHost("opencode")?.notes ?? []).map((n) => `Note: ${n}`)];
   try {
-    if (removing) {
+    if (removing2) {
       const plan2 = planOpencodeUninstall(io2.home, io2.env);
       if (plan2.state === "refused") {
         io2.err([...lines, plan2.reason, "Nothing was removed."].join("\n"));
@@ -38614,7 +38793,7 @@ function openCode(args, io2, removing) {
   io2.out(lines.join("\n"));
   return 0;
 }
-async function claudeCode(args, io2, service, removing) {
+async function claudeCode(args, io2, service, removing2) {
   const status = service.status();
   if (args.values.has("config")) {
     io2.err("--config does not apply to claude-code: Claude Code's own commands edit its settings.");
@@ -38657,7 +38836,7 @@ async function claudeCode(args, io2, service, removing) {
     confirm: (q) => io2.confirm(q),
     interactive: io2.interactive
   };
-  return removing ? uninstallClaudeCode(ctx, ui) : installClaudeCode(ctx, ui);
+  return removing2 ? uninstallClaudeCode(ctx, ui) : installClaudeCode(ctx, ui);
 }
 function list2(value) {
   return (value ?? "").split(",").map((item) => item.trim()).filter((item) => item !== "");
@@ -39063,6 +39242,7 @@ ${HELP}`);
             "Files in the project's own folder are not touched."
           ];
           io2.out(lines.join("\n"));
+          warnOfLinks(service, { action: "remove-project", projectId: p.projectId });
           if (!await confirmed(`Type yes to remove project ${p.projectId}: `)) return 1;
           io2.out(json(service.removeProject(target)));
           return 0;
@@ -39304,6 +39484,7 @@ ${HELP}`);
           return 2;
         }
         if (!ownerAtTerminal("brain forget")) return 1;
+        warnOfLinks(service, { action: "forget", entryId: id });
         const question = `This removes the text of ${id} for good, with the proposals, marks and assessments that quote it, and blocks it everywhere. It cannot be undone. Type yes to forget ${id}: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.forgetEntry({ id, category })));

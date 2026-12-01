@@ -78,7 +78,7 @@ import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
 import { effectiveFor } from "../memory/effective.js";
 import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
-import { missingBases } from "../memory/verify.js";
+import { mayNameFolder, missingBases } from "../memory/verify.js";
 import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
@@ -1027,7 +1027,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             [...entriesOfScope(db, "instance"), ...here].filter(
               (e) => e.state === "active" && !e.sensitive,
             ),
-          );
+          ).filter((base) => mayNameFolder(db, base, project?.id ?? null));
         },
         () => [],
       );
