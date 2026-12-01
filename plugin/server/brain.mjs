@@ -26271,6 +26271,11 @@ function supersedeByExisting(db, oldId, byId, reason2, actor = "owner") {
     }
   });
 }
+function activeEntries(db) {
+  return rows(db, ENTRY_SELECT + " WHERE e.state = 'active' ORDER BY e.id").map(
+    (r) => entryFromRow(db, r)
+  );
+}
 function activeDriftingEntries(db) {
   return rows(
     db,
@@ -27117,6 +27122,21 @@ function decayedEntries(db) {
   const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
   return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
 }
+function leftOut(db, listed) {
+  const rest = activeEntries(db).filter((e) => !e.critical && !listed.has(e.id));
+  const now = db.now();
+  const standing = standingFor(db, rest, now);
+  const stored = effectiveFor(db, rest, standing, now);
+  const low = rest.filter((e) => (stored.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+  const passing = /* @__PURE__ */ new Map();
+  for (const entry of low) {
+    if (!entry.sensitive && checkEntry(db, entry).outcome === "passed") {
+      passing.set(entry.id, "passed");
+    }
+  }
+  const checked2 = effectiveFor(db, low, standing, now, passing);
+  return low.filter((e) => (checked2.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+}
 function previewSweep(db) {
   const archive = [];
   const saved = [];
@@ -27126,7 +27146,8 @@ function previewSweep(db) {
     if (missing !== null) unchecked.push(entry);
     else (outcome === "passed" ? saved : archive).push(entry);
   }
-  return { archive, saved, unchecked };
+  const listed = new Set([...archive, ...saved, ...unchecked].map((e) => e.id));
+  return { archive, saved, unchecked, belowFloor: leftOut(db, listed) };
 }
 function sweepDecayed(db) {
   const due = decayedEntries(db);
@@ -35486,7 +35507,8 @@ function createBrainService(options) {
           schema,
           archive: found.archive.map(brief),
           savedByCheck: found.saved.map(brief),
-          unchecked: found.unchecked.map(brief)
+          unchecked: found.unchecked.map(brief),
+          belowFloor: found.belowFloor.map(brief)
         };
       } finally {
         db.close();
@@ -38050,7 +38072,8 @@ var HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
-  "  brain aging                     what the next ageing sweep would archive; changes nothing",
+  "  brain aging                     what the next ageing sweep would archive, and what packs",
+  "                                  leave out as too little trusted; changes nothing",
   "  brain reinstate <entry-id>      bring back an archived or replaced entry",
   "  brain dispute <a> <b>           record that two entries disagree; both are offered, marked",
   "  brain settle <winner> <loser>   answer a dispute: the loser is replaced by the winner",

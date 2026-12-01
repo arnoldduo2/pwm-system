@@ -218,6 +218,8 @@ export interface AgingPreview {
   readonly savedByCheck: readonly AgingCandidate[];
   /** Left alone: the drive or project folder their check needs is not there. */
   readonly unchecked: readonly AgingCandidate[];
+  /** Kept as they are, and left out of packs: not critical, effective confidence under the floor. */
+  readonly belowFloor: readonly AgingCandidate[];
 }
 
 export interface AgingCandidate {
@@ -1055,6 +1057,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           archive: found.archive.map(brief),
           savedByCheck: found.saved.map(brief),
           unchecked: found.unchecked.map(brief),
+          belowFloor: found.belowFloor.map(brief),
         };
       } finally {
         db.close();

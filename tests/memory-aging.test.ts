@@ -153,6 +153,24 @@ describe("ageing out", () => {
       triggers: ["old"],
       stability: "drift",
     });
+    // Too little trusted to be offered once effective confidence applies; a critical rule stays.
+    for (const [id, critical, confidence] of [
+      ["faint", false, 1],
+      ["faint-rule", true, 1],
+      ["trusted", false, 3],
+    ] as const) {
+      createEntry(old, {
+        id,
+        scope: "instance",
+        type: "constraint",
+        text: `Note ${id}.`,
+        triggers: ["old"],
+        stability: "decision",
+        source: "inferred",
+        confidence,
+        critical,
+      });
+    }
     old.close();
     const service = createBrainService({
       env: {},
@@ -165,10 +183,11 @@ describe("ageing out", () => {
       archive: [expect.objectContaining({ id: "faded", projectId: null })],
       savedByCheck: [],
       unchecked: [],
+      belowFloor: [expect.objectContaining({ id: "faint", projectId: null })],
     });
     const probe = new DatabaseSync(file, { readOnly: true });
     expect(probe.prepare("PRAGMA user_version").get()).toEqual({ user_version: 16 });
-    expect(probe.prepare("SELECT state FROM entry").all()).toEqual([{ state: "active" }]);
+    expect(probe.prepare("SELECT DISTINCT state FROM entry").all()).toEqual([{ state: "active" }]);
     probe.close();
   });
 });

@@ -235,7 +235,7 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - When the drive or volume root of a path, or the project folder a relative path belongs to, is not there, the
   check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at
   session start says what was not found (owner decision of 2026-12-01). It names only the drive or project folder,
-  and only for knowledge that may be read there; sensitive entries are never checked.
+  and only for knowledge that may be read there; a sensitive entry never puts anything in it.
 - When the owner records that an entry rests on a bedrock fact (`brain depends`) and that fact changes, the
   drifting dependents are marked to be checked again.
 - **Disputes.** Two entries recorded as disagreeing (`brain dispute`, or `--dispute` when deciding a
@@ -247,7 +247,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   2. a dispute is settled when one side's check passes and the other's fails, and only if the side that gives
      way is an active drifting fact of the same scope that is not a decision, critical or sensitive.
   Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
-  shows what the next sweep would archive and changes nothing.
+  shows what the next sweep would archive, and the other entries (not critical, effective confidence under 2)
+  that packs leave out, and changes nothing.
 - `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
   version back in place of the one that replaced it, and counts as a passed check. An entry that lost a
   dispute, to a check or to the owner's answer, comes back beside the winner and retires nothing, and no

@@ -3,11 +3,12 @@
  * check finds that it still holds. Archiving is the one change made here, it keeps the history,
  * and the owner undoes it with `brain reinstate`.
  */
+import { TUNING } from "../config/tuning.js";
 import type { EntryRecord } from "../domain/entry.js";
 import { retireItemsOfEntry } from "../learning/review.js";
 import { standingFor } from "../learning/standing.js";
 import type { BrainDb } from "../storage/db.js";
-import { activeDriftingEntries, archiveEntry, getEntry } from "../storage/store.js";
+import { activeDriftingEntries, activeEntries, archiveEntry, getEntry } from "../storage/store.js";
 import { decays, effectiveFor } from "./effective.js";
 import { bestEffort, recordCheck, type CheckOutcome } from "./records.js";
 import { asksForCheck, budget, checkEntry } from "./verify.js";
@@ -21,13 +22,35 @@ export function decayedEntries(db: BrainDb): EntryRecord[] {
 }
 
 /**
+ * The other active entries too little trusted to be offered, critical ones aside. A check that
+ * passes now counts, as it would at the read that made it.
+ */
+function leftOut(db: BrainDb, listed: ReadonlySet<string>): EntryRecord[] {
+  const rest = activeEntries(db).filter((e) => !e.critical && !listed.has(e.id));
+  const now = db.now();
+  const standing = standingFor(db, rest, now);
+  const stored = effectiveFor(db, rest, standing, now);
+  const low = rest.filter((e) => (stored.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+  const passing = new Map<string, CheckOutcome>();
+  for (const entry of low) {
+    if (!entry.sensitive && checkEntry(db, entry).outcome === "passed") {
+      passing.set(entry.id, "passed");
+    }
+  }
+  const checked = effectiveFor(db, low, standing, now, passing);
+  return low.filter((e) => (checked.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+}
+
+/**
  * What the next sweep would do, without writing anything. `unchecked` are those whose drive or
- * project folder is not there: the sweep leaves them.
+ * project folder is not there: the sweep leaves them. `belowFloor` are entries it does not
+ * touch that packs leave out all the same.
  */
 export function previewSweep(db: BrainDb): {
   archive: EntryRecord[];
   saved: EntryRecord[];
   unchecked: EntryRecord[];
+  belowFloor: EntryRecord[];
 } {
   const archive: EntryRecord[] = [];
   const saved: EntryRecord[] = [];
@@ -37,7 +60,8 @@ export function previewSweep(db: BrainDb): {
     if (missing !== null) unchecked.push(entry);
     else (outcome === "passed" ? saved : archive).push(entry);
   }
-  return { archive, saved, unchecked };
+  const listed = new Set([...archive, ...saved, ...unchecked].map((e) => e.id));
+  return { archive, saved, unchecked, belowFloor: leftOut(db, listed) };
 }
 
 /**

@@ -1049,6 +1049,12 @@ export function supersedeByExisting(
 }
 
 /** Every active entry whose current version says it drifts: the ones that can age out. */
+export function activeEntries(db: BrainDb): EntryRecord[] {
+  return rows(db, ENTRY_SELECT + " WHERE e.state = 'active' ORDER BY e.id").map((r) =>
+    entryFromRow(db, r),
+  );
+}
+
 export function activeDriftingEntries(db: BrainDb): EntryRecord[] {
   return rows(
     db,
