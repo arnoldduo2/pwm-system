@@ -217,6 +217,13 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   never decay.
 - Confirmed means a passed check, a confirming signal or a helpful mark. A drifting fact that nothing has
   confirmed for more than 45 days is shown as possibly stale.
+- **Nothing is confirmed by an agent while it is disputed** (owner decision of 2026-12-01). A signal or a
+  helpful mark that an agent (or the review agent) makes while a dispute names the entry is recorded, and a
+  helpful mark still counts as praise, but it never moves the entry's effective confidence or the time it was
+  last confirmed: not during the dispute, and not after it is closed or retired. This covers reports against
+  the entry too. What agents report before the dispute opens or after it closes counts as usual. The owner's
+  confirmations and contradictions count at any time, checks count at any time, and harmful marks hold an
+  entry back exactly as before.
 - Old marks count less, halving every 90 days, only on drifting entries that are not of type decision; on
   everything else they keep their full weight (owner decision of 2026-12-01). Who can be taken out of packs
   by harm reports is unchanged.
@@ -254,6 +261,24 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
   shows what the next sweep would archive, and the other entries (not critical, effective confidence under 2)
   that packs leave out, and changes nothing.
+- **Variant links move with a replacement** (owner decision of 2026-12-01). Whatever replaces an entry (a
+  supersede, a pitfall, a promotion, a settled dispute; decided by the owner, an approver agent, chat or a
+  check) is followed as holding the old entry's variant links, as a variant of its parent and as the parent of
+  its variants, through any number of replacements. Nothing stored is rewritten: `variantOf` keeps the entry
+  it was declared against (export and `brain why` show that), and the links are worked out on each read; a
+  read walks each entry once, so there is no circle to follow. Scope, privacy and sensitivity are judged at
+  each read as before: a link never shows an entry to a reader who may not read it.
+  - `brain undo` of a replacement gives the links back to the restored entry, together with the links made
+    to the replacement in the meantime. A link the undone proposal declared for its own entry goes with it.
+  - `brain reinstate` of a replaced version gives it the links again, old and new. Reinstating the loser of a
+    dispute gives it its own links back; links made to the winner afterwards stay with the winner.
+  - **Where a link cannot move**, the critical rules concerned stay active, and the owner is warned, with the
+    rules named, before confirming: when archiving an entry that leads to a critical rule (`brain archive`,
+    or retiring in `brain review`); when an undo leaves nothing to take the links; and when `brain settle`,
+    `brain approve`, `brain undo` or `brain reinstate` puts in an entry's place one that is sensitive, or
+    that not every reader of the old one can read. In `brain review` such a step needs a further yes.
+    Approver agents and chat cannot make these cases: promotions, conflicts, disputes, sensitive text, undo
+    and archiving are the owner's.
 - `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
   version back in place of the one that replaced it, and counts as a passed check. An entry that lost a
   dispute, to a check or to the owner's answer, comes back beside the winner and retires nothing, and no

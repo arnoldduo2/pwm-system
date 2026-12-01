@@ -3,7 +3,8 @@
 Date: 2026-12-01. Branch `wave2/aging`, base `3eaae90`. Not merged and not pushed when this was written.
 Plan: `docs/superpowers/plans/2026-11-30-vision-wave2-aging.md`. Built by one agent, then reviewed once by a
 separate reviewer at `169cfcf`; the fixes are described under "Review and fixes". A re-check at `a0f35a2` led to
-the changes under "Re-check and fixes". **Those last changes have not been reviewed.**
+the changes under "Re-check and fixes", and two owner decisions after that to those under "Links move over, and
+nothing is confirmed while disputed". **Neither of the last two sets of changes has been reviewed.**
 
 ## What changed
 
@@ -73,16 +74,34 @@ Choices made while fixing:
 - A held entry stays active and faded: it is out of packs, still leads to its relatives, and a failed check of it
   is still recorded by the sweep.
 
-Retiring without the owner. The two automatic changes (the sweep and a check-settled dispute) are the only ones
-this wave makes with nobody deciding, and both now hold such entries. A supersede or pitfall approved by an
-approver agent, or in chat, also retires an entry: only a critical target and a side of an open dispute are kept
-for the owner. Replacing a middle member of a variant family that way breaks the way to a critical relative,
-because the replacement does not take over the old entry's variant links (the owner's own supersede or archive
-does the same). This is **not fixed**.
-
 How age and a good record order two entries (pinned in `tests/memory-effective.test.ts`): a drifting entry with
 three helpful marks ranks above an otherwise equal non-drifting entry until day 44 after its last confirmation,
 and below it from day 45, because confidence is compared before the record is.
+
+## Links move over, and nothing is confirmed while disputed
+
+Two owner decisions of 2026-12-01, made after the re-check. The re-check had left open that a replacement did not
+take over variant links.
+
+| Decision | Change | Commit | Failing, then passing |
+| --- | --- | --- | --- |
+| Links move over | Variant links are followed through replacements, worked out on read (`src/storage/links.ts`); the owner is warned where a link cannot move (`src/memory/link-warnings.ts`) | `ec11a61` | 125542-30ded5, 125739-c51394 |
+| Warning accuracy | Only rules that some reader can no longer be led to are named; an undone promotion names those cut off from other projects | `12db0d8` | 130124-adf494, 130115-1eb682 |
+| Not while disputed | Agent signals and helpful marks made during a dispute of the entry are held, then and afterwards (`src/memory/held.ts`) | `60ae563`, `1024c44` | 125915-4056c6, 125938-252b44 |
+
+Choices made:
+
+- Links are derived, not rewritten, so there is no schema change, nothing to restore on undo, and no stored circle.
+  An undone approval is recognised from the proposal and its audit event.
+- A replacement that is archived later cuts the way, like any archived entry; the sweep and a check still hold back
+  an entry that leads to a critical rule, inherited links included.
+- Held reports stay held after the dispute closes: the simplest rule in which the order of closing and reporting
+  does not matter. The report is kept, and a held helpful mark still counts as praise (it affects maturity and
+  order among equals), because the decision names effective confidence and confirmation time only.
+- The dispute lookup is made only when there is an agent report to ask about. Made on every read, it slowed the one
+  test that builds many packs by about half again.
+
+One earlier limit is gone with this: an agent's report no longer confirms a faded side of a dispute.
 
 ## Checks
 
@@ -90,11 +109,17 @@ Run in the worktree on the sources of the commit before this note, as separate a
 
 | Check | Result | Run |
 | --- | --- | --- |
-| build | passed | 20261201-124122-5cb90c |
-| typecheck | passed | 20261201-123932-72630b |
-| lint | passed | 20261201-124000-f30028 |
-| test | 76 files, 1260 passed, 2 skipped | 20261201-124015-962104 |
-| format:check | failed: 11 files, none newly added by this wave | 20261201-124124-a0b33b |
+| build | passed | 20261201-131231-ff7dd7 |
+| typecheck | passed | 20261201-130820-1098f0 |
+| lint | passed | 20261201-130829-56797e |
+| test | 78 files, 1289 passed, 2 skipped | 20261201-131232-996b26 |
+| format:check | failed: 11 files, none newly added by this wave | 20261201-131344-38979f |
+
+Typecheck and lint ran on the working tree that became `1024c44`. Before the passing test run, full runs failed
+on one test only, a 15 s timeout of "drops the notice before it drops a critical rule" in
+`tests/memory-verify.test.ts`: 130403-79e26e, 130536-1a9e29, 130859-0ecfa3, and a run of the earlier commit
+`e68ac44` (131105-278f56), which failed the same way although it had passed before. Alone it takes about 4 s. It
+builds about 300 packs and is load-sensitive; the test was not changed.
 
 A first typecheck after the re-check fixes failed on a test type in `tests/memory-aging.test.ts`
 (20261201-123906-3b5c3b), fixed in `f8f3127`; the commit gate does not typecheck.
@@ -147,6 +172,9 @@ fitting variant and the others named; `mcp-stdio` (two new tools, and `dispute` 
 subject and pins that nothing else fades; `feedback` makes the entry it reads fading on drift, through the new
 `letDrift` helper in `learning-world`.
 
+The link and dispute changes add `tests/memory-links.test.ts` and `tests/memory-held.test.ts`. No existing test
+and no safety file changed for them.
+
 ## Where this differs from the plan
 
 - "Feedback decay stops applying to non-drift entries" was first held back because it contradicted `learn-02`;
@@ -191,8 +219,13 @@ subject and pins that nothing else fades; `feedback` makes the entry it reads fa
 - Known and not fixed: one stale second folder of a project means no relative-path check of that project can fail
   (each gives no result unless another folder passes), and the notice repeats.
 - Known and not fixed: old harm marks on entries that do not drift count in full again after go-live.
-- A helpful mark or a confirming signal from an agent also confirms a faded side of a dispute, which can make it
-  trusted enough for a check to settle in its favour.
+- Forgetting one side of a dispute, or removing its project, removes the dispute record, so agent reports held
+  against the other side count again.
+- `brain forget` of an active entry that leads to a critical rule cuts the way without the warning that archiving
+  gives.
+- A replacement holds the old links even where its wording matches other tasks than the old one did: the rule is
+  reachable from the replacement, not necessarily from the same task.
+- The link warnings are given by the command line only and are not recorded.
 - Found and not fixed, outside this wave: a `pitfall` proposal without `instead` fails when the owner decides it
   (`pitfallText` in `src/learning/proposals.ts` receives null).
 - That a failing index build never blocks a session start rests on the same wrapper as the sweep; no test forces
@@ -204,7 +237,9 @@ subject and pins that nothing else fades; `feedback` makes the entry it reads fa
 
 ## Not verified
 
-- No review of the fixes made after the re-check.
+- No review of the fixes made after the re-check, or of the link and dispute changes after it.
+- A replacement approved in chat is not tested separately for its links; it is applied by the same code as the
+  owner's and the approver's.
 - Tests for tasks 4 to 10 were written together with their code; they were not seen to fail first (tasks 2 and 3
   were, and so were the review fixes). Mutation checks cover only the guards listed above.
 - No live host session or running-plugin check. No test with concurrent processes.
