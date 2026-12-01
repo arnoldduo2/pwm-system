@@ -10,7 +10,7 @@ import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { archiveEntry, createEntry, getEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
-import { learningWorld } from "./learning-world.js";
+import { learningWorld, queuedId } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -204,6 +204,94 @@ describe("a disputed fact", () => {
     expect(
       w.withDb((db) => db.sqlite.prepare("SELECT closed_by FROM dispute ORDER BY id").all()),
     ).toEqual([{ closed_by: "owner" }, { closed_by: "retired" }, { closed_by: "retired" }]);
+  });
+
+  const disputedSide = () => {
+    const w = learningWorld();
+    w.withDb((db) =>
+      createEntry(db, {
+        id: "bay",
+        scope: "project",
+        scopeKey: "shop",
+        type: "fact",
+        text: "The loading bay opens at six.",
+        triggers: ["loading bay"],
+        stability: "drift",
+      }),
+    );
+    const propose = (input: Record<string, unknown>): number =>
+      queuedId(
+        w.service.submitProposal({
+          cwd: w.shop,
+          hostSession: w.mcp("proposer"),
+          input: { entryId: "bay", sourceClass: "stated", reason: "r", ...input },
+        }),
+      );
+    const superseding = propose({
+      kind: "supersede",
+      replacement: { type: "fact", text: "The bay opens at nine.", triggers: ["bay hours"] },
+    });
+    const pitfall = propose({
+      kind: "pitfall",
+      pitfall: "arriving at the bay before nine",
+      instead: "arrive at nine",
+    });
+    const revision = propose({
+      kind: "revision",
+      expectedRevision: 1,
+      patch: { text: "The loading bay opens at half past six." },
+    });
+    return { ...w, superseding, pitfall, revision };
+  };
+  const openAgainstDeploy = (w: ReturnType<typeof disputedSide>): void => {
+    w.withDb((db) => openDispute(db, "bay", "shop-deploy"));
+  };
+
+  it("keeps a proposal that would replace a disputed side from an approver agent", () => {
+    const w = disputedSide();
+    openAgainstDeploy(w);
+    const token = w.service.createGrant({ role: "approver", name: "a1" }).token;
+    const agent = w.with({ env: { PROJECT_BRAIN_GRANT: token }, now: w.clock });
+    const ask = { cwd: w.shop, hostSession: w.mcp("approver") };
+    for (const id of [w.superseding, w.pitfall]) {
+      for (const action of ["approve", "reject"] as const) {
+        expect(agent.agentDecide({ ...ask, id, action })).toMatchObject({
+          outcome: "refused",
+          why: "needs-owner",
+        });
+      }
+    }
+    expect(w.withDb((db) => openDisputesOf(db, ["bay"]))).toHaveLength(1);
+    // A revision keeps the entry and its dispute, so it stays ordinary.
+    expect(agent.agentDecide({ ...ask, id: w.revision, action: "approve" }).outcome).toBe(
+      "approved",
+    );
+    expect(w.service.ownerDecide({ id: w.pitfall, action: "reject" }).outcome).toBe("rejected");
+  });
+
+  it("keeps it from chat too, even when the dispute opens after the prompt", () => {
+    const w = disputedSide();
+    const prompt = (id: number) => {
+      w.service.openSession({ host: "claude-code", hostSessionId: "host-1", cwd: w.shop });
+      return w.service.prepareChatDecision({
+        host: "claude-code",
+        hostSessionId: "host-1",
+        cwd: w.shop,
+        toolName: "mcp__plugin_project-brain_project-brain__approve_proposal",
+        toolInput: { id },
+        permissionMode: "default",
+      });
+    };
+    const approve = (id: number) =>
+      w.service.approveProposal({ cwd: w.shop, hostSession: w.mcp("anyone"), id });
+    expect(prompt(w.superseding)?.decision).toBe("ask");
+    openAgainstDeploy(w);
+    expect(approve(w.superseding)).toMatchObject({ outcome: "refused", why: "needs-owner" });
+    for (const id of [w.superseding, w.pitfall]) {
+      expect(prompt(id)).toMatchObject({ decision: "deny" });
+      expect(approve(id)).toMatchObject({ outcome: "refused", why: "needs-owner" });
+    }
+    expect(w.withDb((db) => getEntry(db, "bay"))?.state).toBe("active");
   });
 
   it("can be the answer to a conflict at the terminal, never in chat", () => {

@@ -33706,6 +33706,10 @@ function createLearningOps(ctx) {
     if (openItemsOfProposal(db, view.id).some((item) => item.reason === "conflict")) {
       return "a conflict with an existing entry";
     }
+    const keeps = view.kind === "revision" || view.kind === "import-edit";
+    if (!keeps && target !== null && openDisputesOf(db, [target.id]).length > 0) {
+      return "a change that would end an open dispute";
+    }
     return null;
   }
   function terminalOnly(id, beyond) {

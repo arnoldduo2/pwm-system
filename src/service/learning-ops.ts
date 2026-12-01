@@ -93,6 +93,7 @@ import {
   addDependency,
   hasSignalled,
   openDispute,
+  openDisputesOf,
   recordSignal,
   signalsSince,
 } from "../memory/records.js";
@@ -1096,6 +1097,12 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     }
     if (openItemsOfProposal(db, view.id).some((item) => item.reason === "conflict")) {
       return "a conflict with an existing entry";
+    }
+    // Replacing or retiring a side would answer the dispute, which is the owner's to answer.
+    // A revision keeps the entry, and the dispute with it.
+    const keeps = view.kind === "revision" || view.kind === "import-edit";
+    if (!keeps && target !== null && openDisputesOf(db, [target.id]).length > 0) {
+      return "a change that would end an open dispute";
     }
     return null;
   }
