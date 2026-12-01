@@ -255,6 +255,20 @@ describe("a disputed fact", () => {
     expect(trimmed).toBeGreaterThan(0);
   });
 
+  it("is shown, not settled, when the loser leads to a critical rule through its variants", () => {
+    const w = world();
+    w.add("old", { verify: "path-exists: gone.txt" });
+    w.add("middle", { variantOf: "old" }, false);
+    w.add("rule", { variantOf: "middle", critical: true, type: "constraint" }, false);
+    w.add("new", { verify: "path-exists: here.txt" });
+    w.dispute("old", "new");
+    const pack = w.pack();
+    expect(entry(pack, "old")?.disputedWith).toEqual(["new"]);
+    expect(ids(pack)).toContain("rule");
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.open("old")).toBe(1);
+  });
+
   it("is shown, not settled, when the upheld side is too little trusted to be offered", () => {
     const w = world();
     w.add("old", { verify: "path-exists: gone.txt" });

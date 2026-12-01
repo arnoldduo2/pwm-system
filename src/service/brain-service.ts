@@ -220,6 +220,8 @@ export interface AgingPreview {
   readonly unchecked: readonly AgingCandidate[];
   /** Kept as they are, and left out of packs: not critical, effective confidence under the floor. */
   readonly belowFloor: readonly AgingCandidate[];
+  /** Faded to nothing and not archived all the same: only the owner may retire these. */
+  readonly heldBack: readonly (AgingCandidate & { readonly reason: string })[];
 }
 
 export interface AgingCandidate {
@@ -240,6 +242,8 @@ function harmNote(standing: Standing | undefined): string | null {
   if (standing === undefined) return null;
   return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
 }
+
+const HELD_BACK = "leads to a critical rule through its variants; only you can retire it";
 
 /** The oldest schema `brain aging` can read: the one before the memory tables. */
 const AGING_OLDEST_SCHEMA = 16;
@@ -1058,6 +1062,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           savedByCheck: found.saved.map(brief),
           unchecked: found.unchecked.map(brief),
           belowFloor: found.belowFloor.map(brief),
+          heldBack: found.heldBack.map((e) => ({ ...brief(e), reason: HELD_BACK })),
         };
       } finally {
         db.close();

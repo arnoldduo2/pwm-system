@@ -1,6 +1,6 @@
 /**
  * Ageing out: a drifting fact whose effective confidence has reached 0 is archived, unless a
- * check finds that it still holds. Archiving is the one change made here, it keeps the history,
+ * check finds that it still holds or its variants lead to a critical rule. Archiving is the one change made here, it keeps the history,
  * and the owner undoes it with `brain reinstate`.
  */
 import { TUNING } from "../config/tuning.js";
@@ -8,7 +8,13 @@ import type { EntryRecord } from "../domain/entry.js";
 import { retireItemsOfEntry } from "../learning/review.js";
 import { standingFor } from "../learning/standing.js";
 import type { BrainDb } from "../storage/db.js";
-import { activeDriftingEntries, activeEntries, archiveEntry, getEntry } from "../storage/store.js";
+import {
+  activeDriftingEntries,
+  activeEntries,
+  archiveEntry,
+  getEntry,
+  leadsToCritical,
+} from "../storage/store.js";
 import { decays, effectiveFor } from "./effective.js";
 import { bestEffort, recordCheck, type CheckOutcome } from "./records.js";
 import { asksForCheck, budget, checkEntry } from "./verify.js";
@@ -44,24 +50,28 @@ function leftOut(db: BrainDb, listed: ReadonlySet<string>): EntryRecord[] {
 /**
  * What the next sweep would do, without writing anything. `unchecked` are those whose drive or
  * project folder is not there: the sweep leaves them. `belowFloor` are entries it does not
- * touch that packs leave out all the same.
+ * touch that packs leave out all the same, and `heldBack` those it would archive but for the
+ * critical rule their variants lead to.
  */
 export function previewSweep(db: BrainDb): {
   archive: EntryRecord[];
   saved: EntryRecord[];
   unchecked: EntryRecord[];
   belowFloor: EntryRecord[];
+  heldBack: EntryRecord[];
 } {
   const archive: EntryRecord[] = [];
   const saved: EntryRecord[] = [];
   const unchecked: EntryRecord[] = [];
+  const heldBack: EntryRecord[] = [];
   for (const entry of decayedEntries(db)) {
     const { outcome, missing } = checkEntry(db, entry);
     if (missing !== null) unchecked.push(entry);
-    else (outcome === "passed" ? saved : archive).push(entry);
+    else if (outcome === "passed") saved.push(entry);
+    else (leadsToCritical(db, entry.id) ? heldBack : archive).push(entry);
   }
-  const listed = new Set([...archive, ...saved, ...unchecked].map((e) => e.id));
-  return { archive, saved, unchecked, belowFloor: leftOut(db, listed) };
+  const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
+  return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
 }
 
 /**
@@ -90,6 +100,8 @@ export function sweepDecayed(db: BrainDb): string[] {
       if (outcome === undefined) continue;
       if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
       if (outcome === "passed") continue;
+      // The way to a critical rule is only ever cut by the owner.
+      if (leadsToCritical(db, entry.id)) continue;
       archiveEntry(db, entry.id, "decay");
       retireItemsOfEntry(db, entry.id, "system");
       archived.push(entry.id);

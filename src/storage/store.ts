@@ -326,6 +326,34 @@ function mustGet(db: BrainDb, id: string): EntryRecord {
   return entry;
 }
 
+/** How many members of a variant family are walked before it is taken to hold a critical rule. */
+const FAMILY_LIMIT = 512;
+
+/**
+ * True when an active critical entry can be reached from this one through variant links, in
+ * either direction and over any number of steps. Retiring such an entry could cut the way to the
+ * rule, so only the owner does it. A family too large to walk counts as holding one.
+ */
+export function leadsToCritical(db: BrainDb, id: string): boolean {
+  const linked = db.sqlite.prepare(
+    `SELECT e.id AS id, r.critical AS critical FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE e.state = 'active'
+         AND (e.variant_of = ?1 OR e.id = (SELECT variant_of FROM entry WHERE id = ?1))`,
+  );
+  const seen = new Set([id]);
+  // A set is walked in the order of insertion, so what is added on the way is walked too.
+  for (const from of seen) {
+    for (const found of linked.all(from)) {
+      const next = String(found["id"]);
+      if (seen.has(next)) continue;
+      if (Number(found["critical"]) === 1 || seen.size >= FAMILY_LIMIT) return true;
+      seen.add(next);
+    }
+  }
+  return false;
+}
+
 /** Keep the search index equal to "current approved text of active entries" and nothing else. */
 function reindex(db: BrainDb, id: string): void {
   run(db, "DELETE FROM entry_fts WHERE entry_id = ?", id);

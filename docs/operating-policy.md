@@ -246,6 +246,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
      its check passes;
   2. a dispute is settled when one side's check passes and the other's fails, and only if the side that gives
      way is an active drifting fact of the same scope that is not a decision, critical or sensitive.
+  Neither touches an entry from which an active critical entry can be reached through variant links (either
+  direction, any number of steps): it stays for the owner, and `brain aging` lists it as held back.
   Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
   shows what the next sweep would archive, and the other entries (not critical, effective confidence under 2)
   that packs leave out, and changes nothing.

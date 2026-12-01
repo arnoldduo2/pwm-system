@@ -13,6 +13,7 @@ import { createBrainService } from "../src/service/brain-service.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
 import {
+  archiveEntry,
   createEntry,
   getEntry,
   privacyDelete,
@@ -183,12 +184,75 @@ describe("ageing out", () => {
       archive: [expect.objectContaining({ id: "faded", projectId: null })],
       savedByCheck: [],
       unchecked: [],
+      heldBack: [],
       belowFloor: [expect.objectContaining({ id: "faint", projectId: null })],
     });
     const probe = new DatabaseSync(file, { readOnly: true });
     expect(probe.prepare("PRAGMA user_version").get()).toEqual({ user_version: 16 });
     expect(probe.prepare("SELECT DISTINCT state FROM entry").all()).toEqual([{ state: "active" }]);
     probe.close();
+  });
+});
+
+// Owner rule: an entry that leads to a critical rule through variant links is never retired
+// without the owner, whichever way the links point.
+describe("an entry that leads to a critical rule", () => {
+  const rule = { critical: true, type: "constraint", triggers: ["unrelated words"] } as const;
+  const packIds = (w: ReturnType<typeof world>): string[] =>
+    w.service.getContext({ cwd: w.root, task: TASK }).subjectKit.map((e) => e.id);
+
+  it("is not archived by the sweep, so the rule stays reachable", () => {
+    const w = world();
+    w.add("base");
+    w.add("rule", { ...rule, variantOf: "base" });
+    w.add("plain", { triggers: ["gamma ray"] });
+    w.add("plain-kin", { triggers: ["gamma ray two"], variantOf: "plain" });
+    w.advance(300);
+    expect(w.sweep().sort()).toEqual(["plain", "plain-kin"]);
+    expect(w.state("base")?.state).toBe("active");
+    expect(packIds(w)).toContain("rule");
+  });
+
+  it("is held at any distance along a chain, in either direction", () => {
+    const w = world();
+    w.add("a");
+    w.add("b", { variantOf: "a" });
+    w.add("c", { variantOf: "b" });
+    w.add("rule", { ...rule, variantOf: "c" });
+    // The other way round: the rule is the parent.
+    w.add("over", { ...rule, triggers: ["other words"] });
+    w.add("under", { variantOf: "over" });
+    w.advance(300);
+    expect(w.sweep()).toEqual([]);
+    expect(packIds(w)).toContain("rule");
+  });
+
+  it("is no longer held once the link to the rule is gone", () => {
+    const w = world();
+    w.add("a");
+    w.add("b", { variantOf: "a" });
+    w.add("rule", { ...rule, variantOf: "b" });
+    w.withDb((db) => {
+      archiveEntry(db, "b");
+    });
+    w.advance(300);
+    expect(w.sweep()).toEqual(["a"]);
+  });
+
+  it("is listed by the preview as held back, with the reason", () => {
+    const w = world();
+    w.add("base");
+    w.add("rule", { ...rule, variantOf: "base" });
+    w.advance(300);
+    const preview = w.service.agingPreview();
+    expect(preview.archive).toEqual([]);
+    expect(preview.belowFloor).toEqual([]);
+    expect(preview.heldBack).toEqual([
+      expect.objectContaining({
+        id: "base",
+        reason: "leads to a critical rule through its variants; only you can retire it",
+      }),
+    ]);
   });
 });
 

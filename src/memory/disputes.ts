@@ -7,7 +7,13 @@
 import { TUNING } from "../config/tuning.js";
 import { standingFor } from "../learning/standing.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
-import { getEntry, NotFoundError, supersedeByExisting, watermark } from "../storage/store.js";
+import {
+  getEntry,
+  leadsToCritical,
+  NotFoundError,
+  supersedeByExisting,
+  watermark,
+} from "../storage/store.js";
 import { effectiveFor } from "./effective.js";
 import {
   bestEffort,
@@ -53,8 +59,8 @@ function verdict(dispute: Dispute, outcomes: ReadonlyMap<string, CheckOutcome>):
 
 /**
  * Settle a dispute from what checks just found, or return null and leave it for the owner. The
- * loser must be drifting, not critical, not a decision and not sensitive, and the winner trusted
- * enough to be offered.
+ * loser must be drifting, not critical, not a decision, not sensitive and no way to a critical
+ * rule through its variants, and the winner trusted enough to be offered.
  */
 export function autoSettle(
   db: BrainDb,
@@ -67,7 +73,7 @@ export function autoSettle(
   const gone = getEntry(db, found.loser);
   if (kept?.state !== "active" || gone?.state !== "active") return null;
   if (gone.stability !== "drift" || gone.type === "decision") return null;
-  if (gone.critical || gone.sensitive) return null;
+  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id)) return null;
   // A fact of a narrower scope never takes the place of a wider one: others still read that one.
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
   // Nor does one too little trusted to be offered: that would leave neither to be read.

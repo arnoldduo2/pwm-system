@@ -25761,6 +25761,25 @@ function mustGet(db, id) {
   if (entry === null) throw new NotFoundError(`Entry ${id}`);
   return entry;
 }
+var FAMILY_LIMIT = 512;
+function leadsToCritical(db, id) {
+  const linked = db.sqlite.prepare(
+    `SELECT e.id AS id, r.critical AS critical FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE e.state = 'active'
+         AND (e.variant_of = ?1 OR e.id = (SELECT variant_of FROM entry WHERE id = ?1))`
+  );
+  const seen = /* @__PURE__ */ new Set([id]);
+  for (const from of seen) {
+    for (const found of linked.all(from)) {
+      const next = String(found["id"]);
+      if (seen.has(next)) continue;
+      if (Number(found["critical"]) === 1 || seen.size >= FAMILY_LIMIT) return true;
+      seen.add(next);
+    }
+  }
+  return false;
+}
 function reindex(db, id) {
   run(db, "DELETE FROM entry_fts WHERE entry_id = ?", id);
   const entry = getEntry(db, id);
@@ -27141,13 +27160,15 @@ function previewSweep(db) {
   const archive = [];
   const saved = [];
   const unchecked = [];
+  const heldBack = [];
   for (const entry of decayedEntries(db)) {
     const { outcome, missing } = checkEntry(db, entry);
     if (missing !== null) unchecked.push(entry);
-    else (outcome === "passed" ? saved : archive).push(entry);
+    else if (outcome === "passed") saved.push(entry);
+    else (leadsToCritical(db, entry.id) ? heldBack : archive).push(entry);
   }
-  const listed = new Set([...archive, ...saved, ...unchecked].map((e) => e.id));
-  return { archive, saved, unchecked, belowFloor: leftOut(db, listed) };
+  const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
+  return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
 }
 function sweepDecayed(db) {
   const due = decayedEntries(db);
@@ -27168,6 +27189,7 @@ function sweepDecayed(db) {
       if (outcome === void 0) continue;
       if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
       if (outcome === "passed") continue;
+      if (leadsToCritical(db, entry.id)) continue;
       archiveEntry(db, entry.id, "decay");
       retireItemsOfEntry(db, entry.id, "system");
       archived.push(entry.id);
@@ -27226,7 +27248,7 @@ function autoSettle(db, dispute, outcomes) {
   const gone = getEntry(db, found.loser);
   if (kept?.state !== "active" || gone?.state !== "active") return null;
   if (gone.stability !== "drift" || gone.type === "decision") return null;
-  if (gone.critical || gone.sensitive) return null;
+  if (gone.critical || gone.sensitive || leadsToCritical(db, gone.id)) return null;
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
   const now = db.now();
   const standing = standingFor(db, [kept], now);
@@ -35001,6 +35023,7 @@ function harmNote(standing) {
   if (standing === void 0) return null;
   return standing.suppressed ? SUPPRESSED_NOTE : standing.flagged ? FLAGGED_NOTE : null;
 }
+var HELD_BACK = "leads to a critical rule through its variants; only you can retire it";
 var AGING_OLDEST_SCHEMA = 16;
 var BrainDisabledError = class extends Error {
   constructor() {
@@ -35508,7 +35531,8 @@ function createBrainService(options) {
           archive: found.archive.map(brief),
           savedByCheck: found.saved.map(brief),
           unchecked: found.unchecked.map(brief),
-          belowFloor: found.belowFloor.map(brief)
+          belowFloor: found.belowFloor.map(brief),
+          heldBack: found.heldBack.map((e) => ({ ...brief(e), reason: HELD_BACK }))
         };
       } finally {
         db.close();
