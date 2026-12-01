@@ -24788,7 +24788,7 @@ function undoApproval(db, id, actor) {
 
 // src/memory/held.ts
 var CHUNK2 = 400;
-function heldReports(db, ids2) {
+function disputeSpans(db, ids2) {
   const spans = /* @__PURE__ */ new Map();
   const stored = ids2.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
   for (let start = 0; stored && start < ids2.length; start += CHUNK2) {
@@ -24812,7 +24812,12 @@ function heldReports(db, ids2) {
       }
     }
   }
+  return spans;
+}
+function heldReports(db, ids2) {
+  let spans = null;
   return (entryId, at) => {
+    spans ??= disputeSpans(db, ids2);
     const time3 = Date.parse(at);
     return (spans.get(entryId) ?? []).some((s) => time3 >= s.from && time3 <= s.to);
   };
@@ -24922,7 +24927,8 @@ function standingFor(db, entries, now, without2 = null) {
         at: text(r, "created_at"),
         sessionId: textOrNull(r, "session_id"),
         underReview: int2(r, "under_review") === 1,
-        held: text(r, "source") !== "owner" && held(id, text(r, "created_at"))
+        // Asked of praise only: a harmful mark counts whenever it was made.
+        held: text(r, "kind") === "helpful" && text(r, "source") !== "owner" && held(id, text(r, "created_at"))
       });
       facts.set(id, list3);
     }

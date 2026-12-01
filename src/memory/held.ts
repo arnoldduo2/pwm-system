@@ -11,7 +11,9 @@ const CHUNK = 400;
 /** Whether a report about an entry, made at `at`, fell within a dispute naming that entry. */
 export type Held = (entryId: string, at: string) => boolean;
 
-export function heldReports(db: BrainDb, ids: readonly string[]): Held {
+type Spans = ReadonlyMap<string, readonly { from: number; to: number }[]>;
+
+function disputeSpans(db: BrainDb, ids: readonly string[]): Spans {
   const spans = new Map<string, { from: number; to: number }[]>();
   // A store opened for reading before migration 17 has no disputes.
   const stored =
@@ -43,7 +45,17 @@ export function heldReports(db: BrainDb, ids: readonly string[]): Held {
       }
     }
   }
+  return spans;
+}
+
+/**
+ * The question for these entries. The disputes are read when it is first asked: most reads have
+ * no agent report to ask about.
+ */
+export function heldReports(db: BrainDb, ids: readonly string[]): Held {
+  let spans: Spans | null = null;
   return (entryId, at) => {
+    spans ??= disputeSpans(db, ids);
     const time = Date.parse(at);
     return (spans.get(entryId) ?? []).some((s) => time >= s.from && time <= s.to);
   };

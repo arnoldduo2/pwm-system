@@ -175,7 +175,11 @@ export function standingFor(
         at: text(r, "created_at"),
         sessionId: textOrNull(r, "session_id"),
         underReview: int(r, "under_review") === 1,
-        held: text(r, "source") !== "owner" && held(id, text(r, "created_at")),
+        // Asked of praise only: a harmful mark counts whenever it was made.
+        held:
+          text(r, "kind") === "helpful" &&
+          text(r, "source") !== "owner" &&
+          held(id, text(r, "created_at")),
       });
       facts.set(id, list);
     }
