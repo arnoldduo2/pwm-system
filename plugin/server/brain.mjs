@@ -25985,6 +25985,10 @@ function restoreSuperseded(db, oldId, actor = "owner") {
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.restored", oldId);
+    if (old.stability === "bedrock" && old.supersededBy !== null) {
+      recheckDependents(db, old.supersededBy);
+      moveDependencies(db, old.supersededBy, oldId);
+    }
   });
 }
 function lostDispute(db, entry) {

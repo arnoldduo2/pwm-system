@@ -640,6 +640,11 @@ export function restoreSuperseded(db: BrainDb, oldId: string, actor = "owner"): 
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.restored", oldId);
+    // What rested on the replacement rests on this fact again.
+    if (old.stability === "bedrock" && old.supersededBy !== null) {
+      recheckDependents(db, old.supersededBy);
+      moveDependencies(db, old.supersededBy, oldId);
+    }
   });
 }
 

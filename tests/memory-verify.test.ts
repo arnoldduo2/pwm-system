@@ -13,6 +13,7 @@ import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { createEntry, getEntry, reviseEntry, supersedeEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
+import { learningWorld, queuedId } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -225,6 +226,37 @@ describe("checking on use", () => {
     expect(renderPack(pack)).toContain("needs re-checking");
   });
 
+  it("moves the dependencies back when a bedrock replacement is undone", () => {
+    const w = learningWorld();
+    w.withDb((db) => reviseEntry(db, "shop-deploy", 1, { stability: "bedrock" }, "firm", "owner"));
+    w.service.addDependency({ entryId: "shop-ledger", onId: "shop-deploy" });
+    const id = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("p"),
+        input: {
+          kind: "supersede",
+          entryId: "shop-deploy",
+          replacement: {
+            type: "procedure",
+            text: "Billing is released by the release bot once staging has passed its smoke run.",
+            triggers: ["deploy billing"],
+          },
+          sourceClass: "stated",
+          reason: "the bot took over",
+        },
+      }),
+    );
+    const decided = w.service.ownerDecide({ id, action: "approve" });
+    if (decided.outcome !== "approved") throw new Error(JSON.stringify(decided));
+    const replacement = decided.entry.id;
+    const resting = (on: string): string[] => w.withDb((db) => dependentsOf(db, on));
+    expect(resting(replacement)).toEqual(["shop-ledger"]);
+    expect(w.service.ownerUndo(id).outcome).toBe("undone");
+    expect(resting("shop-deploy")).toEqual(["shop-ledger"]);
+    expect(resting(replacement)).toEqual([]);
+  });
+
   it("marks dependents when a bedrock fact is revised", () => {
     const w = world();
     w.add("rock", { stability: "bedrock" });
@@ -304,7 +336,8 @@ describe("checking on use", () => {
 });
 
 describe("when the drive or the project folder is not there", () => {
-  const letter = ["Z", "Y", "X", "W", "V", "U", "T", "S", "R", "Q"].find((l) => !fs.existsSync(`${l}:/`)) ?? "Q";
+  const letter =
+    ["Z", "Y", "X", "W", "V", "U", "T", "S", "R", "Q"].find((l) => !fs.existsSync(`${l}:/`)) ?? "Q";
   const away = `path-exists: ${letter}:/tools/x.exe`;
   const line = (base: string): string =>
     `Things have changed: ${base} was not found, so checks that depend on it gave no result.`;
@@ -323,9 +356,7 @@ describe("when the drive or the project folder is not there", () => {
     const missing: string[] = [];
     const gone = path.join(tmpDir("pb-gone-"), "not-here").replaceAll("\\", "/");
     expect(runCheck(entry, gone, undefined, (base) => missing.push(base))).toBeNull();
-    expect(
-      runCheck({ verify: away }, null, undefined, (base) => missing.push(base)),
-    ).toBeNull();
+    expect(runCheck({ verify: away }, null, undefined, (base) => missing.push(base))).toBeNull();
     expect(missing).toEqual([gone, `${letter}:/`]);
     // With the folder there, a missing file is an answer.
     expect(runCheck(entry, tmpDir("pb-here-"))).toBe("failed");
