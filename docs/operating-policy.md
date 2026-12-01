@@ -257,7 +257,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
   version back in place of the one that replaced it, and counts as a passed check. An entry that lost a
   dispute, to a check or to the owner's answer, comes back beside the winner and retires nothing, and no
-  reinstatement of an earlier version retires such a winner (owner decision of 2026-12-01).
+  reinstatement of an earlier version retires such a winner (owner decision of 2026-12-01). The command then
+  says that both are active, and how to record the dispute again.
 
 ## 4. Planes that are not trusted memory
 

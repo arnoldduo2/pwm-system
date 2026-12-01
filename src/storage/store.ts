@@ -739,6 +739,19 @@ export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryR
   });
 }
 
+/**
+ * The entry that reinstating this one would put it beside: the version now in use of whatever
+ * won a dispute against it or against a later version of it. Null when there is none.
+ */
+export function winnerBeside(db: BrainDb, id: string): string | null {
+  const entry = getEntry(db, id);
+  if (entry?.state !== "superseded") return null;
+  const loser = chainHead(db, entry);
+  if (loser.supersededBy === null || !lostDispute(db, loser)) return null;
+  const winner = chainHead(db, mustGet(db, loser.supersededBy));
+  return winner.state === "active" ? winner.id : null;
+}
+
 /** The fields an entry had at one of its revisions, for restoring them as a new revision. */
 export function entryAtRevision(db: BrainDb, id: string, revision: number): RevisionFields | null {
   const r = row(

@@ -442,6 +442,18 @@ describe("when the drive or the project folder is not there", () => {
     ).toEqual(["house", "old"]);
   });
 
+  it("drops the notice before it drops a critical rule", () => {
+    const w = world();
+    w.add("rule", { critical: true, type: "constraint", verify: away });
+    let keptWithout = 0;
+    for (let maxTokens = 10; maxTokens <= 600; maxTokens += 2) {
+      const pack = w.with({ limits: { maxTokens } }).getContext({ cwd: w.root, task: TASK });
+      if (shown(pack, "rule") === undefined) expect(pack.missing).toBeUndefined();
+      else if (pack.missing === undefined) keptWithout += 1;
+    }
+    expect(keptWithout).toBeGreaterThan(0);
+  });
+
   it("archives nothing while it cannot look, and the preview says which", () => {
     const w = world();
     w.add("inside", { verify: "path-exists: here.txt" });

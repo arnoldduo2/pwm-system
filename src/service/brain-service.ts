@@ -48,7 +48,7 @@ import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-
 import { areasOf, eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
 import { buildTaskFrame } from "../retrieval/task-frame.js";
-import { DB_FILENAME, openDb, schemaVersion, type BrainDb } from "../storage/db.js";
+import { DB_FILENAME, openDb, schemaVersion, withTransaction, type BrainDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
 import {
   missingProject,
@@ -81,7 +81,7 @@ import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
 import { missingBases } from "../memory/verify.js";
 import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
-import { entriesOfScope, reinstateEntry } from "../storage/store.js";
+import { entriesOfScope, reinstateEntry, winnerBeside } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
 import {
   countSessionRecords,
@@ -321,7 +321,7 @@ export interface BrainService extends SessionOps, LearningOps {
   /** What that sweep would do. Opens the store read-only and migrates nothing. */
   agingPreview(): AgingPreview;
   /** The owner brings back an archived or replaced entry. */
-  reinstate(request: { id: string }): { entryId: string; state: string };
+  reinstate(request: { id: string }): { entryId: string; state: string; note?: string };
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
   findProject(query: string): ProjectPointer[];
@@ -1070,8 +1070,19 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     },
 
     reinstate(request) {
-      const entry = write((db) => reinstateEntry(db, request.id.trim(), "owner-cli"));
-      return { entryId: entry.id, state: entry.state };
+      const { entry, beside } = write((db) =>
+        withTransaction(db, () => {
+          // Asked first: afterwards the entry no longer says what it lost to.
+          const beside = winnerBeside(db, request.id.trim());
+          return { entry: reinstateEntry(db, request.id.trim(), "owner-cli"), beside };
+        }),
+      );
+      const done = { entryId: entry.id, state: entry.state };
+      if (beside === null) return done;
+      return {
+        ...done,
+        note: `${entry.id} and ${beside} are now both active. If they still disagree, record it with: brain dispute ${entry.id} ${beside}`,
+      };
     },
 
     getRevisionHistory(request): RevisionRecord[] {

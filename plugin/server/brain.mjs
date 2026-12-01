@@ -26057,6 +26057,14 @@ function reinstateEntry(db, id, actor = "owner") {
     return mustGet(db, id);
   });
 }
+function winnerBeside(db, id) {
+  const entry = getEntry(db, id);
+  if (entry?.state !== "superseded") return null;
+  const loser = chainHead(db, entry);
+  if (loser.supersededBy === null || !lostDispute(db, loser)) return null;
+  const winner = chainHead(db, mustGet(db, loser.supersededBy));
+  return winner.state === "active" ? winner.id : null;
+}
 function entryAtRevision(db, id, revision) {
   const r = row(
     db,
@@ -29546,6 +29554,8 @@ function resolveContext(db, request) {
       if (ordinary !== void 0) rejected.push(...ordinary);
       else if (position !== null) {
         position = null;
+      } else if (missing.size > 0) {
+        missing.clear();
       } else {
         const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
         if (critical !== void 0) overflowCritical.push(...critical);
@@ -35554,8 +35564,18 @@ function createBrainService(options) {
       }
     },
     reinstate(request) {
-      const entry = write((db) => reinstateEntry(db, request.id.trim(), "owner-cli"));
-      return { entryId: entry.id, state: entry.state };
+      const { entry, beside } = write(
+        (db) => withTransaction(db, () => {
+          const beside2 = winnerBeside(db, request.id.trim());
+          return { entry: reinstateEntry(db, request.id.trim(), "owner-cli"), beside: beside2 };
+        })
+      );
+      const done = { entryId: entry.id, state: entry.state };
+      if (beside === null) return done;
+      return {
+        ...done,
+        note: `${entry.id} and ${beside} are now both active. If they still disagree, record it with: brain dispute ${entry.id} ${beside}`
+      };
     },
     getRevisionHistory(request) {
       requireEnabled();

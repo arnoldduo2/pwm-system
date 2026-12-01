@@ -988,6 +988,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       else if (position !== null) {
         // The position never displaces a critical constraint.
         position = null;
+      } else if (missing.size > 0) {
+        // Nor does the word that a folder is gone.
+        missing.clear();
       } else {
         const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
         if (critical !== undefined) overflowCritical.push(...critical);

@@ -330,6 +330,24 @@ describe("a disputed fact", () => {
     );
   };
 
+  it("says both are active, and how to record the dispute again", () => {
+    const w = world();
+    w.add("a");
+    w.add("b");
+    w.add("c");
+    w.dispute("a", "b");
+    w.service.settleDispute({ winner: "b", loser: "a" });
+    expect(w.service.reinstate({ id: "a" })).toEqual({
+      entryId: "a",
+      state: "active",
+      note: "a and b are now both active. If they still disagree, record it with: brain dispute a b",
+    });
+    w.withDb((db) => {
+      archiveEntry(db, "c");
+    });
+    expect(w.service.reinstate({ id: "c" })).toEqual({ entryId: "c", state: "active" });
+  });
+
   it("comes back beside the winner the owner chose, retiring nothing", () => {
     const w = world();
     w.add("a");
