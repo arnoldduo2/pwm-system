@@ -24786,6 +24786,38 @@ function undoApproval(db, id, actor) {
   });
 }
 
+// src/memory/held.ts
+var CHUNK2 = 400;
+function heldReports(db, ids2) {
+  const spans = /* @__PURE__ */ new Map();
+  const stored = ids2.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
+  for (let start = 0; stored && start < ids2.length; start += CHUNK2) {
+    const chunk = ids2.slice(start, start + CHUNK2);
+    const list3 = chunk.map(() => "?").join(", ");
+    const wanted = new Set(chunk);
+    for (const r of db.sqlite.prepare(
+      `SELECT a_id, b_id, opened_at, closed_at FROM dispute
+         WHERE a_id IN (${list3}) OR b_id IN (${list3})`
+    ).all(...chunk, ...chunk)) {
+      const closed = textOrNull(r, "closed_at");
+      const span = {
+        from: Date.parse(text(r, "opened_at")),
+        to: closed === null ? Number.POSITIVE_INFINITY : Date.parse(closed)
+      };
+      for (const side of [text(r, "a_id"), text(r, "b_id")]) {
+        if (!wanted.has(side)) continue;
+        const found = spans.get(side);
+        if (found === void 0) spans.set(side, [span]);
+        else found.push(span);
+      }
+    }
+  }
+  return (entryId, at) => {
+    const time3 = Date.parse(at);
+    return (spans.get(entryId) ?? []).some((s) => time3 >= s.from && time3 <= s.to);
+  };
+}
+
 // src/learning/standing.ts
 function neverDecays(entry) {
   return entry.type === "decision" || entry.stability === "bedrock";
@@ -24830,7 +24862,9 @@ function computeStanding(input) {
     const factor = fades ? decayFactor(age) : 1;
     if (event.kind === "helpful") {
       helpful += event.weight * factor;
-      if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;
+      if (event.held !== true && Date.parse(event.at) > Date.parse(lastConfirmed)) {
+        lastConfirmed = event.at;
+      }
       continue;
     }
     harmful += event.weight * severityWeight(event.severity) * factor;
@@ -24860,14 +24894,15 @@ function isStale(entry, standing, now) {
   const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
   return Number.isFinite(days) && days > TUNING.driftDays;
 }
-var CHUNK2 = 400;
+var CHUNK3 = 400;
 function standingFor(db, entries, now, without2 = null) {
   const facts = /* @__PURE__ */ new Map();
   const ids2 = [...new Set(entries.map((e) => e.id))];
-  for (let start = 0; start < ids2.length; start += CHUNK2) {
-    const chunk = ids2.slice(start, start + CHUNK2);
+  const held = heldReports(db, ids2);
+  for (let start = 0; start < ids2.length; start += CHUNK3) {
+    const chunk = ids2.slice(start, start + CHUNK3);
     const found = db.sqlite.prepare(
-      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id,
+      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id, f.source,
                 EXISTS (SELECT 1 FROM review_item r
                         WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
          FROM feedback_event f
@@ -24886,7 +24921,8 @@ function standingFor(db, entries, now, without2 = null) {
         weight: typeof weight === "number" ? weight : 0,
         at: text(r, "created_at"),
         sessionId: textOrNull(r, "session_id"),
-        underReview: int2(r, "under_review") === 1
+        underReview: int2(r, "under_review") === 1,
+        held: text(r, "source") !== "owner" && held(id, text(r, "created_at"))
       });
       facts.set(id, list3);
     }
@@ -27025,7 +27061,7 @@ function computeEffective(entry, facts, now) {
   }
   return { confidence, confirmedAt, check };
 }
-var CHUNK3 = 400;
+var CHUNK4 = 400;
 function hasMemoryTables(db) {
   return db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'entry_signal'").get() !== void 0;
 }
@@ -27034,8 +27070,9 @@ function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Ma
   const signals = /* @__PURE__ */ new Map();
   const ids2 = [...new Set(entries.map((e) => e.id))];
   const stored = ids2.length > 0 && hasMemoryTables(db);
-  for (let start = 0; stored && start < ids2.length; start += CHUNK3) {
-    const chunk = ids2.slice(start, start + CHUNK3);
+  const held = heldReports(db, ids2);
+  for (let start = 0; stored && start < ids2.length; start += CHUNK4) {
+    const chunk = ids2.slice(start, start + CHUNK4);
     const list3 = chunk.map(() => "?").join(", ");
     for (const r of db.sqlite.prepare(
       `SELECT entry_id, revision, outcome, at FROM entry_check WHERE entry_id IN (${list3}) ORDER BY at, id`
@@ -27053,10 +27090,12 @@ function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Ma
       `SELECT entry_id, signal, source, session_id, at FROM entry_signal WHERE entry_id IN (${list3}) ORDER BY at, id`
     ).all(...chunk)) {
       const id = text(r, "entry_id");
+      const source = text(r, "source") === "owner" ? "owner" : "agent";
+      if (source === "agent" && held(id, text(r, "at"))) continue;
       const found = signals.get(id) ?? [];
       found.push({
         signal: text(r, "signal"),
-        source: text(r, "source") === "owner" ? "owner" : "agent",
+        source,
         sessionId: textOrNull(r, "session_id"),
         at: text(r, "at")
       });

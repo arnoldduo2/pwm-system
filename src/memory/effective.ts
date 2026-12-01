@@ -9,6 +9,7 @@ import { TUNING } from "../config/tuning.js";
 import type { EntryRecord } from "../domain/entry.js";
 import type { Standing } from "../domain/learning.js";
 import { int, text, textOrNull, type BrainDb } from "../storage/db.js";
+import { heldReports } from "./held.js";
 import type { CheckOutcome, Signal, SignalFact } from "./records.js";
 
 export interface Effective {
@@ -116,6 +117,7 @@ export function effectiveFor(
   const signals = new Map<string, SignalFact[]>();
   const ids = [...new Set(entries.map((e) => e.id))];
   const stored = ids.length > 0 && hasMemoryTables(db);
+  const held = heldReports(db, ids);
   for (let start = 0; stored && start < ids.length; start += CHUNK) {
     const chunk = ids.slice(start, start + CHUNK);
     const list = chunk.map(() => "?").join(", ");
@@ -139,10 +141,12 @@ export function effectiveFor(
       )
       .all(...chunk)) {
       const id = text(r, "entry_id");
+      const source = text(r, "source") === "owner" ? "owner" : "agent";
+      if (source === "agent" && held(id, text(r, "at"))) continue;
       const found = signals.get(id) ?? [];
       found.push({
         signal: text(r, "signal") as Signal,
-        source: text(r, "source") === "owner" ? "owner" : "agent",
+        source,
         sessionId: textOrNull(r, "session_id"),
         at: text(r, "at"),
       });

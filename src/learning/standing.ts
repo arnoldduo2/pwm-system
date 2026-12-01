@@ -2,6 +2,7 @@ import { DAY_MS } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
 import type { EntryRecord } from "../domain/entry.js";
 import type { Maturity, Standing } from "../domain/learning.js";
+import { heldReports } from "../memory/held.js";
 import { int, text, textOrNull, type BrainDb } from "../storage/db.js";
 
 /**
@@ -23,6 +24,8 @@ export interface FeedbackFact {
   readonly sessionId: string | null;
   /** Its review item is open or escalated. */
   readonly underReview: boolean;
+  /** An agent's report made while the entry was disputed (see memory/held.ts). */
+  readonly held?: boolean;
 }
 
 export interface StandingInput {
@@ -86,7 +89,10 @@ export function computeStanding(input: StandingInput): Standing {
     const factor = fades ? decayFactor(age) : 1;
     if (event.kind === "helpful") {
       helpful += event.weight * factor;
-      if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;
+      // Held praise counts as praise, but confirms nothing.
+      if (event.held !== true && Date.parse(event.at) > Date.parse(lastConfirmed)) {
+        lastConfirmed = event.at;
+      }
       continue;
     }
     harmful += event.weight * severityWeight(event.severity) * factor;
@@ -143,11 +149,12 @@ export function standingFor(
 ): ReadonlyMap<string, Standing> {
   const facts = new Map<string, FeedbackFact[]>();
   const ids = [...new Set(entries.map((e) => e.id))];
+  const held = heldReports(db, ids);
   for (let start = 0; start < ids.length; start += CHUNK) {
     const chunk = ids.slice(start, start + CHUNK);
     const found = db.sqlite
       .prepare(
-        `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id,
+        `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id, f.source,
                 EXISTS (SELECT 1 FROM review_item r
                         WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
          FROM feedback_event f
@@ -168,6 +175,7 @@ export function standingFor(
         at: text(r, "created_at"),
         sessionId: textOrNull(r, "session_id"),
         underReview: int(r, "under_review") === 1,
+        held: text(r, "source") !== "owner" && held(id, text(r, "created_at")),
       });
       facts.set(id, list);
     }
