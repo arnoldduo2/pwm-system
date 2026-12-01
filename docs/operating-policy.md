@@ -214,7 +214,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   never decay.
 - Confirmed means a passed check, a confirming signal or a helpful mark. A drifting fact that nothing has
   confirmed for more than 45 days is shown as possibly stale.
-- How old feedback fades in an entry's standing is unchanged: effective confidence does not replace it.
+- Old marks count less, halving every 90 days, only on drifting entries that are not of type decision; on
+  everything else they keep their full weight (owner decision of 2026-12-01). Who can be taken out of packs
+  by harm reports is unchanged.
 - **Signals** come only from something that happened: the user accepted a result unedited, approved it at
   review or restated it (confirming); edited it back, overrode it or rejected a proposal that rested on it
   (contradicting); or a pointer was unhelpful. An agent sends them with `report_signal`: one per entry per

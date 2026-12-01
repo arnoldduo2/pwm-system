@@ -17,7 +17,7 @@ import {
 } from "../src/service/benchmark.js";
 import { countEntries, getEntry } from "../src/storage/store.js";
 import { cleanup, fixturesDir, loadFixture, testBrain, tmpDir } from "./helpers.js";
-import { learningWorld, type LearningWorld } from "./learning-world.js";
+import { learningWorld, letDrift, type LearningWorld } from "./learning-world.js";
 
 /**
  * The retrieval benchmark: every labelled case in tests/fixtures/benchmark/cases.json is run
@@ -487,6 +487,10 @@ describe("learning behaviours", () => {
     expect(order(equal)).toEqual(["shop-a-plain", "shop-z-marked"]);
     expect(order(stronger)).toEqual(["shop-z-plain-full", "shop-a-marked-partial"]);
 
+    // Marks fade only on drifting knowledge, so the pair the half-life is read on drifts.
+    // Both drift, so that age alone cannot separate them.
+    letDrift(w, "shop-a-plain");
+    letDrift(w, "shop-z-marked");
     for (const id of ["shop-z-marked", "shop-a-marked-partial"]) {
       for (let n = 0; n < 3; n += 1) w.service.ownerMark({ entryId: id, kind: "helpful" });
     }
@@ -501,6 +505,7 @@ describe("learning behaviours", () => {
 
   it("learn-02: old feedback counts less than recent feedback; a decision's does not fade", () => {
     const w = learningWorld();
+    letDrift(w, "shop-deploy");
     mark(w, "shop-deploy", "early");
     mark(w, "shop-ledger", "early");
     w.advance(180 * DAY);

@@ -32,7 +32,7 @@ export interface StandingInput {
   readonly now: Date;
 }
 
-/** True for type "decision" or stability "bedrock": no decay, never suppressed. */
+/** True for type "decision" or stability "bedrock": never suppressed. */
 export function neverDecays(entry: Pick<EntryRecord, "type" | "stability">): boolean {
   return entry.type === "decision" || entry.stability === "bedrock";
 }
@@ -68,6 +68,8 @@ const TIER: Readonly<Record<Maturity, Standing["tier"]>> = {
 export function computeStanding(input: StandingInput): Standing {
   const { entry, now } = input;
   const fixed = neverDecays(entry);
+  // Old marks count less only on drifting knowledge that is not a decision.
+  const fades = entry.stability === "drift" && entry.type !== "decision";
   let helpful = 0;
   let harmful = 0;
   let events = 0;
@@ -81,7 +83,7 @@ export function computeStanding(input: StandingInput): Standing {
     if (!(event.weight > 0)) continue;
     events += 1;
     const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
-    const factor = fixed ? 1 : decayFactor(age);
+    const factor = fades ? decayFactor(age) : 1;
     if (event.kind === "helpful") {
       helpful += event.weight * factor;
       if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;

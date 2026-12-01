@@ -3,6 +3,7 @@ import path from "node:path";
 import type { IntakeResult } from "../src/domain/learning.js";
 import type { BrainService } from "../src/service/brain-service.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
+import { reviseEntry } from "../src/storage/store.js";
 import { testBrain, tmpDir } from "./helpers.js";
 
 /** A small world for the learning tests: three projects, a few approved entries, a clock. */
@@ -146,6 +147,11 @@ export function learningWorld() {
 }
 
 export type LearningWorld = ReturnType<typeof learningWorld>;
+
+/** Let an entry of the world drift, for tests of what fades with time. */
+export function letDrift(w: LearningWorld, id: string): void {
+  w.withDb((db) => reviseEntry(db, id, 1, { stability: "drift" }, "drifts", "owner"));
+}
 
 /** The id of a proposal an intake result queued; fails the test when it queued none. */
 export function queuedId(result: IntakeResult): number {

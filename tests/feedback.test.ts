@@ -17,7 +17,7 @@ import {
 } from "../src/service/brain-service.js";
 import { getEntry } from "../src/storage/store.js";
 import { cleanup, tmpDir } from "./helpers.js";
-import { learningWorld, queuedId, type LearningWorld } from "./learning-world.js";
+import { learningWorld, letDrift, queuedId, type LearningWorld } from "./learning-world.js";
 
 // Marks, standing in use, demotion, ranking and drift (design note of 2026-11-20, C3, C4, D, E).
 
@@ -350,6 +350,7 @@ describe("mark_entry", () => {
 describe("feedback over time", () => {
   it("counts a helpful mark 180 days old as a quarter of a fresh one", () => {
     const w = learningWorld();
+    letDrift(w, "shop-deploy");
     taken(mark(w, "shop-deploy", "helpful"));
     expect(standing(w, "shop-deploy").helpful).toBe(1);
     w.advance(180 * DAY);
@@ -368,6 +369,7 @@ describe("feedback over time", () => {
 
   it("moves an entry from candidate to established to proven, and back as the marks age", () => {
     const w = learningWorld();
+    letDrift(w, "shop-deploy");
     const sessions = ["a", "b", "c", "d", "e", "f"];
     const seen: string[] = [];
     for (const session of sessions) {

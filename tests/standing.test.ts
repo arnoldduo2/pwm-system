@@ -25,6 +25,8 @@ const fact: Subject = {
   lastConfirmed: daysAgo(400),
 };
 const procedure: Subject = { ...fact, type: "procedure", stability: "decision" };
+/** The only kind whose marks fade. */
+const drifting: Subject = { ...procedure, stability: "drift" };
 const decision: Subject = { ...fact, type: "decision", stability: "decision" };
 const bedrock: Subject = { ...fact, type: "fact", stability: "bedrock" };
 const criticalRule: Subject = { ...procedure, type: "constraint", critical: true };
@@ -76,8 +78,8 @@ describe("decay", () => {
     expect(decayFactor(0)).toBe(1);
     expect(decayFactor(90)).toBeCloseTo(0.5, 10);
     expect(decayFactor(180)).toBeCloseTo(0.25, 10);
-    const fresh = standing(procedure, [helpful(0)]);
-    const old = standing(procedure, [helpful(180)]);
+    const fresh = standing(drifting, [helpful(0)]);
+    const old = standing(drifting, [helpful(180)]);
     expect(fresh.helpful).toBe(1);
     expect(old.helpful).toBeCloseTo(0.25, 10);
     expect(old.helpful / fresh.helpful).toBeCloseTo(0.25, 10);
@@ -94,8 +96,20 @@ describe("decay", () => {
     expect(standing(decision, [harmful(3, "ses-a", false, 900)]).harmful).toBe(4);
   });
 
-  it("fades old harm on an ordinary entry as it fades old praise", () => {
-    expect(standing(procedure, [harmful(3, "ses-a", false, 90)]).harmful).toBeCloseTo(2, 10);
+  it("fades old harm on a drifting entry as it fades old praise", () => {
+    expect(standing(drifting, [harmful(3, "ses-a", false, 90)]).harmful).toBeCloseTo(2, 10);
+  });
+
+  // Owner decision of 2026-12-01: only drifting knowledge that is not a decision fades.
+  it("keeps every mark in full on anything that does not drift, or is a decision", () => {
+    const driftingDecision: Subject = { ...decision, stability: "drift" };
+    for (const entry of [procedure, criticalRule, driftingDecision]) {
+      expect(standing(entry, [helpful(180)]).helpful).toBe(1);
+      expect(standing(entry, [harmful(3, "ses-a", false, 900)]).harmful).toBe(4);
+    }
+    // Who can be taken out of packs is unchanged: a decision-stability procedure still can.
+    expect(standing(procedure, [harmful(5, "ses-a", true, 900)]).suppressed).toBe(true);
+    expect(standing(driftingDecision, [harmful(5, "ses-a", true)]).suppressed).toBe(false);
   });
 
   it("never counts a mark dated in the future as more than a fresh one", () => {
@@ -146,7 +160,7 @@ describe("maturity", () => {
   it("falls back as praise ages", () => {
     const marks = Array.from({ length: 6 }, (_, i) => helpful(180, 1, `ses-${String(i)}`));
     // Six marks at a quarter each are worth 1.5.
-    expect(standing(procedure, marks)).toMatchObject({ maturity: "candidate", tier: 0 });
+    expect(standing(drifting, marks)).toMatchObject({ maturity: "candidate", tier: 0 });
     expect(standing(decision, marks)).toMatchObject({ maturity: "proven", tier: 2 });
   });
 

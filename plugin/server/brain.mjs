@@ -24813,6 +24813,7 @@ var TIER = {
 function computeStanding(input) {
   const { entry, now } = input;
   const fixed = neverDecays(entry);
+  const fades = entry.stability === "drift" && entry.type !== "decision";
   let helpful = 0;
   let harmful = 0;
   let events = 0;
@@ -24824,7 +24825,7 @@ function computeStanding(input) {
     if (!(event.weight > 0)) continue;
     events += 1;
     const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
-    const factor = fixed ? 1 : decayFactor(age);
+    const factor = fades ? decayFactor(age) : 1;
     if (event.kind === "helpful") {
       helpful += event.weight * factor;
       if (Date.parse(event.at) > Date.parse(lastConfirmed)) lastConfirmed = event.at;
