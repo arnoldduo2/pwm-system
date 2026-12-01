@@ -9,6 +9,7 @@ import { openDb } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
 import { createEntry, getEntry, reviseEntry } from "../src/storage/store.js";
 import { cleanup } from "./helpers.js";
+import { learningWorld } from "./learning-world.js";
 
 afterEach(cleanup);
 
@@ -55,6 +56,33 @@ describe("effective confidence", () => {
       contradictFloor: 2,
       maxChecks: 16,
     });
+  });
+
+  // The order a reviewer reproduced: age counts before a good record does.
+  it("ranks a well-marked drifting entry over its equal until day 45, then under it", () => {
+    const w = learningWorld();
+    const twin = (id: string, stability: string) => ({
+      id,
+      scope: "project",
+      scopeKey: "shop",
+      type: "procedure",
+      stability,
+      triggers: ["forklift charging"],
+      fact: `Charge the forklift at bay ${id}.`,
+    });
+    w.service.seed({
+      version: 1,
+      entries: [twin("shop-a-plain", "decision"), twin("shop-z-marked", "drift")],
+    });
+    for (let n = 0; n < 3; n += 1) {
+      w.service.ownerMark({ entryId: "shop-z-marked", kind: "helpful" });
+    }
+    const order = (): string[] =>
+      w.service.getContext({ task: "forklift charging", cwd: w.shop }).subjectKit.map((e) => e.id);
+    w.advance(44 * DAY_MS);
+    expect(order()).toEqual(["shop-z-marked", "shop-a-plain"]);
+    w.advance(DAY_MS);
+    expect(order()).toEqual(["shop-a-plain", "shop-z-marked"]);
   });
 
   it.each([
