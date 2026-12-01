@@ -23,14 +23,24 @@ export function decayedEntries(db: BrainDb): EntryRecord[] {
   return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
 }
 
-/** What the next sweep would do, without writing anything. */
-export function previewSweep(db: BrainDb): { archive: EntryRecord[]; saved: EntryRecord[] } {
+/**
+ * What the next sweep would do, without writing anything. `unchecked` are those whose drive or
+ * project folder is not there: the sweep leaves them.
+ */
+export function previewSweep(db: BrainDb): {
+  archive: EntryRecord[];
+  saved: EntryRecord[];
+  unchecked: EntryRecord[];
+} {
   const archive: EntryRecord[] = [];
   const saved: EntryRecord[] = [];
+  const unchecked: EntryRecord[] = [];
   for (const entry of decayedEntries(db)) {
-    (checkEntry(db, entry) === "passed" ? saved : archive).push(entry);
+    const { outcome, missing } = checkEntry(db, entry);
+    if (missing !== null) unchecked.push(entry);
+    else (outcome === "passed" ? saved : archive).push(entry);
   }
-  return { archive, saved };
+  return { archive, saved, unchecked };
 }
 
 /**
@@ -46,7 +56,9 @@ export function sweepDecayed(db: BrainDb): string[] {
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
     else if (Date.now() - started <= CHECK_BUDGET_MS) {
-      outcomes.set(entry.id, checkEntry(db, entry));
+      const { outcome, missing } = checkEntry(db, entry);
+      // With nowhere to look there is no result: the entry stays as it is.
+      if (missing === null) outcomes.set(entry.id, outcome);
     }
   }
   const archived: string[] = [];

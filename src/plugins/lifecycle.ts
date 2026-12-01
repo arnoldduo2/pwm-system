@@ -106,10 +106,12 @@ export function handleLifecycle(
     quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     // The index is a convenience: failing to build it never holds up the session.
     const index = quietly(() => renderIndex(service.getIndex({ cwd }))) ?? [];
+    const missing = quietly(() => service.missingFolders({ cwd })) ?? [];
     return {
       kind: "text",
       text: renderSessionStart(status, {
         index,
+        missing,
         sessionId: sessionInfo?.id ?? null,
         compacted: source === "compact",
         others:

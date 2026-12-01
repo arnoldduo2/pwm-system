@@ -229,6 +229,10 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   or device path. Any other `verify` text is a note for the reader and is never executed. At most 16 entries
   are checked per read. A failed check is shown with the entry; a failed bedrock fact raises one flag for the
   owner. A check that cannot be written down never stops a pack.
+- When the drive or volume root of a path, or the project folder a relative path belongs to, is not there, the
+  check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at
+  session start says what was not found (owner decision of 2026-12-01). It names only the drive or project folder,
+  and only for knowledge that may be read there; sensitive entries are never checked.
 - When the owner records that an entry rests on a bedrock fact (`brain depends`) and that fact changes, the
   drifting dependents are marked to be checked again.
 - **Disputes.** Two entries recorded as disagreeing (`brain dispute`, or `--dispute` when deciding a

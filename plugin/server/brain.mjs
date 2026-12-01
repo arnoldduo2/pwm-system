@@ -26562,7 +26562,7 @@ function locateProjectArtifact(file, context) {
 
 // src/domain/pack.ts
 function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
 }
 
 // src/render/pack-text.ts
@@ -26587,6 +26587,15 @@ function inline(text2) {
 function clip2(text2, max) {
   const safe = inline(text2);
   return safe.length > max ? `${safe.slice(0, max - 1)}\u2026` : safe;
+}
+var MAX_MISSING = 3;
+var MAX_MISSING_CHARS = 200;
+function missingNote(missing) {
+  const names = missing.slice(0, MAX_MISSING).map((m) => clip2(m, MAX_MISSING_CHARS));
+  const rest = missing.length - names.length;
+  const more = rest > 0 ? ` and ${String(rest)} more` : "";
+  const [verb, them] = missing.length === 1 ? ["was", "it"] : ["were", "them"];
+  return `Things have changed: ${names.join(", ")}${more} ${verb} not found, so checks that depend on ${them} gave no result.`;
 }
 function checkNote(entry) {
   const how = entry.verify ? `: ${inline(entry.verify)}` : "";
@@ -26634,6 +26643,7 @@ function renderPack(pack, extra = []) {
   const matchClass = pack.resolution.matchClass;
   lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
+  if ((pack.missing?.length ?? 0) > 0) lines.push(missingNote(pack.missing ?? []));
   if (pack.resolution.variantScanPerformed === true) {
     lines.push("Variant relationships outside the accessible scope are not checked.");
   }
@@ -26754,6 +26764,8 @@ function renderSessionStart(status, extra) {
     `The Project Brain memory layer is connected (version ${status.version}). ${held}`,
     "Ask it before searching the disk: get_context (what is known for a task, or about another project), search_memory, find_project, list_artifacts, get_artifact, list_sessions, get_session."
   ];
+  const missing = extra?.missing ?? [];
+  if (missing.length > 0) lines.push(missingNote(missing));
   const sessionId = extra?.sessionId ?? null;
   if (sessionId !== null) {
     lines.push(
@@ -26979,26 +26991,47 @@ function present(p) {
   fs7.lstatSync(p);
   return true;
 }
-function runCheck(entry, projectRoot, exists = present) {
-  const target = checkablePath(entry.verify, projectRoot);
-  if (target === null) return null;
+function look(p, exists) {
   try {
-    return exists(target) ? "passed" : "failed";
+    return exists(p) ? "passed" : "failed";
   } catch (err) {
     const code = err.code;
     return code === "ENOENT" || code === "ENOTDIR" ? "failed" : null;
   }
 }
+function standsOn(verify, target, projectRoot) {
+  const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
+  const drive = /^[A-Za-z]:\//;
+  if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
+    const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+    return root.endsWith(":") ? `${root}/` : root;
+  }
+  return drive.test(target) ? target.slice(0, 3) : "/";
+}
+function runCheck(entry, projectRoot, exists = present, onMissing) {
+  const target = checkablePath(entry.verify, projectRoot);
+  if (target === null) return null;
+  const outcome = look(target, exists);
+  if (outcome !== "failed") return outcome;
+  const base = standsOn(entry.verify ?? "", target, projectRoot);
+  const there = look(base, exists);
+  if (there === "passed") return outcome;
+  if (there === "failed") onMissing?.(base);
+  return null;
+}
 function checkInProject(db, entry) {
   const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
-  if (roots.length === 0) return runCheck(entry, null);
   let found = null;
-  for (const root of roots) {
-    const outcome = runCheck(entry, root);
-    if (outcome === "passed") return outcome;
+  const missing = [];
+  for (const root of roots.length === 0 ? [null] : roots) {
+    const outcome = runCheck(entry, root, present, (base) => {
+      missing.push(base);
+    });
+    if (outcome === "passed") return { outcome, missing: null };
     found ??= outcome;
   }
-  return found;
+  const [first] = missing;
+  return first === void 0 ? { outcome: found, missing: null } : { outcome: null, missing: first };
 }
 function asksForCheck(verify) {
   return verify !== null && PREFIX.test(verify);
@@ -27020,7 +27053,16 @@ function flagForOwner(db, entry) {
     escalation: "born-flag"
   });
 }
-function verifyOnUse(db, entries, onWrite) {
+function missingBases(db, entries) {
+  const missing = /* @__PURE__ */ new Set();
+  const asking = entries.filter((e) => asksForCheck(e.verify));
+  for (const entry of asking.slice(0, TUNING.maxChecks)) {
+    const found = checkInProject(db, entry).missing;
+    if (found !== null) missing.add(found);
+  }
+  return [...missing];
+}
+function verifyOnUse(db, entries, onWrite, onMissing) {
   const found = /* @__PURE__ */ new Map();
   const checked2 = [];
   let looked = 0;
@@ -27028,7 +27070,8 @@ function verifyOnUse(db, entries, onWrite) {
     if (looked >= TUNING.maxChecks) break;
     if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
     looked += 1;
-    const outcome = checkInProject(db, entry);
+    const { outcome, missing } = checkInProject(db, entry);
+    if (missing !== null) onMissing?.(missing);
     if (outcome === null) continue;
     found.set(entry.id, outcome);
     checked2.push(entry);
@@ -27062,10 +27105,13 @@ function decayedEntries(db) {
 function previewSweep(db) {
   const archive = [];
   const saved = [];
+  const unchecked = [];
   for (const entry of decayedEntries(db)) {
-    (checkEntry(db, entry) === "passed" ? saved : archive).push(entry);
+    const { outcome, missing } = checkEntry(db, entry);
+    if (missing !== null) unchecked.push(entry);
+    else (outcome === "passed" ? saved : archive).push(entry);
   }
-  return { archive, saved };
+  return { archive, saved, unchecked };
 }
 function sweepDecayed(db) {
   const due = decayedEntries(db);
@@ -27075,7 +27121,8 @@ function sweepDecayed(db) {
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
     else if (Date.now() - started <= CHECK_BUDGET_MS) {
-      outcomes.set(entry.id, checkEntry(db, entry));
+      const { outcome, missing } = checkEntry(db, entry);
+      if (missing === null) outcomes.set(entry.id, outcome);
     }
   }
   const archived = [];
@@ -29131,6 +29178,7 @@ function resolveContext(db, request) {
   const moveStamp = (from, to) => {
     if (from === stamp) stamp = to;
   };
+  const missing = /* @__PURE__ */ new Set();
   const checks2 = verifyOnUse(
     db,
     [
@@ -29140,7 +29188,10 @@ function resolveContext(db, request) {
       ].map((s) => s.entry),
       ...counterparts
     ],
-    moveStamp
+    moveStamp,
+    (base) => {
+      missing.add(base);
+    }
   );
   for (const { winner, loser } of settleByChecks(db, disputes, checks2, moveStamp)) {
     const index = offered.findIndex((s) => s.entry.id === loser);
@@ -29370,6 +29421,7 @@ function resolveContext(db, request) {
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
         overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : ""
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
+      ...missing.size === 0 ? {} : { missing: [...missing] },
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
       ...capabilityOf(request),
@@ -30371,10 +30423,12 @@ function handleLifecycle(service, input, options = {}) {
     quietly2(() => service.sweepAging());
     quietly2(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     const index = quietly2(() => renderIndex(service.getIndex({ cwd }))) ?? [];
+    const missing = quietly2(() => service.missingFolders({ cwd })) ?? [];
     return {
       kind: "text",
       text: renderSessionStart(status, {
         index,
+        missing,
         sessionId: sessionInfo?.id ?? null,
         compacted: source === "compact",
         others: sessionInfo === null ? [] : quietly2(() => service.liveSessions({ cwd, hostSession })) ?? []
@@ -35365,6 +35419,28 @@ function createBrainService(options) {
       });
       return archived;
     },
+    missingFolders(request) {
+      requireEnabled();
+      return read(
+        (db) => {
+          const project = projectForPath(db, sessionCwd(db, request));
+          const here = project === null ? [] : [
+            ...entriesOfScope(db, "domain").filter(
+              (e) => project.domains.includes(e.scopeKey)
+            ),
+            ...entriesOfScope(db, "project", project.id),
+            ...entriesOfScope(db, "area", project.id)
+          ];
+          return missingBases(
+            db,
+            [...entriesOfScope(db, "instance"), ...here].filter(
+              (e) => e.state === "active" && !e.sensitive
+            )
+          );
+        },
+        () => []
+      );
+    },
     agingPreview() {
       requireEnabled();
       const store = storeFile();
@@ -35391,7 +35467,12 @@ function createBrainService(options) {
           projectId: e.projectId,
           lastConfirmed: e.lastConfirmed
         });
-        return { schema, archive: found.archive.map(brief), savedByCheck: found.saved.map(brief) };
+        return {
+          schema,
+          archive: found.archive.map(brief),
+          savedByCheck: found.saved.map(brief),
+          unchecked: found.unchecked.map(brief)
+        };
       } finally {
         db.close();
       }

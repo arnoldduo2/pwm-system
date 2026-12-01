@@ -129,7 +129,11 @@ describe("variants chosen by the context they fit", () => {
   });
 
   const critical = { critical: true, type: "constraint" } as const;
-  const weak = { source: "inferred", confidence: 1, triggers: ["extract pdf text"] } as const;
+  const weak: Partial<EntryInput> = {
+    source: "inferred",
+    confidence: 1,
+    triggers: ["extract pdf text"],
+  };
 
   it("reaches a critical variant through one too little trusted to be offered", () => {
     const w = world();

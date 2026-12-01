@@ -616,6 +616,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const moveStamp = (from: number, to: number): void => {
     if (from === stamp) stamp = to;
   };
+  // Drives and folders that are not there: said once, whatever depended on them.
+  const missing = new Set<string>();
   // What matches is checked before it is judged, critical rules first: a check can restore a
   // fact that had faded. The check's own audit rows are not a change the caller needs to hear of.
   const checks = verifyOnUse(
@@ -628,6 +630,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       ...counterparts,
     ],
     moveStamp,
+    (base) => {
+      missing.add(base);
+    },
   );
   // What a check just ruled against is gone; the side it upheld takes its place.
   for (const { winner, loser } of settleByChecks(db, disputes, checks, moveStamp)) {
@@ -914,6 +919,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
         overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : "",
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
+      ...(missing.size === 0 ? {} : { missing: [...missing] }),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
       ...capabilityOf(request),

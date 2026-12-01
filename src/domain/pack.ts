@@ -185,6 +185,8 @@ export interface ContextPack {
   readonly capability: "full" | "reduced";
   /** One line naming what the host misses, shown inside the labelled block. Null when full. */
   readonly capabilityNotice: string | null;
+  /** Drives or project folders that a check needed and did not find. */
+  readonly missing?: readonly string[];
   readonly instanceCard: readonly PackEntry[];
   readonly projectCard: ProjectCard;
   readonly subjectKit: readonly PackEntry[];
@@ -214,6 +216,7 @@ export function packHasContent(pack: ContextPack): boolean {
     (pack.position ?? null) !== null ||
     (pack.sessionRecords?.length ?? 0) > 0 ||
     (pack.recentActivity?.length ?? 0) > 0 ||
+    (pack.missing?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
     (pack.resolution.overflowCritical?.length ?? 0) > 0 ||
     pack.resolution.variantTraversalIncomplete === true

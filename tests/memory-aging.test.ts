@@ -164,6 +164,7 @@ describe("ageing out", () => {
       schema: 16,
       archive: [expect.objectContaining({ id: "faded", projectId: null })],
       savedByCheck: [],
+      unchecked: [],
     });
     const probe = new DatabaseSync(file, { readOnly: true });
     expect(probe.prepare("PRAGMA user_version").get()).toEqual({ user_version: 16 });

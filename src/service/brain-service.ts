@@ -78,9 +78,10 @@ import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
 import { effectiveFor } from "../memory/effective.js";
 import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
+import { missingBases } from "../memory/verify.js";
 import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
-import { reinstateEntry } from "../storage/store.js";
+import { entriesOfScope, reinstateEntry } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
 import {
   countSessionRecords,
@@ -215,6 +216,8 @@ export interface AgingPreview {
   readonly schema: number;
   readonly archive: readonly AgingCandidate[];
   readonly savedByCheck: readonly AgingCandidate[];
+  /** Left alone: the drive or project folder their check needs is not there. */
+  readonly unchecked: readonly AgingCandidate[];
 }
 
 export interface AgingCandidate {
@@ -307,6 +310,8 @@ export interface BrainService extends SessionOps, LearningOps {
    * a store already at this code's schema. Returns the ids archived.
    */
   sweepAging(): string[];
+  /** The drives and folders that checks of this folder's knowledge cannot find. */
+  missingFolders(request: Where): string[];
   /** What that sweep would do. Opens the store read-only and migrates nothing. */
   agingPreview(): AgingPreview;
   /** The owner brings back an archived or replaced entry. */
@@ -993,6 +998,32 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return archived;
     },
 
+    missingFolders(request): string[] {
+      requireEnabled();
+      return read(
+        (db) => {
+          const project = projectForPath(db, sessionCwd(db, request));
+          const here =
+            project === null
+              ? []
+              : [
+                  ...entriesOfScope(db, "domain").filter((e) =>
+                    project.domains.includes(e.scopeKey),
+                  ),
+                  ...entriesOfScope(db, "project", project.id),
+                  ...entriesOfScope(db, "area", project.id),
+                ];
+          return missingBases(
+            db,
+            [...entriesOfScope(db, "instance"), ...here].filter(
+              (e) => e.state === "active" && !e.sensitive,
+            ),
+          );
+        },
+        () => [],
+      );
+    },
+
     agingPreview(): AgingPreview {
       requireEnabled();
       const store = storeFile();
@@ -1019,7 +1050,12 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           projectId: e.projectId,
           lastConfirmed: e.lastConfirmed,
         });
-        return { schema, archive: found.archive.map(brief), savedByCheck: found.saved.map(brief) };
+        return {
+          schema,
+          archive: found.archive.map(brief),
+          savedByCheck: found.saved.map(brief),
+          unchecked: found.unchecked.map(brief),
+        };
       } finally {
         db.close();
       }

@@ -57,16 +57,10 @@ function present(p: string): boolean {
   return true;
 }
 
-/** The outcome of checking one entry, or null when it could not be told. */
-export function runCheck(
-  entry: EntryRecord,
-  projectRoot: string | null,
-  exists: (p: string) => boolean = present,
-): CheckOutcome | null {
-  const target = checkablePath(entry.verify, projectRoot);
-  if (target === null) return null;
+/** Whether something is at a path, or null when it could not be told. */
+function look(p: string, exists: (p: string) => boolean): CheckOutcome | null {
   try {
-    return exists(target) ? "passed" : "failed";
+    return exists(p) ? "passed" : "failed";
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     // Only "not there" is an answer. A refused or broken read says nothing about the fact.
@@ -74,17 +68,67 @@ export function runCheck(
   }
 }
 
-/** A project's folders are alternatives: the fact holds if the path is under any of them. */
-function checkInProject(db: BrainDb, entry: EntryRecord): CheckOutcome | null {
+/**
+ * What a checkable path stands on: the project folder for a path written relative to it, else
+ * the drive or volume root.
+ */
+function standsOn(verify: string, target: string, projectRoot: string | null): string {
+  const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
+  const drive = /^[A-Za-z]:\//;
+  if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
+    const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+    return root.endsWith(":") ? `${root}/` : root;
+  }
+  return drive.test(target) ? target.slice(0, 3) : "/";
+}
+
+/**
+ * The outcome of checking one entry, or null when it could not be told. When the drive or the
+ * project folder is itself not there, nothing is said about the fact: `onMissing` is told what
+ * could not be found.
+ */
+export function runCheck(
+  entry: Pick<EntryRecord, "verify">,
+  projectRoot: string | null,
+  exists: (p: string) => boolean = present,
+  onMissing?: (base: string) => void,
+): CheckOutcome | null {
+  const target = checkablePath(entry.verify, projectRoot);
+  if (target === null) return null;
+  const outcome = look(target, exists);
+  if (outcome !== "failed") return outcome;
+  const base = standsOn(entry.verify ?? "", target, projectRoot);
+  const there = look(base, exists);
+  if (there === "passed") return outcome;
+  if (there === "failed") onMissing?.(base);
+  return null;
+}
+
+/** What a check found, and the drive or folder that was not there to look in, if so. */
+export interface Looked {
+  readonly outcome: CheckOutcome | null;
+  readonly missing: string | null;
+}
+
+/**
+ * A project's folders are alternatives: the fact holds if the path is under any of them. It is
+ * only said not to hold when every one of them was there to look in.
+ */
+function checkInProject(db: BrainDb, entry: EntryRecord): Looked {
   const roots = entry.projectId === null ? [] : (getProject(db, entry.projectId)?.roots ?? []);
-  if (roots.length === 0) return runCheck(entry, null);
   let found: CheckOutcome | null = null;
-  for (const root of roots) {
-    const outcome = runCheck(entry, root);
-    if (outcome === "passed") return outcome;
+  const missing: string[] = [];
+  for (const root of roots.length === 0 ? [null] : roots) {
+    const outcome = runCheck(entry, root, present, (base) => {
+      missing.push(base);
+    });
+    if (outcome === "passed") return { outcome, missing: null };
     found ??= outcome;
   }
-  return found;
+  const [first] = missing;
+  return first === undefined
+    ? { outcome: found, missing: null }
+    : { outcome: null, missing: first };
 }
 
 /** Whether an entry's `verify` text asks for a check Project Brain makes itself. */
@@ -93,7 +137,7 @@ export function asksForCheck(verify: string | null): boolean {
 }
 
 /** Check one entry against its project's folders, writing nothing. */
-export function checkEntry(db: BrainDb, entry: EntryRecord): CheckOutcome | null {
+export function checkEntry(db: BrainDb, entry: EntryRecord): Looked {
   return checkInProject(db, entry);
 }
 
@@ -115,15 +159,28 @@ function flagForOwner(db: BrainDb, entry: EntryRecord): void {
   });
 }
 
+/** The drives and folders the checks of these entries could not find. Writes nothing. */
+export function missingBases(db: BrainDb, entries: readonly EntryRecord[]): string[] {
+  const missing = new Set<string>();
+  const asking = entries.filter((e) => asksForCheck(e.verify));
+  for (const entry of asking.slice(0, TUNING.maxChecks)) {
+    const found = checkInProject(db, entry).missing;
+    if (found !== null) missing.add(found);
+  }
+  return [...missing];
+}
+
 /**
  * Check the entries about to be offered, in the order given, up to `maxChecks`. The outcomes are
  * returned whether or not they could be written down. `onWrite` is told the audit watermark just
- * before and just after the records were written.
+ * before and just after the records were written, and `onMissing` each drive or folder that was
+ * not there to look in.
  */
 export function verifyOnUse(
   db: BrainDb,
   entries: readonly EntryRecord[],
   onWrite?: (before: number, after: number) => void,
+  onMissing?: (base: string) => void,
 ): ReadonlyMap<string, CheckOutcome> {
   const found = new Map<string, CheckOutcome>();
   const checked: EntryRecord[] = [];
@@ -132,7 +189,8 @@ export function verifyOnUse(
     if (looked >= TUNING.maxChecks) break;
     if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
     looked += 1;
-    const outcome = checkInProject(db, entry);
+    const { outcome, missing } = checkInProject(db, entry);
+    if (missing !== null) onMissing?.(missing);
     if (outcome === null) continue;
     found.set(entry.id, outcome);
     checked.push(entry);

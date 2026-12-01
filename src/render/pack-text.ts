@@ -64,6 +64,18 @@ function clip(text: string, max: number): string {
   return safe.length > max ? `${safe.slice(0, max - 1)}…` : safe;
 }
 
+const MAX_MISSING = 3;
+const MAX_MISSING_CHARS = 200;
+
+/** One line saying which drives or folders checks could not find. */
+export function missingNote(missing: readonly string[]): string {
+  const names = missing.slice(0, MAX_MISSING).map((m) => clip(m, MAX_MISSING_CHARS));
+  const rest = missing.length - names.length;
+  const more = rest > 0 ? ` and ${String(rest)} more` : "";
+  const [verb, them] = missing.length === 1 ? ["was", "it"] : ["were", "them"];
+  return `Things have changed: ${names.join(", ")}${more} ${verb} not found, so checks that depend on ${them} gave no result.`;
+}
+
 /** What the reader should do about a fact before relying on it, if anything. */
 function checkNote(entry: PackEntry): string {
   const how = entry.verify ? `: ${inline(entry.verify)}` : "";
@@ -132,6 +144,7 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
   // What this host misses, inside the block and counted in the size limit.
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
+  if ((pack.missing?.length ?? 0) > 0) lines.push(missingNote(pack.missing ?? []));
   if (pack.resolution.variantScanPerformed === true) {
     lines.push("Variant relationships outside the accessible scope are not checked.");
   }
@@ -264,6 +277,8 @@ export interface SessionStartExtra {
   readonly others: readonly SessionItem[];
   /** The first page of the memory index, already rendered line by line. */
   readonly index?: readonly string[];
+  /** Drives or folders that checks of this project's knowledge cannot find. */
+  readonly missing?: readonly string[];
 }
 
 /** One short block at session start saying the memory layer is there and what it holds. */
@@ -285,6 +300,8 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
     `The Project Brain memory layer is connected (version ${status.version}). ${held}`,
     "Ask it before searching the disk: get_context (what is known for a task, or about another project), search_memory, find_project, list_artifacts, get_artifact, list_sessions, get_session.",
   ];
+  const missing = extra?.missing ?? [];
+  if (missing.length > 0) lines.push(missingNote(missing));
   const sessionId = extra?.sessionId ?? null;
   if (sessionId !== null) {
     lines.push(

@@ -5,7 +5,9 @@ import { runCli, type CliIo } from "../src/cli/main.js";
 import { DAY_MS } from "../src/config/limits.js";
 import type { EntryInput, EntryRecord } from "../src/domain/entry.js";
 import type { ContextPack, PackEntry } from "../src/domain/pack.js";
-import { dependentsOf } from "../src/memory/records.js";
+import { sweepDecayed } from "../src/memory/aging.js";
+import { dependentsOf, openDispute } from "../src/memory/records.js";
+import { handleLifecycle } from "../src/plugins/lifecycle.js";
 import { checkablePath, runCheck, verifyOnUse } from "../src/memory/verify.js";
 import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
@@ -121,7 +123,9 @@ describe("which paths are checked", () => {
 
   it("answers only for a path that is there or not there", () => {
     const entry = { verify: "path-exists: a" } as EntryRecord;
-    const failing = (code: string) => () => {
+    // The project folder is there; only the path inside it answers with an error.
+    const failing = (code: string) => (p: string) => {
+      if (p === root) return true;
       throw Object.assign(new Error(code), { code });
     };
     expect(runCheck(entry, root, () => true)).toBe("passed");
@@ -296,6 +300,87 @@ describe("checking on use", () => {
     const entry = getEntry(db, "found") as EntryRecord;
     expect(verifyOnUse(db, [entry]).get("found")).toBe("passed");
     db.close();
+  });
+});
+
+describe("when the drive or the project folder is not there", () => {
+  const letter = ["Z", "Y", "X", "W", "V", "U", "T", "S", "R", "Q"].find((l) => !fs.existsSync(`${l}:/`)) ?? "Q";
+  const away = `path-exists: ${letter}:/tools/x.exe`;
+  const line = (base: string): string =>
+    `Things have changed: ${base} was not found, so checks that depend on it gave no result.`;
+  const sessionStart = (w: ReturnType<typeof world>): string => {
+    const result = handleLifecycle(w.service, {
+      host: "claude-code",
+      event: "session-start",
+      session: { host: "claude-code", id: "s1" },
+      cwd: w.root,
+    });
+    return result.kind === "text" ? result.text : "";
+  };
+
+  it("gives no result, and says what is missing", () => {
+    const entry = { verify: "path-exists: a/b.txt" } as EntryRecord;
+    const missing: string[] = [];
+    const gone = path.join(tmpDir("pb-gone-"), "not-here").replaceAll("\\", "/");
+    expect(runCheck(entry, gone, undefined, (base) => missing.push(base))).toBeNull();
+    expect(
+      runCheck({ verify: away }, null, undefined, (base) => missing.push(base)),
+    ).toBeNull();
+    expect(missing).toEqual([gone, `${letter}:/`]);
+    // With the folder there, a missing file is an answer.
+    expect(runCheck(entry, tmpDir("pb-here-"))).toBe("failed");
+  });
+
+  it("flags, records and settles nothing, and says so in the pack", () => {
+    const w = world();
+    w.add("rock", { stability: "bedrock", verify: away });
+    w.add("old", { verify: "path-exists: here.txt" });
+    w.add("new", { verify: away });
+    w.withDb((db) => openDispute(db, "old", "new"));
+    const pack = w.pack();
+    expect(shown(pack, "rock")?.check).toBeUndefined();
+    expect(shown(pack, "new")?.check).toBeUndefined();
+    expect(w.flags()).toEqual([]);
+    expect(w.rows("SELECT entry_id FROM entry_check")).toEqual([{ entry_id: "old" }]);
+    expect(w.rows("SELECT 1 FROM dispute WHERE closed_at IS NULL")).toHaveLength(1);
+    expect(renderPack(pack).split(line(`${letter}:/`))).toHaveLength(2);
+  });
+
+  it("archives nothing while it cannot look, and the preview says which", () => {
+    const w = world();
+    w.add("inside", { verify: "path-exists: here.txt" });
+    w.add("outside", { verify: away });
+    w.add("plain");
+    w.advance(400);
+    fs.rmSync(w.root, { recursive: true, force: true });
+    const preview = w.service.agingPreview();
+    expect(preview.archive.map((e) => e.id)).toEqual(["plain"]);
+    expect(preview.unchecked.map((e) => e.id).sort()).toEqual(["inside", "outside"]);
+    expect(w.withDb((db) => sweepDecayed(db))).toEqual(["plain"]);
+    expect(w.rows("SELECT * FROM entry_check")).toEqual([]);
+  });
+
+  it("names the missing folder at session start and in a pack, for this project only", () => {
+    const w = world();
+    const depot = tmpDir("pb-depot-");
+    w.service.seed({
+      version: 1,
+      projects: [{ id: "depot", name: "Depot", root: depot }],
+      entries: [],
+    });
+    w.add("theirs", { scopeKey: "depot", verify: "path-exists: here.txt" });
+    w.add("secret", { sensitive: true, verify: away });
+    fs.rmSync(depot, { recursive: true, force: true });
+    expect(sessionStart(w)).not.toContain("Things have changed");
+    expect(renderPack(w.pack())).not.toContain("Things have changed");
+    w.add("mine", { verify: "path-exists: here.txt" });
+    const root = w.pack().projectCard.root ?? "";
+    fs.rmSync(w.root, { recursive: true, force: true });
+    const text = sessionStart(w);
+    expect(text).toContain(line(root));
+    expect(text).not.toContain("depot");
+    expect(text).not.toContain(`${letter}:/`);
+    expect(renderPack(w.pack())).toContain(line(root));
   });
 });
 
