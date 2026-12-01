@@ -1342,7 +1342,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain reinstate")) return 1;
-        const question = `Type yes to bring ${id} back into use, replacing any version that took its place: `;
+        const question = `Type yes to bring ${id} back into use. It replaces a later version of itself, never an entry that won a dispute against it: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.reinstate({ id })));
         return 0;

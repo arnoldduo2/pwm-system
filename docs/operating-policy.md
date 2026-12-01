@@ -246,8 +246,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   Both keep the whole history, are audit events, and are undone with `brain reinstate <id>`. `brain aging`
   shows what the next sweep would archive and changes nothing.
 - `brain reinstate <id>` is the owner's, at a terminal. It brings back an archived entry, or puts a replaced
-  version back in place of the one that replaced it (beside the winner when a check settled their dispute),
-  and counts as a passed check.
+  version back in place of the one that replaced it, and counts as a passed check. An entry that lost a
+  dispute, to a check or to the owner's answer, comes back beside the winner and retires nothing, and no
+  reinstatement of an earlier version retires such a winner (owner decision of 2026-12-01).
 
 ## 4. Planes that are not trusted memory
 

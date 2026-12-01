@@ -25986,10 +25986,19 @@ function restoreSuperseded(db, oldId, actor = "owner") {
     audit(db, actor, "entry.restored", oldId);
   });
 }
+function lostDispute(db, entry) {
+  return entry.supersededBy !== null && row(
+    db,
+    `SELECT 1 AS x FROM dispute WHERE winner_id = ? AND (a_id = ? OR b_id = ?)`,
+    entry.supersededBy,
+    entry.id,
+    entry.id
+  ) !== void 0;
+}
 function chainHead(db, entry) {
   const seen = /* @__PURE__ */ new Set([entry.id]);
   let head = entry;
-  while (head.state === "superseded" && head.supersededBy !== null) {
+  while (head.state === "superseded" && head.supersededBy !== null && !lostDispute(db, head)) {
     if (seen.has(head.supersededBy)) break;
     seen.add(head.supersededBy);
     head = mustGet(db, head.supersededBy);
@@ -26003,18 +26012,10 @@ function reinstateEntry(db, id, actor = "owner") {
       throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
     }
     const head = chainHead(db, entry);
-    const lostToCheck = entry.supersededBy !== null && row(
-      db,
-      `SELECT 1 AS x FROM dispute WHERE closed_by = 'check' AND winner_id = ?
-           AND (a_id = ? OR b_id = ?)`,
-      entry.supersededBy,
-      id,
-      id
-    ) !== void 0;
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
     reindex(db, id);
     audit(db, actor, "entry.reinstated", id, { was: entry.state });
-    if (entry.state === "superseded" && !lostToCheck && head.id !== id && head.state === "active") {
+    if (entry.state === "superseded" && head.id !== id && head.state === "active") {
       const reason2 = "an earlier version was reinstated";
       run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", id, head.id);
       reindex(db, head.id);
@@ -38941,7 +38942,7 @@ ${HELP}`);
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain reinstate")) return 1;
-        const question = `Type yes to bring ${id} back into use, replacing any version that took its place: `;
+        const question = `Type yes to bring ${id} back into use. It replaces a later version of itself, never an entry that won a dispute against it: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.reinstate({ id })));
         return 0;

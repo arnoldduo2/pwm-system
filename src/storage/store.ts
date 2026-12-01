@@ -643,11 +643,28 @@ export function restoreSuperseded(db: BrainDb, oldId: string, actor = "owner"): 
   });
 }
 
-/** The newest entry of the chain of replacements that starts after `entry`. */
+/** Whether this entry was replaced because it lost a dispute to what replaced it. */
+function lostDispute(db: BrainDb, entry: EntryRecord): boolean {
+  return (
+    entry.supersededBy !== null &&
+    row(
+      db,
+      `SELECT 1 AS x FROM dispute WHERE winner_id = ? AND (a_id = ? OR b_id = ?)`,
+      entry.supersededBy,
+      entry.id,
+      entry.id,
+    ) !== undefined
+  );
+}
+
+/**
+ * The newest version in the chain of replacements that starts after `entry`. The chain stops
+ * at a lost dispute: what won it is another statement, not a later version of this one.
+ */
 function chainHead(db: BrainDb, entry: EntryRecord): EntryRecord {
   const seen = new Set([entry.id]);
   let head = entry;
-  while (head.state === "superseded" && head.supersededBy !== null) {
+  while (head.state === "superseded" && head.supersededBy !== null && !lostDispute(db, head)) {
     if (seen.has(head.supersededBy)) break;
     seen.add(head.supersededBy);
     head = mustGet(db, head.supersededBy);
@@ -658,8 +675,9 @@ function chainHead(db: BrainDb, entry: EntryRecord): EntryRecord {
 /**
  * Bring an archived or replaced entry back into use, on the owner's word that it holds. An
  * archived one is made active again. A replaced one takes the place of whatever now heads its
- * chain, so there is one active version and no circle; the exception is an entry a check ruled
- * against in a dispute, which comes back beside the winner. Either way it counts as checked.
+ * chain, so there is one active version and no circle. One that lost a dispute, to a check or
+ * to the owner's answer, comes back beside the winner and retires nothing. Either way it counts
+ * as checked.
  */
 export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryRecord {
   return withTransaction(db, () => {
@@ -668,20 +686,10 @@ export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryR
       throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
     }
     const head = chainHead(db, entry);
-    const lostToCheck =
-      entry.supersededBy !== null &&
-      row(
-        db,
-        `SELECT 1 AS x FROM dispute WHERE closed_by = 'check' AND winner_id = ?
-           AND (a_id = ? OR b_id = ?)`,
-        entry.supersededBy,
-        id,
-        id,
-      ) !== undefined;
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
     reindex(db, id);
     audit(db, actor, "entry.reinstated", id, { was: entry.state });
-    if (entry.state === "superseded" && !lostToCheck && head.id !== id && head.state === "active") {
+    if (entry.state === "superseded" && head.id !== id && head.state === "active") {
       const reason = "an earlier version was reinstated";
       run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", id, head.id);
       reindex(db, head.id);

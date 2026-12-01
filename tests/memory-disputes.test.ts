@@ -8,7 +8,7 @@ import { settle } from "../src/memory/disputes.js";
 import { openDispute, openDisputesOf } from "../src/memory/records.js";
 import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
-import { archiveEntry, createEntry, getEntry } from "../src/storage/store.js";
+import { archiveEntry, createEntry, getEntry, supersedeEntry } from "../src/storage/store.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
 import { learningWorld, queuedId } from "./learning-world.js";
 
@@ -216,6 +216,87 @@ describe("a disputed fact", () => {
     expect(
       w.withDb((db) => db.sqlite.prepare("SELECT closed_by FROM dispute ORDER BY id").all()),
     ).toEqual([{ closed_by: "owner" }, { closed_by: "retired" }, { closed_by: "retired" }]);
+  });
+
+  const states = (w: ReturnType<typeof world>, ...names: string[]): string[] =>
+    names.map((id) => {
+      const e = w.state(id);
+      return `${id}:${e?.state ?? "gone"}>${e?.supersededBy ?? ""}`;
+    });
+  const replace = (w: ReturnType<typeof world>, old: string, id: string): void => {
+    w.withDb((db) =>
+      supersedeEntry(
+        db,
+        old,
+        {
+          id,
+          scope: "project",
+          scopeKey: "shop",
+          type: "fact",
+          text: `Statement ${id}.`,
+          triggers: [TASK],
+          stability: "drift",
+        },
+        "moved on",
+      ),
+    );
+  };
+
+  it("comes back beside the winner the owner chose, retiring nothing", () => {
+    const w = world();
+    w.add("a");
+    w.add("b");
+    w.dispute("a", "b");
+    w.service.settleDispute({ winner: "b", loser: "a" });
+    w.service.reinstate({ id: "a" });
+    expect(states(w, "a", "b")).toEqual(["a:active>", "b:active>"]);
+  });
+
+  it("leaves a critical rule for everywhere in place when a project's loser comes back", () => {
+    const w = world();
+    w.add("local");
+    w.add("rule", {
+      scope: "instance",
+      scopeKey: "",
+      critical: true,
+      type: "constraint",
+      stability: "decision",
+    });
+    w.dispute("local", "rule");
+    w.service.settleDispute({ winner: "rule", loser: "local" });
+    w.service.reinstate({ id: "local" });
+    expect(states(w, "local", "rule")).toEqual(["local:active>", "rule:active>"]);
+    expect(ids(w.pack())).toContain("rule");
+  });
+
+  it("keeps later reinstates on the chain from circling or crossing a dispute", () => {
+    const w = world();
+    w.add("a");
+    w.add("b");
+    w.dispute("a", "b");
+    w.service.settleDispute({ winner: "b", loser: "a" });
+    replace(w, "b", "c");
+    w.service.reinstate({ id: "a" });
+    expect(states(w, "a", "b", "c")).toEqual(["a:active>", "b:superseded>c", "c:active>"]);
+    w.service.reinstate({ id: "b" });
+    expect(states(w, "a", "b", "c")).toEqual(["a:active>", "b:active>", "c:superseded>b"]);
+    w.service.reinstate({ id: "c" });
+    expect(states(w, "a", "b", "c")).toEqual(["a:active>", "b:superseded>c", "c:active>"]);
+  });
+
+  it("does not retire the winner of a dispute for an earlier version of the loser", () => {
+    const w = world();
+    w.add("first");
+    w.add("rival");
+    replace(w, "first", "second");
+    w.dispute("second", "rival");
+    w.service.settleDispute({ winner: "rival", loser: "second" });
+    w.service.reinstate({ id: "first" });
+    expect(states(w, "first", "second", "rival")).toEqual([
+      "first:active>",
+      "second:superseded>rival",
+      "rival:active>",
+    ]);
   });
 
   const disputedSide = () => {
