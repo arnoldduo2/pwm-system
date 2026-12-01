@@ -1,8 +1,9 @@
 # Vision wave 2: memory that ages and disagrees (evidence)
 
 Date: 2026-12-01. Branch `wave2/aging`, base `3eaae90`. Not merged and not pushed when this was written.
-Plan: `docs/superpowers/plans/2026-11-30-vision-wave2-aging.md`. Built by one agent. **No independent review
-has been done.**
+Plan: `docs/superpowers/plans/2026-11-30-vision-wave2-aging.md`. Built by one agent, then reviewed once by a
+separate reviewer at `169cfcf`; the fixes are described under "Review and fixes". **The fixes themselves have
+not been reviewed.**
 
 ## What changed
 
@@ -17,20 +18,55 @@ has been done.**
 - Rules written down in `docs/operating-policy.md` sections 3.8, 6 and 8.
 - No new dependency or model.
 
+## Review and fixes
+
+| Finding | Change | Commit | Failing, then passing |
+| --- | --- | --- | --- |
+| C1 (critical) | Entries under the floor stay out of the pack and still seed and pass on variant traversal, so a critical relative is reached | `856d64a` | 114925-ce17e4, 114940-4c3c38 |
+| I1 | A proposal that would supersede or retire a side of an open dispute is for the owner, on the approver and the chat route | `243fca6` | 115106-4d85ae, 115205-707eed |
+| I2 | Behaviour kept (below); wording corrected and pinned by a test | `f12e855` | pin seen to fail by mutation, 121259-b7703d |
+| I3 | A check never settles a dispute for a winner under the pack floor; the dispute is shown | `5c115d1` | 115406-5d9cd6, 115420-b46540 |
+| I4 | A missing drive, volume root or project folder gives no check result, and one line says what is missing | `1d5f4ea` | 115546-d1357e, 115909-4d4c0e |
+| I5 | `brain reinstate` brings every dispute loser back beside the winner | `1a2f309` | 120320-eb7837, 120338-543983 |
+| Feedback fading | Done (below) | `e5c6991` | 120505-a0460f, 120826-5090c9 |
+| I6 | Tests for the guards (below) | `de63a61` | mutation runs below |
+| M1 | Undoing a bedrock replacement moves the dependencies back and marks them to be checked again | `6db4ae8` | 121419-194b6e, 121426-d8fb24 |
+| M2 | Checks on use, the sweep and the session-start look for missing folders stop after one second; what is not reached gets no result | `571fd30` | 121530-ad9dba, 121549-ba5093 |
+| M3 | `brain aging` also lists, as `belowFloor`, the other active non-critical entries with effective confidence under 2; still read-only | `341fcbe` | 121653-a3560a, 121707-534764 |
+| M4 | No code change: for the owner at the checkpoint | none | |
+
+Run ids all start with `20261201-`.
+
+Owner decisions of 2026-12-01:
+
+- **Reports and age add up.** An agent's report step stops at 2 (the owner's at 1); age is subtracted afterwards,
+  so a report on an old fact can take it out of packs. No text claims otherwise.
+- **Missing places say nothing about a fact.** No archive, flag or settlement, and a short notice.
+- **A dispute loser comes back beside the winner**, whether a check or the owner closed the dispute.
+- **Feedback fading follows the design.** Marks fade only when stability is `drift` and type is not `decision`.
+  Who can be suppressed is unchanged.
+
+Guard mutations (each guard removed for one run, then restored): critical loser 121206-dcebe1; sensitive loser
+121211-91ba6f; same-scope settlement 121216-826e10; eligibility of a dispute's other side 121221-824654;
+eligibility of the fallback version 121226-f2f58e; critical handling of a pair by its first member only
+121245-149321; trimming by an entry's own critical mark 121249-f099b0; suppressed filter of the index
+121254-30054d. Each run failed. The private-project refusal of `get_index` is made in two places, and the second
+(in `getIndex` itself) cannot be reached alone: removing only it leaves the tests passing (121240-7a954f), and
+removing both fails them (121315-8d2605).
+
 ## Checks
 
 Run in the worktree on the sources of the commit before this note, as separate agentrun runs:
 
 | Check | Result | Run |
 | --- | --- | --- |
-| build | passed | 20261201-111857-43681b |
-| typecheck | passed | 20261201-112109-c26b92 |
-| lint | passed | 20261201-112046-9f836a |
-| test | 76 files, 1224 passed, 2 skipped | 20261201-112117-f95037 |
-| format:check | failed: 11 files, none newly added by this wave | 20261201-112304-2ca475 |
+| build | passed | 20261201-121752-9f8f6f |
+| typecheck | passed | 20261201-121754-38df57 |
+| lint | passed | 20261201-121759-2e607f |
+| test | 76 files, 1249 passed, 2 skipped | 20261201-121821-7ce34c |
+| format:check | failed: 11 files, none newly added by this wave | 20261201-121926-6cb79c |
 
-The build ran before a last change to one test file; the commit gate then found the committed bundle current and
-passed (secrets, bundle, benchmark, safety). Benchmark in that gate run: 46 cases, right knowledge 46, right
+Every commit passed the commit gate (secrets, bundle, benchmark, safety). Benchmark in the gate runs: 46 cases, right knowledge 46, right
 class 43 with three recorded limitations, critical constraints missed 0, wrong-project knowledge 0. No benchmark
 fixture changed.
 
@@ -43,7 +79,7 @@ session start, reinstate.
 ## Timing
 
 Bundled hooks, temporary store, 2,000 matching entries all asking for a path check, 16 checks recorded, on the
-developer's machine, measured before the last two commits:
+developer's machine, measured before the review (not measured again after the fixes):
 
 | Run | Case | session-start | prompt hook (two runs) |
 | --- | --- | --- | --- |
@@ -65,28 +101,30 @@ Safety files (`scripts/gate.mjs`):
 - `tests/limits-pin.test.ts`: `maxOrdinaryEntries` 5, required by the plan.
 - `tests/no-bypass.test.ts`: rows for the new commands (`depends`, `reinstate`, `aging`, `dispute`, `settle`,
   `confirm`, `contradict`, `index`) and tools (`report_signal`, `get_index`), which its coverage tests require.
+- `tests/benchmark.test.ts` (owner decision on fading): `learn-02` makes the entry it reads the half-life on
+  drift; `learn-01` does the same for the two entries it compares (both, so that age alone cannot separate them).
+  No expected value and no fixture file changed.
 - `tests/fixtures/plugin-prose-reviewed.json` (read by `plugin-prose`): one new skill sentence about
   `accepted-unedited`. **The owner has not read it yet**, and the fixture note says so.
 
 Other tests changed for new behaviour: schema 17 in `capture-store` and `opencode-capture`; limits in
 `plugins/lifecycle` and `feedback` (its size test now allows eight ordinary entries); `vision-recall` expects the
 fitting variant and the others named; `mcp-stdio` (two new tools, and `dispute` refused by `resolve_conflict`);
-`not-set-up` and `controls` (new commands and export files).
+`not-set-up` and `controls` (new commands and export files). For the fading decision: `standing` fades a drifting
+subject and pins that nothing else fades; `feedback` makes the entry it reads fading on drift, through the new
+`letDrift` helper in `learning-world`.
 
 ## Where this differs from the plan
 
-- **Not done: "feedback decay stops applying to non-drift entries".** It contradicts the safety test
-  `learn-02` in `tests/benchmark.test.ts`, which expects the helpful marks of a procedure with decision stability
-  to fade. Feedback fading is unchanged. This needs the owner's decision. The change would be: fade only when
-  stability is `drift` and type is not `decision` in `computeStanding`, with `learn-02` and the standing and
-  feedback tests adjusted to match.
+- "Feedback decay stops applying to non-drift entries" was first held back because it contradicted `learn-02`;
+  it was done after the owner's decision.
 - Records: a check identical to one earlier the same day that was since overtaken replaces it. Signals count from
   the current revision's confirmation. The effective-confidence function takes the checks just made as an extra
   argument.
 - Checks: the owner flag for a failed bedrock fact can be dismissed or retired and closes when the entry is
   archived, revised or superseded; dependents are marked on any approved change of a bedrock fact, whoever
   approved it; entries reached only as related variants are not path-checked.
-- Sweep and reinstate: a check that cannot be told still archives; entries beyond the sweep's check budget wait
+- Sweep and reinstate: a check that cannot be told still archives, unless the drive or project folder is missing; entries beyond the sweep's check budget wait
   for the next one; reinstate records a passed check in both cases and applies the bedrock cascade to a replaced
   head; privacy deletion also removes reasons that quoted the entry; `brain aging` needs the owner at a terminal.
 - Variants: the match class is taken from all matched entries, including variants passed over. Passed-over ids are
@@ -109,9 +147,16 @@ fitting variant and the others named; `mcp-stdio` (two new tools, and `dispute` 
 
 - An entry whose path check passes counts as confirmed, so it ranks above an otherwise equal entry that has no
   check. With more than 16 such matches, the first 16 stay ahead of the rest.
-- Paths on mapped network drives and behind junctions are not recognised as remote. A drive that is not mounted
-  reads as a failed check, which can let a drifted fact be archived or settle a dispute (both undone with
-  `brain reinstate`).
+- Paths on mapped network drives and behind junctions are not recognised as remote.
+- A missing place is noticed only at the drive or volume root, or the project folder. An unmounted POSIX mount
+  point under `/` still reads as a failed check, and a drive with no media gives no result and no notice. The
+  notice shows the project folder as stored (lower case on Windows).
+- The time budget is looked at between looks: one look that hangs cannot be cut short. `brain aging` has no
+  budget.
+- Variant traversal still stops at a suppressed entry (and at a sensitive or filtered one), as it did before this
+  wave for suppressed ones.
+- Found and not fixed, outside this wave: a `pitfall` proposal without `instead` fails when the owner decides it
+  (`pitfallText` in `src/learning/proposals.ts` receives null).
 - That a failing index build never blocks a session start rests on the same wrapper as the sweep; no test forces
   that failure.
 - Tests are load-sensitive: during the wave, single runs failed with "database is locked" in the OpenCode
@@ -121,9 +166,9 @@ fitting variant and the others named; `mcp-stdio` (two new tools, and `dispute` 
 
 ## Not verified
 
-- No independent review of the branch.
+- No review of the fixes made after the review.
 - Tests for tasks 4 to 10 were written together with their code; they were not seen to fail first (tasks 2 and 3
-  were). No mutation check was added for the new rules.
+  were, and so were the review fixes). Mutation checks cover only the guards listed above.
 - No live host session or running-plugin check. No test with concurrent processes.
 - `brain aging` has not been run against a copy of the real store, so what a first sweep would archive is unknown.
   That needs the owner's permission.
