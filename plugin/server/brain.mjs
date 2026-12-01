@@ -30399,9 +30399,17 @@ var any2 = (found) => found.ids.length > 0 || found.tooLarge;
 function without(found, ids2) {
   return { ids: found.ids.filter((id) => !ids2.includes(id)), tooLarge: found.tooLarge };
 }
+function followed(db, to, rule) {
+  const entry = getEntry(db, rule);
+  return entry !== null && covers(db, to, entry);
+}
 function replacing(db, from, to, toId) {
   if (covers(db, to, from)) return null;
-  const lost = without(criticalRelatives(db, from.id), toId === null ? [] : [toId]);
+  const found = criticalRelatives(db, from.id);
+  const lost = without(
+    found,
+    found.ids.filter((rule) => rule === toId || followed(db, to, rule))
+  );
   if (!any2(lost)) return null;
   const next = toId ?? "the replacement";
   return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(lost)}. The rules stay active.`;
@@ -30441,7 +30449,7 @@ function undoing(db, proposalId) {
     restored.id,
     variantLinks(db, { result: result.id, restored: restored.id })
   );
-  const kept = covers(db, restored, result) ? [...after.ids, restored.id] : [restored.id];
+  const kept = covers(db, restored, result) ? [...after.ids, restored.id] : after.ids.filter((rule) => followed(db, restored, rule));
   return archiving(result.id, without(before, kept), `Undoing proposal ${String(proposalId)}`);
 }
 function linkWarning(db, change) {

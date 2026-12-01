@@ -311,6 +311,45 @@ describe("a link that cannot move is said, never lost in silence", () => {
     expect(w.service.linkWarning({ action: "settle", winner: "local", loser: "twin" })).toBeNull();
   });
 
+  it("leaves out a rule whose every reader can read the winner", () => {
+    const w = learningWorld();
+    add(w, "wide", { scope: "instance", scopeKey: "", triggers: [TASK] });
+    add(w, "shop-only", { variantOf: "wide", type: "constraint", critical: true });
+    add(w, "local", { triggers: [TASK] });
+    w.service.openDispute({ first: "local", second: "wide" });
+    expect(w.service.linkWarning({ action: "settle", winner: "local", loser: "wide" })).toBeNull();
+  });
+
+  it("names the rules an undo of a promotion cuts off from other projects", () => {
+    const w = learningWorld();
+    family(w);
+    const id = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("proposer"),
+        input: {
+          kind: "promotion",
+          sourceClass: "stated",
+          reason: "true everywhere",
+          entryId: "way",
+          toScope: "instance",
+        },
+      }),
+    );
+    approve(w, id, "wide");
+    add(w, "everywhere", {
+      scope: "instance",
+      scopeKey: "",
+      variantOf: "wide",
+      type: "constraint",
+      critical: true,
+    });
+    const warning = w.service.linkWarning({ action: "undo", proposalId: id });
+    expect(warning).toContain("everywhere");
+    // The project's own rules are handed back to the restored entry.
+    expect(warning).not.toContain("base");
+  });
+
   it("names the rules when a replacement is sensitive", () => {
     const w = learningWorld();
     family(w);

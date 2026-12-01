@@ -52,10 +52,23 @@ function without(found: CriticalRelatives, ids: readonly string[]): CriticalRela
   return { ids: found.ids.filter((id) => !ids.includes(id)), tooLarge: found.tooLarge };
 }
 
+/**
+ * Whether the readers of a rule, who are all among those of the new place, can be led to it from
+ * there. A rule of one project is no loss to readers who could never read it.
+ */
+function followed(db: BrainDb, to: Place, rule: string): boolean {
+  const entry = getEntry(db, rule);
+  return entry !== null && covers(db, to, entry);
+}
+
 /** `to` takes the place of `from`: said only when some reader of `from` cannot follow. */
 function replacing(db: BrainDb, from: EntryRecord, to: Place, toId: string | null): string | null {
   if (covers(db, to, from)) return null;
-  const lost = without(criticalRelatives(db, from.id), toId === null ? [] : [toId]);
+  const found = criticalRelatives(db, from.id);
+  const lost = without(
+    found,
+    found.ids.filter((rule) => rule === toId || followed(db, to, rule)),
+  );
   if (!any(lost)) return null;
   const next = toId ?? "the replacement";
   return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(lost)}. The rules stay active.`;
@@ -107,7 +120,9 @@ function undoing(db: BrainDb, proposalId: number): string | null {
     restored.id,
     variantLinks(db, { result: result.id, restored: restored.id }),
   );
-  const kept = covers(db, restored, result) ? [...after.ids, restored.id] : [restored.id];
+  const kept = covers(db, restored, result)
+    ? [...after.ids, restored.id]
+    : after.ids.filter((rule) => followed(db, restored, rule));
   return archiving(result.id, without(before, kept), `Undoing proposal ${String(proposalId)}`);
 }
 
