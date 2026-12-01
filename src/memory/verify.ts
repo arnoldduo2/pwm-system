@@ -110,16 +110,35 @@ export interface Looked {
   readonly missing: string | null;
 }
 
+/** How checks see the file system and the passing of time. Replaced only by tests. */
+export interface Probe {
+  readonly exists?: (p: string) => boolean;
+  readonly clock?: () => number;
+}
+
+/** Tells whether the time for one run of checks is spent. */
+export function budget(clock: () => number = Date.now): () => boolean {
+  const started = clock();
+  return () => clock() - started > TUNING.checkBudgetMs;
+}
+
 /**
  * A project's folders are alternatives: the fact holds if the path is under any of them. It is
  * only said not to hold when every one of them was there to look in.
  */
-function checkInProject(db: BrainDb, entry: EntryRecord): Looked {
+function checkInProject(
+  db: BrainDb,
+  entry: EntryRecord,
+  exists: (p: string) => boolean = present,
+  spent: () => boolean = () => false,
+): Looked {
   const roots = entry.projectId === null ? [] : (getProject(db, entry.projectId)?.roots ?? []);
   let found: CheckOutcome | null = null;
   const missing: string[] = [];
-  for (const root of roots.length === 0 ? [null] : roots) {
-    const outcome = runCheck(entry, root, present, (base) => {
+  for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
+    // A folder not looked in may be the one that holds it.
+    if (index > 0 && spent()) return { outcome: null, missing: null };
+    const outcome = runCheck(entry, root, exists, (base) => {
       missing.push(base);
     });
     if (outcome === "passed") return { outcome, missing: null };
@@ -160,18 +179,25 @@ function flagForOwner(db: BrainDb, entry: EntryRecord): void {
 }
 
 /** The drives and folders the checks of these entries could not find. Writes nothing. */
-export function missingBases(db: BrainDb, entries: readonly EntryRecord[]): string[] {
+export function missingBases(
+  db: BrainDb,
+  entries: readonly EntryRecord[],
+  probe: Probe = {},
+): string[] {
   const missing = new Set<string>();
   const asking = entries.filter((e) => asksForCheck(e.verify));
+  const spent = budget(probe.clock);
   for (const entry of asking.slice(0, TUNING.maxChecks)) {
-    const found = checkInProject(db, entry).missing;
+    if (spent()) break;
+    const found = checkInProject(db, entry, probe.exists, spent).missing;
     if (found !== null) missing.add(found);
   }
   return [...missing];
 }
 
 /**
- * Check the entries about to be offered, in the order given, up to `maxChecks`. The outcomes are
+ * Check the entries about to be offered, in the order given, up to `maxChecks` and until the time
+ * budget is spent: an entry not reached gets no result. The outcomes are
  * returned whether or not they could be written down. `onWrite` is told the audit watermark just
  * before and just after the records were written, and `onMissing` each drive or folder that was
  * not there to look in.
@@ -181,15 +207,17 @@ export function verifyOnUse(
   entries: readonly EntryRecord[],
   onWrite?: (before: number, after: number) => void,
   onMissing?: (base: string) => void,
+  probe: Probe = {},
 ): ReadonlyMap<string, CheckOutcome> {
   const found = new Map<string, CheckOutcome>();
   const checked: EntryRecord[] = [];
   let looked = 0;
+  const spent = budget(probe.clock);
   for (const entry of entries) {
-    if (looked >= TUNING.maxChecks) break;
+    if (looked >= TUNING.maxChecks || spent()) break;
     if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
     looked += 1;
-    const { outcome, missing } = checkInProject(db, entry);
+    const { outcome, missing } = checkInProject(db, entry, probe.exists, spent);
     if (missing !== null) onMissing?.(missing);
     if (outcome === null) continue;
     found.set(entry.id, outcome);

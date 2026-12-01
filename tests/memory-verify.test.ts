@@ -8,7 +8,7 @@ import type { ContextPack, PackEntry } from "../src/domain/pack.js";
 import { sweepDecayed } from "../src/memory/aging.js";
 import { dependentsOf, openDispute } from "../src/memory/records.js";
 import { handleLifecycle } from "../src/plugins/lifecycle.js";
-import { checkablePath, runCheck, verifyOnUse } from "../src/memory/verify.js";
+import { checkablePath, missingBases, runCheck, verifyOnUse } from "../src/memory/verify.js";
 import { renderPack } from "../src/render/pack-text.js";
 import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
 import { createEntry, getEntry, reviseEntry, supersedeEntry } from "../src/storage/store.js";
@@ -332,6 +332,43 @@ describe("checking on use", () => {
     const entry = getEntry(db, "found") as EntryRecord;
     expect(verifyOnUse(db, [entry]).get("found")).toBe("passed");
     db.close();
+  });
+
+  // A slow disk may not hold up the prompt hook: each look here takes 600 ms.
+  it("stops looking when its time is spent, saying nothing of what it did not reach", () => {
+    const w = world();
+    for (const id of ["one", "two", "three"]) w.add(id, { verify: "path-exists: here.txt" });
+    w.withDb((db) => {
+      const entries = ["one", "two", "three"].map((id) => getEntry(db, id) as EntryRecord);
+      let time = 0;
+      const slow = (answer: () => boolean) => ({
+        clock: () => time,
+        exists: (): boolean => {
+          time += 600;
+          return answer();
+        },
+      });
+      const found = verifyOnUse(
+        db,
+        entries,
+        undefined,
+        undefined,
+        slow(() => true),
+      );
+      expect([...found.keys()]).toEqual(["one", "two"]);
+      time = 0;
+      let looks = 0;
+      const gone = slow(() => {
+        looks += 1;
+        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      });
+      expect(missingBases(db, entries, gone)).toHaveLength(1);
+      expect(looks).toBe(2);
+    });
+    expect(w.rows("SELECT entry_id FROM entry_check ORDER BY entry_id")).toEqual([
+      { entry_id: "one" },
+      { entry_id: "two" },
+    ]);
   });
 });
 

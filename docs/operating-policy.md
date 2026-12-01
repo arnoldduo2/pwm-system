@@ -229,7 +229,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - **Checks.** The only check Project Brain makes itself is `path-exists: <path>` in an entry's `verify`
   text: it asks whether something is at a local path, reads and runs nothing, and never looks at a network
   or device path. Any other `verify` text is a note for the reader and is never executed. At most 16 entries
-  are checked per read. A failed check is shown with the entry; a failed bedrock fact raises one flag for the
+  are checked per read, and looking stops after one second (a single look that hangs cannot be cut short): an
+  entry not reached gets no result. A failed check is shown with the entry; a failed bedrock fact raises one flag for the
   owner. A check that cannot be written down never stops a pack.
 - When the drive or volume root of a path, or the project folder a relative path belongs to, is not there, the
   check gives **no result**: nothing is recorded, flagged, archived or settled. One line in the pack and at

@@ -17,6 +17,8 @@ export const TUNING = {
   contradictFloor: 2,
   /** How many `verify` paths one retrieval checks at most. */
   maxChecks: 16,
+  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
+  checkBudgetMs: 1000,
   /** Fixed allowance for the pack's own framing lines. */
   baseTokens: 40,
   /** An artifact is offered when at least this many topic words of the task name it. */

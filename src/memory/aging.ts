@@ -10,10 +10,7 @@ import type { BrainDb } from "../storage/db.js";
 import { activeDriftingEntries, archiveEntry, getEntry } from "../storage/store.js";
 import { decays, effectiveFor } from "./effective.js";
 import { bestEffort, recordCheck, type CheckOutcome } from "./records.js";
-import { asksForCheck, checkEntry } from "./verify.js";
-
-/** How long one sweep spends looking at paths. What is left waits for the next one. */
-const CHECK_BUDGET_MS = 1000;
+import { asksForCheck, budget, checkEntry } from "./verify.js";
 
 /** The active entries that have faded to nothing. */
 export function decayedEntries(db: BrainDb): EntryRecord[] {
@@ -51,11 +48,11 @@ export function sweepDecayed(db: BrainDb): string[] {
   const due = decayedEntries(db);
   if (due.length === 0) return [];
   // Paths are looked at before the write begins, so no one waits on the file system.
-  const started = Date.now();
+  const spent = budget();
   const outcomes = new Map<string, CheckOutcome | null>();
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
-    else if (Date.now() - started <= CHECK_BUDGET_MS) {
+    else if (!spent()) {
       const { outcome, missing } = checkEntry(db, entry);
       // With nowhere to look there is no result: the entry stays as it is.
       if (missing === null) outcomes.set(entry.id, outcome);

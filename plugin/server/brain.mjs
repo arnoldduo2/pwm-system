@@ -23986,6 +23986,8 @@ var TUNING = {
   contradictFloor: 2,
   /** How many `verify` paths one retrieval checks at most. */
   maxChecks: 16,
+  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
+  checkBudgetMs: 1e3,
   /** Fixed allowance for the pack's own framing lines. */
   baseTokens: 40,
   /** An artifact is offered when at least this many topic words of the task name it. */
@@ -27025,12 +27027,17 @@ function runCheck(entry, projectRoot, exists = present, onMissing) {
   if (there === "failed") onMissing?.(base);
   return null;
 }
-function checkInProject(db, entry) {
+function budget(clock = Date.now) {
+  const started = clock();
+  return () => clock() - started > TUNING.checkBudgetMs;
+}
+function checkInProject(db, entry, exists = present, spent = () => false) {
   const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
   let found = null;
   const missing = [];
-  for (const root of roots.length === 0 ? [null] : roots) {
-    const outcome = runCheck(entry, root, present, (base) => {
+  for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
+    if (index > 0 && spent()) return { outcome: null, missing: null };
+    const outcome = runCheck(entry, root, exists, (base) => {
       missing.push(base);
     });
     if (outcome === "passed") return { outcome, missing: null };
@@ -27059,24 +27066,27 @@ function flagForOwner(db, entry) {
     escalation: "born-flag"
   });
 }
-function missingBases(db, entries) {
+function missingBases(db, entries, probe = {}) {
   const missing = /* @__PURE__ */ new Set();
   const asking = entries.filter((e) => asksForCheck(e.verify));
+  const spent = budget(probe.clock);
   for (const entry of asking.slice(0, TUNING.maxChecks)) {
-    const found = checkInProject(db, entry).missing;
+    if (spent()) break;
+    const found = checkInProject(db, entry, probe.exists, spent).missing;
     if (found !== null) missing.add(found);
   }
   return [...missing];
 }
-function verifyOnUse(db, entries, onWrite, onMissing) {
+function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
   const found = /* @__PURE__ */ new Map();
   const checked2 = [];
   let looked = 0;
+  const spent = budget(probe.clock);
   for (const entry of entries) {
-    if (looked >= TUNING.maxChecks) break;
+    if (looked >= TUNING.maxChecks || spent()) break;
     if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
     looked += 1;
-    const { outcome, missing } = checkInProject(db, entry);
+    const { outcome, missing } = checkInProject(db, entry, probe.exists, spent);
     if (missing !== null) onMissing?.(missing);
     if (outcome === null) continue;
     found.set(entry.id, outcome);
@@ -27101,7 +27111,6 @@ function verifyOnUse(db, entries, onWrite, onMissing) {
 }
 
 // src/memory/aging.ts
-var CHECK_BUDGET_MS = 1e3;
 function decayedEntries(db) {
   const drifting = activeDriftingEntries(db).filter(decays);
   const now = db.now();
@@ -27122,11 +27131,11 @@ function previewSweep(db) {
 function sweepDecayed(db) {
   const due = decayedEntries(db);
   if (due.length === 0) return [];
-  const started = Date.now();
+  const spent = budget();
   const outcomes = /* @__PURE__ */ new Map();
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
-    else if (Date.now() - started <= CHECK_BUDGET_MS) {
+    else if (!spent()) {
       const { outcome, missing } = checkEntry(db, entry);
       if (missing === null) outcomes.set(entry.id, outcome);
     }
@@ -28128,19 +28137,19 @@ var ActivityNoteInput = object({
 });
 var MAX_DEPTH3 = 6;
 var MAX_NODES = 2e3;
-function plainCopy(value, budget, depth2 = 0) {
-  budget.nodes += 1;
-  if (budget.nodes > MAX_NODES || depth2 > MAX_DEPTH3) {
+function plainCopy(value, budget2, depth2 = 0) {
+  budget2.nodes += 1;
+  if (budget2.nodes > MAX_NODES || depth2 > MAX_DEPTH3) {
     throw new PayloadRefusedError("it is far larger than a summary should be.");
   }
   if (typeof value === "string") {
     if (value.length > 2e4) throw new PayloadRefusedError("a field is far too long.");
     return plain(value);
   }
-  if (Array.isArray(value)) return value.map((v) => plainCopy(v, budget, depth2 + 1));
+  if (Array.isArray(value)) return value.map((v) => plainCopy(v, budget2, depth2 + 1));
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, plainCopy(v, budget, depth2 + 1)])
+      Object.entries(value).map(([k, v]) => [k, plainCopy(v, budget2, depth2 + 1)])
     );
   }
   return value;
