@@ -181,6 +181,18 @@ describe("a disputed fact", () => {
     expect(other.open("a")).toBe(1);
   });
 
+  it("is shown, not settled, when the upheld side is too little trusted to be offered", () => {
+    const w = world();
+    w.add("old", { verify: "path-exists: gone.txt" });
+    w.add("faint", { source: "inferred", confidence: 1, verify: "path-exists: here.txt" });
+    w.dispute("old", "faint");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["faint", "old"]);
+    expect(entry(pack, "old")?.disputedWith).toEqual(["faint"]);
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.open("old")).toBe(1);
+  });
+
   it("is settled by the owner, and retired when a side is archived", () => {
     const w = world();
     w.add("a");

@@ -27145,6 +27145,10 @@ function autoSettle(db, dispute, outcomes) {
   if (gone.stability !== "drift" || gone.type === "decision") return null;
   if (gone.critical || gone.sensitive) return null;
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
+  const now = db.now();
+  const standing = standingFor(db, [kept], now);
+  const trusted2 = effectiveFor(db, [kept], standing, now, outcomes).get(kept.id)?.confidence;
+  if ((trusted2 ?? 0) < TUNING.packFloor) return null;
   settle2(db, found.winner, found.loser, CHECKER);
   return found;
 }

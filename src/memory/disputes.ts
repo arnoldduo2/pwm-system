@@ -4,8 +4,11 @@
  * the side that gives way is an ordinary drifting fact of the same scope, which
  * `brain reinstate` brings back.
  */
+import { TUNING } from "../config/tuning.js";
+import { standingFor } from "../learning/standing.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
 import { getEntry, NotFoundError, supersedeByExisting, watermark } from "../storage/store.js";
+import { effectiveFor } from "./effective.js";
 import {
   bestEffort,
   closeDispute,
@@ -50,7 +53,8 @@ function verdict(dispute: Dispute, outcomes: ReadonlyMap<string, CheckOutcome>):
 
 /**
  * Settle a dispute from what checks just found, or return null and leave it for the owner. The
- * loser must be drifting, not critical, not a decision and not sensitive.
+ * loser must be drifting, not critical, not a decision and not sensitive, and the winner trusted
+ * enough to be offered.
  */
 export function autoSettle(
   db: BrainDb,
@@ -66,6 +70,11 @@ export function autoSettle(
   if (gone.critical || gone.sensitive) return null;
   // A fact of a narrower scope never takes the place of a wider one: others still read that one.
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
+  // Nor does one too little trusted to be offered: that would leave neither to be read.
+  const now = db.now();
+  const standing = standingFor(db, [kept], now);
+  const trusted = effectiveFor(db, [kept], standing, now, outcomes).get(kept.id)?.confidence;
+  if ((trusted ?? 0) < TUNING.packFloor) return null;
   settle(db, found.winner, found.loser, CHECKER);
   return found;
 }
