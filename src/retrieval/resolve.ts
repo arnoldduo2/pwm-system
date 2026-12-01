@@ -14,6 +14,7 @@ import { isStale, standingFor, type Standing } from "../learning/standing.js";
 import { predecessorsOf } from "../memory/aging.js";
 import { effectiveFor, type Effective } from "../memory/effective.js";
 import type { CheckOutcome } from "../memory/records.js";
+import { chooseVariants, families } from "../memory/variants.js";
 import { verifyOnUse } from "../memory/verify.js";
 import {
   excludedArtifactIds,
@@ -652,6 +653,22 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   }
 
 
+  // Of each family of variants, the ones that fit this task are offered and the rest named.
+  const found = [...scored];
+  const direct = new Set(found.filter((s) => s.relatedTo === undefined).map((s) => s.entry.id));
+  const kept = new Set<string>();
+  const otherVariants = new Map<string, readonly string[]>();
+  // Left out in favour of a variant: traced, never listed as omitted for size.
+  const passedOver: string[] = [];
+  for (const family of families(found)) {
+    const { keep, others } = chooseVariants(family, taskSet, direct);
+    for (const s of keep) kept.add(s.entry.id);
+    passedOver.push(...others);
+    const first = keep.find((s) => s.entry.critical) ?? keep[0];
+    if (first !== undefined && others.length > 0) otherVariants.set(first.entry.id, others);
+  }
+  scored.splice(0, scored.length, ...found.filter((s) => kept.has(s.entry.id)));
+
   // Critical constraints go first so they are the last thing a tight budget can squeeze out.
   const ordered = [
     ...scored.filter((s) => s.entry.critical),
@@ -663,7 +680,11 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const rejected: string[] = [];
   // An entry in doubt comes with the version it replaced, if that one may be read here.
   const offer = (s: Scored): PackEntry => {
-    const packed = toPackEntry(s);
+    const others = otherVariants.get(s.entry.id);
+    const packed: PackEntry = {
+      ...toPackEntry(s),
+      ...(others === undefined ? {} : { otherVariants: others }),
+    };
     if (packed.flagged !== true && packed.check !== "failed") return packed;
     for (const earlier of predecessorsOf(db, s.entry.id)) {
       const found = getEntry(db, earlier.id);
@@ -724,7 +745,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
 
   // Classification: what is covered by matched phrases, and what is left over.
   const covered = new Set<string>();
-  for (const s of scored) for (const t of s.covered) covered.add(t);
+  for (const s of found) for (const t of s.covered) covered.add(t);
   if (lookup !== null || mentionedProjects.length > 0) {
     const named = [target, ...mentionedProjects.map((m) => getProject(db, m.id))];
     for (const p of named) {
@@ -735,7 +756,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   }
   const topic = [...new Set(taskTokens)];
   const unresolved = topic.filter((t) => !covered.has(t));
-  const anyStrong = scored.some((s) => s.strong);
+  const anyStrong = found.some((s) => s.strong);
   let matchClass: MatchClass;
   if (anyStrong) {
     // Two cheap signs that the task departs from the known pattern: most of it is uncovered,
@@ -746,7 +767,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     const statedException = words(request.task).some((w) => DEVIATION_WORDS.has(w));
     const isDelta = unresolved.length > 0 && (mostlyUncovered || statedException);
     matchClass = isDelta ? "known-with-delta" : "known";
-  } else if (scored.length > 0) {
+  } else if (found.length > 0) {
     matchClass = "related-but-novel";
   } else if (artifacts.length > 0 || mentionedProjects.length > 0 || position !== null) {
     // Session records and activity notes are unverified, so they never raise the class.
@@ -861,7 +882,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),
-      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored],
+      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored, ...passedOver],
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow,
     });

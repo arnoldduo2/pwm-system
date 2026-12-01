@@ -88,7 +88,12 @@ function entryLine(entry: PackEntry): string {
     fallback === undefined
       ? ""
       : ` — previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip(fallback.reason, 160)})`}; read it with get_entry`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm}${previous} (${inline(entry.id)})`;
+  const others = entry.otherVariants ?? [];
+  const variants =
+    others.length === 0
+      ? ""
+      : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {

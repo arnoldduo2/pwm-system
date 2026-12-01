@@ -177,7 +177,9 @@ it("expands an approved variant chain in both directions", () => {
     { id: "grandchild", scope: "project", scopeKey: "p", type: "decision", stability: "decision", variantOf: "child", triggers: ["grandchild policy"], fact: "Grandchild." },
   ] });
   const pack = brain.service.getContext({ task: "grandchild policy", cwd: root });
-  expect(pack.subjectKit.map((e) => e.id).sort()).toEqual(["child", "grandchild", "parent"]);
+  // The one that fits is offered; the rest of the chain is named, so it can still be read.
+  expect(pack.subjectKit.map((e) => e.id)).toEqual(["grandchild"]);
+  expect([...(pack.subjectKit[0]?.otherVariants ?? [])].sort()).toEqual(["child", "parent"]);
   expect(renderPack(pack)).toContain("Variant relationships outside the accessible scope are not checked");
 });
 

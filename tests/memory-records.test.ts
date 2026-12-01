@@ -134,8 +134,8 @@ describe("memory records", () => {
     addDependency(db, "one-a", "inst-a");
     addDependency(db, "one-a", "inst-a");
     expect(dependentsOf(db, "inst-a")).toEqual(["one-a"]);
-    expect(() => addDependency(db, "one-a", "one-a")).toThrow();
-    expect(() => addDependency(db, "one-a", "two-a")).toThrow(/different projects/);
+    expect(() => { addDependency(db, "one-a", "one-a"); }).toThrow();
+    expect(() => { addDependency(db, "one-a", "two-a"); }).toThrow(/different projects/);
     recordCheck(db, "one-a", 1, "passed");
     recordSignal(db, { entryId: "one-a", signal: "unhelpful", sessionId: null, projectId: null });
     const dispute = openDispute(db, "one-a", "inst-a");
@@ -190,15 +190,14 @@ describe("memory records", () => {
 
   it("privacy deletion of an entry with rows in every new table succeeds", () => {
     const w = learningWorld();
-    w.withDb((db) => fill(db, "shop-pnpm", "house-english", "s1"));
+    w.withDb((db) => { fill(db, "shop-pnpm", "house-english", "s1"); });
     w.service.forgetEntry({ id: "shop-pnpm" });
-    w.withDb((db) =>
-      expect(rowCounts(db)).toEqual({
+    w.withDb((db) => { expect(rowCounts(db)).toEqual({
         entry_check: 0,
         entry_signal: 0,
         entry_depends: 0,
         dispute: 0,
-      }),
+      }); },
     );
   });
 
@@ -216,13 +215,12 @@ describe("memory records", () => {
       addDependency(db, "house-english", "shop-vat");
     });
     w.service.removeProject("shop");
-    w.withDb((db) =>
-      expect(rowCounts(db)).toEqual({
+    w.withDb((db) => { expect(rowCounts(db)).toEqual({
         entry_check: 0,
         entry_signal: 0,
         entry_depends: 0,
         dispute: 0,
-      }),
+      }); },
     );
   });
 
@@ -249,6 +247,6 @@ describe("memory records", () => {
       });
     });
     w.service.deleteSession(session);
-    w.withDb((db) => expect(rowCounts(db)["entry_signal"]).toBe(1));
+    w.withDb((db) => { expect(rowCounts(db)["entry_signal"]).toBe(1); });
   });
 });

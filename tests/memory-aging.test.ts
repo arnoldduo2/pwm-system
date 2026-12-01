@@ -270,11 +270,11 @@ describe("falling back", () => {
     const w = world();
     w.add("p1");
     w.replace("p1", "s1", "quotes the old text");
-    w.withDb((db) => privacyDelete(db, "p1", "owner", "privacy"));
+    w.withDb((db) => { privacyDelete(db, "p1", "owner", "privacy"); });
     expect(w.state("s1")?.reason).toBeNull();
     w.add("p2");
     w.replace("p2", "s2", "quotes the new text");
-    w.withDb((db) => privacyDelete(db, "s2", "owner", "privacy"));
+    w.withDb((db) => { privacyDelete(db, "s2", "owner", "privacy"); });
     const kept = w.withDb((db) =>
       db.sqlite.prepare("SELECT detail FROM audit_event WHERE detail LIKE '%quotes%'").all(),
     );

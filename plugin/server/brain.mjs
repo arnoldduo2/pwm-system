@@ -26488,7 +26488,9 @@ function entryLine(entry) {
   const harm = entry.flagged === true ? " \u2014 reported harmful, under review; check before relying on it" : "";
   const fallback = entry.fallback;
   const previous = fallback === void 0 ? "" : ` \u2014 previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip2(fallback.reason, 160)})`}; read it with get_entry`;
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm}${previous} (${inline(entry.id)})`;
+  const others = entry.otherVariants ?? [];
+  const variants = others.length === 0 ? "" : ` \u2014 other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -26966,6 +26968,48 @@ function predecessorsOf(db, id) {
       reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
     };
   });
+}
+
+// src/memory/variants.ts
+function fitShare(entry, task) {
+  const wanted = [...new Set(tokenize(entry.fits ?? ""))];
+  if (wanted.length === 0) return 0;
+  return wanted.filter((t) => task.has(t)).length / wanted.length;
+}
+function chooseVariants(family, task, direct) {
+  const shares = new Map(family.map((m) => [m.entry.id, fitShare(m.entry, task)]));
+  const best = Math.max(
+    0,
+    ...family.filter((m) => !m.entry.critical).map((m) => shares.get(m.entry.id) ?? 0)
+  );
+  const chosen = (m) => m.entry.critical || (best > 0 ? shares.get(m.entry.id) === best : direct.has(m.entry.id));
+  return {
+    keep: family.filter(chosen),
+    others: family.filter((m) => !chosen(m)).map((m) => m.entry.id)
+  };
+}
+function families(members2) {
+  const parent = /* @__PURE__ */ new Map();
+  const rootOf = (id) => {
+    let at = id;
+    for (let next = parent.get(at); next !== void 0; next = parent.get(at)) at = next;
+    if (at !== id) parent.set(id, at);
+    return at;
+  };
+  for (const { entry } of members2) {
+    if (entry.variantOf === null) continue;
+    const a = rootOf(entry.id);
+    const b = rootOf(entry.variantOf);
+    if (a !== b) parent.set(a, b);
+  }
+  const groups = /* @__PURE__ */ new Map();
+  for (const member of members2) {
+    const key = rootOf(member.entry.id);
+    const group = groups.get(key);
+    if (group === void 0) groups.set(key, [member]);
+    else group.push(member);
+  }
+  return [...groups.values()];
 }
 
 // src/artifacts/memory-files.ts
@@ -28790,26 +28834,26 @@ function resolveContext(db, request) {
   let lookup = null;
   if (request.lookup !== void 0 && request.lookup.trim() !== "") {
     const wanted = request.lookup.trim();
-    const found = getProject(db, wanted) ?? findProjects(db, wanted).find((m) => m.strength >= 2)?.project;
-    if (found === void 0) {
+    const found2 = getProject(db, wanted) ?? findProjects(db, wanted).find((m) => m.strength >= 2)?.project;
+    if (found2 === void 0) {
       return {
         ...emptyPack(request, current, `No registered project matches "${wanted}".`),
         denied: "unknown-project"
       };
     }
-    if (found.visibility === "private" && found.id !== current?.id) {
+    if (found2.visibility === "private" && found2.id !== current?.id) {
       return {
         ...emptyPack(
           request,
           current,
-          `The project "${found.name}" is private. Its knowledge is only available from inside it.`
+          `The project "${found2.name}" is private. Its knowledge is only available from inside it.`
         ),
-        lookup: pointer(found, true),
+        lookup: pointer(found2, true),
         denied: "private-project"
       };
     }
-    target = found;
-    lookup = found.id === current?.id ? null : pointer(found, false);
+    target = found2;
+    lookup = found2.id === current?.id ? null : pointer(found2, false);
   }
   const frame = boundedFrame(request);
   const taskTokens = tokenize(request.task);
@@ -28909,6 +28953,19 @@ function resolveContext(db, request) {
     }
     if (variantTraversalIncomplete) break;
   }
+  const found = [...scored];
+  const direct = new Set(found.filter((s) => s.relatedTo === void 0).map((s) => s.entry.id));
+  const kept = /* @__PURE__ */ new Set();
+  const otherVariants = /* @__PURE__ */ new Map();
+  const passedOver = [];
+  for (const family of families(found)) {
+    const { keep, others } = chooseVariants(family, taskSet, direct);
+    for (const s of keep) kept.add(s.entry.id);
+    passedOver.push(...others);
+    const first = keep.find((s) => s.entry.critical) ?? keep[0];
+    if (first !== void 0 && others.length > 0) otherVariants.set(first.entry.id, others);
+  }
+  scored.splice(0, scored.length, ...found.filter((s) => kept.has(s.entry.id)));
   const ordered = [
     ...scored.filter((s) => s.entry.critical),
     ...scored.filter((s) => !s.entry.critical)
@@ -28918,12 +28975,16 @@ function resolveContext(db, request) {
   const overflowCritical = [];
   const rejected = [];
   const offer = (s) => {
-    const packed = toPackEntry(s);
+    const others = otherVariants.get(s.entry.id);
+    const packed = {
+      ...toPackEntry(s),
+      ...others === void 0 ? {} : { otherVariants: others }
+    };
     if (packed.flagged !== true && packed.check !== "failed") return packed;
     for (const earlier of predecessorsOf(db, s.entry.id)) {
-      const found = getEntry(db, earlier.id);
-      if (found === null || found.sensitive) continue;
-      if (!eligible(found.scope, found.scopeKey, found.projectId, found.type)) continue;
+      const found2 = getEntry(db, earlier.id);
+      if (found2 === null || found2.sensitive) continue;
+      if (!eligible(found2.scope, found2.scopeKey, found2.projectId, found2.type)) continue;
       return { ...packed, fallback: earlier };
     }
     return packed;
@@ -28961,7 +29022,7 @@ function resolveContext(db, request) {
   const exclude = /* @__PURE__ */ new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
   const covered = /* @__PURE__ */ new Set();
-  for (const s of scored) for (const t of s.covered) covered.add(t);
+  for (const s of found) for (const t of s.covered) covered.add(t);
   if (lookup !== null || mentionedProjects.length > 0) {
     const named = [target, ...mentionedProjects.map((m) => getProject(db, m.id))];
     for (const p of named) {
@@ -28972,14 +29033,14 @@ function resolveContext(db, request) {
   }
   const topic = [...new Set(taskTokens)];
   const unresolved = topic.filter((t) => !covered.has(t));
-  const anyStrong = scored.some((s) => s.strong);
+  const anyStrong = found.some((s) => s.strong);
   let matchClass;
   if (anyStrong) {
     const mostlyUncovered = unresolved.length >= TUNING.deltaMinWords && unresolved.length / Math.max(1, topic.length) > TUNING.deltaShare;
     const statedException = words(request.task).some((w) => DEVIATION_WORDS.has(w));
     const isDelta = unresolved.length > 0 && (mostlyUncovered || statedException);
     matchClass = isDelta ? "known-with-delta" : "known";
-  } else if (scored.length > 0) {
+  } else if (found.length > 0) {
     matchClass = "related-but-novel";
   } else if (artifacts.length > 0 || mentionedProjects.length > 0 || position !== null) {
     matchClass = "known";
@@ -29067,7 +29128,7 @@ function resolveContext(db, request) {
       taskText: request.task,
       matchClass,
       selected: [...pack.instanceCard, ...pack.subjectKit].map((e) => e.id),
-      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored],
+      rejected: [...rejected, ...overflowCritical, ...suppressed, ...floored, ...passedOver],
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow
     });
