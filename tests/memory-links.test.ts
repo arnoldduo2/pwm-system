@@ -110,7 +110,7 @@ describe("a replacement takes over the variant links", () => {
     });
     expect(result.outcome, JSON.stringify(result)).toBe("approved");
     if (result.outcome !== "approved") return;
-    const next = result.entry?.id ?? "";
+    const next = result.entry.id;
     expect(ids(w)).toEqual(["base", next, "rule"].sort());
 
     replace(w, next, "third");
