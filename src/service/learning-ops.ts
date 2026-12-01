@@ -83,7 +83,8 @@ import {
   settleMarkItem,
   type ReviewItemRow,
 } from "../learning/review.js";
-import { addDependency } from "../memory/records.js";
+import { settle } from "../memory/disputes.js";
+import { addDependency, openDispute } from "../memory/records.js";
 import { neverDecays, standingOf } from "../learning/standing.js";
 import { consumeTicket, issueTicket, type TicketAction } from "../learning/tickets.js";
 import { why as whyOf } from "../learning/why.js";
@@ -262,7 +263,7 @@ export interface LearningOps {
     reason?: string | undefined;
     confidence?: number | undefined;
     entryId?: string | undefined;
-    onConflict?: "supersede" | "keep-both" | undefined;
+    onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
     block?: boolean | undefined;
   }): DecisionResult;
   ownerUndo(id: number): DecisionResult;
@@ -285,6 +286,10 @@ export interface LearningOps {
    * changes, this one is marked to be checked again.
    */
   addDependency(request: { entryId: string; onId: string }): { entryId: string; on: string };
+  /** The owner's statement that two entries disagree. Both stay in use, marked as disputed. */
+  openDispute(request: { first: string; second: string }): { disputed: [string, string] };
+  /** The owner's answer to a dispute: the loser is replaced by the winner. */
+  settleDispute(request: { winner: string; loser: string }): { winner: string; replaced: string };
   /** What the owner is shown about a review item at the terminal: labelled data. */
   describeItem(id: number): string;
   /**
@@ -1903,6 +1908,24 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         addDependency(db, entryId, onId);
       });
       return { entryId, on: onId };
+    },
+
+    openDispute(request) {
+      const first = request.first.trim();
+      const second = request.second.trim();
+      ctx.write((db) => {
+        openDispute(db, first, second);
+      });
+      return { disputed: [first, second] };
+    },
+
+    settleDispute(request) {
+      const winner = request.winner.trim();
+      const loser = request.loser.trim();
+      ctx.write((db) => {
+        settle(db, winner, loser, "owner-cli");
+      });
+      return { winner, replaced: loser };
     },
 
     archiveEntry(request) {

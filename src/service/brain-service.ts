@@ -78,6 +78,7 @@ import { countOpenItems } from "../learning/review.js";
 import { standingFor, standingOf } from "../learning/standing.js";
 import { effectiveFor } from "../memory/effective.js";
 import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
+import { openDisputesOf } from "../memory/records.js";
 import { reinstateEntry } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
 import {
@@ -204,6 +205,8 @@ export interface EntryView {
   readonly maturity?: Maturity;
   /** The entries this one replaced, newest first, with why. */
   readonly previous?: readonly { readonly id: string; readonly reason: string }[];
+  /** Entries in an open dispute with this one: ask the user before relying on either. */
+  readonly disputedWith?: readonly string[];
 }
 
 /** What the next ageing sweep would do to the store as it stands. */
@@ -929,8 +932,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
                 : entry.state === "archived"
                   ? "This entry is archived and no longer part of normal retrieval."
                   : harmNote(standing);
-          // A previous version is named only where it may be read.
-          const previous = predecessorsOf(db, entry.id).filter(({ id }) => {
+          // Another entry is named only where it may be read.
+          const readable = (id: string): boolean => {
             const found = getEntry(db, id);
             if (found === null || found.sensitive) return false;
             try {
@@ -939,7 +942,11 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               return false;
             }
             return true;
-          });
+          };
+          const previous = predecessorsOf(db, entry.id).filter(({ id }) => readable(id));
+          const disputedWith = openDisputesOf(db, [entry.id])
+            .map((d) => (d.a === entry.id ? d.b : d.a))
+            .filter(readable);
           return {
             entry,
             note,
@@ -947,6 +954,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               ? {}
               : { maturity: standing.maturity }),
             ...(previous.length === 0 ? {} : { previous }),
+            ...(disputedWith.length === 0 ? {} : { disputedWith }),
           };
         },
         () => {

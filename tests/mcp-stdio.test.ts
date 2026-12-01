@@ -246,6 +246,13 @@ describe("bundled MCP server over stdio", () => {
       why: "needs-owner",
     });
 
+    // A conflict is never recorded as a dispute from chat: the tool has no such answer.
+    const disputed = await c.callTool("resolve_conflict", {
+      id: queued.proposalId,
+      outcome: "dispute",
+    });
+    expect(disputed.text).toMatch(/invalid/i);
+
     // Any other value of the setting, on any other host, leaves the tools out.
     const other = client({ PROJECT_BRAIN_CHAT_APPROVAL: "yes" });
     await other.start();

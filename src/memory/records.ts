@@ -233,6 +233,11 @@ export function closeDispute(
   });
 }
 
+/** A side was archived or replaced: its open disputes have nothing left to decide. */
+export function retireDisputes(db: BrainDb, entryId: string): void {
+  for (const open of openDisputesOf(db, [entryId])) closeDispute(db, open.id, null, "retired");
+}
+
 /** Remove every memory record about these entries: for privacy deletion and project removal. */
 export function forgetMemoryRecords(db: BrainDb, entryIds: readonly string[]): void {
   withTransaction(db, () => {

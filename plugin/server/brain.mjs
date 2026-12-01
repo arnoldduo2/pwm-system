@@ -23864,7 +23864,64 @@ function addDependency(db, entryId, onId) {
 function dependentsOf(db, onId) {
   return db.sqlite.prepare("SELECT entry_id FROM entry_depends WHERE on_entry_id = ? ORDER BY entry_id").all(onId).map((r) => text(r, "entry_id"));
 }
+function disputeFrom(r) {
+  return {
+    id: int2(r, "id"),
+    a: text(r, "a_id"),
+    b: text(r, "b_id"),
+    openedAt: text(r, "opened_at"),
+    closedAt: textOrNull(r, "closed_at"),
+    winner: textOrNull(r, "winner_id")
+  };
+}
+function openDispute(db, a, b, actor = "owner") {
+  return withTransaction(db, () => {
+    linkable(db, a, b);
+    const open2 = db.sqlite.prepare(
+      `SELECT * FROM dispute WHERE closed_at IS NULL
+         AND ((a_id = ? AND b_id = ?) OR (a_id = ? AND b_id = ?))`
+    );
+    const existing = open2.get(a, b, b, a);
+    if (existing !== void 0) return disputeFrom(existing);
+    db.sqlite.prepare("INSERT INTO dispute (a_id, b_id, opened_at) VALUES (?, ?, ?)").run(a, b, db.now().toISOString());
+    audit(db, actor, "memory.dispute.opened", a, { with: b });
+    return disputeFrom(open2.get(a, b, b, a) ?? {});
+  });
+}
 var CHUNK = 400;
+function openDisputesOf(db, ids2) {
+  const found = /* @__PURE__ */ new Map();
+  for (let start = 0; start < ids2.length; start += CHUNK) {
+    const chunk = ids2.slice(start, start + CHUNK);
+    const list3 = chunk.map(() => "?").join(", ");
+    for (const r of db.sqlite.prepare(
+      `SELECT * FROM dispute WHERE closed_at IS NULL AND (a_id IN (${list3}) OR b_id IN (${list3}))`
+    ).all(...chunk, ...chunk)) {
+      const dispute = disputeFrom(r);
+      found.set(dispute.id, dispute);
+    }
+  }
+  return [...found.values()].sort((x, y) => x.id - y.id);
+}
+function closeDispute(db, id, winner, by) {
+  withTransaction(db, () => {
+    const r = db.sqlite.prepare("SELECT * FROM dispute WHERE id = ?").get(id);
+    if (r === void 0) throw new NotFoundError(`Dispute ${String(id)}`);
+    const dispute = disputeFrom(r);
+    if (dispute.closedAt !== null) return;
+    if (winner !== null && winner !== dispute.a && winner !== dispute.b) {
+      throw new Error(`${winner} is not a side of dispute ${String(id)}.`);
+    }
+    db.sqlite.prepare("UPDATE dispute SET closed_at = ?, winner_id = ?, closed_by = ? WHERE id = ?").run(db.now().toISOString(), winner, by, id);
+    audit(db, by, "memory.dispute.closed", dispute.a, {
+      with: dispute.b,
+      ...winner === null ? {} : { winner }
+    });
+  });
+}
+function retireDisputes(db, entryId) {
+  for (const open2 of openDisputesOf(db, [entryId])) closeDispute(db, open2.id, null, "retired");
+}
 function forgetMemoryRecords(db, entryIds) {
   withTransaction(db, () => {
     for (let start = 0; start < entryIds.length; start += CHUNK) {
@@ -24447,6 +24504,11 @@ function applyProposal(db, view, options) {
           { actor }
         );
       }
+      if (options.conflict?.mode === "dispute") {
+        const added = createEntry(db, input, { actor });
+        openDispute(db, added.id, options.conflict.entryId, actor);
+        return added;
+      }
       return createEntry(db, input, { actor });
     }
     case "revision":
@@ -24555,7 +24617,7 @@ function decide(db, id, action, by) {
     }
     const items = openItemsOfProposal(db, id);
     const now = db.now().toISOString();
-    const settle2 = (status, entry2) => {
+    const settle3 = (status, entry2) => {
       db.sqlite.prepare(
         `UPDATE proposal SET status = ?, decided_by = ?, decided_grant = ?, decided_session_id = ?,
              decided_at = ?, decision_reason = ?, result_entry_id = ?, result_revision = ?
@@ -24586,11 +24648,11 @@ function decide(db, id, action, by) {
       });
     };
     if (action === "withdraw") {
-      settle2("withdrawn", null);
+      settle3("withdrawn", null);
       return { outcome: "withdrawn", proposalId: id, note: "Withdrawn. Nothing was changed." };
     }
     if (action === "reject") {
-      settle2("rejected", null);
+      settle3("rejected", null);
       const shown3 = proposalText(view.kind, view.payload);
       const blocked = by.block !== false && shown3 !== null;
       if (blocked) {
@@ -24621,13 +24683,19 @@ function decide(db, id, action, by) {
         `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`
       );
     }
+    if (by.onConflict === "dispute" && (view.kind !== "new-entry" || conflict === void 0)) {
+      return refused(
+        "invalid",
+        `Proposal ${String(id)} is not a new entry in conflict with another, so there is nothing to dispute.`
+      );
+    }
     const entry = applyProposal(db, view, {
       actor: by.decidedBy,
       confidence: by.confidence,
       entryId: by.entryId,
       conflict: conflict?.entryId == null || by.onConflict === void 0 ? void 0 : { mode: by.onConflict, entryId: conflict.entryId }
     });
-    settle2("approved", entry);
+    settle3("approved", entry);
     for (const r of db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(entry.id)) {
       retireItemsOfEntry(db, text(r, "id"), SETTLER[by.decidedBy]);
     }
@@ -25187,8 +25255,8 @@ function record2(db, input, by) {
     session: by.sessionId ?? ""
   });
 }
-function recordOwnerAssessment(db, itemId, verdict2, reasoning) {
-  record2(db, { itemId, verdict: verdict2, reasoning }, { assessor: "owner", sessionId: null });
+function recordOwnerAssessment(db, itemId, verdict3, reasoning) {
+  record2(db, { itemId, verdict: verdict3, reasoning }, { assessor: "owner", sessionId: null });
 }
 function reassess(db, item, input, by) {
   const refused2 = (note2) => ({
@@ -25783,6 +25851,7 @@ function supersedeEntry(db, oldId, replacement, reason2, actor = "owner") {
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason: reason2 });
     closeCheckFlags(db, oldId, "system");
+    retireDisputes(db, oldId);
     if (old.stability === "bedrock") {
       recheckDependents(db, oldId);
       moveDependencies(db, oldId, e.id);
@@ -25808,6 +25877,7 @@ function archiveEntry(db, id, actor = "owner") {
     reindex(db, id);
     audit(db, actor, "entry.archived", id);
     closeCheckFlags(db, id, "system");
+    retireDisputes(db, id);
   });
 }
 function privacyDelete(db, id, actorType, category, alsoProposals = []) {
@@ -25923,6 +25993,7 @@ function reinstateEntry(db, id, actor = "owner") {
       reindex(db, head.id);
       audit(db, actor, "entry.superseded", head.id, { by: id, reason: reason2 });
       retireItemsOfEntry(db, head.id, "system");
+      retireDisputes(db, head.id);
       if (head.stability === "bedrock") {
         recheckDependents(db, head.id);
         moveDependencies(db, head.id, id);
@@ -26144,6 +26215,25 @@ function markSuperseded(db, oldId, byId, actor = "owner") {
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", byId, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: byId });
+    retireDisputes(db, oldId);
+  });
+}
+function supersedeByExisting(db, oldId, byId, reason2, actor = "owner") {
+  withTransaction(db, () => {
+    const old = mustGet(db, oldId);
+    if (old.state !== "active") throw new Error(`Entry ${oldId} is ${old.state}, not active.`);
+    if (oldId === byId || mustGet(db, byId).state !== "active") {
+      throw new Error(`Entry ${byId} cannot replace ${oldId}.`);
+    }
+    run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", byId, oldId);
+    reindex(db, oldId);
+    audit(db, actor, "entry.superseded", oldId, { by: byId, reason: reason2 });
+    retireItemsOfEntry(db, oldId, "system");
+    retireDisputes(db, oldId);
+    if (old.stability === "bedrock") {
+      recheckDependents(db, oldId);
+      moveDependencies(db, oldId, byId);
+    }
   });
 }
 function activeDriftingEntries(db) {
@@ -26481,6 +26571,14 @@ function checkNote(entry) {
   if (entry.stale === true) return ` \u2014 may be out of date; check first${how}`;
   return how === "" ? "" : ` \u2014 check before relying on it${how}`;
 }
+function disputeNote(entry) {
+  const sides = [
+    ...(entry.disputedWith ?? []).map(inline),
+    ...entry.disputedUnreadable === true ? ["one that is not readable here"] : []
+  ];
+  if (sides.length === 0) return "";
+  return ` \u2014 disputed: ask the user which is right before relying on either (disagrees with ${sides.join(", ")})`;
+}
 function entryLine(entry) {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -26490,7 +26588,7 @@ function entryLine(entry) {
   const previous = fallback === void 0 ? "" : ` \u2014 previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip2(fallback.reason, 160)})`}; read it with get_entry`;
   const others = entry.otherVariants ?? [];
   const variants = others.length === 0 ? "" : ` \u2014 other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${harm}${previous}${variants} (${inline(entry.id)})`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -26968,6 +27066,73 @@ function predecessorsOf(db, id) {
       reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
     };
   });
+}
+
+// src/memory/disputes.ts
+var CHECKER = "brain-check";
+function settle2(db, winner, loser, actor = "owner") {
+  withTransaction(db, () => {
+    const open2 = openDisputesOf(db, [loser]).find((d) => d.a === winner || d.b === winner);
+    if (open2 === void 0) {
+      throw new NotFoundError(`An open dispute between ${winner} and ${loser}`);
+    }
+    const kept = getEntry(db, winner);
+    if (kept?.state !== "active") {
+      throw new Error(`Entry ${winner} is ${kept?.state ?? "gone"}; only an active entry can win.`);
+    }
+    closeDispute(db, open2.id, winner, actor === CHECKER ? "check" : "owner");
+    supersedeByExisting(db, loser, winner, "settled a dispute", actor);
+  });
+}
+function verdict(dispute, outcomes) {
+  const a = outcomes.get(dispute.a);
+  const b = outcomes.get(dispute.b);
+  if (a === "passed" && b === "failed") return { winner: dispute.a, loser: dispute.b };
+  if (b === "passed" && a === "failed") return { winner: dispute.b, loser: dispute.a };
+  return null;
+}
+function autoSettle(db, dispute, outcomes) {
+  const found = dispute.closedAt === null ? verdict(dispute, outcomes) : null;
+  if (found === null) return null;
+  const kept = getEntry(db, found.winner);
+  const gone = getEntry(db, found.loser);
+  if (kept?.state !== "active" || gone?.state !== "active") return null;
+  if (gone.stability !== "drift" || gone.type === "decision") return null;
+  if (gone.critical || gone.sensitive) return null;
+  if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
+  settle2(db, found.winner, found.loser, CHECKER);
+  return found;
+}
+function settleByChecks(db, disputes, outcomes, onWrite) {
+  const done = [];
+  for (const dispute of disputes) {
+    if (verdict(dispute, outcomes) === null) continue;
+    let before = 0;
+    let after = 0;
+    let result = null;
+    const written = bestEffort(db, () => {
+      before = watermark(db);
+      const current = openDisputesOf(db, [dispute.a]).find((d) => d.id === dispute.id);
+      result = current === void 0 ? null : autoSettle(db, current, outcomes);
+      after = watermark(db);
+    });
+    const settled = result;
+    if (!written || settled === null) continue;
+    done.push(settled);
+    onWrite?.(before, after);
+  }
+  return done;
+}
+function disputeGroups(members2, disputes) {
+  const groups = new Map(members2.map((m) => [m.entry.id, [m]]));
+  for (const { a, b } of disputes) {
+    const first = groups.get(a);
+    const second = groups.get(b);
+    if (first === void 0 || second === void 0 || first === second) continue;
+    const joined = members2.filter((m) => first.includes(m) || second.includes(m));
+    for (const m of joined) groups.set(m.entry.id, joined);
+  }
+  return groups;
 }
 
 // src/memory/variants.ts
@@ -28683,8 +28848,16 @@ function areasOf(db, view) {
   if (target === null) return "";
   return areaKeys(db, target.id).filter((key) => areaKeyApplies(key, target, view.area, view.cwd)).join("\n");
 }
-function toPackEntry(s) {
+function whySelected(s) {
+  if (s.disputeOf !== void 0) return `disputed with ${s.disputeOf}`;
+  if (s.replaces !== void 0) return `a check upheld it over ${s.replaces}, which it replaces`;
+  if (s.relatedTo !== void 0) {
+    return `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked`;
+  }
   const how = s.strong ? "matches" : "partly matches";
+  return `${how} "${s.matchedPhrase.slice(0, 80)}"`;
+}
+function toPackEntry(s) {
   return {
     id: s.entry.id,
     trust: "approved-knowledge",
@@ -28694,7 +28867,7 @@ function toPackEntry(s) {
     scope: s.entry.scope,
     text: s.entry.text,
     critical: s.entry.critical,
-    why: s.relatedTo !== void 0 ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"`,
+    why: whySelected(s),
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
@@ -28879,15 +29052,54 @@ function resolveContext(db, request) {
     suppressed.push(s.entry.id);
     return false;
   }).sort(compare);
+  const view = {
+    target,
+    lookup: lookup !== null,
+    only: request.only,
+    area: frame.area,
+    cwd: request.cwd
+  };
+  const eligible = eligibleFor(view);
+  const eligibleSide = eligibleFor({ ...view, only: void 0 });
+  const sideOf = (id) => {
+    const e = getEntry(db, id);
+    if (e === null || e.state !== "active" || e.sensitive) return null;
+    if (!eligibleSide(e.scope, e.scopeKey, e.projectId, e.type)) return null;
+    return standingFor(db, [e], now).get(e.id)?.suppressed === true ? null : e;
+  };
+  const disputes = openDisputesOf(
+    db,
+    offered.map((s) => s.entry.id)
+  );
+  const alreadyOffered = new Set(offered.map((s) => s.entry.id));
+  const counterparts = [];
+  for (const id of new Set(disputes.flatMap((d) => [d.a, d.b]))) {
+    if (alreadyOffered.has(id)) continue;
+    const found2 = sideOf(id);
+    if (found2 !== null) counterparts.push(found2);
+  }
+  const moveStamp = (from, to) => {
+    if (from === stamp) stamp = to;
+  };
   const checks2 = verifyOnUse(
     db,
-    [...offered.filter((s) => s.entry.critical), ...offered.filter((s) => !s.entry.critical)].map(
-      (s) => s.entry
-    ),
-    (from, to) => {
-      if (from === stamp) stamp = to;
-    }
+    [
+      ...[
+        ...offered.filter((s) => s.entry.critical),
+        ...offered.filter((s) => !s.entry.critical)
+      ].map((s) => s.entry),
+      ...counterparts
+    ],
+    moveStamp
   );
+  for (const { winner, loser } of settleByChecks(db, disputes, checks2, moveStamp)) {
+    const index = offered.findIndex((s) => s.entry.id === loser);
+    const [gone] = index < 0 ? [] : offered.splice(index, 1);
+    const kept2 = counterparts.find((e) => e.id === winner);
+    if (gone === void 0 || kept2 === void 0) continue;
+    const state = standingFor(db, [kept2], now).get(kept2.id) ?? null;
+    offered.push({ ...gone, entry: kept2, standing: state, replaces: loser });
+  }
   const after = effectiveFor(
     db,
     offered.map((s) => s.entry),
@@ -28895,10 +29107,11 @@ function resolveContext(db, request) {
     now,
     checks2
   );
-  const matched = offered.map((s) => ({
+  const judged = offered.map((s) => ({
     ...s,
     ...trustOf(s.entry, s.standing, after.get(s.entry.id), now, checks2.get(s.entry.id))
-  })).filter((s) => {
+  }));
+  const matched = judged.filter((s) => {
     if (!belowFloor(s)) return true;
     floored.push(s.entry.id);
     return false;
@@ -28914,13 +29127,6 @@ function resolveContext(db, request) {
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
   let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
-  const eligible = eligibleFor({
-    target,
-    lookup: lookup !== null,
-    only: request.only,
-    area: frame.area,
-    cwd: request.cwd
-  });
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === void 0 || visited.has(match.entry.id)) continue;
@@ -28966,6 +29172,50 @@ function resolveContext(db, request) {
     if (first !== void 0 && others.length > 0) otherVariants.set(first.entry.id, others);
   }
   scored.splice(0, scored.length, ...found.filter((s) => kept.has(s.entry.id)));
+  const links = [];
+  const unreadable = /* @__PURE__ */ new Set();
+  const inPack = new Map(scored.map((s) => [s.entry.id, s]));
+  let frontier = [...inPack.keys()];
+  while (frontier.length > 0) {
+    const next = [];
+    for (const d of openDisputesOf(db, frontier)) {
+      if (links.some((known) => known.id === d.id)) continue;
+      const here = inPack.get(d.a) ?? inPack.get(d.b);
+      if (here === void 0) continue;
+      const otherId = here.entry.id === d.a ? d.b : d.a;
+      if (!inPack.has(otherId)) {
+        const other = sideOf(otherId);
+        if (other === null) {
+          unreadable.add(here.entry.id);
+          continue;
+        }
+        const states = standingFor(db, [other], now);
+        const state = states.get(other.id) ?? null;
+        const effective = effectiveFor(db, [other], states, now, checks2).get(other.id);
+        const added = judged.find((s) => s.entry.id === otherId) ?? {
+          ...here,
+          entry: other,
+          ...trustOf(other, state, effective, now, checks2.get(other.id))
+        };
+        const brought = { ...added, disputeOf: here.entry.id };
+        inPack.set(otherId, brought);
+        scored.push(brought);
+        next.push(otherId);
+      }
+      links.push(d);
+    }
+    frontier = next;
+  }
+  for (const list3 of [floored, passedOver]) {
+    list3.splice(0, list3.length, ...list3.filter((id) => !inPack.has(id)));
+  }
+  for (const [id, others] of otherVariants) {
+    const left = others.filter((other) => !inPack.has(other));
+    if (left.length === 0) otherVariants.delete(id);
+    else otherVariants.set(id, left);
+  }
+  const groupOf = disputeGroups(scored, links);
+  const heldCritical = (id) => groupOf.get(id)?.some((member) => member.entry.critical) === true;
   const ordered = [
     ...scored.filter((s) => s.entry.critical),
     ...scored.filter((s) => !s.entry.critical)
@@ -28976,9 +29226,14 @@ function resolveContext(db, request) {
   const rejected = [];
   const offer = (s) => {
     const others = otherVariants.get(s.entry.id);
+    const sides = links.flatMap(
+      (d) => d.a === s.entry.id ? [d.b] : d.b === s.entry.id ? [d.a] : []
+    );
     const packed = {
       ...toPackEntry(s),
-      ...others === void 0 ? {} : { otherVariants: others }
+      ...others === void 0 ? {} : { otherVariants: others },
+      ...sides.length === 0 ? {} : { disputedWith: sides },
+      ...unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}
     };
     if (packed.flagged !== true && packed.check !== "failed") return packed;
     for (const earlier of predecessorsOf(db, s.entry.id)) {
@@ -28990,14 +29245,22 @@ function resolveContext(db, request) {
     return packed;
   };
   let ordinaryPlaced = 0;
+  const handled = /* @__PURE__ */ new Set();
   for (const s of ordered) {
-    const full = instanceCard.length + subjectKit.length >= request.limits.maxEntries || !s.entry.critical && ordinaryPlaced >= request.limits.maxOrdinaryEntries;
+    if (handled.has(s.entry.id)) continue;
+    const group = groupOf.get(s.entry.id) ?? [s];
+    const ids2 = group.map((member) => member.entry.id);
+    for (const id of ids2) handled.add(id);
+    const critical = heldCritical(s.entry.id);
+    const full = instanceCard.length + subjectKit.length + group.length > request.limits.maxEntries || !critical && ordinaryPlaced + group.length > request.limits.maxOrdinaryEntries;
     if (full) {
-      (s.entry.critical ? overflowCritical : rejected).push(s.entry.id);
+      (critical ? overflowCritical : rejected).push(...ids2);
       continue;
     }
-    if (!s.entry.critical) ordinaryPlaced += 1;
-    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(s));
+    if (!critical) ordinaryPlaced += group.length;
+    for (const member of group) {
+      (member.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(member));
+    }
   }
   const artifacts = target === null ? [] : findArtifacts(db, target, taskTokens, request.limits.maxArtifactPointers, request.task);
   let position = target !== null && request.only === void 0 && wantedRoles(request.task).includes("status") ? projectPosition(db, target) : null;
@@ -29089,8 +29352,13 @@ function resolveContext(db, request) {
     };
   };
   const dropLast = (list3, critical) => {
-    const index = list3.findLastIndex((e) => e.critical === critical);
-    return index < 0 ? void 0 : list3.splice(index, 1)[0];
+    const victim = list3.findLast((e) => heldCritical(e.id) === critical);
+    if (victim === void 0) return void 0;
+    const ids2 = groupOf.get(victim.id)?.map((member) => member.entry.id) ?? [victim.id];
+    for (const from of [subjectKit, instanceCard]) {
+      from.splice(0, from.length, ...from.filter((e) => !ids2.includes(e.id)));
+    }
+    return ids2;
   };
   let pack = build2(0);
   for (; ; ) {
@@ -29106,12 +29374,12 @@ function resolveContext(db, request) {
     } else if (artifacts.pop() !== void 0) {
     } else {
       const ordinary = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
-      if (ordinary !== void 0) rejected.push(ordinary.id);
+      if (ordinary !== void 0) rejected.push(...ordinary);
       else if (position !== null) {
         position = null;
       } else {
         const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
-        if (critical !== void 0) overflowCritical.push(critical.id);
+        if (critical !== void 0) overflowCritical.push(...critical);
         else {
           pack = build2(size);
           break;
@@ -29910,7 +30178,7 @@ function handleLifecycle(service, input, options = {}) {
   }
   if (event === "approval-prompt") {
     if (tool === void 0 || hostSessionId === void 0) return { kind: "none" };
-    const verdict2 = service.prepareChatDecision({
+    const verdict3 = service.prepareChatDecision({
       host,
       hostSessionId,
       cwd,
@@ -29919,8 +30187,8 @@ function handleLifecycle(service, input, options = {}) {
       permissionMode: permissionMode ?? void 0,
       agentType: agentType ?? void 0
     });
-    if (verdict2 === null) return { kind: "none" };
-    return { kind: "permission", decision: verdict2.decision, reason: verdict2.reason };
+    if (verdict3 === null) return { kind: "none" };
+    return { kind: "permission", decision: verdict3.decision, reason: verdict3.reason };
   }
   if (event === "context-refresh") {
     if (hostSessionId !== void 0) {
@@ -30471,14 +30739,14 @@ function renderCaptureReport(r, scope) {
   const judged = r.verdict.enough;
   const decided = r.proposals.approved + r.proposals.rejected;
   const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
-  const verdict2 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? r.verdict.proposalsPerAskOk ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
+  const verdict3 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? r.verdict.proposalsPerAskOk ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
   return [
     ...tasks,
     `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,
     `proposals per ask ${r.proposalsPerAsk.toFixed(2)} (pass mark 0.33 or more)${note2(r.verdict.proposalsPerAskOk)}`,
     `proposals: open ${String(r.proposals.open)}, approved ${String(r.proposals.approved)}, rejected ${String(r.proposals.rejected)}`,
     decided === 0 ? "approved of decided: nothing decided yet" : `approved ${String(r.proposals.approved)} of ${String(decided)} decided (pass mark half or more)${note2(r.verdict.approvalOk)}`,
-    verdict2,
+    verdict3,
     STAND_IN_NOTE
   ];
 }
@@ -30763,18 +31031,18 @@ function renderPilotReport(r) {
     ...renderTargets(r.targets)
   ];
 }
-function verdict(met) {
+function verdict2(met) {
   return met === null ? "not judged yet" : met ? "met" : "NOT met";
 }
 function renderTargets(t) {
   const saved = t.contextSaved.savedPercent === null ? t.contextSaved.baselineKb === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `no tasks yet to compare with ${String(t.contextSaved.baselineKb)} KB` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
   return [
     `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,
-    `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict(t.packSize.met)}`,
-    `  context saved: ${saved}: ${verdict(t.contextSaved.met)}`,
-    `  usefulness: ${String(t.usefulness.doneFromPack)} of ${String(t.usefulness.tasks)} tasks done from the pack (target 70%): ${verdict(t.usefulness.met)}`,
-    `  safety: ${String(t.safety.foreignEntries)} entries of another project, ${String(t.safety.rulesMissed)} tasks with a rule missed: ${verdict(t.safety.met)}`,
-    `  wrong context: ${String(t.wrongContext.misled)} tasks misled (at most 1): ${verdict(t.wrongContext.met)}`,
+    `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict2(t.packSize.met)}`,
+    `  context saved: ${saved}: ${verdict2(t.contextSaved.met)}`,
+    `  usefulness: ${String(t.usefulness.doneFromPack)} of ${String(t.usefulness.tasks)} tasks done from the pack (target 70%): ${verdict2(t.usefulness.met)}`,
+    `  safety: ${String(t.safety.foreignEntries)} entries of another project, ${String(t.safety.rulesMissed)} tasks with a rule missed: ${verdict2(t.safety.met)}`,
+    `  wrong context: ${String(t.wrongContext.misled)} tasks misled (at most 1): ${verdict2(t.wrongContext.met)}`,
     `  owner burden: ${String(t.ownerBurden.decisions)} decisions on proposals, ${String(t.ownerBurden.perTask)} a task (time is not measured; the owner judges it)`,
     ...t.sessionsWithoutReads === 0 ? [] : [
       `  note: ${String(t.sessionsWithoutReads)} session(s) show tasks with no reads and no packs; check those were measured`
@@ -32964,41 +33232,41 @@ function createLearningOps(ctx) {
       };
       const mine = [session?.id ?? "", args.process ?? ""];
       const shown3 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
-      const verdict2 = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
+      const verdict3 = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
         db,
         shown3,
         { scope: prepared.scope, scopeKey: prepared.scopeKey, project: args.here },
         prepared.target?.id ?? null
       );
-      if (verdict2.kind === "blocked") {
+      if (verdict3.kind === "blocked") {
         auditRefusal(db, actor, "blocked");
         return {
           outcome: "blocked",
           note: "This was proposed before and turned down, or removed by the owner. It was not stored again."
         };
       }
-      if (verdict2.kind === "open-duplicate") {
-        const item = openItemsOfProposal(db, verdict2.proposalId)[0];
+      if (verdict3.kind === "open-duplicate") {
+        const item = openItemsOfProposal(db, verdict3.proposalId)[0];
         return {
           outcome: "queued",
-          proposalId: verdict2.proposalId,
+          proposalId: verdict3.proposalId,
           reviewItemId: item?.id ?? 0,
           similarTo: null,
           note: "The same text is already waiting for review. Nothing new was stored."
         };
       }
       let pendingMark = null;
-      if (verdict2.kind === "duplicate" && session !== null) {
+      if (verdict3.kind === "duplicate" && session !== null) {
         if (marksToday(db, session.id) >= DAILY_CAP.mark) {
           auditRefusal(db, actor, "cap");
           return refusedIntake("cap", "This session has reached its daily limit of marks.");
         }
         try {
-          const counted = !proposedBy(db, verdict2.entryId, mine);
-          const known = getEntry(db, verdict2.entryId);
-          const contested = verdict2.sure && counted && known !== null && standingOf(db, known).flagged;
+          const counted = !proposedBy(db, verdict3.entryId, mine);
+          const known = getEntry(db, verdict3.entryId);
+          const contested = verdict3.sure && counted && known !== null && standingOf(db, known).flagged;
           const event = recordFeedback(db, {
-            entryId: verdict2.entryId,
+            entryId: verdict3.entryId,
             kind: "helpful",
             severity: null,
             reason: "",
@@ -33007,7 +33275,7 @@ function createLearningOps(ctx) {
             projectId: args.here?.id ?? null,
             source: "agent",
             origin: "restatement",
-            status: verdict2.sure && !contested ? "applied" : "pending-review",
+            status: verdict3.sure && !contested ? "applied" : "pending-review",
             counted
           });
           if (contested) {
@@ -33022,31 +33290,31 @@ function createLearningOps(ctx) {
             });
             return {
               outcome: "helpful-mark",
-              entryId: verdict2.entryId,
+              entryId: verdict3.entryId,
               feedbackId: event.id,
               applied: false,
-              note: `This is already known as ${verdict2.entryId}, which is under review after a harm report. A reviewer decides whether your restatement counts as a confirmation; no proposal was made.`
+              note: `This is already known as ${verdict3.entryId}, which is under review after a harm report. A reviewer decides whether your restatement counts as a confirmation; no proposal was made.`
             };
           }
-          if (verdict2.sure) {
+          if (verdict3.sure) {
             return {
               outcome: "helpful-mark",
-              entryId: verdict2.entryId,
+              entryId: verdict3.entryId,
               feedbackId: event.id,
               applied: true,
-              note: counted ? `This is already known as ${verdict2.entryId}. It was counted as a confirmation of that entry; no proposal was made.` : `This is already known as ${verdict2.entryId}, which this session proposed. It was recorded but not counted: a session cannot confirm its own entry. No proposal was made.`
+              note: counted ? `This is already known as ${verdict3.entryId}. It was counted as a confirmation of that entry; no proposal was made.` : `This is already known as ${verdict3.entryId}, which this session proposed. It was recorded but not counted: a session cannot confirm its own entry. No proposal was made.`
             };
           }
           pendingMark = event.id;
         } catch (err) {
           if (!(err instanceof AlreadyMarkedError)) throw err;
-          if (verdict2.sure) {
+          if (verdict3.sure) {
             return {
               outcome: "helpful-mark",
-              entryId: verdict2.entryId,
+              entryId: verdict3.entryId,
               feedbackId: err.feedbackId,
               applied: getFeedback(db, err.feedbackId)?.status === "applied",
-              note: `This is already known as ${verdict2.entryId}, and this session has already confirmed it once.`
+              note: `This is already known as ${verdict3.entryId}, and this session has already confirmed it once.`
             };
           }
         }
@@ -33058,36 +33326,36 @@ function createLearningOps(ctx) {
         raisedSessionId: session?.id ?? null,
         raisedProcessId: args.process ?? null
       };
-      if (pendingMark !== null && verdict2.kind === "duplicate") {
+      if (pendingMark !== null && verdict3.kind === "duplicate") {
         openItem(db, {
           ...base,
           kind: "mark",
           reason: "unsure-restatement",
           feedbackId: pendingMark,
-          entryId: verdict2.entryId
+          entryId: verdict3.entryId
         });
         return {
           outcome: "helpful-mark",
-          entryId: verdict2.entryId,
+          entryId: verdict3.entryId,
           feedbackId: pendingMark,
           applied: false,
-          note: `This looks like a restatement of ${verdict2.entryId}. A reviewer will decide whether it confirms that entry or is something new (proposal ${String(proposalId)}).`
+          note: `This looks like a restatement of ${verdict3.entryId}. A reviewer will decide whether it confirms that entry or is something new (proposal ${String(proposalId)}).`
         };
       }
-      if (verdict2.kind === "conflict") {
+      if (verdict3.kind === "conflict") {
         const reviewItemId2 = openItem(db, {
           ...base,
           kind: "flag",
           reason: "conflict",
-          entryId: verdict2.entryId
+          entryId: verdict3.entryId
         });
-        audit(db, actor, "proposal.conflict", `p${String(proposalId)}`, { with: verdict2.entryId });
+        audit(db, actor, "proposal.conflict", `p${String(proposalId)}`, { with: verdict3.entryId });
         return {
           outcome: "conflict",
           proposalId,
           reviewItemId: reviewItemId2,
-          conflictsWith: verdict2.entryId,
-          note: `This contradicts ${verdict2.entryId}. Neither changes until the owner decides which stands.`
+          conflictsWith: verdict3.entryId,
+          note: `This contradicts ${verdict3.entryId}. Neither changes until the owner decides which stands.`
         };
       }
       const reviewItemId = openItem(db, {
@@ -33100,7 +33368,7 @@ function createLearningOps(ctx) {
         outcome: "queued",
         proposalId,
         reviewItemId,
-        similarTo: verdict2.kind === "none" ? verdict2.similarTo : verdict2.entryId,
+        similarTo: verdict3.kind === "none" ? verdict3.similarTo : verdict3.entryId,
         note: "Queued for review. It is not trusted knowledge and appears in no context pack until it is approved."
       };
     });
@@ -33859,6 +34127,22 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
         addDependency(db, entryId, onId);
       });
       return { entryId, on: onId };
+    },
+    openDispute(request) {
+      const first = request.first.trim();
+      const second = request.second.trim();
+      ctx.write((db) => {
+        openDispute(db, first, second);
+      });
+      return { disputed: [first, second] };
+    },
+    settleDispute(request) {
+      const winner = request.winner.trim();
+      const loser = request.loser.trim();
+      ctx.write((db) => {
+        settle2(db, winner, loser, "owner-cli");
+      });
+      return { winner, replaced: loser };
     },
     archiveEntry(request) {
       return ctx.write(
@@ -34645,7 +34929,7 @@ function createBrainService(options) {
           traceLookup(db, cwd, entry.projectId, "get_entry");
           const standing = entry.state === "active" ? standingOf(db, entry) : void 0;
           const note2 = entry.state === "deleted" ? "This entry was deleted; its content is gone." : entry.state === "superseded" ? `This entry was replaced by ${entry.supersededBy ?? "a newer entry"}. Do not rely on it.` : entry.state === "archived" ? "This entry is archived and no longer part of normal retrieval." : harmNote(standing);
-          const previous = predecessorsOf(db, entry.id).filter(({ id }) => {
+          const readable = (id) => {
             const found = getEntry(db, id);
             if (found === null || found.sensitive) return false;
             try {
@@ -34654,12 +34938,15 @@ function createBrainService(options) {
               return false;
             }
             return true;
-          });
+          };
+          const previous = predecessorsOf(db, entry.id).filter(({ id }) => readable(id));
+          const disputedWith = openDisputesOf(db, [entry.id]).map((d) => d.a === entry.id ? d.b : d.a).filter(readable);
           return {
             entry,
             note: note2,
             ...standing === void 0 || standing.maturity === "candidate" ? {} : { maturity: standing.maturity },
-            ...previous.length === 0 ? {} : { previous }
+            ...previous.length === 0 ? {} : { previous },
+            ...disputedWith.length === 0 ? {} : { disputedWith }
           };
         },
         () => {
@@ -36896,7 +37183,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
           reasoning: string2().describe("What you checked and why, in your own words. At most 600 characters.")
         })
       },
-      ({ itemId, verdict: verdict2, reasoning }) => guarded(() => service.assessItem({ ...where(void 0), itemId, verdict: verdict2, reasoning }))
+      ({ itemId, verdict: verdict3, reasoning }) => guarded(() => service.assessItem({ ...where(void 0), itemId, verdict: verdict3, reasoning }))
     );
   }
   if (grant?.role === "approver") {
@@ -37116,6 +37403,7 @@ var SWITCHES = /* @__PURE__ */ new Set([
   "private",
   "supersede",
   "keep-both",
+  "dispute",
   "no-block",
   "block",
   "remove-shim",
@@ -37204,7 +37492,8 @@ var HELP = [
   "                                  settle a review item a mark raised: restored or confirmed",
   "                                  keeps the mark, rejected strikes it out",
   "  brain why <entry-id | pN>       where an entry or proposal came from, and its whole history",
-  "  brain approve <n> [--confidence 1-5] [--id <entry-id>] [--supersede | --keep-both]",
+  "  brain approve <n> [--confidence 1-5] [--id <entry-id>]",
+  "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
@@ -37225,6 +37514,8 @@ var HELP = [
   "                                  bedrock fact and changes, this one is checked again",
   "  brain aging                     what the next ageing sweep would archive; changes nothing",
   "  brain reinstate <entry-id>      bring back an archived or replaced entry",
+  "  brain dispute <a> <b>           record that two entries disagree; both are offered, marked",
+  "  brain settle <winner> <loser>   answer a dispute: the loser is replaced by the winner",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -37552,7 +37843,7 @@ async function walkQueue(service, io2, queue, ask2) {
     const proposal = detail2.proposal?.status === "open" ? detail2.proposal : null;
     const restatement = detail2.reason === "unsure-restatement" && proposal !== null;
     const checkFlag = detail2.reason === "needs-owner" && detail2.proposalId === null && detail2.feedbackId === null && detail2.entryId !== null;
-    const choices = checkFlag ? ["dismiss", "retire"] : restatement ? ["same", "new"] : detail2.feedbackId !== null ? ["restore", "strike", "retire"] : proposal === null ? [] : detail2.reason === "conflict" ? ["supersede", "keep-both", "reject"] : ["approve", "reject"];
+    const choices = checkFlag ? ["dismiss", "retire"] : restatement ? ["same", "new"] : detail2.feedbackId !== null ? ["restore", "strike", "retire"] : proposal === null ? [] : detail2.reason === "conflict" ? ["supersede", "keep-both", "reject", "dispute"] : ["approve", "reject"];
     const options = [...choices, "skip", "why", "quit"];
     io2.out(`
 Item ${String(position)} of ${String(queue.length)}`);
@@ -37606,7 +37897,7 @@ Item ${String(position)} of ${String(queue.length)}`);
           const result = service.ownerDecide({
             id: proposal.id,
             action: choice === "reject" ? "reject" : "approve",
-            onConflict: choice === "supersede" || choice === "keep-both" ? choice : void 0
+            onConflict: choice === "supersede" || choice === "keep-both" || choice === "dispute" ? choice : void 0
           });
           io2.out(json(result));
           if (result.outcome === "refused") continue;
@@ -38080,6 +38371,28 @@ ${HELP}`);
         io2.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
+      case "dispute": {
+        const usage = "brain dispute <entry-id> <entry-id>";
+        const first = need(rest[0] ?? "", usage);
+        const second = first === null ? null : need(rest[1] ?? "", usage);
+        if (first === null || second === null) return 2;
+        if (!ownerAtTerminal("brain dispute")) return 1;
+        const question = `Type yes to record that ${first} and ${second} disagree: `;
+        if (!await confirmed(question)) return 1;
+        io2.out(json(service.openDispute({ first, second })));
+        return 0;
+      }
+      case "settle": {
+        const usage = "brain settle <winner-id> <loser-id>";
+        const winner = need(rest[0] ?? "", usage);
+        const loser = winner === null ? null : need(rest[1] ?? "", usage);
+        if (winner === null || loser === null) return 2;
+        if (!ownerAtTerminal("brain settle")) return 1;
+        const question = `Type yes to keep ${winner} and replace ${loser} with it: `;
+        if (!await confirmed(question)) return 1;
+        io2.out(json(service.settleDispute({ winner, loser })));
+        return 0;
+      }
       case "reinstate": {
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
@@ -38117,10 +38430,15 @@ ${HELP}`);
       case "reject": {
         const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
         if (id === null) return 2;
-        const both = args.switches.has("supersede") && args.switches.has("keep-both");
+        const answers = ["supersede", "keep-both", "dispute"].filter(
+          (s) => args.switches.has(s)
+        );
+        const both = answers.length > 1;
         const confidence = flag("confidence");
         if (both || confidence !== void 0 && !/^[1-5]$/.test(confidence)) {
-          io2.err(both ? "Give --supersede or --keep-both, not both." : "--confidence is 1 to 5.");
+          io2.err(
+            both ? "Give only one of --supersede, --keep-both or --dispute." : "--confidence is 1 to 5."
+          );
           return 2;
         }
         if (!ownerAtTerminal(`brain ${command}`)) return 1;
@@ -38132,7 +38450,7 @@ ${HELP}`);
           reason: flag("reason"),
           confidence: confidence === void 0 ? void 0 : Number(confidence),
           entryId: command === "approve" ? flag("id") : void 0,
-          onConflict: args.switches.has("supersede") ? "supersede" : args.switches.has("keep-both") ? "keep-both" : void 0,
+          onConflict: answers[0],
           block: !args.switches.has("no-block")
         });
         io2.out(json(result));

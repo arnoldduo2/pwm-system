@@ -14,6 +14,8 @@ import { isStale, standingFor, type Standing } from "../learning/standing.js";
 import { predecessorsOf } from "../memory/aging.js";
 import { effectiveFor, type Effective } from "../memory/effective.js";
 import type { CheckOutcome } from "../memory/records.js";
+import { disputeGroups, settleByChecks } from "../memory/disputes.js";
+import { openDisputesOf, type Dispute } from "../memory/records.js";
 import { chooseVariants, families } from "../memory/variants.js";
 import { verifyOnUse } from "../memory/verify.js";
 import {
@@ -97,6 +99,10 @@ function capabilityOf(
 interface Scored {
   readonly entry: EntryRecord;
   readonly relatedTo?: string;
+  /** Brought in as the other side of a dispute with this entry. */
+  readonly disputeOf?: string;
+  /** Took this entry's place because a check upheld it. */
+  readonly replaces?: string;
   /** Every topic word of one of its phrases is in the task. */
   readonly strong: boolean;
   /** Strong, or at least two words of one phrase are in the task. */
@@ -283,8 +289,17 @@ export function areasOf(db: BrainDb, view: Pick<EligibleView, "target" | "area" 
     .join("\n");
 }
 
-function toPackEntry(s: Scored): PackEntry {
+function whySelected(s: Scored): string {
+  if (s.disputeOf !== undefined) return `disputed with ${s.disputeOf}`;
+  if (s.replaces !== undefined) return `a check upheld it over ${s.replaces}, which it replaces`;
+  if (s.relatedTo !== undefined) {
+    return `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked`;
+  }
   const how = s.strong ? "matches" : "partly matches";
+  return `${how} "${s.matchedPhrase.slice(0, 80)}"`;
+}
+
+function toPackEntry(s: Scored): PackEntry {
   return {
     id: s.entry.id,
     trust: "approved-knowledge",
@@ -294,7 +309,7 @@ function toPackEntry(s: Scored): PackEntry {
     scope: s.entry.scope,
     text: s.entry.text,
     critical: s.entry.critical,
-    why: s.relatedTo !== undefined ? `variant relationship to ${s.relatedTo}; inaccessible relationships are not checked` : `${how} "${s.matchedPhrase.slice(0, 80)}"`,
+    why: whySelected(s),
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     stale: s.stale,
@@ -570,17 +585,59 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       return false;
     })
     .sort(compare);
+  const view: EligibleView = {
+    target,
+    lookup: lookup !== null,
+    only: request.only,
+    area: frame.area,
+    cwd: request.cwd,
+  };
+  const eligible = eligibleFor(view);
+  // The other side of a dispute is read by scope alone: the type asked for does not hide it.
+  const eligibleSide = eligibleFor({ ...view, only: undefined });
+  /** The other side of a dispute, when it may be offered here. */
+  const sideOf = (id: string): EntryRecord | null => {
+    const e = getEntry(db, id);
+    if (e === null || e.state !== "active" || e.sensitive) return null;
+    if (!eligibleSide(e.scope, e.scopeKey, e.projectId, e.type)) return null;
+    return standingFor(db, [e], now).get(e.id)?.suppressed === true ? null : e;
+  };
+  const disputes = openDisputesOf(
+    db,
+    offered.map((s) => s.entry.id),
+  );
+  const alreadyOffered = new Set(offered.map((s) => s.entry.id));
+  const counterparts: EntryRecord[] = [];
+  for (const id of new Set(disputes.flatMap((d) => [d.a, d.b]))) {
+    if (alreadyOffered.has(id)) continue;
+    const found = sideOf(id);
+    if (found !== null) counterparts.push(found);
+  }
+  const moveStamp = (from: number, to: number): void => {
+    if (from === stamp) stamp = to;
+  };
   // What matches is checked before it is judged, critical rules first: a check can restore a
   // fact that had faded. The check's own audit rows are not a change the caller needs to hear of.
   const checks = verifyOnUse(
     db,
-    [...offered.filter((s) => s.entry.critical), ...offered.filter((s) => !s.entry.critical)].map(
-      (s) => s.entry,
-    ),
-    (from, to) => {
-      if (from === stamp) stamp = to;
-    },
+    [
+      ...[
+        ...offered.filter((s) => s.entry.critical),
+        ...offered.filter((s) => !s.entry.critical),
+      ].map((s) => s.entry),
+      ...counterparts,
+    ],
+    moveStamp,
   );
+  // What a check just ruled against is gone; the side it upheld takes its place.
+  for (const { winner, loser } of settleByChecks(db, disputes, checks, moveStamp)) {
+    const index = offered.findIndex((s) => s.entry.id === loser);
+    const [gone] = index < 0 ? [] : offered.splice(index, 1);
+    const kept = counterparts.find((e) => e.id === winner);
+    if (gone === undefined || kept === undefined) continue;
+    const state = standingFor(db, [kept], now).get(kept.id) ?? null;
+    offered.push({ ...gone, entry: kept, standing: state, replaces: loser });
+  }
   const after = effectiveFor(
     db,
     offered.map((s) => s.entry),
@@ -588,11 +645,11 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     now,
     checks,
   );
-  const matched = offered
-    .map((s) => ({
-      ...s,
-      ...trustOf(s.entry, s.standing, after.get(s.entry.id), now, checks.get(s.entry.id)),
-    }))
+  const judged = offered.map((s) => ({
+    ...s,
+    ...trustOf(s.entry, s.standing, after.get(s.entry.id), now, checks.get(s.entry.id)),
+  }));
+  const matched = judged
     .filter((s) => {
       if (!belowFloor(s)) return true;
       floored.push(s.entry.id);
@@ -618,13 +675,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
   let hasRelationship = scored.some((s) => s.entry.variantOf !== null);
-  const eligible = eligibleFor({
-    target,
-    lookup: lookup !== null,
-    only: request.only,
-    area: frame.area,
-    cwd: request.cwd,
-  });
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === undefined || visited.has(match.entry.id)) continue;
@@ -669,6 +719,55 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   }
   scored.splice(0, scored.length, ...found.filter((s) => kept.has(s.entry.id)));
 
+  // A disputed entry brings its other side, whatever the other side's own standing: a pair is
+  // read together or not at all.
+  const links: Dispute[] = [];
+  const unreadable = new Set<string>();
+  const inPack = new Map(scored.map((s) => [s.entry.id, s]));
+  let frontier = [...inPack.keys()];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const d of openDisputesOf(db, frontier)) {
+      if (links.some((known) => known.id === d.id)) continue;
+      const here = inPack.get(d.a) ?? inPack.get(d.b);
+      if (here === undefined) continue;
+      const otherId = here.entry.id === d.a ? d.b : d.a;
+      if (!inPack.has(otherId)) {
+        const other = sideOf(otherId);
+        if (other === null) {
+          unreadable.add(here.entry.id);
+          continue;
+        }
+        const states = standingFor(db, [other], now);
+        const state = states.get(other.id) ?? null;
+        const effective = effectiveFor(db, [other], states, now, checks).get(other.id);
+        const added: Scored = judged.find((s) => s.entry.id === otherId) ?? {
+          ...here,
+          entry: other,
+          ...trustOf(other, state, effective, now, checks.get(other.id)),
+        };
+        const brought: Scored = { ...added, disputeOf: here.entry.id };
+        inPack.set(otherId, brought);
+        scored.push(brought);
+        next.push(otherId);
+      }
+      links.push(d);
+    }
+    frontier = next;
+  }
+  for (const list of [floored, passedOver]) {
+    list.splice(0, list.length, ...list.filter((id) => !inPack.has(id)));
+  }
+  for (const [id, others] of otherVariants) {
+    const left = others.filter((other) => !inPack.has(other));
+    if (left.length === 0) otherVariants.delete(id);
+    else otherVariants.set(id, left);
+  }
+  const groupOf = disputeGroups(scored, links);
+  /** Critical itself, or placed with something critical: handled as critical either way. */
+  const heldCritical = (id: string): boolean =>
+    groupOf.get(id)?.some((member) => member.entry.critical) === true;
+
   // Critical constraints go first so they are the last thing a tight budget can squeeze out.
   const ordered = [
     ...scored.filter((s) => s.entry.critical),
@@ -681,9 +780,14 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   // An entry in doubt comes with the version it replaced, if that one may be read here.
   const offer = (s: Scored): PackEntry => {
     const others = otherVariants.get(s.entry.id);
+    const sides = links.flatMap((d) =>
+      d.a === s.entry.id ? [d.b] : d.b === s.entry.id ? [d.a] : [],
+    );
     const packed: PackEntry = {
       ...toPackEntry(s),
       ...(others === undefined ? {} : { otherVariants: others }),
+      ...(sides.length === 0 ? {} : { disputedWith: sides }),
+      ...(unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}),
     };
     if (packed.flagged !== true && packed.check !== "failed") return packed;
     for (const earlier of predecessorsOf(db, s.entry.id)) {
@@ -695,16 +799,24 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     return packed;
   };
   let ordinaryPlaced = 0;
+  const handled = new Set<string>();
   for (const s of ordered) {
+    if (handled.has(s.entry.id)) continue;
+    const group = groupOf.get(s.entry.id) ?? [s];
+    const ids = group.map((member) => member.entry.id);
+    for (const id of ids) handled.add(id);
+    const critical = heldCritical(s.entry.id);
     const full =
-      instanceCard.length + subjectKit.length >= request.limits.maxEntries ||
-      (!s.entry.critical && ordinaryPlaced >= request.limits.maxOrdinaryEntries);
+      instanceCard.length + subjectKit.length + group.length > request.limits.maxEntries ||
+      (!critical && ordinaryPlaced + group.length > request.limits.maxOrdinaryEntries);
     if (full) {
-      (s.entry.critical ? overflowCritical : rejected).push(s.entry.id);
+      (critical ? overflowCritical : rejected).push(...ids);
       continue;
     }
-    if (!s.entry.critical) ordinaryPlaced += 1;
-    (s.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(s));
+    if (!critical) ordinaryPlaced += group.length;
+    for (const member of group) {
+      (member.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(member));
+    }
   }
 
   const artifacts: ArtifactPointer[] =
@@ -834,9 +946,15 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   // parts. While it is too long, the least important thing goes: directory cards, then document
   // pointers, then ordinary entries, then the project's position, and last of all critical
   // constraints, which are named.
-  const dropLast = (list: PackEntry[], critical: boolean): PackEntry | undefined => {
-    const index = list.findLastIndex((e) => e.critical === critical);
-    return index < 0 ? undefined : list.splice(index, 1)[0];
+  // An entry goes with everything it is disputed with. Returns the ids that left.
+  const dropLast = (list: PackEntry[], critical: boolean): string[] | undefined => {
+    const victim = list.findLast((e) => heldCritical(e.id) === critical);
+    if (victim === undefined) return undefined;
+    const ids = groupOf.get(victim.id)?.map((member) => member.entry.id) ?? [victim.id];
+    for (const from of [subjectKit, instanceCard]) {
+      from.splice(0, from.length, ...from.filter((e) => !ids.includes(e.id)));
+    }
+    return ids;
   };
   let pack = build(0);
   for (;;) {
@@ -857,13 +975,13 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       // dropped a document pointer
     } else {
       const ordinary = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
-      if (ordinary !== undefined) rejected.push(ordinary.id);
+      if (ordinary !== undefined) rejected.push(...ordinary);
       else if (position !== null) {
         // The position never displaces a critical constraint.
         position = null;
       } else {
         const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
-        if (critical !== undefined) overflowCritical.push(critical.id);
+        if (critical !== undefined) overflowCritical.push(...critical);
         else {
           // Nothing left to drop: only the framing and the names of what overflowed remain.
           pack = build(size);

@@ -50,6 +50,10 @@ export interface PackEntry {
   readonly fallback?: { readonly id: string; readonly reason: string };
   /** Variants for other situations that were left out. Read one with get_entry. */
   readonly otherVariants?: readonly string[];
+  /** Entries that disagree with this one, in an open dispute. They are offered beside it. */
+  readonly disputedWith?: readonly string[];
+  /** Set when a side of an open dispute cannot be read here. It is not named. */
+  readonly disputedUnreadable?: boolean;
   /** Track record from feedback. Left out for a candidate, the ordinary case. */
   readonly maturity?: "established" | "proven" | "flagged";
   /** True when it has been reported harmful and that is not settled yet. */

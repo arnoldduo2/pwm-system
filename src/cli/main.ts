@@ -113,6 +113,8 @@ export const CLI_COMMANDS = [
   "why",
   "archive",
   "depends",
+  "dispute",
+  "settle",
   "reinstate",
   "aging",
   "forget",
@@ -168,6 +170,7 @@ const SWITCHES = new Set([
   "private",
   "supersede",
   "keep-both",
+  "dispute",
   "no-block",
   "block",
   "remove-shim",
@@ -269,7 +272,8 @@ const HELP = [
   "                                  settle a review item a mark raised: restored or confirmed",
   "                                  keeps the mark, rejected strikes it out",
   "  brain why <entry-id | pN>       where an entry or proposal came from, and its whole history",
-  "  brain approve <n> [--confidence 1-5] [--id <entry-id>] [--supersede | --keep-both]",
+  "  brain approve <n> [--confidence 1-5] [--id <entry-id>]",
+  "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
@@ -290,6 +294,8 @@ const HELP = [
   "                                  bedrock fact and changes, this one is checked again",
   "  brain aging                     what the next ageing sweep would archive; changes nothing",
   "  brain reinstate <entry-id>      bring back an archived or replaced entry",
+  "  brain dispute <a> <b>           record that two entries disagree; both are offered, marked",
+  "  brain settle <winner> <loser>   answer a dispute: the loser is replaced by the winner",
   "  brain forget <entry-id> [--category privacy|mistake|other]",
   "                                  privacy deletion: the text is removed and blocked everywhere",
   "  brain backup                    a dated copy of the store beside it; never overwritten",
@@ -703,7 +709,7 @@ async function walkQueue(
         : proposal === null
           ? []
           : detail.reason === "conflict"
-            ? ["supersede", "keep-both", "reject"]
+            ? ["supersede", "keep-both", "reject", "dispute"]
             : ["approve", "reject"];
     const options = [...choices, "skip", "why", "quit"];
     io.out(`\nItem ${String(position)} of ${String(queue.length)}`);
@@ -758,7 +764,10 @@ async function walkQueue(
           const result = service.ownerDecide({
             id: proposal.id,
             action: choice === "reject" ? "reject" : "approve",
-            onConflict: choice === "supersede" || choice === "keep-both" ? choice : undefined,
+            onConflict:
+              choice === "supersede" || choice === "keep-both" || choice === "dispute"
+                ? choice
+                : undefined,
           });
           io.out(json(result));
           // A refusal (a stale revision, say) leaves the item where it was.
@@ -1278,6 +1287,28 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(json(service.addDependency({ entryId: id, onId: on })));
         return 0;
       }
+      case "dispute": {
+        const usage = "brain dispute <entry-id> <entry-id>";
+        const first = need(rest[0] ?? "", usage);
+        const second = first === null ? null : need(rest[1] ?? "", usage);
+        if (first === null || second === null) return 2;
+        if (!ownerAtTerminal("brain dispute")) return 1;
+        const question = `Type yes to record that ${first} and ${second} disagree: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.openDispute({ first, second })));
+        return 0;
+      }
+      case "settle": {
+        const usage = "brain settle <winner-id> <loser-id>";
+        const winner = need(rest[0] ?? "", usage);
+        const loser = winner === null ? null : need(rest[1] ?? "", usage);
+        if (winner === null || loser === null) return 2;
+        if (!ownerAtTerminal("brain settle")) return 1;
+        const question = `Type yes to keep ${winner} and replace ${loser} with it: `;
+        if (!(await confirmed(question))) return 1;
+        io.out(json(service.settleDispute({ winner, loser })));
+        return 0;
+      }
       case "reinstate": {
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
@@ -1316,10 +1347,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "reject": {
         const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
         if (id === null) return 2;
-        const both = args.switches.has("supersede") && args.switches.has("keep-both");
+        const answers = (["supersede", "keep-both", "dispute"] as const).filter((s) =>
+          args.switches.has(s),
+        );
+        const both = answers.length > 1;
         const confidence = flag("confidence");
         if (both || (confidence !== undefined && !/^[1-5]$/.test(confidence))) {
-          io.err(both ? "Give --supersede or --keep-both, not both." : "--confidence is 1 to 5.");
+          io.err(
+            both
+              ? "Give only one of --supersede, --keep-both or --dispute."
+              : "--confidence is 1 to 5.",
+          );
           return 2;
         }
         // Owner decision of 2026-11-20: the command line decides for the owner only, at a real
@@ -1334,11 +1372,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           reason: flag("reason"),
           confidence: confidence === undefined ? undefined : Number(confidence),
           entryId: command === "approve" ? flag("id") : undefined,
-          onConflict: args.switches.has("supersede")
-            ? "supersede"
-            : args.switches.has("keep-both")
-              ? "keep-both"
-              : undefined,
+          onConflict: answers[0],
           block: !args.switches.has("no-block"),
         });
         io.out(json(result));

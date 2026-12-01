@@ -75,6 +75,15 @@ function checkNote(entry: PackEntry): string {
   return how === "" ? "" : ` — check before relying on it${how}`;
 }
 
+function disputeNote(entry: PackEntry): string {
+  const sides = [
+    ...(entry.disputedWith ?? []).map(inline),
+    ...(entry.disputedUnreadable === true ? ["one that is not readable here"] : []),
+  ];
+  if (sides.length === 0) return "";
+  return ` — disputed: ask the user which is right before relying on either (disagrees with ${sides.join(", ")})`;
+}
+
 function entryLine(entry: PackEntry): string {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -93,7 +102,7 @@ function entryLine(entry: PackEntry): string {
     others.length === 0
       ? ""
       : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${harm}${previous}${variants} (${inline(entry.id)})`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {

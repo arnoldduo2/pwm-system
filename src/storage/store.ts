@@ -17,7 +17,12 @@ import {
   type Stability,
   type Visibility,
 } from "../domain/entry.js";
-import { dependentsOf, forgetMemoryRecords, recordCheck } from "../memory/records.js";
+import {
+  dependentsOf,
+  forgetMemoryRecords,
+  recordCheck,
+  retireDisputes,
+} from "../memory/records.js";
 import { closeCheckFlags, retireItemsOfEntry } from "../learning/review.js";
 import { sha256 } from "../safety/hash.js";
 import { persistable } from "../safety/redact.js";
@@ -500,6 +505,7 @@ export function supersedeEntry(
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: e.id, reason });
     closeCheckFlags(db, oldId, "system");
+    retireDisputes(db, oldId);
     if (old.stability === "bedrock") {
       recheckDependents(db, oldId);
       moveDependencies(db, oldId, e.id);
@@ -531,6 +537,7 @@ export function archiveEntry(db: BrainDb, id: string, actor = "owner"): void {
     reindex(db, id);
     audit(db, actor, "entry.archived", id);
     closeCheckFlags(db, id, "system");
+    retireDisputes(db, id);
   });
 }
 
@@ -680,6 +687,7 @@ export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryR
       reindex(db, head.id);
       audit(db, actor, "entry.superseded", head.id, { by: id, reason });
       retireItemsOfEntry(db, head.id, "system");
+      retireDisputes(db, head.id);
       if (head.stability === "bedrock") {
         recheckDependents(db, head.id);
         moveDependencies(db, head.id, id);
@@ -994,6 +1002,36 @@ export function markSuperseded(db: BrainDb, oldId: string, byId: string, actor =
     run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", byId, oldId);
     reindex(db, oldId);
     audit(db, actor, "entry.superseded", oldId, { by: byId });
+    retireDisputes(db, oldId);
+  });
+}
+
+/**
+ * Replace an entry with one that is already there: how a dispute is settled. The loser's open
+ * review items and other disputes have nothing left to decide.
+ */
+export function supersedeByExisting(
+  db: BrainDb,
+  oldId: string,
+  byId: string,
+  reason: string,
+  actor = "owner",
+): void {
+  withTransaction(db, () => {
+    const old = mustGet(db, oldId);
+    if (old.state !== "active") throw new Error(`Entry ${oldId} is ${old.state}, not active.`);
+    if (oldId === byId || mustGet(db, byId).state !== "active") {
+      throw new Error(`Entry ${byId} cannot replace ${oldId}.`);
+    }
+    run(db, "UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?", byId, oldId);
+    reindex(db, oldId);
+    audit(db, actor, "entry.superseded", oldId, { by: byId, reason });
+    retireItemsOfEntry(db, oldId, "system");
+    retireDisputes(db, oldId);
+    if (old.stability === "bedrock") {
+      recheckDependents(db, oldId);
+      moveDependencies(db, oldId, byId);
+    }
   });
 }
 

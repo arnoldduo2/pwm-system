@@ -15,6 +15,7 @@ import type {
   SettledBy,
   SourceClass,
 } from "../domain/learning.js";
+import { openDispute } from "../memory/records.js";
 import { int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
 import {
   NotFoundError,
@@ -265,7 +266,8 @@ export interface ApplyOptions {
   readonly entryId?: string | undefined;
   /** How a conflict with an existing entry was answered. */
   readonly conflict?:
-    { readonly mode: "supersede" | "keep-both"; readonly entryId: string } | undefined;
+    | { readonly mode: "supersede" | "keep-both" | "dispute"; readonly entryId: string }
+    | undefined;
 }
 
 function entryInput(
@@ -325,6 +327,12 @@ export function applyProposal(db: BrainDb, view: ProposalView, options: ApplyOpt
           },
           { actor },
         );
+      }
+      if (options.conflict?.mode === "dispute") {
+        // Both stay, neither as a variant of the other, until the disagreement is settled.
+        const added = createEntry(db, input, { actor });
+        openDispute(db, added.id, options.conflict.entryId, actor);
+        return added;
       }
       return createEntry(db, input, { actor });
     }
@@ -413,7 +421,7 @@ export interface DecideBy {
   readonly ticketId?: number | undefined;
   readonly confidence?: number | undefined;
   readonly entryId?: string | undefined;
-  readonly onConflict?: "supersede" | "keep-both" | undefined;
+  readonly onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
   /** False: a rejection is not remembered in the block list. */
   readonly block?: boolean | undefined;
 }
@@ -544,6 +552,12 @@ export function decide(
       return refused(
         "conflict-needs-resolution",
         `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`,
+      );
+    }
+    if (by.onConflict === "dispute" && (view.kind !== "new-entry" || conflict === undefined)) {
+      return refused(
+        "invalid",
+        `Proposal ${String(id)} is not a new entry in conflict with another, so there is nothing to dispute.`,
       );
     }
     const entry = applyProposal(db, view, {

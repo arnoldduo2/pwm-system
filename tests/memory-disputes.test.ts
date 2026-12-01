@@ -1,0 +1,239 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { PackLimits } from "../src/config/limits.js";
+import type { EntryInput } from "../src/domain/entry.js";
+import type { ContextPack, PackEntry } from "../src/domain/pack.js";
+import { settle } from "../src/memory/disputes.js";
+import { openDispute, openDisputesOf } from "../src/memory/records.js";
+import { renderPack } from "../src/render/pack-text.js";
+import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
+import { archiveEntry, createEntry, getEntry } from "../src/storage/store.js";
+import { cleanup, testBrain, tmpDir } from "./helpers.js";
+import { learningWorld } from "./learning-world.js";
+
+afterEach(cleanup);
+
+const TASK = "beacon launch";
+
+function world() {
+  const brain = testBrain();
+  const root = tmpDir("pb-shop-");
+  fs.writeFileSync(path.join(root, "here.txt"), "x");
+  brain.service.seed({
+    version: 1,
+    projects: [
+      { id: "shop", name: "Shop", root },
+      { id: "depot", name: "Depot", root: tmpDir("pb-depot-") },
+    ],
+    entries: [],
+  });
+  const withDb = <T>(work: (db: BrainDb) => T): T => {
+    const db = openDb(path.join(brain.storeDir, DB_FILENAME));
+    try {
+      return work(db);
+    } finally {
+      db.close();
+    }
+  };
+  return {
+    ...brain,
+    root,
+    withDb,
+    /** `matching` false: the entry is only reached through a dispute. */
+    add(id: string, over: Partial<EntryInput> = {}, matching = true): void {
+      withDb((db) =>
+        createEntry(db, {
+          id,
+          scope: "project",
+          scopeKey: "shop",
+          type: "fact",
+          text: `Statement ${id}.`,
+          triggers: [matching ? TASK : `unrelated ${id}`],
+          stability: "drift",
+          ...over,
+        }),
+      );
+    },
+    dispute(a: string, b: string): void {
+      withDb((db) => openDispute(db, a, b));
+    },
+    pack(limits: Partial<PackLimits> = {}): ContextPack {
+      return brain.with({ limits }).getContext({ cwd: root, task: TASK });
+    },
+    state(id: string) {
+      return withDb((db) => getEntry(db, id));
+    },
+    open: (id: string): number => withDb((db) => openDisputesOf(db, [id]).length),
+  };
+}
+
+const all = (pack: ContextPack): PackEntry[] => [...pack.instanceCard, ...pack.subjectKit];
+const ids = (pack: ContextPack): string[] =>
+  all(pack)
+    .map((e) => e.id)
+    .sort();
+const entry = (pack: ContextPack, id: string) => all(pack).find((e) => e.id === id);
+
+describe("a disputed fact", () => {
+  it("brings its other side, even below the floor, with both marked", () => {
+    const w = world();
+    w.add("a");
+    w.add("b", { confidence: 1, source: "inferred" }, false);
+    w.dispute("a", "b");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["a", "b"]);
+    expect(entry(pack, "a")?.disputedWith).toEqual(["b"]);
+    expect(entry(pack, "b")?.disputedWith).toEqual(["a"]);
+    expect(entry(pack, "b")?.why).toBe("disputed with a");
+    expect(renderPack(pack)).toContain(
+      "disputed: ask the user which is right before relying on either",
+    );
+    expect(w.service.getEntry({ cwd: w.root, id: "a" }).disputedWith).toEqual(["b"]);
+  });
+
+  it("says so without naming a side that cannot be read", () => {
+    const w = world();
+    w.add("a");
+    w.add("hidden", { sensitive: true }, false);
+    w.dispute("a", "hidden");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["a"]);
+    expect(entry(pack, "a")?.disputedUnreadable).toBe(true);
+    expect(entry(pack, "a")?.disputedWith).toBeUndefined();
+    expect(renderPack(pack)).toContain("one that is not readable here");
+    expect(JSON.stringify(pack)).not.toContain("hidden");
+    expect(w.service.getEntry({ cwd: w.root, id: "a" }).disputedWith).toBeUndefined();
+  });
+
+  it("is never split at the ordinary cap", () => {
+    const w = world();
+    for (const id of ["a", "b", "c", "d"]) w.add(id, { confidence: 5 });
+    w.add("e", { confidence: 3 });
+    w.add("f", {}, false);
+    w.dispute("e", "f");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["a", "b", "c", "d"]);
+    expect(pack.resolution.omitted).toBe(2);
+    expect(pack.resolution.expansionHandle).toContain("e");
+    expect(pack.resolution.expansionHandle).toContain("f");
+  });
+
+  it("is never split at the token limit", () => {
+    const w = world();
+    w.add("a", { text: `Statement a. ${"word ".repeat(150)}` });
+    w.add("b", { text: `Statement b. ${"word ".repeat(150)}` });
+    w.dispute("a", "b");
+    const seen = new Set<number>();
+    for (let maxTokens = 200; maxTokens <= 1200; maxTokens += 50) {
+      const pack = w.pack({ maxTokens });
+      seen.add(all(pack).length);
+      if (all(pack).length === 0) expect(pack.resolution.omitted).toBe(2);
+    }
+    expect([...seen].sort()).toEqual([0, 2]);
+  });
+
+  it("is handled as critical when either side is", () => {
+    const w = world();
+    for (const id of ["a", "b", "c", "d", "e"]) w.add(id, { confidence: 5 });
+    w.add("rule", { critical: true, type: "constraint" });
+    w.add("other", {}, false);
+    w.dispute("rule", "other");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["a", "b", "c", "d", "e", "other", "rule"]);
+    const tight = w.pack({ maxTokens: 1 });
+    expect([...(tight.resolution.overflowCritical ?? [])].sort()).toEqual(["other", "rule"]);
+  });
+
+  it("settles on its own when a check tells a drifting fact is wrong, and can be undone", () => {
+    const w = world();
+    w.add("old", { verify: "path-exists: gone.txt" });
+    w.add("new", { verify: "path-exists: here.txt" }, false);
+    w.dispute("old", "new");
+    const pack = w.pack();
+    expect(ids(pack)).toEqual(["new"]);
+    expect(entry(pack, "new")?.disputedWith).toBeUndefined();
+    expect(w.state("old")).toMatchObject({ state: "superseded", supersededBy: "new" });
+    expect(w.open("new")).toBe(0);
+    expect(
+      w.withDb((db) =>
+        db.sqlite
+          .prepare("SELECT actor FROM audit_event WHERE kind = 'entry.superseded'")
+          .get(),
+      ),
+    ).toEqual({ actor: "brain-check" });
+    w.service.reinstate({ id: "old" });
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.state("new")?.state).toBe("active");
+  });
+
+  it("is left to the owner when the loser is a decision or both fail", () => {
+    const w = world();
+    w.add("old", { type: "decision", verify: "path-exists: gone.txt" });
+    w.add("new", { verify: "path-exists: here.txt" });
+    w.dispute("old", "new");
+    expect(ids(w.pack())).toEqual(["new", "old"]);
+    expect(w.state("old")?.state).toBe("active");
+    expect(w.open("old")).toBe(1);
+    const other = world();
+    other.add("a", { verify: "path-exists: gone.txt" });
+    other.add("b", { verify: "path-exists: also-gone.txt" });
+    other.dispute("a", "b");
+    expect(ids(other.pack())).toEqual(["a", "b"]);
+    expect(other.open("a")).toBe(1);
+  });
+
+  it("is settled by the owner, and retired when a side is archived", () => {
+    const w = world();
+    w.add("a");
+    w.add("b");
+    w.add("c");
+    expect(() => { w.withDb((db) => { settle(db, "a", "b"); }); }).toThrow(/dispute/);
+    expect(w.service.openDispute({ first: "a", second: "b" })).toEqual({ disputed: ["a", "b"] });
+    w.dispute("b", "c");
+    w.service.settleDispute({ winner: "a", loser: "b" });
+    expect(w.state("b")).toMatchObject({ state: "superseded", supersededBy: "a" });
+    expect(w.open("c")).toBe(0);
+    w.dispute("a", "c");
+    w.withDb((db) => { archiveEntry(db, "c"); });
+    expect(w.open("a")).toBe(0);
+    expect(
+      w.withDb((db) =>
+        db.sqlite.prepare("SELECT closed_by FROM dispute ORDER BY id").all(),
+      ),
+    ).toEqual([{ closed_by: "owner" }, { closed_by: "retired" }, { closed_by: "retired" }]);
+  });
+
+  it("can be the answer to a conflict at the terminal, never in chat", () => {
+    const w = learningWorld();
+    w.withDb((db) =>
+      createEntry(db, {
+        id: "rule",
+        scope: "project",
+        scopeKey: "shop",
+        type: "constraint",
+        text: "Always use pnpm for every package script in this repository.",
+        triggers: ["package script"],
+        stability: "decision",
+      }),
+    );
+    const outcome = w.propose("Never use pnpm for any package script in this repository.", {
+      type: "constraint",
+      triggers: ["package script"],
+    });
+    expect(outcome.outcome).toBe("conflict");
+    const id = outcome.outcome === "conflict" ? outcome.proposalId : 0;
+    const chat = w.service.resolveConflict({
+      cwd: w.shop,
+      id,
+      outcome: "dispute" as "reject",
+    });
+    expect(chat.outcome).toBe("refused");
+    const decided = w.service.ownerDecide({ id, action: "approve", onConflict: "dispute" });
+    expect(decided.outcome).toBe("approved");
+    const added = decided.outcome === "approved" ? decided.entry : undefined;
+    expect(added).toMatchObject({ state: "active", variantOf: null });
+    expect(w.withDb((db) => getEntry(db, "rule"))?.state).toBe("active");
+    expect(w.withDb((db) => openDisputesOf(db, ["rule"]))).toHaveLength(1);
+  });
+});
