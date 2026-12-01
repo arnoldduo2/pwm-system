@@ -36,6 +36,7 @@ import {
   type BrainDb,
   type Row,
 } from "./db.js";
+import { criticalRelatives, type VariantLinks } from "./links.js";
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -305,18 +306,23 @@ export function getEntry(db: BrainDb, id: string): EntryRecord | null {
   return r === undefined ? null : entryFromRow(db, r);
 }
 
-/** Active approved members of a variant family. Callers enforce scope and sensitivity. */
-export function* relatedEntries(db: BrainDb, id: string, parent: string | null, eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean): Generator<EntryRecord> {
+/**
+ * Active approved entries linked to this one as parent or variant, links taken over from what
+ * was replaced included. Callers enforce scope and sensitivity.
+ */
+export function* relatedEntries(db: BrainDb, id: string, links: VariantLinks, eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean): Generator<EntryRecord> {
+  const near = [...links.neighbours(id)];
+  if (near.length === 0) return;
   db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) =>
     typeof scope === "string" && typeof scopeKey === "string" &&
     (typeof projectId === "string" || projectId === null) && typeof type === "string" &&
     eligible(scope, scopeKey, projectId, type) ? 1 : 0);
   const statement = db.sqlite.prepare(`${ENTRY_SELECT}
     WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
-      AND (e.id = ? OR e.variant_of = ?)
+      AND e.id IN (SELECT value FROM json_each(?))
       AND variant_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1
     ORDER BY e.id LIMIT 129`);
-  for (const r of statement.iterate(parent ?? "", id)) yield entryFromRow(db, r);
+  for (const r of statement.iterate(JSON.stringify(near))) yield entryFromRow(db, r);
 }
 
 
@@ -326,32 +332,14 @@ function mustGet(db: BrainDb, id: string): EntryRecord {
   return entry;
 }
 
-/** How many members of a variant family are walked before it is taken to hold a critical rule. */
-const FAMILY_LIMIT = 512;
-
 /**
  * True when an active critical entry can be reached from this one through variant links, in
  * either direction and over any number of steps. Retiring such an entry could cut the way to the
  * rule, so only the owner does it. A family too large to walk counts as holding one.
  */
 export function leadsToCritical(db: BrainDb, id: string): boolean {
-  const linked = db.sqlite.prepare(
-    `SELECT e.id AS id, r.critical AS critical FROM entry e
-       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
-       WHERE e.state = 'active'
-         AND (e.variant_of = ?1 OR e.id = (SELECT variant_of FROM entry WHERE id = ?1))`,
-  );
-  const seen = new Set([id]);
-  // A set is walked in the order of insertion, so what is added on the way is walked too.
-  for (const from of seen) {
-    for (const found of linked.all(from)) {
-      const next = String(found["id"]);
-      if (seen.has(next)) continue;
-      if (Number(found["critical"]) === 1 || seen.size >= FAMILY_LIMIT) return true;
-      seen.add(next);
-    }
-  }
-  return false;
+  const found = criticalRelatives(db, id);
+  return found.tooLarge || found.ids.length > 0;
 }
 
 /** Keep the search index equal to "current approved text of active entries" and nothing else. */
@@ -703,6 +691,17 @@ function chainHead(db: BrainDb, entry: EntryRecord): EntryRecord {
     head = mustGet(db, head.supersededBy);
   }
   return head;
+}
+
+/**
+ * The newest version that reinstating this replaced entry would retire, or null when it would
+ * retire none: it is not replaced, or nothing active stands in its chain.
+ */
+export function retiredByReinstating(db: BrainDb, id: string): EntryRecord | null {
+  const entry = getEntry(db, id);
+  if (entry === null || entry.state !== "superseded") return null;
+  const head = chainHead(db, entry);
+  return head.id !== id && head.state === "active" ? head : null;
 }
 
 /**

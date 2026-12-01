@@ -81,6 +81,7 @@ import { predecessorsOf, previewSweep, sweepDecayed } from "../memory/aging.js";
 import { missingBases } from "../memory/verify.js";
 import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
+import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
 import { entriesOfScope, reinstateEntry, winnerBeside } from "../storage/store.js";
 import { TUNING } from "../config/tuning.js";
 import {
@@ -320,6 +321,8 @@ export interface BrainService extends SessionOps, LearningOps {
   missingFolders(request: Where): string[];
   /** What that sweep would do. Opens the store read-only and migrates nothing. */
   agingPreview(): AgingPreview;
+  /** What to tell the owner before a step that would leave a critical rule harder to reach. */
+  linkWarning(change: LinkChange): string | null;
   /** The owner brings back an archived or replaced entry. */
   reinstate(request: { id: string }): { entryId: string; state: string; note?: string };
   getEntry(request: Where & { id: string }): EntryView;
@@ -1067,6 +1070,10 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       } finally {
         db.close();
       }
+    },
+
+    linkWarning(change) {
+      return write((db) => linkWarning(db, change));
     },
 
     reinstate(request) {

@@ -40,6 +40,7 @@ import {
   searchEntries,
   watermark,
 } from "../storage/store.js";
+import { variantLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
 import { renderPack } from "../render/pack-text.js";
 import {
@@ -684,13 +685,15 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const visited = new Set<string>();
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
-  let hasRelationship = queue.some((s) => s.entry.variantOf !== null);
+  // Followed as they stand now: a replacement has the links of what it replaced.
+  const variants = variantLinks(db);
+  let hasRelationship = queue.some((s) => variants.parents(s.entry.id).size > 0);
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === undefined || visited.has(match.entry.id)) continue;
     visited.add(match.entry.id);
     let neighbors = 0;
-    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
+    for (const e of relatedEntries(db, match.entry.id, variants, eligible)) {
       hasRelationship = true;
       if (++neighbors > 128) { variantTraversalIncomplete = true; break; }
       if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
@@ -718,7 +721,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const otherVariants = new Map<string, readonly string[]>();
   // Left out in favour of a variant: traced, never listed as omitted for size.
   const passedOver: string[] = [];
-  for (const family of families(found)) {
+  for (const family of families(found, (entry) => variants.parents(entry.id))) {
     const { keep, others } = chooseVariants(family, taskSet, direct);
     for (const s of keep) kept.add(s.entry.id);
     passedOver.push(...others);

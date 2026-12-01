@@ -47,6 +47,7 @@ import { inline } from "../render/pack-text.js";
 import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
+import type { LinkChange } from "../memory/link-warnings.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
 
 /** Everything the CLI touches outside its own logic, so tests can stand in for it. */
@@ -750,6 +751,22 @@ async function walkQueue(
       if (choice === "quit") break walk;
       if (choice === "skip") break;
       try {
+        const change: LinkChange | null =
+          choice === "retire"
+            ? { action: "archive", entryId: detail.entryId ?? "" }
+            : choice === "supersede" && proposal !== null
+              ? { action: "approve", proposalId: proposal.id, onConflict: "supersede" }
+              : choice === "approve" && proposal !== null
+                ? { action: "approve", proposalId: proposal.id }
+                : null;
+        const warning = change === null ? null : service.linkWarning(change);
+        if (warning !== null) {
+          io.out(warning);
+          if (!(await io.confirm(`Type yes to ${choice} all the same: `))) {
+            io.err("Not confirmed. Nothing was changed.");
+            continue;
+          }
+        }
         if (choice === "why") {
           const subject = detail.entryId ?? `p${String(detail.proposalId ?? 0)}`;
           io.out(json(service.why(subject)));
@@ -875,6 +892,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     if (await io.confirm(question)) return true;
     io.err("Not confirmed. Nothing was changed.");
     return false;
+  };
+  /** Said before the question, where the step would leave a critical rule harder to reach. */
+  const warnOfLinks = (service: BrainService, change: LinkChange): void => {
+    const warning = service.linkWarning(change);
+    if (warning !== null) io.out(warning);
   };
 
   try {
@@ -1290,6 +1312,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (id === null) return 2;
         if (!ownerAtTerminal("brain archive")) return 1;
         const block = args.switches.has("block");
+        warnOfLinks(service, { action: "archive", entryId: id });
         const question = `Type yes to archive ${id}${block ? " and block its text from being proposed again" : ""}: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.archiveEntry({ id, block })));
@@ -1323,6 +1346,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const loser = winner === null ? null : need(rest[1] ?? "", usage);
         if (winner === null || loser === null) return 2;
         if (!ownerAtTerminal("brain settle")) return 1;
+        warnOfLinks(service, { action: "settle", winner, loser });
         const question = `Type yes to keep ${winner} and replace ${loser} with it: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.settleDispute({ winner, loser })));
@@ -1343,6 +1367,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain reinstate")) return 1;
+        warnOfLinks(service, { action: "reinstate", entryId: id });
         const question = `Type yes to bring ${id} back into use. It replaces a later version of itself, never an entry that won a dispute against it: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.reinstate({ id })));
@@ -1395,6 +1420,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         // through its own MCP server's decide_proposal, where its session can be told.
         if (!ownerAtTerminal(`brain ${command}`)) return 1;
         io.out(service.describeProposal(id, command));
+        if (command === "approve") {
+          warnOfLinks(service, { action: "approve", proposalId: id, onConflict: answers[0] });
+        }
         if (!(await confirmed(`Type yes to ${command} proposal ${String(id)}: `))) return 1;
         const result = service.ownerDecide({
           id,
@@ -1412,6 +1440,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const id = proposalNumber(rest[0], "brain undo <proposal number>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain undo")) return 1;
+        warnOfLinks(service, { action: "undo", proposalId: id });
         if (!(await confirmed(`Type yes to undo proposal ${String(id)}: `))) return 1;
         const result = service.ownerUndo(id);
         io.out(json(result));

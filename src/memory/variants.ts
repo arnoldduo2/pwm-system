@@ -36,10 +36,15 @@ export function chooseVariants<T extends { entry: EntryRecord }>(
 }
 
 /**
- * Group entries into families: those linked by `variantOf`, directly or through one another,
- * including two variants of an entry that is not itself in the list. Order is kept.
+ * Group entries into families: those linked as variants, directly or through one another,
+ * including two variants of an entry that is not itself in the list. Order is kept. `parentsOf`
+ * gives what an entry is followed to as a variant of; as stored, its `variantOf`.
  */
-export function families<T extends { entry: EntryRecord }>(members: readonly T[]): T[][] {
+export function families<T extends { entry: EntryRecord }>(
+  members: readonly T[],
+  parentsOf: (entry: EntryRecord) => Iterable<string> = (entry) =>
+    entry.variantOf === null ? [] : [entry.variantOf],
+): T[][] {
   const parent = new Map<string, string>();
   const rootOf = (id: string): string => {
     let at = id;
@@ -48,10 +53,11 @@ export function families<T extends { entry: EntryRecord }>(members: readonly T[]
     return at;
   };
   for (const { entry } of members) {
-    if (entry.variantOf === null) continue;
-    const a = rootOf(entry.id);
-    const b = rootOf(entry.variantOf);
-    if (a !== b) parent.set(a, b);
+    for (const above of parentsOf(entry)) {
+      const a = rootOf(entry.id);
+      const b = rootOf(above);
+      if (a !== b) parent.set(a, b);
+    }
   }
   const groups = new Map<string, T[]>();
   for (const member of members) {

@@ -24861,7 +24861,7 @@ function isStale(entry, standing, now) {
   return Number.isFinite(days) && days > TUNING.driftDays;
 }
 var CHUNK2 = 400;
-function standingFor(db, entries, now, without = null) {
+function standingFor(db, entries, now, without2 = null) {
   const facts = /* @__PURE__ */ new Map();
   const ids2 = [...new Set(entries.map((e) => e.id))];
   for (let start = 0; start < ids2.length; start += CHUNK2) {
@@ -24874,7 +24874,7 @@ function standingFor(db, entries, now, without = null) {
          WHERE f.status = 'applied' AND f.id IS NOT ?
            AND f.entry_id IN (${chunk.map(() => "?").join(", ")})
          ORDER BY f.id`
-    ).all(without, ...chunk);
+    ).all(without2, ...chunk);
     for (const r of found) {
       const severity = r["severity"];
       const weight = r["weight"];
@@ -24897,8 +24897,8 @@ function standingFor(db, entries, now, without = null) {
   }
   return out;
 }
-function standingOf(db, entry, now = db.now(), without = null) {
-  return standingFor(db, [entry], now, without).get(entry.id) ?? computeStanding({ entry, events: [], now });
+function standingOf(db, entry, now = db.now(), without2 = null) {
+  return standingFor(db, [entry], now, without2).get(entry.id) ?? computeStanding({ entry, events: [], now });
 }
 
 // src/learning/review.ts
@@ -25020,10 +25020,10 @@ function entryFacts(db, items) {
       entries.set(item.entryId, getEntry(db, item.entryId));
     }
   }
-  const active = [...entries.values()].filter(
+  const active2 = [...entries.values()].filter(
     (e) => e !== null && e.state === "active"
   );
-  const standing = standingFor(db, active, db.now());
+  const standing = standingFor(db, active2, db.now());
   return {
     entry: (id) => entries.get(id) ?? null,
     suppressed: (id) => standing.get(id)?.suppressed === true
@@ -25533,6 +25533,95 @@ function persistable(value, policy) {
   return { value: out, report };
 }
 
+// src/storage/links.ts
+var NONE2 = /* @__PURE__ */ new Set();
+var UNDONE = `
+  SELECT p.result_entry_id AS id, e.state AS state,
+    (SELECT a.subject FROM audit_event a WHERE a.kind = 'entry.superseded'
+       AND json_extract(a.detail, '$.by') = p.result_entry_id ORDER BY a.id DESC LIMIT 1)
+      AS restored
+  FROM proposal p JOIN entry e ON e.id = p.result_entry_id
+  WHERE p.undone_at IS NOT NULL AND p.kind NOT IN ('revision', 'import-edit')`;
+function variantLinks(db, supposed) {
+  const rows4 = db.sqlite.prepare(
+    `SELECT id, state, variant_of, superseded_by FROM entry
+       WHERE variant_of IS NOT NULL OR superseded_by IS NOT NULL`
+  ).all();
+  const next = /* @__PURE__ */ new Map();
+  for (const r of rows4) {
+    const state = String(r["state"]);
+    const by = r["superseded_by"];
+    if (typeof by === "string" && (state === "superseded" || state === "deleted")) {
+      next.set(String(r["id"]), by);
+    }
+  }
+  const withdrawn = /* @__PURE__ */ new Set();
+  const handBack = (id, restored) => {
+    withdrawn.add(id);
+    if (typeof restored === "string" && !next.has(id)) next.set(id, restored);
+  };
+  for (const r of db.sqlite.prepare(UNDONE).all()) {
+    if (r["state"] !== "active") handBack(String(r["id"]), r["restored"]);
+  }
+  if (supposed !== void 0) {
+    if (supposed.restored !== null) next.delete(supposed.restored);
+    handBack(supposed.result, supposed.restored);
+  }
+  const bearer = (id) => {
+    const seen = /* @__PURE__ */ new Set([id]);
+    let at = id;
+    for (let to = next.get(at); to !== void 0 && !seen.has(to); to = next.get(at)) {
+      seen.add(to);
+      at = to;
+    }
+    return at;
+  };
+  const neighbours = /* @__PURE__ */ new Map();
+  const parents = /* @__PURE__ */ new Map();
+  const link = (map, from, to) => {
+    const found = map.get(from);
+    if (found === void 0) map.set(from, /* @__PURE__ */ new Set([to]));
+    else found.add(to);
+  };
+  for (const r of rows4) {
+    const id = String(r["id"]);
+    const parent = r["variant_of"];
+    if (typeof parent !== "string" || withdrawn.has(id)) continue;
+    const child = bearer(id);
+    const above = bearer(parent);
+    if (child === above) continue;
+    link(parents, child, above);
+    link(neighbours, child, above);
+    link(neighbours, above, child);
+  }
+  return {
+    bearer,
+    neighbours: (id) => neighbours.get(id) ?? NONE2,
+    parents: (id) => parents.get(id) ?? NONE2
+  };
+}
+var FAMILY_LIMIT = 512;
+function criticalRelatives(db, id, links = variantLinks(db)) {
+  const active2 = db.sqlite.prepare(
+    `SELECT r.critical AS critical FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE e.id = ? AND e.state = 'active'`
+  );
+  const seen = /* @__PURE__ */ new Set([id]);
+  const found = [];
+  for (const from of seen) {
+    for (const next of links.neighbours(from)) {
+      if (seen.has(next)) continue;
+      const row3 = active2.get(next);
+      if (row3 === void 0) continue;
+      if (seen.size >= FAMILY_LIMIT) return { ids: found.sort(), tooLarge: true };
+      seen.add(next);
+      if (Number(row3["critical"]) === 1) found.push(next);
+    }
+  }
+  return { ids: found.sort(), tooLarge: false };
+}
+
 // src/storage/store.ts
 var NotFoundError = class extends Error {
   constructor(what) {
@@ -25747,38 +25836,25 @@ function getEntry(db, id) {
   const r = row(db, `${ENTRY_SELECT} WHERE e.id = ?`, id);
   return r === void 0 ? null : entryFromRow(db, r);
 }
-function* relatedEntries(db, id, parent, eligible) {
+function* relatedEntries(db, id, links, eligible) {
+  const near = [...links.neighbours(id)];
+  if (near.length === 0) return;
   db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0);
   const statement = db.sqlite.prepare(`${ENTRY_SELECT}
     WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
-      AND (e.id = ? OR e.variant_of = ?)
+      AND e.id IN (SELECT value FROM json_each(?))
       AND variant_eligible(e.scope, e.scope_key, e.project_id, e.type) = 1
     ORDER BY e.id LIMIT 129`);
-  for (const r of statement.iterate(parent ?? "", id)) yield entryFromRow(db, r);
+  for (const r of statement.iterate(JSON.stringify(near))) yield entryFromRow(db, r);
 }
 function mustGet(db, id) {
   const entry = getEntry(db, id);
   if (entry === null) throw new NotFoundError(`Entry ${id}`);
   return entry;
 }
-var FAMILY_LIMIT = 512;
 function leadsToCritical(db, id) {
-  const linked = db.sqlite.prepare(
-    `SELECT e.id AS id, r.critical AS critical FROM entry e
-       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
-       WHERE e.state = 'active'
-         AND (e.variant_of = ?1 OR e.id = (SELECT variant_of FROM entry WHERE id = ?1))`
-  );
-  const seen = /* @__PURE__ */ new Set([id]);
-  for (const from of seen) {
-    for (const found of linked.all(from)) {
-      const next = String(found["id"]);
-      if (seen.has(next)) continue;
-      if (Number(found["critical"]) === 1 || seen.size >= FAMILY_LIMIT) return true;
-      seen.add(next);
-    }
-  }
-  return false;
+  const found = criticalRelatives(db, id);
+  return found.tooLarge || found.ids.length > 0;
 }
 function reindex(db, id) {
   run(db, "DELETE FROM entry_fts WHERE entry_id = ?", id);
@@ -26030,6 +26106,12 @@ function chainHead(db, entry) {
     head = mustGet(db, head.supersededBy);
   }
   return head;
+}
+function retiredByReinstating(db, id) {
+  const entry = getEntry(db, id);
+  if (entry === null || entry.state !== "superseded") return null;
+  const head = chainHead(db, entry);
+  return head.id !== id && head.state === "active" ? head : null;
 }
 function reinstateEntry(db, id, actor = "owner") {
   return withTransaction(db, () => {
@@ -27325,7 +27407,7 @@ function chooseVariants(family, task, direct) {
     others: family.filter((m) => !chosen(m)).map((m) => m.entry.id)
   };
 }
-function families(members2) {
+function families(members2, parentsOf = (entry) => entry.variantOf === null ? [] : [entry.variantOf]) {
   const parent = /* @__PURE__ */ new Map();
   const rootOf = (id) => {
     let at = id;
@@ -27334,10 +27416,11 @@ function families(members2) {
     return at;
   };
   for (const { entry } of members2) {
-    if (entry.variantOf === null) continue;
-    const a = rootOf(entry.id);
-    const b = rootOf(entry.variantOf);
-    if (a !== b) parent.set(a, b);
+    for (const above of parentsOf(entry)) {
+      const a = rootOf(entry.id);
+      const b = rootOf(above);
+      if (a !== b) parent.set(a, b);
+    }
   }
   const groups = /* @__PURE__ */ new Map();
   for (const member of members2) {
@@ -27675,10 +27758,10 @@ function summaryLine(role, rel, content) {
       const total = [...counts.values()].reduce((n, l) => n + l.length, 0);
       if (total === 0) return "";
       const done = [...counts].filter(([s]) => DONE.test(s)).reduce((n, [, l]) => n + l.length, 0);
-      const active = [...counts].filter(([s]) => ACTIVE.test(s)).flatMap(([, l]) => l);
-      const names = active.filter((n) => n !== "").slice(0, 4);
+      const active2 = [...counts].filter(([s]) => ACTIVE.test(s)).flatMap(([, l]) => l);
+      const names = active2.filter((n) => n !== "").slice(0, 4);
       return inline2(
-        `${String(total - done)} of ${String(total)} open${active.length > 0 ? `, ${String(active.length)} in progress${names.length > 0 ? ` (${names.join(", ")})` : ""}` : ""}`,
+        `${String(total - done)} of ${String(total)} open${active2.length > 0 ? `, ${String(active2.length)} in progress${names.length > 0 ? ` (${names.join(", ")})` : ""}` : ""}`,
         160
       );
     } catch {
@@ -28894,11 +28977,11 @@ function buildTaskFrame(input) {
   const goal = raw.find((w) => isActionWord(stem(w)));
   const topical = new Set(topicTokens(tokenize(text2)));
   const object2 = raw.filter((w) => topical.has(stem(w)) && !isActionWord(stem(w))).slice(0, 4);
-  const named = PATH_LIKE.exec(text2)?.[0];
+  const named2 = PATH_LIKE.exec(text2)?.[0];
   return {
     goal: clean(goal),
     object: clean(object2.join(" ")),
-    area: clean(input.area ?? named),
+    area: clean(input.area ?? named2),
     role: clean(input.role),
     text: text2
   };
@@ -29305,13 +29388,14 @@ function resolveContext(db, request) {
   const visited = /* @__PURE__ */ new Set();
   let variantTraversalIncomplete = false;
   let relatedCount = 0;
-  let hasRelationship = queue.some((s) => s.entry.variantOf !== null);
+  const variants = variantLinks(db);
+  let hasRelationship = queue.some((s) => variants.parents(s.entry.id).size > 0);
   while (queue.length > 0) {
     const match = queue.shift();
     if (match === void 0 || visited.has(match.entry.id)) continue;
     visited.add(match.entry.id);
     let neighbors = 0;
-    for (const e of relatedEntries(db, match.entry.id, match.entry.variantOf, eligible)) {
+    for (const e of relatedEntries(db, match.entry.id, variants, eligible)) {
       hasRelationship = true;
       if (++neighbors > 128) {
         variantTraversalIncomplete = true;
@@ -29340,7 +29424,7 @@ function resolveContext(db, request) {
   const kept = /* @__PURE__ */ new Set();
   const otherVariants = /* @__PURE__ */ new Map();
   const passedOver = [];
-  for (const family of families(found)) {
+  for (const family of families(found, (entry) => variants.parents(entry.id))) {
     const { keep, others } = chooseVariants(family, taskSet, direct);
     for (const s of keep) kept.add(s.entry.id);
     passedOver.push(...others);
@@ -29463,8 +29547,8 @@ function resolveContext(db, request) {
   const covered = /* @__PURE__ */ new Set();
   for (const s of found) for (const t of s.covered) covered.add(t);
   if (lookup !== null || mentionedProjects.length > 0) {
-    const named = [target, ...mentionedProjects.map((m) => getProject(db, m.id))];
-    for (const p of named) {
+    const named2 = [target, ...mentionedProjects.map((m) => getProject(db, m.id))];
+    for (const p of named2) {
       if (p === null) continue;
       for (const name of [p.id, p.name, ...p.aliases])
         for (const t of tokenize(name)) covered.add(t);
@@ -30254,6 +30338,95 @@ function exportMarkdown(db, storeDir) {
   fs12.writeFileSync(log, writeLog(db), "utf8");
   files.push(log);
   return { dir, files };
+}
+
+// src/memory/link-warnings.ts
+function covers(db, to, from) {
+  if (to.sensitive && !from.sensitive) return false;
+  if (to.scope === from.scope && to.scopeKey === from.scopeKey) return true;
+  if (to.scope === "instance") return true;
+  if (to.scope === "project") {
+    return from.scope === "area" && from.scopeKey.startsWith(`${to.scopeKey}:`);
+  }
+  if (to.scope !== "domain" || from.projectId === null) return false;
+  return getProject(db, from.projectId)?.domains.includes(to.scopeKey) ?? false;
+}
+function named(found) {
+  const list3 = found.ids.join(", ");
+  if (!found.tooLarge) return `the critical rule(s) ${list3}`;
+  return `critical rules, possibly more than could be listed${list3 === "" ? "" : `, among them ${list3}`}`;
+}
+var any2 = (found) => found.ids.length > 0 || found.tooLarge;
+function without(found, ids2) {
+  return { ids: found.ids.filter((id) => !ids2.includes(id)), tooLarge: found.tooLarge };
+}
+function replacing(db, from, to, toId) {
+  if (covers(db, to, from)) return null;
+  const lost = without(criticalRelatives(db, from.id), toId === null ? [] : [toId]);
+  if (!any2(lost)) return null;
+  const next = toId ?? "the replacement";
+  return `Warning: not every reader of ${from.id} can be led on from ${next}, which is read in fewer places or is sensitive. Those readers may no longer be offered ${named(lost)}. The rules stay active.`;
+}
+var archiving = (id, lost, step) => any2(lost) ? `Warning: ${id} leads to ${named(lost)} through variant links. ${step} cuts that way to them: they stay active, but may no longer be offered with this subject.` : null;
+var active = (db, id) => {
+  const entry = getEntry(db, id.trim());
+  return entry?.state === "active" ? entry : null;
+};
+function approving(db, change) {
+  const view = getProposal(db, change.proposalId);
+  if (view === null || view.status !== "open") return null;
+  const sensitive = view.payload.entry?.sensitive === true;
+  const to = { scope: view.scope, scopeKey: view.scopeKey, sensitive };
+  if (view.kind === "supersede") {
+    const from2 = view.targetEntryId === null ? null : active(db, view.targetEntryId);
+    return from2 === null ? null : replacing(db, from2, to, null);
+  }
+  if (view.kind !== "new-entry" || change.onConflict !== "supersede") return null;
+  const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
+  const from = conflict?.entryId == null ? null : active(db, conflict.entryId);
+  return from === null ? null : replacing(db, from, to, null);
+}
+function undoing(db, proposalId) {
+  const view = getProposal(db, proposalId);
+  if (view === null || view.status !== "approved" || view.undoneAt !== null) return null;
+  if (view.kind === "revision" || view.kind === "import-edit") return null;
+  const result = view.resultEntryId === null ? null : active(db, view.resultEntryId);
+  if (result === null) return null;
+  const found = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded' ORDER BY id").get(result.id);
+  const restored = found === void 0 ? null : getEntry(db, String(found["id"]));
+  const before = criticalRelatives(db, result.id);
+  if (restored === null)
+    return archiving(result.id, before, `Undoing proposal ${String(proposalId)}`);
+  const after = criticalRelatives(
+    db,
+    restored.id,
+    variantLinks(db, { result: result.id, restored: restored.id })
+  );
+  const kept = covers(db, restored, result) ? [...after.ids, restored.id] : [restored.id];
+  return archiving(result.id, without(before, kept), `Undoing proposal ${String(proposalId)}`);
+}
+function linkWarning(db, change) {
+  switch (change.action) {
+    case "archive": {
+      const entry = active(db, change.entryId);
+      if (entry === null) return null;
+      return archiving(entry.id, criticalRelatives(db, entry.id), "Archiving it");
+    }
+    case "settle": {
+      const winner = active(db, change.winner);
+      const loser = active(db, change.loser);
+      return winner === null || loser === null ? null : replacing(db, loser, winner, winner.id);
+    }
+    case "approve":
+      return approving(db, change);
+    case "undo":
+      return undoing(db, change.proposalId);
+    case "reinstate": {
+      const entry = getEntry(db, change.entryId.trim());
+      const head = entry === null ? null : retiredByReinstating(db, entry.id);
+      return entry === null || head === null ? null : replacing(db, head, entry, entry.id);
+    }
+  }
 }
 
 // src/install/hosts.ts
@@ -32946,8 +33119,8 @@ function cleanClient(client) {
   return (client ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 40);
 }
 function ownSessionId(where) {
-  const named = where.session?.trim() ?? "";
-  if (SESSION_ID.test(named)) return named;
+  const named2 = where.session?.trim() ?? "";
+  if (SESSION_ID.test(named2)) return named2;
   return where.hostSession === void 0 ? null : sessionIdFor(where.hostSession.host, where.hostSession.id);
 }
 var SESSION_ID = /^ses-[0-9a-f]{12}$/;
@@ -32965,12 +33138,12 @@ function createSessionOps(ctx) {
         "task outcomes are recorded only in a registered project; this session is in none."
       );
     }
-    const named = where.session?.trim() ?? "";
-    if (named !== "") {
-      const session = SESSION_ID.test(named) ? getSession(db, named) : null;
+    const named2 = where.session?.trim() ?? "";
+    if (named2 !== "") {
+      const session = SESSION_ID.test(named2) ? getSession(db, named2) : null;
       if (session === null || session.host === "mcp" || session.endedAt !== null) {
         throw new PayloadRefusedError(
-          `"${named}" is not an open host session. Pass the session id Project Brain gave this session at its start.`
+          `"${named2}" is not an open host session. Pass the session id Project Brain gave this session at its start.`
         );
       }
       if (session.projectId !== here) {
@@ -32998,9 +33171,9 @@ function createSessionOps(ctx) {
       }
       return session;
     };
-    const named = where.session?.trim() ?? "";
-    if (named !== "") {
-      const session = SESSION_ID.test(named) ? getSession(db, named) : null;
+    const named2 = where.session?.trim() ?? "";
+    if (named2 !== "") {
+      const session = SESSION_ID.test(named2) ? getSession(db, named2) : null;
       if (session === null) throw new NotFoundError("That session");
       return sameProject(session);
     }
@@ -34775,13 +34948,13 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
     ownerQueue(filter = {}) {
       return ctx.read(
         (db) => {
-          const named = filter.project?.trim() ?? "";
-          if (named !== "" && getProject(db, named) === null) {
-            throw new NotFoundError(`Project ${named}`);
+          const named2 = filter.project?.trim() ?? "";
+          if (named2 !== "" && getProject(db, named2) === null) {
+            throw new NotFoundError(`Project ${named2}`);
           }
           return listQueue(db, {
             for: "owner",
-            ...named === "" ? {} : { projectId: named },
+            ...named2 === "" ? {} : { projectId: named2 },
             ...filter.kind === void 0 ? {} : { kind: filter.kind },
             limit: 200
           }).map((item) => ({
@@ -34905,9 +35078,9 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       const role = GRANT_ROLES.includes(request.role) ? request.role : null;
       if (role === null) throw new Error(`A grant's role is one of: ${GRANT_ROLES.join(", ")}.`);
       return ctx.write((db) => {
-        const named = request.project?.trim() ?? "";
-        const project = named === "" ? null : getProject(db, named);
-        if (named !== "" && project === null) throw new NotFoundError(`Project ${named}`);
+        const named2 = request.project?.trim() ?? "";
+        const project = named2 === "" ? null : getProject(db, named2);
+        if (named2 !== "" && project === null) throw new NotFoundError(`Project ${named2}`);
         return createGrant(db, { role, name: request.name.trim(), projectId: project?.id ?? null });
       });
     },
@@ -35191,9 +35364,9 @@ function createBrainService(options) {
     if (owner === null || owner.visibility !== "private") return;
     if (projectForPath(db, cwd)?.id !== projectId) throw new AccessDeniedError(owner.name);
   }
-  function resolveProject(db, cwd, named) {
-    if (named === void 0 || named.trim() === "") return projectForPath(db, cwd);
-    const wanted = named.trim();
+  function resolveProject(db, cwd, named2) {
+    if (named2 === void 0 || named2.trim() === "") return projectForPath(db, cwd);
+    const wanted = named2.trim();
     const found = getProject(db, wanted) ?? findProjects(db, wanted).find((m) => m.strength >= 2)?.project;
     if (found === void 0) throw new NotFoundError(`A project matching "${wanted}"`);
     assertReadable(db, cwd, found.id);
@@ -35418,9 +35591,9 @@ function createBrainService(options) {
       return read(
         (db) => {
           const cwd = sessionCwd(db, request);
-          const named = request.project !== void 0 && request.project.trim() !== "";
+          const named2 = request.project !== void 0 && request.project.trim() !== "";
           const project = resolveProject(db, cwd, request.project);
-          if (named) traceLookup(db, cwd, project?.id ?? null, "get_index");
+          if (named2) traceLookup(db, cwd, project?.id ?? null, "get_index");
           assertReadable(db, cwd, project?.id ?? null);
           return buildIndex(db, project, request.page ?? 1);
         },
@@ -35432,10 +35605,10 @@ function createBrainService(options) {
       return read(
         (db) => {
           const cwd = sessionCwd(db, request);
-          const named = request.project !== void 0 && request.project.trim() !== "";
+          const named2 = request.project !== void 0 && request.project.trim() !== "";
           const project = resolveProject(db, cwd, request.project);
-          if (named) traceLookup(db, cwd, project?.id ?? null, "search_memory");
-          const hits = searchEntries(db, request.query, { project }).filter((e) => !e.sensitive).filter((e) => !named || e.projectId === project?.id).slice(0, MAX_SEARCH_HITS);
+          if (named2) traceLookup(db, cwd, project?.id ?? null, "search_memory");
+          const hits = searchEntries(db, request.query, { project }).filter((e) => !e.sensitive).filter((e) => !named2 || e.projectId === project?.id).slice(0, MAX_SEARCH_HITS);
           const now = db.now();
           const standing = standingFor(db, hits, now);
           const effective = effectiveFor(db, hits, standing, now);
@@ -35562,6 +35735,9 @@ function createBrainService(options) {
       } finally {
         db.close();
       }
+    },
+    linkWarning(change) {
+      return write((db) => linkWarning(db, change));
     },
     reinstate(request) {
       const { entry, beside } = write(
@@ -35847,10 +36023,10 @@ function createBrainService(options) {
     },
     captureReport(request) {
       requireEnabled();
-      const named = request.project !== void 0 && request.project.trim() !== "";
+      const named2 = request.project !== void 0 && request.project.trim() !== "";
       return read(
         (db) => {
-          const project = named ? resolveProject(db, sessionCwd(db, request), request.project) : null;
+          const project = named2 ? resolveProject(db, sessionCwd(db, request), request.project) : null;
           return captureReport(db, project?.id);
         },
         () => EMPTY_CAPTURE_REPORT
@@ -36104,12 +36280,12 @@ function applyOpencodeInstall(plan2, options = {}) {
     }
     fs19.writeFileSync(path20.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
-    const replacing = fs19.existsSync(plan2.dir);
-    if (replacing) renameRetrying(rename, plan2.dir, aside);
+    const replacing2 = fs19.existsSync(plan2.dir);
+    if (replacing2) renameRetrying(rename, plan2.dir, aside);
     try {
       renameRetrying(rename, staged, plan2.dir);
     } catch (err) {
-      if (!replacing) throw err;
+      if (!replacing2) throw err;
       try {
         renameRetrying(rename, aside, plan2.dir);
       } catch (restore) {
@@ -38494,6 +38670,15 @@ Item ${String(position)} of ${String(queue.length)}`);
       if (choice === "quit") break walk;
       if (choice === "skip") break;
       try {
+        const change = choice === "retire" ? { action: "archive", entryId: detail2.entryId ?? "" } : choice === "supersede" && proposal !== null ? { action: "approve", proposalId: proposal.id, onConflict: "supersede" } : choice === "approve" && proposal !== null ? { action: "approve", proposalId: proposal.id } : null;
+        const warning = change === null ? null : service.linkWarning(change);
+        if (warning !== null) {
+          io2.out(warning);
+          if (!await io2.confirm(`Type yes to ${choice} all the same: `)) {
+            io2.err("Not confirmed. Nothing was changed.");
+            continue;
+          }
+        }
         if (choice === "why") {
           const subject = detail2.entryId ?? `p${String(detail2.proposalId ?? 0)}`;
           io2.out(json(service.why(subject)));
@@ -38594,6 +38779,10 @@ ${HELP}`);
     if (await io2.confirm(question)) return true;
     io2.err("Not confirmed. Nothing was changed.");
     return false;
+  };
+  const warnOfLinks = (service2, change) => {
+    const warning = service2.linkWarning(change);
+    if (warning !== null) io2.out(warning);
   };
   try {
     switch (command) {
@@ -38985,6 +39174,7 @@ ${HELP}`);
         if (id === null) return 2;
         if (!ownerAtTerminal("brain archive")) return 1;
         const block = args.switches.has("block");
+        warnOfLinks(service, { action: "archive", entryId: id });
         const question = `Type yes to archive ${id}${block ? " and block its text from being proposed again" : ""}: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.archiveEntry({ id, block })));
@@ -39018,6 +39208,7 @@ ${HELP}`);
         const loser = winner === null ? null : need(rest[1] ?? "", usage);
         if (winner === null || loser === null) return 2;
         if (!ownerAtTerminal("brain settle")) return 1;
+        warnOfLinks(service, { action: "settle", winner, loser });
         const question = `Type yes to keep ${winner} and replace ${loser} with it: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.settleDispute({ winner, loser })));
@@ -39038,6 +39229,7 @@ ${HELP}`);
         const id = need(rest[0] ?? "", "brain reinstate <entry-id>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain reinstate")) return 1;
+        warnOfLinks(service, { action: "reinstate", entryId: id });
         const question = `Type yes to bring ${id} back into use. It replaces a later version of itself, never an entry that won a dispute against it: `;
         if (!await confirmed(question)) return 1;
         io2.out(json(service.reinstate({ id })));
@@ -39084,6 +39276,9 @@ ${HELP}`);
         }
         if (!ownerAtTerminal(`brain ${command}`)) return 1;
         io2.out(service.describeProposal(id, command));
+        if (command === "approve") {
+          warnOfLinks(service, { action: "approve", proposalId: id, onConflict: answers[0] });
+        }
         if (!await confirmed(`Type yes to ${command} proposal ${String(id)}: `)) return 1;
         const result = service.ownerDecide({
           id,
@@ -39101,6 +39296,7 @@ ${HELP}`);
         const id = proposalNumber(rest[0], "brain undo <proposal number>");
         if (id === null) return 2;
         if (!ownerAtTerminal("brain undo")) return 1;
+        warnOfLinks(service, { action: "undo", proposalId: id });
         if (!await confirmed(`Type yes to undo proposal ${String(id)}: `)) return 1;
         const result = service.ownerUndo(id);
         io2.out(json(result));
