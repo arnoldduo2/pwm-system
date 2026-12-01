@@ -2,8 +2,8 @@
 
 Date: 2026-12-01. Branch `wave2/aging`, base `3eaae90`. Not merged and not pushed when this was written.
 Plan: `docs/superpowers/plans/2026-11-30-vision-wave2-aging.md`. Built by one agent, then reviewed once by a
-separate reviewer at `169cfcf`; the fixes are described under "Review and fixes". **The fixes themselves have
-not been reviewed.**
+separate reviewer at `169cfcf`; the fixes are described under "Review and fixes". A re-check at `a0f35a2` led to
+the changes under "Re-check and fixes". **Those last changes have not been reviewed.**
 
 ## What changed
 
@@ -54,17 +54,50 @@ eligibility of the fallback version 121226-f2f58e; critical handling of a pair b
 (in `getIndex` itself) cannot be reached alone: removing only it leaves the tests passing (121240-7a954f), and
 removing both fails them (121315-8d2605).
 
+## Re-check and fixes
+
+| Finding | Change | Commit | Failing, then passing |
+| --- | --- | --- | --- |
+| C-A (critical) | The sweep and a check-settled dispute leave any entry from which an active critical entry is reachable through variant links (either direction, any number of steps; a family over 512 counts as reaching one). `brain aging` lists faded ones as `heldBack` with the reason; a blocked dispute is shown | `fd2639a` | 123308-2f24fb, 123345-43615c |
+| I-A | On a side of an open dispute, a revision or import edit that changes more than text, triggers, examples or `fits`, or any revision of a side now under the floor, is for the owner | `573315c` | 123446-79185e, 123512-5507f9 |
+| I-B | An absolute path under a registered project folder that is gone gives no result and the notice | `d7316b4` | 123603-ca3d6d, 123627-211968 |
+| Minor 1 | The missing notice is dropped before any critical entry is trimmed | `c524420` | 123714-1fe4b8, 123738-94e424 |
+| Minor 3 | `brain reinstate` of a dispute loser says both are active and names `brain dispute <a> <b>` | `c524420` | same runs |
+| Ordering | Pinned (below) | `089e0cc` | passes 123828-f44547; seen to fail with the 45 days changed to 46, 123831-b3406d |
+
+Choices made while fixing:
+
+- I-A treats any revision of a side under the floor as owner-only because a revision confirms the entry afresh,
+  which alone can let a check settle.
+- I-B looks at every registered project's folders, for entries of any scope, not only the entry's own project.
+- A held entry stays active and faded: it is out of packs, still leads to its relatives, and a failed check of it
+  is still recorded by the sweep.
+
+Retiring without the owner. The two automatic changes (the sweep and a check-settled dispute) are the only ones
+this wave makes with nobody deciding, and both now hold such entries. A supersede or pitfall approved by an
+approver agent, or in chat, also retires an entry: only a critical target and a side of an open dispute are kept
+for the owner. Replacing a middle member of a variant family that way breaks the way to a critical relative,
+because the replacement does not take over the old entry's variant links (the owner's own supersede or archive
+does the same). This is **not fixed**.
+
+How age and a good record order two entries (pinned in `tests/memory-effective.test.ts`): a drifting entry with
+three helpful marks ranks above an otherwise equal non-drifting entry until day 44 after its last confirmation,
+and below it from day 45, because confidence is compared before the record is.
+
 ## Checks
 
 Run in the worktree on the sources of the commit before this note, as separate agentrun runs:
 
 | Check | Result | Run |
 | --- | --- | --- |
-| build | passed | 20261201-121752-9f8f6f |
-| typecheck | passed | 20261201-121754-38df57 |
-| lint | passed | 20261201-121759-2e607f |
-| test | 76 files, 1249 passed, 2 skipped | 20261201-121821-7ce34c |
-| format:check | failed: 11 files, none newly added by this wave | 20261201-121926-6cb79c |
+| build | passed | 20261201-124122-5cb90c |
+| typecheck | passed | 20261201-123932-72630b |
+| lint | passed | 20261201-124000-f30028 |
+| test | 76 files, 1260 passed, 2 skipped | 20261201-124015-962104 |
+| format:check | failed: 11 files, none newly added by this wave | 20261201-124124-a0b33b |
+
+A first typecheck after the re-check fixes failed on a test type in `tests/memory-aging.test.ts`
+(20261201-123906-3b5c3b), fixed in `f8f3127`; the commit gate does not typecheck.
 
 Every commit passed the commit gate (secrets, bundle, benchmark, safety). Benchmark in the gate runs: 46 cases, right knowledge 46, right
 class 43 with three recorded limitations, critical constraints missed 0, wrong-project knowledge 0. No benchmark
@@ -153,8 +186,13 @@ subject and pins that nothing else fades; `feedback` makes the entry it reads fa
   notice shows the project folder as stored (lower case on Windows).
 - The time budget is looked at between looks: one look that hangs cannot be cut short. `brain aging` has no
   budget.
-- Variant traversal still stops at a suppressed entry (and at a sensitive or filtered one), as it did before this
-  wave for suppressed ones.
+- Known and not fixed: variant traversal stops at a sensitive, suppressed or type-filtered intermediate, so a
+  relative beyond it is not reached. The base `3eaae90` does the same.
+- Known and not fixed: one stale second folder of a project means no relative-path check of that project can fail
+  (each gives no result unless another folder passes), and the notice repeats.
+- Known and not fixed: old harm marks on entries that do not drift count in full again after go-live.
+- A helpful mark or a confirming signal from an agent also confirms a faded side of a dispute, which can make it
+  trusted enough for a check to settle in its favour.
 - Found and not fixed, outside this wave: a `pitfall` proposal without `instead` fails when the owner decides it
   (`pitfallText` in `src/learning/proposals.ts` receives null).
 - That a failing index build never blocks a session start rests on the same wrapper as the sweep; no test forces
@@ -166,7 +204,7 @@ subject and pins that nothing else fades; `feedback` makes the entry it reads fa
 
 ## Not verified
 
-- No review of the fixes made after the review.
+- No review of the fixes made after the re-check.
 - Tests for tasks 4 to 10 were written together with their code; they were not seen to fail first (tasks 2 and 3
   were, and so were the review fixes). Mutation checks cover only the guards listed above.
 - No live host session or running-plugin check. No test with concurrent processes.
