@@ -45,6 +45,12 @@ export const SAFETY_FILES = [
   "tests/pointer-summary.test.ts",
   "tests/position.test.ts",
   "tests/secret-verdict.test.ts",
+  "tests/review-reader.test.ts",
+  "tests/review-reader-again.test.ts",
+  "tests/review-silence.test.ts",
+  "tests/review-temp.test.ts",
+  "tests/review-rules.test.ts",
+  "tests/review-hostfolder.test.ts",
 ];
 
 const MIN_NODE = [22, 5];
