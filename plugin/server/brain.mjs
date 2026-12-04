@@ -27453,7 +27453,8 @@ function noticeLine(n) {
 var HANDOFF_HEADING = "Commands waiting for the user to run (hand-off queue):";
 var HANDOFF_CHARS = 300;
 function handoffLine(h) {
-  const command = clip2(h.command, HANDOFF_CHARS);
+  const altered = inline(h.command) === h.command ? "" : " [not exact here: see brain handoff]";
+  const command = `${clip2(h.command, HANDOFF_CHARS)}${altered}`;
   const note2 = h.note === "" ? "" : ` | note: ${clip2(h.note, 160)}`;
   if (h.state === "done") {
     const how = h.worked === false ? "run by the user, and it failed" : "done by the user: resume from there";
@@ -30561,9 +30562,10 @@ function sentence2(value) {
   const flat = plain(value).replace(/\s+/g, " ").trim();
   return flat.length <= MAX_REASON2 && isClean(scan(flat)) ? flat : null;
 }
-function plainCommand(command) {
-  return plain(command.replace(/\r\n?/g, "\n")).trim();
+function asStored(command) {
+  return command.replace(/\r\n/g, "\n");
 }
+var UNSEEN = /[^\P{Cc}\n\t]|[^\P{Zs} ]|[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 function fromRow3(row3) {
   const worked = row3["worked"];
   return {
@@ -30586,12 +30588,15 @@ function namedRule(db, id, projectId) {
   return entry !== null && entry.type === "constraint" && entry.state === "active" && !entry.sensitive && (entry.projectId === null || entry.projectId === projectId);
 }
 function requestHandoff(db, w) {
-  const command = plainCommand(w.command);
-  if (command === "") return refused2("there is no command.");
+  const command = asStored(w.command);
+  if (command.trim() === "") return refused2("there is no command.");
   if (command.length > MAX_HANDOFF_COMMAND) {
     return refused2(`the command is longer than ${String(MAX_HANDOFF_COMMAND)} characters.`);
   }
-  if (!isClean(scan(command)) || !isClean(scan(w.command))) return refused2(SECRET);
+  if (!isClean(scan(command)) || !isClean(scan(plain(command)))) return refused2(SECRET);
+  if (UNSEEN.test(command)) {
+    return refused2("the command holds a control or invisible character. Write it with plain ones.");
+  }
   const reason2 = sentence2(w.reason);
   if (reason2 === null) return refused2("the reason must be one short line without secrets.");
   if (reason2 === "") return refused2("say why the user has to run it.");
@@ -33194,7 +33199,11 @@ function verdictOf(check, permissionMode) {
 var NOTICE_CHARS = 300;
 function handoffNotice(h) {
   const id = String(h.id);
-  const command = h.command.includes("\n") ? "a command of several lines (see brain handoff)" : clip3(inline(h.command), NOTICE_CHARS);
+  let command = h.command;
+  if (command.includes("\n")) command = "a command of several lines (see brain handoff)";
+  else if (inline(command) !== command || command.length > NOTICE_CHARS) {
+    command = "a command to copy exactly from brain handoff";
+  }
   return `Hand-off ${id} waiting: ${command}. Run it, then: brain handoff done ${id}`;
 }
 function adviceOf(check) {
@@ -35734,7 +35743,7 @@ function createActionOps(ctx) {
       ctx.requireEnabled();
       return ctx.read(
         (db) => {
-          const command = plainCommand(request.command);
+          const command = asStored(request.command);
           const waiting = listHandoffs(db, {
             projectId: projectForPath(db, request.cwd)?.id ?? null,
             states: ["open", "parked"]

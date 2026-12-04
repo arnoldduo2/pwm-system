@@ -33,10 +33,21 @@ function sentence(value: string): string | null {
   return flat.length <= MAX_REASON && isClean(scan(flat)) ? flat : null;
 }
 
-/** A command in the one form it is stored and compared in. */
-export function plainCommand(command: string): string {
-  return plain(command.replace(/\r\n?/g, "\n")).trim();
+/**
+ * A command in the one form it is stored and compared in: exactly as given, with Windows line
+ * endings as line endings. What the owner is shown to run is what was asked for.
+ */
+export function asStored(command: string): string {
+  return command.replace(/\r\n/g, "\n");
 }
+
+/**
+ * What a command must not hold, as it would not be seen or would be taken for something else:
+ * control characters other than a line break and a tab, characters that show as nothing, spaces
+ * other than the ordinary one, and code points that stand for no agreed character.
+ */
+const UNSEEN =
+  /[^\P{Cc}\n\t]|[^\P{Zs} ]|[\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 function fromRow(row: Row): Handoff {
   const worked = row["worked"];
@@ -79,13 +90,17 @@ export function requestHandoff(
     entryId: string | null;
   },
 ): HandoffRequestResult {
-  const command = plainCommand(w.command);
-  if (command === "") return refused("there is no command.");
+  const command = asStored(w.command);
+  if (command.trim() === "") return refused("there is no command.");
   if (command.length > MAX_HANDOFF_COMMAND) {
     return refused(`the command is longer than ${String(MAX_HANDOFF_COMMAND)} characters.`);
   }
   // Refused, never redacted: the owner would run something other than what was meant.
-  if (!isClean(scan(command)) || !isClean(scan(w.command))) return refused(SECRET);
+  // The plain form is only searched, never stored: it brings out what spacing would hide.
+  if (!isClean(scan(command)) || !isClean(scan(plain(command)))) return refused(SECRET);
+  if (UNSEEN.test(command)) {
+    return refused("the command holds a control or invisible character. Write it with plain ones.");
+  }
   const reason = sentence(w.reason);
   if (reason === null) return refused("the reason must be one short line without secrets.");
   if (reason === "") return refused("say why the user has to run it.");
@@ -196,7 +211,11 @@ export function setHandoff(
         id,
       );
     audit(db, w.by, `handoff.${state}`, String(id));
-    if (worked === true && found.entryId !== null && namedRule(db, found.entryId, found.projectId)) {
+    if (
+      worked === true &&
+      found.entryId !== null &&
+      namedRule(db, found.entryId, found.projectId)
+    ) {
       confirmRule(db, found.entryId, found.projectId);
     }
     const changed = getHandoff(db, id);

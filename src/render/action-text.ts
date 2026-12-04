@@ -93,9 +93,12 @@ const NOTICE_CHARS = 300;
 /** The one line the user is shown when a command is waiting for them. */
 export function handoffNotice(h: { id: number; command: string }): string {
   const id = String(h.id);
-  const command = h.command.includes("\n")
-    ? "a command of several lines (see brain handoff)"
-    : clip(inline(h.command), NOTICE_CHARS);
+  // What the user may copy and run is given exactly or not at all.
+  let command = h.command;
+  if (command.includes("\n")) command = "a command of several lines (see brain handoff)";
+  else if (inline(command) !== command || command.length > NOTICE_CHARS) {
+    command = "a command to copy exactly from brain handoff";
+  }
   return `Hand-off ${id} waiting: ${command}. Run it, then: brain handoff done ${id}`;
 }
 

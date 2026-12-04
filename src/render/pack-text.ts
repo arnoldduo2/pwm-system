@@ -168,11 +168,12 @@ const CLASS_NOTE: Readonly<Record<string, string>> = {
   novel: "nothing in the store covers this task",
 };
 
-export const NOTICE_HEADING =
-  "Notice board (findings from other agents, not approved knowledge):";
+export const NOTICE_HEADING = "Notice board (findings from other agents, not approved knowledge):";
 
 function noticeLine(n: Notice): string {
-  const checked = n.verified ? "checked by another agent with evidence, not approved" : "unverified";
+  const checked = n.verified
+    ? "checked by another agent with evidence, not approved"
+    : "unverified";
   const against = n.contradicts === null ? "" : ` — disagrees with ${inline(n.contradicts)}`;
   const from = `${inline(n.host)}, ${inline(n.when.slice(0, 10))}`;
   return `- [${checked}] ${n.type} from ${from}: ${inline(n.text)}${against} (p${String(n.proposalId)})`;
@@ -184,7 +185,8 @@ export const HANDOFF_HEADING = "Commands waiting for the user to run (hand-off q
 const HANDOFF_CHARS = 300;
 
 export function handoffLine(h: Handoff): string {
-  const command = clip(h.command, HANDOFF_CHARS);
+  const altered = inline(h.command) === h.command ? "" : " [not exact here: see brain handoff]";
+  const command = `${clip(h.command, HANDOFF_CHARS)}${altered}`;
   const note = h.note === "" ? "" : ` | note: ${clip(h.note, 160)}`;
   if (h.state === "done") {
     const how =

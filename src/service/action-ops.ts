@@ -17,7 +17,7 @@ import {
   handoffsToShow,
   listHandoffs,
   markSeen,
-  plainCommand,
+  asStored,
   requestHandoff,
   setHandoff,
 } from "../sessions/handoff.js";
@@ -333,7 +333,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       ctx.requireEnabled();
       return ctx.read(
         (db) => {
-          const command = plainCommand(request.command);
+          const command = asStored(request.command);
           const waiting = listHandoffs(db, {
             projectId: projectForPath(db, request.cwd)?.id ?? null,
             states: ["open", "parked"],
