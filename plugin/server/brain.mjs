@@ -29677,6 +29677,8 @@ var MAX_COMMAND_CHARS = 2e4;
 var MAX_SEGMENTS = 500;
 var MAX_WRAPPERS = 4;
 var MAX_NESTING = 8;
+var PS_SPACE = /[\v\f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+var PS_DASH = /[\u2013-\u2015]/;
 var UNREAD = {
   words: [],
   raw: "",
@@ -29725,27 +29727,58 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   let quoted2 = false;
   let substituted = false;
   let made = false;
+  let quoteAt;
   let dropNext = false;
   let open2 = 0;
   const heredocs = [];
   let sums = arithmetic ? -1 : null;
   let summed = [];
+  const cases = [];
+  let pattern = false;
+  let patternDepth = 0;
+  let entering = false;
   let special = -1;
   let i = from;
   const building = () => word;
   const bare = () => !quoted2;
+  const headed = () => entering;
   const add = (text2, isQuoted = false) => {
+    if (isQuoted && !quoted2) quoteAt = word?.length ?? 0;
     word = (word ?? "") + text2;
     quoted2 ||= isQuoted;
   };
   const endWord = () => {
     if (word === null) return;
+    const added = {
+      text: word,
+      quoted: quoted2,
+      substituted,
+      ...made ? { made } : {},
+      ...quoteAt === void 0 ? {} : { quoteAt }
+    };
+    const dropped = dropNext;
     if (dropNext) dropNext = false;
-    else piece.words.push({ text: word, quoted: quoted2, substituted, ...made ? { made } : {} });
+    else piece.words.push(added);
     word = null;
     quoted2 = false;
     substituted = false;
     made = false;
+    quoteAt = void 0;
+    if (shell === "bash" && !dropped) followCase(added);
+  };
+  const followCase = (last) => {
+    if (last.quoted || last.text !== "in" && last.text !== "esac") return;
+    const from2 = piece.words.findIndex((w) => w.quoted || !KEYWORDS.has(w.text));
+    if (from2 === -1) return;
+    const count = piece.words.length - from2;
+    if (last.text === "esac" && cases.length > 0 && count === 1) {
+      cases.pop();
+      pattern = false;
+      piece.words = [];
+    } else if (!pattern && last.text === "in" && count === 3) {
+      const first = piece.words[from2];
+      entering = first?.text === "case" && !first.quoted;
+    }
   };
   const endPiece = (at, next) => {
     endWord();
@@ -29844,11 +29877,53 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   while (i < src.length) {
     const c = src.charAt(i);
     const n = src.charAt(i + 1);
+    if (headed()) {
+      entering = false;
+      if (piece.words.length > 0) endPiece(i, i);
+      cases.push(open2);
+      pattern = true;
+      patternDepth = 0;
+    }
     if (closer === "`" && c === "`") {
+      if (cases.length > 0) piece.broken = true;
       endPiece(i, i + 1);
       return i + 1;
     }
-    if (c === " " || c === "	" || c === "\r") {
+    if (pattern && patternDepth === 0 && ")|;&<>".includes(c)) endWord();
+    if (pattern && c === "(") {
+      if (building() !== null || piece.words.length > 0 || patternDepth > 0) {
+        patternDepth += 1;
+        add(c);
+      }
+      i += 1;
+    } else if (pattern && c === ")") {
+      if (patternDepth > 0) {
+        patternDepth -= 1;
+        add(c);
+      } else {
+        endWord();
+        pattern = false;
+        if (piece.broken === true) endPiece(i, i + 1);
+        piece = { words: [], start: i + 1, end: i + 1 };
+      }
+      i += 1;
+    } else if (pattern && c === "|") {
+      if (patternDepth > 0) add(c);
+      else endWord();
+      i += 1;
+    } else if (pattern && c === "\n") {
+      endWord();
+      i = bodies(i + 1);
+    } else if (pattern && ";&<>".includes(c)) {
+      pattern = false;
+      cases.length = 0;
+      piece.broken = true;
+    } else if (cases.at(-1) === open2 && c === ";" && (n === ";" || n === "&")) {
+      endPiece(i, i + 1);
+      pattern = true;
+      patternDepth = 0;
+      i += src.startsWith(";;&", i) ? 3 : 2;
+    } else if (c === " " || c === "	" || c === "\r" || shell === "powershell" && PS_SPACE.test(c)) {
       endWord();
       i += 1;
     } else if (c === "\n") {
@@ -29985,6 +30060,7 @@ ${n}@`, i + 2);
     } else if (c === ")") {
       endWord();
       if (shell === "bash" && open2 === 0 && closer !== ")") piece.data = true;
+      if (open2 === 0 && closer === ")" && cases.length > 0) piece.broken = true;
       endPiece(i, i + 1);
       if (open2 === 0 && closer === ")") return i + 1;
       open2 = Math.max(0, open2 - 1);
@@ -30003,11 +30079,12 @@ ${n}@`, i + 2);
       endPiece(i, i + 1);
       i += 1;
     } else {
-      add(c);
+      add(shell === "powershell" && PS_DASH.test(c) && building() === null ? "-" : c);
       i += 1;
     }
   }
-  if (closer !== null || inCondition(piece)) piece.broken = true;
+  endWord();
+  if (closer !== null || inCondition(piece) || cases.length > 0) piece.broken = true;
   endPiece(src.length, src.length);
   bodies(src.length);
   return src.length;
@@ -30077,9 +30154,22 @@ var WRAPPER_VALUES = {
   stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"],
   command: [],
   setsid: [],
-  busybox: []
+  busybox: [],
+  ionice: ["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"],
+  coproc: [],
+  builtin: []
 };
-var UNIX_WRAPPERS = /* @__PURE__ */ new Set(["timeout", "nice", "exec", "stdbuf", "command", "setsid"]);
+var UNIX_WRAPPERS = /* @__PURE__ */ new Set([
+  "timeout",
+  "nice",
+  "exec",
+  "stdbuf",
+  "command",
+  "setsid",
+  "ionice",
+  "coproc",
+  "builtin"
+]);
 var CLUSTERED = /* @__PURE__ */ new Set(["sudo", "doas"]);
 function skipOptions(words2, program) {
   const values = WRAPPER_VALUES[program] ?? [];
@@ -30122,6 +30212,12 @@ function joined(words2) {
 }
 var VARIABLE_ONLY = /^\$(\{[^}]*\}|[\w:.]+|\(\))$/;
 var SHELL_PROGRAMS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "ash"]);
+function folderOnly(head) {
+  const slash = head.text.lastIndexOf("/");
+  if (slash <= 0 || !/^[\w.+-]+$/.test(head.text.slice(slash + 1))) return false;
+  const folder2 = head.text.slice(0, slash).replace(/\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*|\d)/g, "");
+  return !folder2.includes("$") && (head.quoted || !/[*?{}]/.test(folder2));
+}
 function unknowable(head, ctx) {
   if (head.made === true) return true;
   const text2 = head.text;
@@ -30132,6 +30228,7 @@ function unknowable(head, ctx) {
   if (head.substituted || text2.includes("``")) return true;
   if (ctx.data) return false;
   if (ctx.dialect === "cmd") return /[$%^!]/.test(text2);
+  if (text2.includes("$") && folderOnly(head)) return false;
   return text2.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text2);
 }
 function unwrap(given, ctx) {
@@ -30147,10 +30244,13 @@ function unwrap(given, ctx) {
     ...ctx.input === void 0 ? {} : { input: ctx.input },
     ...ctx.piped ? { piped: true } : {},
     ...ctx.bracket ? { bracket: true } : {},
+    ...words2.some((w) => w.made === true) ? { made: true } : {},
     ...unread ? { unread: true } : {}
   });
   const emit = (program, opaque) => [segment(program, opaque)];
-  const script = (text2, inner, wrapper) => read(text2, inner, [...wrappers, wrapper]);
+  const deep = () => wrappers.length >= MAX_WRAPPERS;
+  const script = (text2, inner, wrapper) => deep() ? [UNREAD] : read(text2, inner, [...wrappers, wrapper]);
+  let called = ctx.called;
   const fed = ctx.piped || ctx.herestring || ctx.input !== void 0;
   const fedShell = (program, inner) => [
     ...ctx.input === void 0 ? [] : script(ctx.input, inner, program),
@@ -30168,10 +30268,15 @@ function unwrap(given, ctx) {
       words2 = words2.slice(1);
       continue;
     }
+    if (dialect === "cmd" && head.text.startsWith("@")) {
+      const text2 = head.text.replace(/^@+/, "");
+      words2 = text2 === "" ? words2.slice(1) : [{ ...head, text: text2 }, ...words2.slice(1)];
+      continue;
+    }
     if (dialect === "powershell" && head.text.startsWith("$") && !head.substituted) {
       const next = words2[1];
       if (next !== void 0 && (next.text === "=" || next.text === "+=")) {
-        if (words2[2]?.quoted === true && !ctx.called) return [];
+        if (words2[2]?.quoted === true && !called) return [];
         words2 = words2.slice(2);
         continue;
       }
@@ -30182,18 +30287,42 @@ function unwrap(given, ctx) {
       }
     }
     const program = programName(head.text);
-    if (unknowable(head, ctx)) return emit(program, true);
-    const args = words2.slice(1);
-    if (dialect === "powershell" && head.text === "." && args[0]?.text.startsWith("$") === true) {
-      return emit(program, true);
+    const opens = head.quoteAt === 0 && head.substituted;
+    if (dialect === "powershell" && opens && !called && wrappers.length === ctx.wrappers.length) {
+      return [];
     }
-    if (wrappers.length >= MAX_WRAPPERS && isWrapper(program, words2, dialect)) return [UNREAD];
+    if (unknowable(head, { ...ctx, called })) return emit(program, true);
+    const args = words2.slice(1);
+    if (dialect === "powershell" && !head.quoted) {
+      if (head.text === "." && args.length > 0) {
+        if (args[0]?.text.startsWith("$") === true) return emit(program, true);
+        called = true;
+        words2 = args;
+        continue;
+      }
+      if (/^(return|throw)$/i.test(head.text) && args.length > 0) {
+        words2 = args;
+        continue;
+      }
+    }
+    if (dialect === "cmd") {
+      const next = batch(program, args, ctx.bracket);
+      if (next === "unread") return [segment(program, false, true)];
+      if (next !== null) {
+        if (next.length === 0) return emit(program, false);
+        if (deep()) return [UNREAD];
+        wrappers.push(program);
+        words2 = next;
+        continue;
+      }
+    }
     if (program === "env") {
       const split = splitString(words2);
       if (split !== null) return script(split, "bash", "env");
     }
     const rest = wrapped(words2, program, dialect);
     if (rest !== null) {
+      if (deep()) return [UNREAD];
       wrappers.push(program);
       words2 = rest;
       continue;
@@ -30246,6 +30375,51 @@ function unwrap(given, ctx) {
       const text2 = [first, joined(args.slice(at + 1))].join(" ").trim();
       return script(text2, "cmd", "cmd");
     }
+    if (dialect === "bash" && program === "trap") {
+      const given2 = args.filter((w) => w.text !== "--");
+      const [action] = given2;
+      if (action === void 0 || given2.length < 2 || /^(-.*)?$/.test(action.text)) {
+        return emit(program, false);
+      }
+      if (VARIABLE_ONLY.test(action.text)) return [segment(program, false, true)];
+      return script(action.text, "bash", "trap");
+    }
+    if (dialect === "bash" && program === "su") {
+      const option = /^(?:--(?:session-)?command(?:=(.*))?|-[A-Za-z]*?c(.*))$/s;
+      const at = args.findIndex((w) => option.test(w.text));
+      if (at === -1) return fed ? fedShell(program, "bash") : emit(program, false);
+      const found = option.exec(args[at]?.text ?? "");
+      const attached = found?.[1] ?? found?.[2] ?? "";
+      const text2 = attached === "" ? args[at + 1]?.text ?? "" : attached;
+      if (VARIABLE_ONLY.test(text2)) return [segment(program, false, true)];
+      return script(text2, "bash", "su");
+    }
+    if (dialect === "bash" && (program === "flock" || program === "chroot")) {
+      const values = program === "flock" ? ["-w", "-E", "--timeout", "--conflict-exit-code"] : [];
+      const after = operandsAfter(args, values).slice(1);
+      const first = after[0]?.text;
+      if (first === "-c" || first === "--command") {
+        return script(after[1]?.text ?? "", "bash", program);
+      }
+      if (after.length === 0) return fed ? fedShell(program, "bash") : emit(program, false);
+      if (deep()) return [UNREAD];
+      wrappers.push(program);
+      words2 = after;
+      continue;
+    }
+    if (dialect === "bash" && program === "watch") {
+      const run5 = operandsAfter(args, ["-n", "-q", "--interval", "--equexit"]);
+      if (run5.length === 0) return emit(program, false);
+      return script(joined(run5), "bash", "watch");
+    }
+    if (dialect === "bash" && program === "parallel") {
+      const values = ["-j", "-n", "-N", "-P", "-d", "-a", "--jobs", "--max-args", "--delimiter"];
+      const run5 = operandsAfter(args, [...values, "--arg-file"]);
+      const end = run5.findIndex((w) => /^::::?\+?$/.test(w.text));
+      const line2 = end === -1 ? run5 : run5.slice(0, end);
+      if (line2.length === 0) return [segment(program, false, true)];
+      return script(joined(line2), "bash", "parallel");
+    }
     if (dialect === "bash" && program === "eval" && args.length > 0) {
       const known = !args.some((w) => w.substituted || w.text.includes("$"));
       return made(program, script(joined(args), "bash", "eval"), known);
@@ -30266,6 +30440,8 @@ function unwrap(given, ctx) {
       return made(program, inner, started.known && !ctx.bracket);
     }
     if (dialect === "bash" && program === "find") {
+      const runs = args.some((w) => FIND_RUNS.test(w.text));
+      if (runs && deep()) return [segment(program, false), UNREAD];
       const found = executed(args, { ...ctx, wrappers: [...wrappers, "find"] });
       return [segment(program, false), ...found];
     }
@@ -30291,6 +30467,7 @@ function unwrap(given, ctx) {
       }
       const run5 = agent.slice(i);
       if (run5.length === 0) return emit(program, false);
+      if (deep()) return [UNREAD];
       wrappers.push("agentrun");
       words2 = run5;
       continue;
@@ -30298,10 +30475,55 @@ function unwrap(given, ctx) {
     return emit(program, false);
   }
 }
+function operandsAfter(args, values) {
+  let i = 0;
+  while (i < args.length) {
+    const text2 = args[i]?.text ?? "";
+    if (text2 === "--") return args.slice(i + 1);
+    if (!text2.startsWith("-")) break;
+    i += values.includes(text2) ? 2 : 1;
+  }
+  return args.slice(i);
+}
+function batch(program, args, bracket) {
+  const lower = (i) => (args[i]?.text ?? "").toLowerCase();
+  if (program === "call" || program === "else" || program === "do") return args.slice();
+  if (program === "start") {
+    let i = 0;
+    let titled = false;
+    for (; i < args.length; i += 1) {
+      if (lower(i).startsWith("/")) i += /^\/(d|node|affinity|machine)$/.test(lower(i)) ? 1 : 0;
+      else if (!titled && args[i]?.quoted === true) titled = true;
+      else break;
+    }
+    return args.slice(i);
+  }
+  if (program === "if") {
+    let i = 0;
+    while (lower(i) === "/i" || lower(i) === "not") i += 1;
+    const left = lower(i);
+    const right = lower(i + 1);
+    if (/^(exist|errorlevel|defined|cmdextversion)$/.test(left)) i += 2;
+    else if (/.==./.test(left)) i += 1;
+    else if (left.endsWith("==")) i += 2;
+    else if (right === "==" || /^(equ|neq|lss|leq|gtr|geq)$/.test(right)) i += 3;
+    else if (right.startsWith("==")) i += 2;
+    else return "unread";
+    if (i < args.length) return args.slice(i);
+    return i === args.length && bracket ? [] : "unread";
+  }
+  if (program === "for") {
+    const at = args.findIndex((w, i) => /^%%?\S$/.test(w.text) && lower(i + 1) === "in");
+    const runsSet = args.slice(0, Math.max(at, 0)).some((w) => w.text.toLowerCase() === "/f");
+    return at === -1 || at + 2 !== args.length || !bracket || runsSet ? "unread" : [];
+  }
+  return null;
+}
+var FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
 function executed(args, ctx) {
   const found = [];
   for (let i = 0; i < args.length; i += 1) {
-    if (!/^-(exec|execdir|ok|okdir)$/.test(args[i]?.text ?? "")) continue;
+    if (!FIND_RUNS.test(args[i]?.text ?? "")) continue;
     let end = i + 1;
     while (end < args.length && args[end]?.text !== ";" && args[end]?.text !== "+") end += 1;
     found.push(...unwrap(args.slice(i + 1, end), { ...ctx, piped: false, herestring: false }));
@@ -30346,11 +30568,6 @@ function agentrunArgs(program, args) {
   if (!/^(python[\d.]*|py)$/.test(program)) return null;
   const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
   return at === -1 ? null : args.slice(at + 1);
-}
-var OTHER_WRAPPERS = /^(powershell|pwsh|cmd|agentrun|eval|iex|invoke-expression|start-process|saps)$/;
-function isWrapper(program, words2, dialect) {
-  if (SHELL_PROGRAMS.has(program) || OTHER_WRAPPERS.test(program)) return true;
-  return wrapped(words2, program, dialect) !== null;
 }
 function read(text2, dialect, wrappers) {
   const pieces2 = [];
@@ -32730,6 +32947,10 @@ function skillRecordLines(db, skill) {
     ...notes
   ];
 }
+function mayWrite(file, banner) {
+  return !fs12.existsSync(file) || fs12.readFileSync(file, "utf8").startsWith(`${banner}
+`);
+}
 function clearSkills(root) {
   if (!fs12.existsSync(root)) return;
   for (const found of fs12.readdirSync(root, { withFileTypes: true })) {
@@ -32740,8 +32961,7 @@ function clearSkills(root) {
       ["record.md", SKILL_BANNER]
     ]) {
       const file = path13.join(folder2, name);
-      if (fs12.existsSync(file) && fs12.readFileSync(file, "utf8").startsWith(`${banner}
-`)) {
+      if (fs12.existsSync(file) && mayWrite(file, banner)) {
         fs12.rmSync(file);
       }
     }
@@ -32828,13 +33048,17 @@ function exportMarkdown(db, storeDir) {
   for (const skill of sharedEntries(db).filter((e) => e.type === "skill")) {
     const folder2 = path13.join(skills, safe2(skill.id));
     if (!isInside2(folder2, skills)) continue;
-    write(
-      "skill",
-      [`# Skill: ${skill.id}`, "", ...section(db, "Entries", [skill])],
-      BANNER,
-      folder2
-    );
-    write("record", skillRecordLines(db, skill), SKILL_BANNER, folder2);
+    if (mayWrite(path13.join(folder2, "skill.md"), BANNER)) {
+      write(
+        "skill",
+        [`# Skill: ${skill.id}`, "", ...section(db, "Entries", [skill])],
+        BANNER,
+        folder2
+      );
+    }
+    if (mayWrite(path13.join(folder2, "record.md"), SKILL_BANNER)) {
+      write("record", skillRecordLines(db, skill), SKILL_BANNER, folder2);
+    }
   }
   write("instance", [
     "# Instance knowledge",
@@ -34151,6 +34375,10 @@ function dangerOf(segment) {
   const args = segment.words.slice(1);
   const lower = args.map((a) => a.toLowerCase());
   const [first, second, third] = operands(segment).map((a) => a.toLowerCase());
+  const eachObject = /^(foreach-object|foreach|%)$/.test(program);
+  if (segment.shell === "powershell" && eachObject) {
+    if (lower.some((a) => a === "delete" || a.endsWith(":delete"))) return "delete";
+  }
   const has = (...options) => lower.some((a) => options.includes(a));
   if (DELETE_PROGRAMS.has(program) || OTHER_DELETES.has(program)) return "delete";
   if (segment.shell === "powershell" && segment.bracket === true) {
@@ -34165,6 +34393,8 @@ function dangerOf(segment) {
   switch (program) {
     case "find":
       return has("-delete") ? "delete" : null;
+    case "truncate":
+      return shrinks(args) ? "delete" : null;
     case "rsync":
       return lower.some((a) => a.startsWith("--del") || a === "--remove-source-files") ? "delete" : null;
     case "robocopy":
@@ -34227,6 +34457,14 @@ function dangerOf(segment) {
       return null;
   }
 }
+function shrinks(args) {
+  return args.some((a, i) => {
+    const size = /^(?:-[A-Za-z]*?s|--size=?)(.*)$/.exec(a);
+    if (size === null) return /^(-r|--reference)/.test(a);
+    const given = size[1] === "" ? args[i + 1] ?? "" : size[1] ?? "";
+    return !/^[+>]/.test(given);
+  });
+}
 var removes = (word) => /^(rimraf|del-cli)(@.*)?$/.test(word ?? "");
 function composeDeletes(words2, options) {
   const lower = words2.map((w) => w.toLowerCase());
@@ -34265,7 +34503,8 @@ var PS_SWITCHES = [
 var PS_CARRY_ON = /^(silentlycontinue|stop|continue|ignore)$/i;
 var MAX_TARGETS = 200;
 function targets(segment) {
-  if (segment.wrappers.includes("xargs")) return null;
+  if (segment.wrappers.some((w) => w === "xargs" || w === "parallel")) return null;
+  if (segment.made === true) return null;
   const args = segment.words.slice(1);
   let found;
   if (segment.shell === "powershell") found = powershellTargets(segment, args);
@@ -34360,10 +34599,44 @@ function makesLink(segment) {
   if (/createsymboliclink$/i.test(segment.words.at(-1) ?? "")) return true;
   if (program !== "new-item" && program !== "ni") return false;
   const args = segment.words.slice(1).map((a) => a.toLowerCase());
-  if (args.some((a) => /(^|:)(junction|symboliclink)$/.test(a))) return true;
-  return args.some(
-    (a, i) => /^-(it|ty|type|itemtype)\b/.test(a) && /\$/.test(a + (args[i + 1] ?? ""))
-  );
+  return args.some((a, i) => {
+    if (/(^|:)(junction|symboliclink)$/.test(a)) return true;
+    const option = /^-([a-z]+)(?::(.*))?$/.exec(a);
+    const name = option?.[1];
+    if (name === void 0) return false;
+    if ("target".startsWith(name) && name.length > 1) return true;
+    if (!"itemtype".startsWith(name) && !"type".startsWith(name)) return false;
+    return !/^(file|directory)$/.test(option?.[2] ?? args[i + 1] ?? "");
+  });
+}
+var BRINGERS = /* @__PURE__ */ new Set([
+  "mv",
+  "cp",
+  "move",
+  "copy",
+  "xcopy",
+  "robocopy",
+  "rsync",
+  "scp",
+  "install",
+  "ditto",
+  "ren",
+  "rename",
+  "tar",
+  "unzip",
+  "7z",
+  "move-item",
+  "mi",
+  "copy-item",
+  "cpi",
+  "ci",
+  "rename-item",
+  "rni",
+  "expand-archive"
+]);
+function brings(segment) {
+  const program = segment.words[0] ?? "";
+  return BRINGERS.has(program) || program === "git" && operands(segment)[0] === "mv";
 }
 function temporaryOnly(segment, tempDir, budget2) {
   if (!DELETE_PROGRAMS.has(segment.words[0] ?? "")) return false;
@@ -34382,11 +34655,11 @@ function readRank(segments, ctx) {
   let tier = 0;
   let dangerous = null;
   let unknown2 = null;
-  const linking = segments.some(makesLink);
+  const changing = segments.some((s) => makesLink(s) || brings(s));
   const budget2 = { left: MAX_TARGETS };
   for (const segment of segments) {
     let danger = dangerOf(segment);
-    if (danger === "delete" && !linking && temporaryOnly(segment, ctx.tempDir, budget2)) {
+    if (danger === "delete" && !changing && temporaryOnly(segment, ctx.tempDir, budget2)) {
       danger = null;
     }
     if (danger !== null) {
@@ -35813,10 +36086,18 @@ function createActionOps(ctx) {
         const name = inline(request.tool);
         return { ...ranked2, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
       }
-      const segments = readCommand(commandOf(request.input), shell);
-      const tempDir = os3.tmpdir();
-      const { ranked, risky: read2 } = readRank(segments, { tempDir, cwd: request.cwd });
-      const risky = read2 ?? void 0;
+      let segments = [];
+      let ranked = { tier: 2, dangers: [] };
+      let risky;
+      let unchecked = false;
+      try {
+        segments = readCommand(commandOf(request.input), shell);
+        const read2 = readRank(segments, { tempDir: os3.tmpdir(), cwd: request.cwd });
+        ranked = read2.ranked;
+        risky = read2.risky ?? void 0;
+      } catch {
+        unchecked = true;
+      }
       let rules = [];
       let storeRead = false;
       let ruled;
@@ -35825,7 +36106,13 @@ function createActionOps(ctx) {
           ctx.readIfCurrent((db) => {
             const cwd = ctx.sessionCwd(db, request);
             const project = projectForPath(db, cwd);
-            const matched = matchRules(db, project, segments, db.now(), cwd);
+            let matched;
+            try {
+              matched = matchRules(db, project, segments, db.now(), cwd);
+            } catch {
+              unchecked = true;
+              return;
+            }
             rules = matched.rules;
             storeRead = true;
             if (risky === void 0) ruled = matched.ruled;
@@ -35844,7 +36131,20 @@ function createActionOps(ctx) {
       } catch {
       }
       const subject = risky ?? ruled ?? segments[0];
-      return { ...ranked, rules, storeRead, subject: subject === void 0 ? "" : shown2(subject) };
+      try {
+        if (!unchecked) {
+          const named2 = subject === void 0 ? "" : shown2(subject);
+          return { ...ranked, rules, storeRead, subject: named2 };
+        }
+      } catch {
+      }
+      return {
+        tier: 2,
+        dangers: ranked.dangers,
+        rules,
+        storeRead,
+        subject: "(a command that could not be checked)"
+      };
     }
   };
 }

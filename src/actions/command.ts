@@ -38,6 +38,8 @@ export interface Segment {
   readonly piped?: boolean;
   /** PowerShell: an opening bracket follows at once, so more is given than the words show. */
   readonly bracket?: boolean;
+  /** A word of it was written as `$'...'` or `$"..."`. */
+  readonly made?: boolean;
 }
 
 /** Only this much of a command is read. A longer one is treated as unread. */
@@ -55,6 +57,8 @@ interface Word {
   readonly substituted: boolean;
   /** Written as `$'...'` or `$"..."`: its text is made up as it runs. */
   readonly made?: boolean;
+  /** Where in the text the first quoted part begins: 0 for a word that opens with a quote. */
+  readonly quoteAt?: number;
 }
 
 interface Piece {
@@ -79,6 +83,10 @@ interface Heredoc {
   readonly quoted: boolean;
   readonly piece: Piece;
 }
+
+/** What PowerShell also takes for a space, and for the dash before a parameter. */
+const PS_SPACE = /[\v\f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+const PS_DASH = /[\u2013-\u2015]/;
 
 const UNREAD: Segment = {
   words: [],
@@ -143,12 +151,20 @@ function lex(
   let quoted = false;
   let substituted = false;
   let made = false;
+  let quoteAt: number | undefined;
   let dropNext = false;
   let open = 0;
   const heredocs: Heredoc[] = [];
   /** The depth a `((` was opened at, while it still looks like arithmetic. */
   let sums: number | null = arithmetic ? -1 : null;
   let summed: Piece[] = [];
+  /** The bracket depth each open `case` of bash was started at. */
+  const cases: number[] = [];
+  /** Reading the patterns of a `case`, which are not commands. */
+  let pattern = false;
+  let patternDepth = 0;
+  /** A `case ... in` has just been completed. */
+  let entering = false;
   /** Where the next `}`, `$(` or backquote after a `${` is, remembered between them. */
   let special = -1;
   let i = from;
@@ -156,18 +172,46 @@ function lex(
   /** The word being built. Asked through a call: closures change it. */
   const building = (): string | null => word;
   const bare = (): boolean => !quoted;
+  const headed = (): boolean => entering;
   const add = (text: string, isQuoted = false): void => {
+    if (isQuoted && !quoted) quoteAt = word?.length ?? 0;
     word = (word ?? "") + text;
     quoted ||= isQuoted;
   };
   const endWord = (): void => {
     if (word === null) return;
+    const added = {
+      text: word,
+      quoted,
+      substituted,
+      ...(made ? { made } : {}),
+      ...(quoteAt === undefined ? {} : { quoteAt }),
+    };
+    const dropped = dropNext;
     if (dropNext) dropNext = false;
-    else piece.words.push({ text: word, quoted, substituted, ...(made ? { made } : {}) });
+    else piece.words.push(added);
     word = null;
     quoted = false;
     substituted = false;
     made = false;
+    quoteAt = undefined;
+    if (shell === "bash" && !dropped) followCase(added);
+  };
+  /** Note where a `case` begins and ends. */
+  const followCase = (last: Word): void => {
+    if (last.quoted || (last.text !== "in" && last.text !== "esac")) return;
+    // Keywords may stand before it, and only a few: no long line is gone through twice.
+    const from = piece.words.findIndex((w) => w.quoted || !KEYWORDS.has(w.text));
+    if (from === -1) return;
+    const count = piece.words.length - from;
+    if (last.text === "esac" && cases.length > 0 && count === 1) {
+      cases.pop();
+      pattern = false;
+      piece.words = [];
+    } else if (!pattern && last.text === "in" && count === 3) {
+      const first = piece.words[from];
+      entering = first?.text === "case" && !first.quoted;
+    }
   };
   const endPiece = (at: number, next: number): void => {
     endWord();
@@ -272,11 +316,61 @@ function lex(
   while (i < src.length) {
     const c = src.charAt(i);
     const n = src.charAt(i + 1);
+    if (headed()) {
+      entering = false;
+      if (piece.words.length > 0) endPiece(i, i);
+      cases.push(open);
+      pattern = true;
+      patternDepth = 0;
+    }
     if (closer === "`" && c === "`") {
+      if (cases.length > 0) piece.broken = true;
       endPiece(i, i + 1);
       return i + 1;
     }
-    if (c === " " || c === "\t" || c === "\r") {
+    // The word before may be the `esac` that ends the patterns.
+    if (pattern && patternDepth === 0 && ")|;&<>".includes(c)) endWord();
+    if (pattern && c === "(") {
+      // The bracket that may open a pattern, or one inside it.
+      if (building() !== null || piece.words.length > 0 || patternDepth > 0) {
+        patternDepth += 1;
+        add(c);
+      }
+      i += 1;
+    } else if (pattern && c === ")") {
+      if (patternDepth > 0) {
+        patternDepth -= 1;
+        add(c);
+      } else {
+        endWord();
+        pattern = false;
+        if (piece.broken === true) endPiece(i, i + 1);
+        piece = { words: [], start: i + 1, end: i + 1 };
+      }
+      i += 1;
+    } else if (pattern && c === "|") {
+      if (patternDepth > 0) add(c);
+      else endWord();
+      i += 1;
+    } else if (pattern && c === "\n") {
+      endWord();
+      i = bodies(i + 1);
+    } else if (pattern && ";&<>".includes(c)) {
+      // Not a pattern bash would take: read on as commands, and say it was not all understood.
+      pattern = false;
+      cases.length = 0;
+      piece.broken = true;
+    } else if (cases.at(-1) === open && c === ";" && (n === ";" || n === "&")) {
+      endPiece(i, i + 1);
+      pattern = true;
+      patternDepth = 0;
+      i += src.startsWith(";;&", i) ? 3 : 2;
+    } else if (
+      c === " " ||
+      c === "\t" ||
+      c === "\r" ||
+      (shell === "powershell" && PS_SPACE.test(c))
+    ) {
       endWord();
       i += 1;
     } else if (c === "\n") {
@@ -425,6 +519,7 @@ function lex(
     } else if (c === ")") {
       endWord();
       if (shell === "bash" && open === 0 && closer !== ")") piece.data = true;
+      if (open === 0 && closer === ")" && cases.length > 0) piece.broken = true;
       endPiece(i, i + 1);
       if (open === 0 && closer === ")") return i + 1;
       open = Math.max(0, open - 1);
@@ -444,11 +539,12 @@ function lex(
       endPiece(i, i + 1);
       i += 1;
     } else {
-      add(c);
+      add(shell === "powershell" && PS_DASH.test(c) && building() === null ? "-" : c);
       i += 1;
     }
   }
-  if (closer !== null || inCondition(piece)) piece.broken = true;
+  endWord();
+  if (closer !== null || inCondition(piece) || cases.length > 0) piece.broken = true;
   endPiece(src.length, src.length);
   bodies(src.length);
   return src.length;
@@ -528,10 +624,23 @@ const WRAPPER_VALUES: Readonly<Record<string, readonly string[]>> = {
   command: [],
   setsid: [],
   busybox: [],
+  ionice: ["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"],
+  coproc: [],
+  builtin: [],
 };
 
 /** Names that mean something else outside a Unix shell, as `timeout` does on Windows. */
-const UNIX_WRAPPERS = new Set(["timeout", "nice", "exec", "stdbuf", "command", "setsid"]);
+const UNIX_WRAPPERS = new Set([
+  "timeout",
+  "nice",
+  "exec",
+  "stdbuf",
+  "command",
+  "setsid",
+  "ionice",
+  "coproc",
+  "builtin",
+]);
 /** Wrappers whose short options may be written together, the value taker last: `-nu root`. */
 const CLUSTERED = new Set(["sudo", "doas"]);
 
@@ -603,6 +712,14 @@ const VARIABLE_ONLY = /^\$(\{[^}]*\}|[\w:.]+|\(\))$/;
 
 const SHELL_PROGRAMS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash"]);
 
+/** Only the folder is named by a variable: the program itself is written out. */
+function folderOnly(head: Word): boolean {
+  const slash = head.text.lastIndexOf("/");
+  if (slash <= 0 || !/^[\w.+-]+$/.test(head.text.slice(slash + 1))) return false;
+  const folder = head.text.slice(0, slash).replace(/\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*|\d)/g, "");
+  return !folder.includes("$") && (head.quoted || !/[*?{}]/.test(folder));
+}
+
 /** Whether the program cannot be known from the words. */
 function unknowable(head: Word, ctx: Context): boolean {
   if (head.made === true) return true;
@@ -615,6 +732,7 @@ function unknowable(head: Word, ctx: Context): boolean {
   if (head.substituted || text.includes("``")) return true;
   if (ctx.data) return false;
   if (ctx.dialect === "cmd") return /[$%^!]/.test(text);
+  if (text.includes("$") && folderOnly(head)) return false;
   // A variable, a pattern or a list in braces names the program only as it runs.
   return text.includes("$") || (!head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text));
 }
@@ -633,12 +751,17 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
     ...(ctx.input === undefined ? {} : { input: ctx.input }),
     ...(ctx.piped ? { piped: true } : {}),
     ...(ctx.bracket ? { bracket: true } : {}),
+    ...(words.some((w) => w.made === true) ? { made: true } : {}),
     ...(unread ? { unread: true } : {}),
   });
   const emit = (program: string, opaque: boolean): Segment[] => [segment(program, opaque)];
+  /** No more is followed: every way further in asks this first, so that reading always ends. */
+  const deep = (): boolean => wrappers.length >= MAX_WRAPPERS;
   /** What a wrapper runs from a string is read as a command line of its own. */
   const script = (text: string, inner: Dialect, wrapper: string): Segment[] =>
-    read(text, inner, [...wrappers, wrapper]);
+    deep() ? [UNREAD] : read(text, inner, [...wrappers, wrapper]);
+  /** The call operator, or a dot, was given: what follows is a program. */
+  let called = ctx.called;
   const fed = ctx.piped || ctx.herestring || ctx.input !== undefined;
   /** A shell that takes its commands from its input: what can be seen of them, and the rest. */
   const fedShell = (program: string, inner: Dialect): Segment[] => [
@@ -660,11 +783,17 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
       words = words.slice(1);
       continue;
     }
+    // cmd takes `@` before a command only to keep it from being shown.
+    if (dialect === "cmd" && head.text.startsWith("@")) {
+      const text = head.text.replace(/^@+/, "");
+      words = text === "" ? words.slice(1) : [{ ...head, text }, ...words.slice(1)];
+      continue;
+    }
     if (dialect === "powershell" && head.text.startsWith("$") && !head.substituted) {
       const next = words[1];
       if (next !== undefined && (next.text === "=" || next.text === "+=")) {
         // `$x = "text"` stores a string; `$x = git push` and `$x = & "git"` run a command.
-        if (words[2]?.quoted === true && !ctx.called) return [];
+        if (words[2]?.quoted === true && !called) return [];
         words = words.slice(2);
         continue;
       }
@@ -675,13 +804,37 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
       }
     }
     const program = programName(head.text);
-    if (unknowable(head, ctx)) return emit(program, true);
-    const args = words.slice(1);
-    // A dot runs the file a variable names, in this session.
-    if (dialect === "powershell" && head.text === "." && args[0]?.text.startsWith("$") === true) {
-      return emit(program, true);
+    // Text that opens with a quote and is not called is a value; what runs inside it was read.
+    const opens = head.quoteAt === 0 && head.substituted;
+    if (dialect === "powershell" && opens && !called && wrappers.length === ctx.wrappers.length) {
+      return [];
     }
-    if (wrappers.length >= MAX_WRAPPERS && isWrapper(program, words, dialect)) return [UNREAD];
+    if (unknowable(head, { ...ctx, called })) return emit(program, true);
+    const args = words.slice(1);
+    if (dialect === "powershell" && !head.quoted) {
+      if (head.text === "." && args.length > 0) {
+        // A dot runs what follows in this session; a file a variable names cannot be read.
+        if (args[0]?.text.startsWith("$") === true) return emit(program, true);
+        called = true;
+        words = args;
+        continue;
+      }
+      if (/^(return|throw)$/i.test(head.text) && args.length > 0) {
+        words = args;
+        continue;
+      }
+    }
+    if (dialect === "cmd") {
+      const next = batch(program, args, ctx.bracket);
+      if (next === "unread") return [segment(program, false, true)];
+      if (next !== null) {
+        if (next.length === 0) return emit(program, false);
+        if (deep()) return [UNREAD];
+        wrappers.push(program);
+        words = next;
+        continue;
+      }
+    }
 
     if (program === "env") {
       const split = splitString(words);
@@ -689,6 +842,7 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
     }
     const rest = wrapped(words, program, dialect);
     if (rest !== null) {
+      if (deep()) return [UNREAD];
       wrappers.push(program);
       words = rest;
       continue;
@@ -748,6 +902,54 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
       const text = [first, joined(args.slice(at + 1))].join(" ").trim();
       return script(text, "cmd", "cmd");
     }
+    if (dialect === "bash" && program === "trap") {
+      const given = args.filter((w) => w.text !== "--");
+      const [action] = given;
+      // `-p` and `-l` only print; one word, or `-`, sets nothing to run.
+      if (action === undefined || given.length < 2 || /^(-.*)?$/.test(action.text)) {
+        return emit(program, false);
+      }
+      if (VARIABLE_ONLY.test(action.text)) return [segment(program, false, true)];
+      return script(action.text, "bash", "trap");
+    }
+    if (dialect === "bash" && program === "su") {
+      const option = /^(?:--(?:session-)?command(?:=(.*))?|-[A-Za-z]*?c(.*))$/s;
+      const at = args.findIndex((w) => option.test(w.text));
+      if (at === -1) return fed ? fedShell(program, "bash") : emit(program, false);
+      const found = option.exec(args[at]?.text ?? "");
+      const attached = found?.[1] ?? found?.[2] ?? "";
+      const text = attached === "" ? (args[at + 1]?.text ?? "") : attached;
+      if (VARIABLE_ONLY.test(text)) return [segment(program, false, true)];
+      return script(text, "bash", "su");
+    }
+    if (dialect === "bash" && (program === "flock" || program === "chroot")) {
+      const values = program === "flock" ? ["-w", "-E", "--timeout", "--conflict-exit-code"] : [];
+      // First the lock file, or the new root; then what is run.
+      const after = operandsAfter(args, values).slice(1);
+      const first = after[0]?.text;
+      if (first === "-c" || first === "--command") {
+        return script(after[1]?.text ?? "", "bash", program);
+      }
+      if (after.length === 0) return fed ? fedShell(program, "bash") : emit(program, false);
+      if (deep()) return [UNREAD];
+      wrappers.push(program);
+      words = after;
+      continue;
+    }
+    if (dialect === "bash" && program === "watch") {
+      const run = operandsAfter(args, ["-n", "-q", "--interval", "--equexit"]);
+      if (run.length === 0) return emit(program, false);
+      return script(joined(run), "bash", "watch");
+    }
+    if (dialect === "bash" && program === "parallel") {
+      const values = ["-j", "-n", "-N", "-P", "-d", "-a", "--jobs", "--max-args", "--delimiter"];
+      const run = operandsAfter(args, [...values, "--arg-file"]);
+      const end = run.findIndex((w) => /^::::?\+?$/.test(w.text));
+      const line = end === -1 ? run : run.slice(0, end);
+      // Without a command, the commands themselves come from the arguments or the input.
+      if (line.length === 0) return [segment(program, false, true)];
+      return script(joined(line), "bash", "parallel");
+    }
     if (dialect === "bash" && program === "eval" && args.length > 0) {
       const known = !args.some((w) => w.substituted || w.text.includes("$"));
       return made(program, script(joined(args), "bash", "eval"), known);
@@ -768,6 +970,8 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
       return made(program, inner, started.known && !ctx.bracket);
     }
     if (dialect === "bash" && program === "find") {
+      const runs = args.some((w) => FIND_RUNS.test(w.text));
+      if (runs && deep()) return [segment(program, false), UNREAD];
       const found = executed(args, { ...ctx, wrappers: [...wrappers, "find"] });
       return [segment(program, false), ...found];
     }
@@ -793,6 +997,7 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
       }
       const run = agent.slice(i);
       if (run.length === 0) return emit(program, false);
+      if (deep()) return [UNREAD];
       wrappers.push("agentrun");
       words = run;
       continue;
@@ -801,11 +1006,66 @@ function unwrap(given: readonly Word[], ctx: Context): Segment[] {
   }
 }
 
+/** The words after the options of a program, some of which take the next word with them. */
+function operandsAfter(args: readonly Word[], values: readonly string[]): Word[] {
+  let i = 0;
+  while (i < args.length) {
+    const text = args[i]?.text ?? "";
+    if (text === "--") return args.slice(i + 1);
+    if (!text.startsWith("-")) break;
+    i += values.includes(text) ? 2 : 1;
+  }
+  return args.slice(i);
+}
+
+/**
+ * What the words of cmd that run another command lead to: the command, nothing (an empty list),
+ * "unread" where they are not understood, or null when this is an ordinary program.
+ */
+function batch(program: string, args: readonly Word[], bracket: boolean): Word[] | "unread" | null {
+  const lower = (i: number) => (args[i]?.text ?? "").toLowerCase();
+  if (program === "call" || program === "else" || program === "do") return args.slice();
+  if (program === "start") {
+    let i = 0;
+    let titled = false;
+    for (; i < args.length; i += 1) {
+      if (lower(i).startsWith("/")) i += /^\/(d|node|affinity|machine)$/.test(lower(i)) ? 1 : 0;
+      else if (!titled && args[i]?.quoted === true) titled = true;
+      else break;
+    }
+    return args.slice(i);
+  }
+  if (program === "if") {
+    let i = 0;
+    while (lower(i) === "/i" || lower(i) === "not") i += 1;
+    const left = lower(i);
+    const right = lower(i + 1);
+    if (/^(exist|errorlevel|defined|cmdextversion)$/.test(left)) i += 2;
+    else if (/.==./.test(left)) i += 1;
+    else if (left.endsWith("==")) i += 2;
+    else if (right === "==" || /^(equ|neq|lss|leq|gtr|geq)$/.test(right)) i += 3;
+    else if (right.startsWith("==")) i += 2;
+    else return "unread";
+    if (i < args.length) return args.slice(i);
+    // What it runs may be inside the bracket that follows; with neither, it was not understood.
+    return i === args.length && bracket ? [] : "unread";
+  }
+  if (program === "for") {
+    const at = args.findIndex((w, i) => /^%%?\S$/.test(w.text) && lower(i + 1) === "in");
+    // `for /f` can run its set as a command, which is not read.
+    const runsSet = args.slice(0, Math.max(at, 0)).some((w) => w.text.toLowerCase() === "/f");
+    return at === -1 || at + 2 !== args.length || !bracket || runsSet ? "unread" : [];
+  }
+  return null;
+}
+
+const FIND_RUNS = /^-(exec|execdir|ok|okdir)$/;
+
 /** The commands `find` runs on what it finds. */
 function executed(args: readonly Word[], ctx: Context): Segment[] {
   const found: Segment[] = [];
   for (let i = 0; i < args.length; i += 1) {
-    if (!/^-(exec|execdir|ok|okdir)$/.test(args[i]?.text ?? "")) continue;
+    if (!FIND_RUNS.test(args[i]?.text ?? "")) continue;
     let end = i + 1;
     while (end < args.length && args[end]?.text !== ";" && args[end]?.text !== "+") end += 1;
     found.push(...unwrap(args.slice(i + 1, end), { ...ctx, piped: false, herestring: false }));
@@ -859,14 +1119,6 @@ function agentrunArgs(program: string, args: readonly Word[]): readonly Word[] |
   if (!/^(python[\d.]*|py)$/.test(program)) return null;
   const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
   return at === -1 ? null : args.slice(at + 1);
-}
-
-const OTHER_WRAPPERS =
-  /^(powershell|pwsh|cmd|agentrun|eval|iex|invoke-expression|start-process|saps)$/;
-
-function isWrapper(program: string, words: readonly Word[], dialect: Dialect): boolean {
-  if (SHELL_PROGRAMS.has(program) || OTHER_WRAPPERS.test(program)) return true;
-  return wrapped(words, program, dialect) !== null;
 }
 
 function read(text: string, dialect: Dialect, wrappers: readonly string[]): Segment[] {

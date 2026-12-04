@@ -9,7 +9,7 @@ import { rankTool, readRank } from "../actions/tiers.js";
 import { DAY_MS, type PackLimits } from "../config/limits.js";
 import { proposedBy } from "../learning/proposals.js";
 import { hasOpenFlag, openItem } from "../learning/review.js";
-import type { ActionCheck, Handoff, RuleMatch } from "../domain/action.js";
+import type { ActionCheck, Handoff, Ranked, RuleMatch } from "../domain/action.js";
 import { advertisementOf } from "../install/hosts.js";
 import { handoffNotice } from "../render/action-text.js";
 import {
@@ -361,10 +361,19 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         return { ...ranked, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
       }
       // The tier is decided from the text alone: nothing about the store changes it.
-      const segments = readCommand(commandOf(request.input), shell);
-      const tempDir = os.tmpdir();
-      const { ranked, risky: read } = readRank(segments, { tempDir, cwd: request.cwd });
-      const risky = read ?? undefined;
+      let segments: readonly Segment[] = [];
+      let ranked: Ranked = { tier: 2, dangers: [] };
+      let risky: Segment | undefined;
+      // A fault in reading or matching must end in a question, never in silence.
+      let unchecked = false;
+      try {
+        segments = readCommand(commandOf(request.input), shell);
+        const read = readRank(segments, { tempDir: os.tmpdir(), cwd: request.cwd });
+        ranked = read.ranked;
+        risky = read.risky ?? undefined;
+      } catch {
+        unchecked = true;
+      }
       let rules: readonly RuleMatch[] = [];
       let storeRead = false;
       let ruled: Segment | undefined;
@@ -373,7 +382,13 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
           ctx.readIfCurrent((db) => {
             const cwd = ctx.sessionCwd(db, request);
             const project = projectForPath(db, cwd);
-            const matched = matchRules(db, project, segments, db.now(), cwd);
+            let matched: ReturnType<typeof matchRules>;
+            try {
+              matched = matchRules(db, project, segments, db.now(), cwd);
+            } catch {
+              unchecked = true;
+              return;
+            }
             rules = matched.rules;
             storeRead = true;
             // Named only when nothing else made it ask.
@@ -394,7 +409,21 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         // A locked or damaged store: what was read stands, and the tier needs no store.
       }
       const subject = risky ?? ruled ?? segments[0];
-      return { ...ranked, rules, storeRead, subject: subject === undefined ? "" : shown(subject) };
+      try {
+        if (!unchecked) {
+          const named = subject === undefined ? "" : shown(subject);
+          return { ...ranked, rules, storeRead, subject: named };
+        }
+      } catch {
+        // As above: what cannot be put into words is still asked about.
+      }
+      return {
+        tier: 2,
+        dangers: ranked.dangers,
+        rules,
+        storeRead,
+        subject: "(a command that could not be checked)",
+      };
     },
   };
 }

@@ -79,6 +79,11 @@ function dangerOf(segment: Segment): Danger | null {
   const args = segment.words.slice(1);
   const lower = args.map((a) => a.toLowerCase());
   const [first, second, third] = operands(segment).map((a) => a.toLowerCase());
+  const eachObject = /^(foreach-object|foreach|%)$/.test(program);
+  if (segment.shell === "powershell" && eachObject) {
+    // `ForEach-Object Delete` calls the method of that name on everything it is given.
+    if (lower.some((a) => a === "delete" || a.endsWith(":delete"))) return "delete";
+  }
   const has = (...options: string[]) => lower.some((a) => options.includes(a));
 
   if (DELETE_PROGRAMS.has(program) || OTHER_DELETES.has(program)) return "delete";
@@ -94,6 +99,8 @@ function dangerOf(segment: Segment): Danger | null {
   switch (program) {
     case "find":
       return has("-delete") ? "delete" : null;
+    case "truncate":
+      return shrinks(args) ? "delete" : null;
     case "rsync":
       return lower.some((a) => a.startsWith("--del") || a === "--remove-source-files")
         ? "delete"
@@ -168,6 +175,16 @@ function dangerOf(segment: Segment): Danger | null {
   }
 }
 
+/** Whether `truncate` may cut a file shorter: any size that is not said to grow it. */
+function shrinks(args: readonly string[]): boolean {
+  return args.some((a, i) => {
+    const size = /^(?:-[A-Za-z]*?s|--size=?)(.*)$/.exec(a);
+    if (size === null) return /^(-r|--reference)/.test(a);
+    const given = size[1] === "" ? (args[i + 1] ?? "") : (size[1] ?? "");
+    return !/^[+>]/.test(given);
+  });
+}
+
 /** A package that only deletes files, as a package runner names it. */
 const removes = (word: string | undefined): boolean => /^(rimraf|del-cli)(@.*)?$/.test(word ?? "");
 
@@ -225,8 +242,10 @@ const MAX_TARGETS = 200;
  * its own rules, and whatever is not known there counts against the exception.
  */
 function targets(segment: Segment): string[] | null {
-  // `xargs rm` takes more targets from its input than the line shows.
-  if (segment.wrappers.includes("xargs")) return null;
+  // `xargs rm` and `parallel rm` take more targets from elsewhere than the words show.
+  if (segment.wrappers.some((w) => w === "xargs" || w === "parallel")) return null;
+  // `$'...'` can write any character by its number.
+  if (segment.made === true) return null;
   const args = segment.words.slice(1);
   let found: string[] | null;
   if (segment.shell === "powershell") found = powershellTargets(segment, args);
@@ -342,11 +361,49 @@ function makesLink(segment: Segment): boolean {
   if (/createsymboliclink$/i.test(segment.words.at(-1) ?? "")) return true;
   if (program !== "new-item" && program !== "ni") return false;
   const args = segment.words.slice(1).map((a) => a.toLowerCase());
-  if (args.some((a) => /(^|:)(junction|symboliclink)$/.test(a))) return true;
-  // A kind that is worked out when it runs could be either.
-  return args.some(
-    (a, i) => /^-(it|ty|type|itemtype)\b/.test(a) && /\$/.test(a + (args[i + 1] ?? "")),
-  );
+  return args.some((a, i) => {
+    if (/(^|:)(junction|symboliclink)$/.test(a)) return true;
+    const option = /^-([a-z]+)(?::(.*))?$/.exec(a);
+    const name = option?.[1];
+    if (name === undefined) return false;
+    if ("target".startsWith(name) && name.length > 1) return true;
+    if (!"itemtype".startsWith(name) && !"type".startsWith(name)) return false;
+    // Kinds may be shortened, or worked out as it runs: only a plain file or folder is safe.
+    return !/^(file|directory)$/.test(option?.[2] ?? args[i + 1] ?? "");
+  });
+}
+
+/** Programs that move, copy or unpack, and so can put anything, a link too, into a folder. */
+const BRINGERS = new Set([
+  "mv",
+  "cp",
+  "move",
+  "copy",
+  "xcopy",
+  "robocopy",
+  "rsync",
+  "scp",
+  "install",
+  "ditto",
+  "ren",
+  "rename",
+  "tar",
+  "unzip",
+  "7z",
+  "move-item",
+  "mi",
+  "copy-item",
+  "cpi",
+  "ci",
+  "rename-item",
+  "rni",
+  "expand-archive",
+]);
+
+/** Whether the command also brings files somewhere: what a later delete finds there is unknown. */
+function brings(segment: Segment): boolean {
+  const program = segment.words[0] ?? "";
+  return BRINGERS.has(program) || (program === "git" && operands(segment)[0] === "mv");
 }
 
 /**
@@ -376,11 +433,11 @@ export function readRank(
   let tier: Tier = 0;
   let dangerous: Segment | null = null;
   let unknown: Segment | null = null;
-  const linking = segments.some(makesLink);
+  const changing = segments.some((s) => makesLink(s) || brings(s));
   const budget = { left: MAX_TARGETS };
   for (const segment of segments) {
     let danger = dangerOf(segment);
-    if (danger === "delete" && !linking && temporaryOnly(segment, ctx.tempDir, budget)) {
+    if (danger === "delete" && !changing && temporaryOnly(segment, ctx.tempDir, budget)) {
       danger = null;
     }
     if (danger !== null) {

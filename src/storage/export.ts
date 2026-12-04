@@ -213,6 +213,11 @@ function skillRecordLines(db: BrainDb, skill: EntryRecord): string[] {
   ];
 }
 
+/** Whether the export may write here: nothing is there, or what is there carries its banner. */
+function mayWrite(file: string, banner: string): boolean {
+  return !fs.existsSync(file) || fs.readFileSync(file, "utf8").startsWith(`${banner}\n`);
+}
+
 /** Remove what an earlier export wrote here, so a skill that may no longer be shared is gone. */
 function clearSkills(root: string): void {
   if (!fs.existsSync(root)) return;
@@ -225,7 +230,7 @@ function clearSkills(root: string): void {
     ] as const) {
       const file = path.join(folder, name);
       // A file someone else put here does not carry the banner, and stays.
-      if (fs.existsSync(file) && fs.readFileSync(file, "utf8").startsWith(`${banner}\n`)) {
+      if (fs.existsSync(file) && mayWrite(file, banner)) {
         fs.rmSync(file);
       }
     }
@@ -351,13 +356,18 @@ export function exportMarkdown(db: BrainDb, storeDir: string): ExportResult {
   for (const skill of sharedEntries(db).filter((e) => e.type === "skill")) {
     const folder = path.join(skills, safe(skill.id));
     if (!isInside(folder, skills)) continue;
-    write(
-      "skill",
-      [`# Skill: ${skill.id}`, "", ...section(db, "Entries", [skill])],
-      BANNER,
-      folder,
-    );
-    write("record", skillRecordLines(db, skill), SKILL_BANNER, folder);
+    // A file there without the banner is someone else's, and is not written over.
+    if (mayWrite(path.join(folder, "skill.md"), BANNER)) {
+      write(
+        "skill",
+        [`# Skill: ${skill.id}`, "", ...section(db, "Entries", [skill])],
+        BANNER,
+        folder,
+      );
+    }
+    if (mayWrite(path.join(folder, "record.md"), SKILL_BANNER)) {
+      write("record", skillRecordLines(db, skill), SKILL_BANNER, folder);
+    }
   }
 
   write("instance", [
