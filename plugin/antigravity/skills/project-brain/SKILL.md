@@ -29,12 +29,24 @@ Antigravity does not tell Project Brain when a session or a task starts, so do i
 | Save what a stretch of work achieved and decided | `save_session_record` |
 | Propose something worth keeping | `submit_proposal` |
 | Say how an entry you relied on worked out | `mark_entry` |
+| Say how a use of a stored skill went | `report_skill_outcome` |
 
 ## Leaving a trail
 
 - `report_checkpoint`: one or two sentences when you start a task, when you are blocked and when you finish.
 - `save_session_record`: when a phase or sizeable task completes or the user wraps up: what was achieved, what was decided and why, and what is still open.
 - Short summaries in your own words; never pasted conversation or secrets.
+
+## Commands that are risky or that you cannot run
+
+- Nothing checks a command here before it runs. Call `check_action` before a command that deletes, publishes, sends, pays or installs, or one a constraint may cover.
+- When a command is blocked, needs rights or a login you do not have, or a constraint says to hand it over, call `request_handoff` with the exact command and one line of why, and tell the user. Do not retry it or try variants of it. Then continue with other work, or say what you do meanwhile with `park_handoff`.
+
+## What other agents found
+
+- Post a discovery, or an approach you tried that failed, with `submit_finding`.
+- The notice board in a pack lists other agents' findings, none of them approved. Call `verify_finding` only after you checked one yourself, with a file you read or a command or test result you saw.
+- As a sub-agent, call `get_class_card` first, then `get_context` with your task and your `role`.
 
 ## Proposing knowledge
 

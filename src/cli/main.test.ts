@@ -399,6 +399,13 @@ describe("instructions snippet (4.5.2)", () => {
         "finish, and call `save_session_record` when a phase or sizeable task completes or the user",
         "wraps up (what was achieved, decided and why, and what is still open). Short summaries in",
         "your own words; never pasted conversation or secrets.",
+        "",
+        "Nothing checks a command here before it runs: call `check_action` before one that deletes,",
+        "publishes, sends, pays or installs. When a command is blocked or is the user's to run, call",
+        "`request_handoff` instead of retrying it, then continue with other work or `park_handoff`.",
+        "Post discoveries and failed attempts with `submit_finding`, report how a stored skill did with",
+        "`report_skill_outcome`, and call `verify_finding` only after checking a finding yourself.",
+        "As a sub-agent, call `get_class_card`, then `get_context` with your role.",
         "<!-- project-brain:end -->",
       ].join("\n"),
     );
