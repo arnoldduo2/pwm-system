@@ -312,6 +312,8 @@ expects `dontAsk` alone to refuse with the store missing and `bypassPermissions`
 | contract, context-continuation | 20261204-221348-bf7ad5 | 0 | 72 passed, 1 skipped |
 | commit gate, first try of the second commit | - | blocked | safety: 715 passed, 1 skipped, 1 failed ("bad input", time) |
 | contract rows "bad input" alone | 20261204-222023-f4f019 | 0 | 3 passed; the Claude Code row took 5.3 s of its 15 s |
+| commit gate, second try (commit `9629c8f`) | - | 0 | secrets, bundle, benchmark, safety passed |
+| test, on `9629c8f` | 20261204-222233-a4c68f | 1 | 2034 passed, 2 skipped, 2 failed (time) |
 
 **No full test run passed after these changes.** Every failure in the later runs is a time limit (15 s per test,
 or 7 s for a tool call against a held lock), in `tests/contract.test.ts`, `tests/context-continuation.test.ts`,
