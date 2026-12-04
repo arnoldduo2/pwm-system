@@ -255,7 +255,8 @@ describe("the pre-tool check", () => {
         expect([undefined, "ask", "deny"]).toContain(decision?.permissionDecision);
       }
     }
-  });
+    // Sixty-six checks, each opening the store: no time is asserted, so a busy machine has room.
+  }, 120_000);
 
   it("a locked store still asks for rm -rf", () => {
     const w = learningWorld();

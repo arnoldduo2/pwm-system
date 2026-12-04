@@ -166,9 +166,18 @@ const { DatabaseSync } = await import("node:sqlite");
 const file = path.join(store, fs.readdirSync(store).find((name) => name.endsWith(".db")));
 for (let i = 0; i < 100; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 100));
-  const open = new DatabaseSync(file, { readOnly: true });
-  const row = open.prepare("SELECT ended_at FROM session WHERE host = 'opencode'").get();
-  open.close();
+  // The writer holds the store for a moment as it closes: wait for it, or look again.
+  let row;
+  try {
+    const open = new DatabaseSync(file, { readOnly: true, timeout: 2000 });
+    try {
+      row = open.prepare("SELECT ended_at FROM session WHERE host = 'opencode'").get();
+    } finally {
+      open.close();
+    }
+  } catch (error) {
+    if (error.errcode !== 5) throw error;
+  }
   if (row?.ended_at) break;
 }
 await stop?.();

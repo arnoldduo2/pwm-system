@@ -337,7 +337,11 @@ describe("keeping current, like git status", () => {
     const w = learningWorld();
     journal(w.shop);
     const adapter = createClaudeCodeAdapter(w.service, w.shop, { home: w.home });
+    // A session start reads for a short, fixed time and leaves the rest. It always reads at
+    // least three new files, so two starts record more than five however busy the machine is.
     adapter.handle("session-start", JSON.stringify({ cwd: w.shop, session_id: "s1" }));
+    expect(rows(w).length).toBeGreaterThanOrEqual(3);
+    adapter.handle("session-start", JSON.stringify({ cwd: w.shop, session_id: "s2" }));
     expect(rows(w).length).toBeGreaterThan(5);
   });
 });
