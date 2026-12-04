@@ -149,6 +149,10 @@ function clip(value: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+const FLAG_HEADLINES: Partial<Record<ReviewReason, string>> = {
+  "constraint-passed": "let its command through: the environment may have changed",
+};
+
 function headline(db: BrainDb, item: ReviewItemRow): string {
   if (item.proposalId !== null) {
     const p = db.sqlite
@@ -170,6 +174,8 @@ function headline(db: BrainDb, item: ReviewItemRow): string {
       return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown}`, 160);
     }
   }
+  const flagged = item.entryId === null ? undefined : FLAG_HEADLINES[item.reason];
+  if (flagged !== undefined) return clip(`${item.entryId ?? ""} ${flagged}`, 160);
   return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
 }
 
@@ -548,11 +554,32 @@ export function reopenRetiredItems(
   });
 }
 
-/** A flag a failed check raised: no mark and no proposal stands behind it. */
+/** What raises a flag about an entry itself. */
+const ENTRY_FLAGS: ReadonlySet<ReviewReason> = new Set([
+  "needs-owner",
+  "constraint-passed",
+  "poor-skill",
+]);
+
+/**
+ * A flag about the entry as it stands (a failed check, a rule that let its command through, a
+ * poor skill): no mark and no proposal stands behind it.
+ */
 export function isCheckFlag(
   item: Pick<ReviewItemRow, "reason" | "proposalId" | "feedbackId">,
 ): boolean {
-  return item.reason === "needs-owner" && item.proposalId === null && item.feedbackId === null;
+  return ENTRY_FLAGS.has(item.reason) && item.proposalId === null && item.feedbackId === null;
+}
+
+/** Whether an entry already has an open flag of this reason. */
+export function hasOpenFlag(db: BrainDb, entryId: string, reason: ReviewReason): boolean {
+  return (
+    db.sqlite
+      .prepare(
+        "SELECT 1 AS x FROM review_item WHERE entry_id = ? AND reason = ? AND state <> 'closed'",
+      )
+      .get(entryId, reason) !== undefined
+  );
 }
 
 /** The entry was changed or taken out: what a check of its old version flagged is answered. */

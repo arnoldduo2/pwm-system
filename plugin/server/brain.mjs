@@ -14868,10 +14868,10 @@ var require_validate = /* @__PURE__ */ __commonJSMin(((exports) => {
       jsonPointer = $data;
       data = names_1.default.rootData;
     } else {
-      const matches = RELATIVE_JSON_POINTER.exec($data);
-      if (!matches) throw new Error(`Invalid JSON-pointer: ${$data}`);
-      const up = +matches[1];
-      jsonPointer = matches[2];
+      const matches2 = RELATIVE_JSON_POINTER.exec($data);
+      if (!matches2) throw new Error(`Invalid JSON-pointer: ${$data}`);
+      const up = +matches2[1];
+      jsonPointer = matches2[2];
       if (jsonPointer === "#") {
         if (up >= dataLevel) throw new Error(errorMsg("property/index", up));
         return dataPathArr[dataLevel - up];
@@ -15651,11 +15651,11 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       urnComponent.error = "URN can not be parsed";
       return urnComponent;
     }
-    const matches = urnComponent.path.match(URN_REG);
-    if (matches && matches[0] === urnComponent.path) {
+    const matches2 = urnComponent.path.match(URN_REG);
+    if (matches2 && matches2[0] === urnComponent.path) {
       const scheme = options.scheme || urnComponent.scheme || "urn";
-      urnComponent.nid = matches[1].toLowerCase();
-      urnComponent.nss = matches[2];
+      urnComponent.nid = matches2[1].toLowerCase();
+      urnComponent.nss = matches2[2];
       const schemeHandler = getSchemeHandler(`${scheme}:${options.nid || urnComponent.nid}`);
       urnComponent.path = void 0;
       if (schemeHandler) urnComponent = schemeHandler.parse(urnComponent, options);
@@ -15871,8 +15871,8 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const URI_PARSE = /^(?:([^#/:?]+):)?(?:\/\/((?:([^#/?@]*)@)?(\[[^#/?\]]+\]|[^#/:?]*)(?::(\d*))?))?([^#?]*)(?:\?([^#]*))?(?:#((?:.|[\n\r])*))?/u;
   const AUTHORITY_PREFIX = /^(?:[^#/:?]+:)?\/\/([^/?#]*)/;
   const AUTHORITY_INTRODUCER_REGION = /^(?:[^#/:?]+:)?([/\\\t\n\r]*)/;
-  function getParseError(parsed, matches) {
-    if (matches[2] !== void 0 && parsed.path && parsed.path[0] !== "/") return 'URI path must start with "/" when authority is present.';
+  function getParseError(parsed, matches2) {
+    if (matches2[2] !== void 0 && parsed.path && parsed.path[0] !== "/") return 'URI path must start with "/" when authority is present.';
     if (typeof parsed.port === "number" && (parsed.port < 0 || parsed.port > 65535)) return "URI port is malformed.";
   }
   function hasMalformedPercentEncoding(component) {
@@ -15887,9 +15887,9 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   function isIPLiteral(host) {
     return host[0] === "[" && host[host.length - 1] === "]";
   }
-  function hasMalformedComponentPercentEncoding(matches) {
-    const host = matches[4];
-    return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
+  function hasMalformedComponentPercentEncoding(matches2) {
+    const host = matches2[4];
+    return hasMalformedPercentEncoding(matches2[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches2[6]) || hasMalformedPercentEncoding(matches2[7]) || hasMalformedPercentEncoding(matches2[8]);
   }
   function canonicalizeHost(parsed, options, schemeHandler, isIP) {
     if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) try {
@@ -15939,15 +15939,15 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
         }
       }
     }
-    const matches = uri.match(URI_PARSE);
-    if (matches) {
-      parsed.scheme = matches[1];
-      parsed.userinfo = matches[3];
-      parsed.host = matches[4];
-      parsed.port = parseInt(matches[5], 10);
-      parsed.path = matches[6] || "";
-      parsed.query = matches[7];
-      parsed.fragment = matches[8];
+    const matches2 = uri.match(URI_PARSE);
+    if (matches2) {
+      parsed.scheme = matches2[1];
+      parsed.userinfo = matches2[3];
+      parsed.host = matches2[4];
+      parsed.port = parseInt(matches2[5], 10);
+      parsed.path = matches2[6] || "";
+      parsed.query = matches2[7];
+      parsed.fragment = matches2[8];
       if (parsed.scheme !== void 0) {
         const decodedScheme = unescape(parsed.scheme);
         if (VALID_SCHEME.test(decodedScheme)) parsed.scheme = decodedScheme.toLowerCase();
@@ -15956,10 +15956,10 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
           malformedScheme = true;
         }
       }
-      malformedPercentEncoding = hasMalformedComponentPercentEncoding(matches);
+      malformedPercentEncoding = hasMalformedComponentPercentEncoding(matches2);
       if (malformedPercentEncoding) parsed.error = parsed.error || "URI contains malformed percent-encoding.";
-      if (isNaN(parsed.port)) parsed.port = matches[5];
-      const parseError = getParseError(parsed, matches);
+      if (isNaN(parsed.port)) parsed.port = matches2[5];
+      const parseError = getParseError(parsed, matches2);
       if (parseError !== void 0) {
         parsed.error = parsed.error || parseError;
         malformedAuthorityOrPort = true;
@@ -19538,11 +19538,11 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     31
   ];
   function date4(str5) {
-    const matches = DATE.exec(str5);
-    if (!matches) return false;
-    const year = +matches[1];
-    const month = +matches[2];
-    const day = +matches[3];
+    const matches2 = DATE.exec(str5);
+    if (!matches2) return false;
+    const year = +matches2[1];
+    const month = +matches2[2];
+    const day = +matches2[3];
     return month >= 1 && month <= 12 && day >= 1 && day <= (month === 2 && isLeapYear(year) ? 29 : DAYS[month]);
   }
   function compareDate(d1, d2) {
@@ -19554,15 +19554,15 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   const TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
   function getTime(strictTimeZone) {
     return function time3(str5) {
-      const matches = TIME.exec(str5);
-      if (!matches) return false;
-      const hr = +matches[1];
-      const min = +matches[2];
-      const sec = +matches[3];
-      const tz = matches[4];
-      const tzSign = matches[5] === "-" ? -1 : 1;
-      const tzH = +(matches[6] || 0);
-      const tzM = +(matches[7] || 0);
+      const matches2 = TIME.exec(str5);
+      if (!matches2) return false;
+      const hr = +matches2[1];
+      const min = +matches2[2];
+      const sec = +matches2[3];
+      const tz = matches2[4];
+      const tzSign = matches2[5] === "-" ? -1 : 1;
+      const tzH = +(matches2[6] || 0);
+      const tzM = +(matches2[7] || 0);
       if (tzH > 23 || tzM > 59 || strictTimeZone && !tz) return false;
       if (hr <= 23 && min <= 59 && sec < 60) return true;
       const utcMin = min - tzM * tzSign;
@@ -25539,6 +25539,9 @@ function clip(value, max) {
   const flat = value.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
 }
+var FLAG_HEADLINES = {
+  "constraint-passed": "let its command through: the environment may have changed"
+};
 function headline(db, item) {
   if (item.proposalId !== null) {
     const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
@@ -25554,6 +25557,8 @@ function headline(db, item) {
       return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown4}`, 160);
     }
   }
+  const flagged = item.entryId === null ? void 0 : FLAG_HEADLINES[item.reason];
+  if (flagged !== void 0) return clip(`${item.entryId ?? ""} ${flagged}`, 160);
   return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
 }
 function blocks(db, item, known) {
@@ -25791,8 +25796,18 @@ function reopenRetiredItems(db, entryId, since, actor) {
     return items.length;
   });
 }
+var ENTRY_FLAGS = /* @__PURE__ */ new Set([
+  "needs-owner",
+  "constraint-passed",
+  "poor-skill"
+]);
 function isCheckFlag(item) {
-  return item.reason === "needs-owner" && item.proposalId === null && item.feedbackId === null;
+  return ENTRY_FLAGS.has(item.reason) && item.proposalId === null && item.feedbackId === null;
+}
+function hasOpenFlag(db, entryId, reason2) {
+  return db.sqlite.prepare(
+    "SELECT 1 AS x FROM review_item WHERE entry_id = ? AND reason = ? AND state <> 'closed'"
+  ).get(entryId, reason2) !== void 0;
 }
 function closeCheckFlags(db, entryId, by) {
   return withTransaction(db, () => {
@@ -26297,7 +26312,7 @@ function projectForPath(db, cwd) {
 function findProjects(db, query) {
   const raw = ` ${words(query).join(" ")} `;
   const queryTokens = new Set(tokenize(query));
-  const matches = [];
+  const matches2 = [];
   for (const project of listProjects(db)) {
     let strength = 0;
     for (const name of [project.id, project.name, ...project.aliases]) {
@@ -26314,9 +26329,9 @@ function findProjects(db, query) {
         strength = Math.max(strength, 1);
       }
     }
-    if (strength > 0) matches.push({ project, strength });
+    if (strength > 0) matches2.push({ project, strength });
   }
-  return matches.sort(
+  return matches2.sort(
     (a, b) => b.strength - a.strength || a.project.id.localeCompare(b.project.id)
   );
 }
@@ -29248,6 +29263,58 @@ function ruledEntries(db, project, cwd) {
     );
   }).map((r) => getEntry(db, text(r, "id"))).filter((e) => e !== null);
 }
+var UNCONFIRMED_DAYS = 30;
+function proposalReaches(db, project, w) {
+  if (w.scope === "project" || w.scope === "area") {
+    return project !== null && projectOfScope(w.scope, w.scopeKey) === project.id;
+  }
+  if (w.raisedIn !== null && w.raisedIn !== project?.id) {
+    if (getProject(db, w.raisedIn)?.visibility === "private") return false;
+  }
+  return w.scope === "instance" || (project?.domains.includes(w.scopeKey) ?? false);
+}
+function proposedRules(db, project, segments, now) {
+  const since = new Date(now.getTime() - UNCONFIRMED_DAYS * DAY_MS).toISOString();
+  return db.sqlite.prepare(
+    `SELECT id, project_id, scope, scope_key, payload FROM proposal
+       WHERE status = 'open' AND kind = 'new-entry' AND created_at >= ?
+         AND payload LIKE '%"action"%' ORDER BY id`
+  ).all(since).flatMap((r) => {
+    const reach = {
+      scope: text(r, "scope"),
+      scopeKey: text(r, "scope_key"),
+      raisedIn: textOrNull(r, "project_id")
+    };
+    const found = waitingRule(text(r, "payload"));
+    if (found === null || !touches(segments, found.rule.commands)) return [];
+    if (!proposalReaches(db, project, reach)) return [];
+    return [
+      {
+        ref: `p${String(int2(r, "id"))}`,
+        action: found.rule.action,
+        text: found.text,
+        instead: found.rule.instead ?? null,
+        confirmed: false
+      }
+    ];
+  });
+}
+function waitingRule(payload) {
+  let entry;
+  try {
+    entry = JSON.parse(payload).entry;
+  } catch {
+    return null;
+  }
+  const shape = WaitingConstraint.safeParse(entry);
+  return shape.success ? { rule: shape.data.action, text: shape.data.text } : null;
+}
+var WaitingConstraint = object({
+  type: literal("constraint"),
+  text: string2(),
+  sensitive: literal(false),
+  action: CommandRule
+});
 function matchingRules(db, project, segments, now, cwd) {
   const hit = ruledEntries(db, project, cwd).filter(
     (e) => touches(segments, e.action?.commands ?? [])
@@ -29273,7 +29340,7 @@ function matchingRules(db, project, segments, now, cwd) {
   const shown4 = found.slice(0, MAX_RULES);
   const asking = found.find(asks);
   if (asking !== void 0 && !shown4.some(asks)) shown4[shown4.length - 1] = asking;
-  return shown4;
+  return [...shown4, ...proposedRules(db, project, segments, now)].slice(0, MAX_RULES);
 }
 function recordConstraintEvent(db, w) {
   return withTransaction(db, () => {
@@ -31660,6 +31727,12 @@ function parseHookInput(raw) {
     if (tool !== null) input.tool = tool;
     if (value.toolInput !== void 0) input.toolInput = value.toolInput;
     if (value.toolResponse !== void 0) input.toolResponse = value.toolResponse;
+    const failed = parseNullableBoolean(value.failed);
+    if (failed !== null) input.failed = failed;
+    const error2 = parseNullableString(value.error);
+    if (error2 !== null) input.error = error2;
+    const interrupted = parseNullableBoolean(value.interrupted);
+    if (interrupted !== null) input.interrupted = interrupted;
     const lines = parseLines(value.lines);
     if (lines !== null) input.lines = lines;
     const mark2 = parseNullableString(value.mark);
@@ -31953,7 +32026,26 @@ function handleLifecycle(service, input, options = {}) {
   }
   if (event === "tool-result") {
     const command = str2(asRecord(toolInput), "command");
-    if (tool === void 0 || command === void 0 || !isHandoffTool(tool)) return { kind: "none" };
+    if (tool === void 0 || command === void 0) return { kind: "none" };
+    if (!isHandoffTool(tool)) {
+      const response = asRecord(toolResponse);
+      const report = quietly2(
+        () => service.reportToolResult({
+          tool,
+          command,
+          cwd,
+          hostSession,
+          channel,
+          failed: input.failed === true,
+          error: input.error ?? void 0,
+          background: asRecord(toolInput)["run_in_background"] === true || str2(response, "backgroundTaskId") !== void 0,
+          interrupted: input.interrupted === true || response["interrupted"] === true
+        })
+      );
+      const context = report?.context ?? null;
+      if (context === null) return { kind: "none" };
+      return { kind: "tool", event: "PostToolUseFailure", context };
+    }
     const waiting = quietly2(() => service.waitingHandoff({ cwd, command }));
     return waiting === null ? { kind: "none" } : { kind: "tool", event: "PostToolUse", notice: handoffNotice(waiting) };
   }
@@ -32050,6 +32142,7 @@ function claudeEvent(event) {
     case "pre-tool-check":
       return "tool-check";
     case "tool-result":
+    case "tool-failure":
       return "tool-result";
     case "pre-compact":
       return "context-refresh";
@@ -32123,6 +32216,9 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
           tool: str3(record3, "tool_name"),
           toolInput: record3["tool_input"],
           toolResponse: record3["tool_response"],
+          failed: event === "tool-failure",
+          error: str3(record3, "error"),
+          interrupted: record3["is_interrupt"] === true,
           transcript: str3(record3, "transcript_path"),
           source: str3(record3, "source"),
           stopActive: record3["stop_hook_active"] === true,
@@ -32464,6 +32560,123 @@ var INSTRUCTIONS_SNIPPET = [
 // src/service/action-ops.ts
 import os3 from "node:os";
 
+// src/actions/failures.ts
+var PHRASES = [
+  ["permission", /access is denied/i],
+  ["permission", /system error 5\b/i],
+  ["permission", /requires elevation/i],
+  ["permission", /run as administrator/i],
+  ["permission", /UnauthorizedAccessException/i],
+  ["permission", /a password is required/i],
+  ["permission", /operation not permitted/i],
+  ["interactive", /is not a TTY/i],
+  ["interactive", /NonInteractive mode/i],
+  ["interactive", /requires an interactive/i],
+  ["interactive", /needs the owner at an interactive terminal/i],
+  ["interactive", /stdin is not interactive/i]
+];
+var READERS = /* @__PURE__ */ new Set([
+  "cat",
+  "type",
+  "grep",
+  "rg",
+  "findstr",
+  "echo",
+  "get-content",
+  "get-childitem",
+  "select-string",
+  "write-output",
+  "write-host",
+  "head",
+  "tail",
+  "ls",
+  "dir",
+  "cd"
+]);
+var GIT_READS = /* @__PURE__ */ new Set(["log", "show", "diff", "status", "grep", "blame"]);
+var TEST_PROGRAMS = /* @__PURE__ */ new Set([
+  "vitest",
+  "jest",
+  "pytest",
+  "phpunit",
+  "pest",
+  "playwright",
+  "cypress"
+]);
+function runsTests(segment) {
+  const program = segment.words[0] ?? "";
+  if (TEST_PROGRAMS.has(program)) return true;
+  const words2 = operands(segment).map((w) => w.toLowerCase());
+  const named2 = (w) => w !== void 0 && TEST_PROGRAMS.has(w);
+  const testScript = (w) => w !== void 0 && /^test($|[:_-])/.test(w);
+  const [first, second] = words2;
+  if (["npm", "pnpm", "yarn", "bun"].includes(program)) {
+    if (testScript(first) || named2(first)) return true;
+    return (first === "run" || first === "exec") && (testScript(second) || named2(second));
+  }
+  if (program === "npx") return named2(first);
+  if (["cargo", "go", "dotnet", "mvn", "gradle"].includes(program)) return first === "test";
+  if (program === "php") return first === "artisan" && second === "test";
+  return program === "node" && segment.words.includes("--test");
+}
+function teaches(segment) {
+  const program = segment.words[0] ?? "";
+  if (program === "" || segment.opaque || segment.unread === true) return false;
+  if (READERS.has(program)) return false;
+  if (program === "git" && GIT_READS.has(operands(segment)[0] ?? "")) return false;
+  return !runsTests(segment);
+}
+var HAND_OVER = "Give the user the exact command with request_handoff; they run it.";
+var CLASSES = [
+  {
+    id: "windows-admin",
+    kind: "permission",
+    commands: ["netsh", "sc", "reg add", "new-service", "bcdedit", "dism"],
+    text: "Commands that change Windows system settings fail here without an administrator.",
+    instead: HAND_OVER
+  },
+  {
+    id: "unix-root",
+    kind: "permission",
+    commands: ["sudo", "apt", "apt-get", "systemctl"],
+    text: "Commands that need root fail here: no password can be given to them.",
+    instead: HAND_OVER
+  },
+  {
+    id: "interactive-login",
+    kind: "interactive",
+    commands: ["gh auth login", "gcloud auth login", "npm login", "ssh-keygen", "docker login"],
+    text: "Sign-in and key commands need a person at a terminal and fail when an agent runs them.",
+    instead: HAND_OVER
+  }
+];
+function matches(segment, command) {
+  const [program, ...sub] = command.split(" ");
+  if (sub.length === 0 && program === "sudo") {
+    return segment.wrappers.includes("sudo") || segment.words[0] === "sudo";
+  }
+  const given = operands(segment).map((w) => w.toLowerCase());
+  return segment.words[0] === program && sub.every((w, i) => given[i] === w);
+}
+function classOf(segment, kind) {
+  const found = CLASSES.find(
+    (c) => c.kind === kind && c.commands.some((command) => matches(segment, command))
+  );
+  if (found === void 0) return null;
+  const { id, commands, text: text2, instead } = found;
+  return { id, commands, text: text2, instead };
+}
+function blamedSegment(segments, kind) {
+  const able = segments.filter(teaches);
+  if (segments.length === 1) return able[0] ?? null;
+  return able.find((s) => classOf(s, kind) !== null) ?? null;
+}
+function failureKind(segments, error2) {
+  const found = PHRASES.find(([, phrase]) => phrase.test(error2));
+  if (found === void 0) return null;
+  return blamedSegment(segments, found[0]) === null ? null : found[0];
+}
+
 // src/actions/tiers.ts
 import path16 from "node:path";
 var DELETE_PROGRAMS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "remove-item", "ri"]);
@@ -32473,7 +32686,7 @@ var PACKAGE_INSTALLERS = /* @__PURE__ */ new Set(["winget", "choco", "apt", "apt
 var DATABASES = /* @__PURE__ */ new Set(["psql", "mysql", "sqlite3"]);
 var STRIPE_MONEY = /* @__PURE__ */ new Set(["charges", "payouts", "transfers", "payment_intents"]);
 var SQL_DELETE = /\b(DROP|TRUNCATE|DELETE\s+FROM)\b/i;
-var READERS = /* @__PURE__ */ new Set([
+var READERS2 = /* @__PURE__ */ new Set([
   "ls",
   "dir",
   "cat",
@@ -32500,7 +32713,7 @@ var READERS = /* @__PURE__ */ new Set([
   "write-host",
   "test-path"
 ]);
-var GIT_READS = /* @__PURE__ */ new Set(["status", "log", "diff", "show", "rev-parse", "ls-files", "blame"]);
+var GIT_READS2 = /* @__PURE__ */ new Set(["status", "log", "diff", "show", "rev-parse", "ls-files", "blame"]);
 function dangerOf(segment) {
   const program = segment.words[0] ?? "";
   const args = segment.words.slice(1);
@@ -32597,8 +32810,8 @@ function temporaryOnly(segment, tempDir) {
 function reads(segment) {
   const program = segment.words[0] ?? "";
   if (segment.opaque) return false;
-  if (program === "git") return GIT_READS.has(operands(segment)[0] ?? "");
-  return READERS.has(program);
+  if (program === "git") return GIT_READS2.has(operands(segment)[0] ?? "");
+  return READERS2.has(program);
 }
 function segmentDanger(segment, tempDir) {
   const danger = dangerOf(segment);
@@ -33832,9 +34045,116 @@ function shown2(segment) {
   const words2 = safe(named2) ? named2 : safe(program) ? inline(program) : "a command";
   return `${words2} (arguments withheld)`;
 }
+function lesson(segment, kind, inProject) {
+  const known = classOf(segment, kind);
+  const common = {
+    kind: "new-entry",
+    sourceClass: "observed",
+    reason: kind === "permission" ? "A command was refused here for lack of rights." : "A command needed a person at a terminal here."
+  };
+  const entry = (scope, text3, commands, instead) => ({
+    ...common,
+    entry: {
+      type: "constraint",
+      scope,
+      text: text3,
+      triggers: commands.slice(0, 8),
+      stability: "drift",
+      action: { action: "hand-off", commands, instead }
+    }
+  });
+  if (known !== null) return entry("instance", known.text, known.commands, known.instead);
+  const name = programWords(segment);
+  if (name === null || !inProject) return null;
+  const text2 = kind === "permission" ? `Running "${name}" fails here for lack of rights.` : `Running "${name}" needs a person at a terminal here.`;
+  return entry("project", text2, [name], "Give the user the exact command with request_handoff.");
+}
+function programWords(segment) {
+  const program = segment.words[0] ?? "";
+  if (!/^[A-Za-z0-9_.+-]{1,29}$/.test(program) || !safe(program)) return null;
+  const sub = operands(segment)[0] ?? "";
+  return /^[a-z][a-z-]{0,24}$/i.test(sub) && safe(sub) ? `${program} ${sub}` : program;
+}
+var BLOCKED_ADVICE = [
+  DATA_LABEL,
+  "That command was blocked for lack of rights or because it needs a person. Do not retry variants of it. Compose the exact command the user has to run and call request_handoff; then continue with independent work, or park.",
+  END_LABEL
+].join("\n");
 function createActionOps(ctx) {
   const folder2 = (db, where) => projectForPath(db, ctx.sessionCwd(db, where))?.id ?? null;
+  const sessionOf = (db, where) => {
+    const host = where.hostSession;
+    if (host === void 0) return null;
+    const adopted = adoptedSession(db, where);
+    if (adopted !== null) return adopted.id;
+    return registerSession(db, { host: host.host, hostSessionId: host.id, cwd: where.cwd }).id;
+  };
+  function blocked(db, rules, sessionId, projectId) {
+    for (const rule of rules) {
+      recordConstraintEvent(db, { entryId: rule.ref, kind: "blocked", sessionId, projectId });
+      const entry = getEntry(db, rule.ref);
+      if (sessionId === null || entry === null || entry.stability === "bedrock") continue;
+      const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+      if (proposedBy(db, entry.id, [sessionId])) continue;
+      if (signalsSince(db, sessionId, since) >= DAILY_CAP.signal) continue;
+      recordSignal(db, { entryId: entry.id, signal: "restated", sessionId, projectId });
+    }
+  }
+  function onFailure(request, segments) {
+    const kind = failureKind(segments, request.error ?? "");
+    const segment = kind === null ? null : blamedSegment(segments, kind);
+    if (kind === null || segment === null) return null;
+    const known = ctx.write((db) => {
+      const cwd = ctx.sessionCwd(db, request);
+      const project = projectForPath(db, cwd);
+      const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
+      if (rules.length > 0) blocked(db, rules, sessionOf(db, request), project?.id ?? null);
+      return { confirmed: rules.length > 0, inProject: project !== null };
+    });
+    const input = known.confirmed ? null : lesson(segment, kind, known.inProject);
+    if (input !== null) ctx.propose({ ...request, input });
+    return BLOCKED_ADVICE;
+  }
+  function onSuccess(request, segments) {
+    ctx.readIfCurrent((db) => {
+      const cwd = ctx.sessionCwd(db, request);
+      const project = projectForPath(db, cwd);
+      const passed = matchingRules(db, project, segments, db.now(), cwd).filter(
+        (r) => r.confirmed && r.action === "hand-off"
+      );
+      if (passed.length === 0) return;
+      const sessionId = sessionOf(db, request);
+      for (const rule of passed) {
+        withTransaction(db, () => {
+          const added = recordConstraintEvent(db, {
+            entryId: rule.ref,
+            kind: "passed",
+            sessionId,
+            projectId: project?.id ?? null
+          });
+          if (added === "already" || hasOpenFlag(db, rule.ref, "constraint-passed")) return;
+          openItem(db, {
+            kind: "flag",
+            reason: "constraint-passed",
+            projectId: getEntry(db, rule.ref)?.projectId ?? null,
+            entryId: rule.ref,
+            raisedSessionId: sessionId
+          });
+        });
+      }
+    });
+  }
   return {
+    reportToolResult(request) {
+      ctx.requireEnabled();
+      const shell = SHELLS[request.tool];
+      if (shell === void 0 || request.interrupted) return { context: null };
+      const segments = readCommand(request.command, shell);
+      if (segments.length === 0) return { context: null };
+      if (request.failed) return { context: onFailure(request, segments) };
+      if (!request.background) onSuccess(request, segments);
+      return { context: null };
+    },
     requestHandoff(request) {
       ctx.requireEnabled();
       return ctx.write((db) => {
@@ -37016,10 +37336,21 @@ function createBrainService(options) {
     assertReadable,
     resolveProject
   };
+  const learning = createLearningOps({
+    ...ctx,
+    limits,
+    env: options.env,
+    readPack,
+    withContinuation
+  });
   return {
     ...createSessionOps(ctx),
-    ...createActionOps({ ...ctx, limits }),
-    ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
+    ...createActionOps({
+      ...ctx,
+      limits,
+      propose: (request) => learning.submitProposal(request)
+    }),
+    ...learning,
     nudgeEvery() {
       return nudge;
     },

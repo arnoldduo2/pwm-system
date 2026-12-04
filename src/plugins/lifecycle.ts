@@ -232,9 +232,31 @@ export function handleLifecycle(
   }
 
   if (event === "tool-result") {
-    // A command was just queued for the user: say so to them, in fixed words.
     const command = str(asRecord(toolInput), "command");
-    if (tool === undefined || command === undefined || !isHandoffTool(tool)) return { kind: "none" };
+    if (tool === undefined || command === undefined) return { kind: "none" };
+    if (!isHandoffTool(tool)) {
+      // A shell command has run: learn from a refusal, notice a rule that no longer holds.
+      const response = asRecord(toolResponse);
+      const report = quietly(() =>
+        service.reportToolResult({
+          tool,
+          command,
+          cwd,
+          hostSession,
+          channel,
+          failed: input.failed === true,
+          error: input.error ?? undefined,
+          background:
+            asRecord(toolInput)["run_in_background"] === true ||
+            str(response, "backgroundTaskId") !== undefined,
+          interrupted: input.interrupted === true || response["interrupted"] === true,
+        }),
+      );
+      const context = report?.context ?? null;
+      if (context === null) return { kind: "none" };
+      return { kind: "tool", event: "PostToolUseFailure", context };
+    }
+    // A command was just queued for the user: say so to them, in fixed words.
     const waiting = quietly(() => service.waitingHandoff({ cwd, command }));
     return waiting === null
       ? { kind: "none" }

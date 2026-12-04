@@ -2,14 +2,21 @@
  * Constraints with a command rule: which ones a command line touches, and what happened when it
  * did. Reading a rule never runs anything and never grants anything.
  */
+import * as z from "zod/v4";
 import { startsWithCommand, type Segment } from "../actions/command.js";
+import { DAY_MS } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
-import { asks, type RuleMatch } from "../domain/action.js";
-import type { EntryRecord, ProjectRecord } from "../domain/entry.js";
+import { asks, CommandRule, type RuleMatch } from "../domain/action.js";
+import {
+  projectOfScope,
+  type EntryRecord,
+  type ProjectRecord,
+  type Scope,
+} from "../domain/entry.js";
 import { standingFor } from "../learning/standing.js";
 import { eligibleFor } from "../retrieval/resolve.js";
-import { hasTable, text, withTransaction, type BrainDb } from "../storage/db.js";
-import { audit, getEntry } from "../storage/store.js";
+import { hasTable, int, text, textOrNull, withTransaction, type BrainDb } from "../storage/db.js";
+import { audit, getEntry, getProject } from "../storage/store.js";
 import { effectiveFor } from "./effective.js";
 
 export type { RuleMatch };
@@ -61,6 +68,78 @@ function ruledEntries(
     .filter((e): e is EntryRecord => e !== null);
 }
 
+/** How long a rule nobody has decided on is still mentioned (owner answer Q3, 2026-12-04). */
+const UNCONFIRMED_DAYS = 30;
+
+/** May a session of `project` be told of this waiting proposal? The rules of the review queue. */
+function proposalReaches(
+  db: BrainDb,
+  project: ProjectRecord | null,
+  w: { scope: Scope; scopeKey: string; raisedIn: string | null },
+): boolean {
+  if (w.scope === "project" || w.scope === "area") {
+    return project !== null && projectOfScope(w.scope, w.scopeKey) === project.id;
+  }
+  if (w.raisedIn !== null && w.raisedIn !== project?.id) {
+    if (getProject(db, w.raisedIn)?.visibility === "private") return false;
+  }
+  return w.scope === "instance" || (project?.domains.includes(w.scopeKey) ?? false);
+}
+
+function proposedRules(
+  db: BrainDb,
+  project: ProjectRecord | null,
+  segments: readonly Segment[],
+  now: Date,
+): RuleMatch[] {
+  const since = new Date(now.getTime() - UNCONFIRMED_DAYS * DAY_MS).toISOString();
+  return db.sqlite
+    .prepare(
+      `SELECT id, project_id, scope, scope_key, payload FROM proposal
+       WHERE status = 'open' AND kind = 'new-entry' AND created_at >= ?
+         AND payload LIKE '%"action"%' ORDER BY id`,
+    )
+    .all(since)
+    .flatMap((r) => {
+      const reach = {
+        scope: text(r, "scope") as Scope,
+        scopeKey: text(r, "scope_key"),
+        raisedIn: textOrNull(r, "project_id"),
+      };
+      const found = waitingRule(text(r, "payload"));
+      if (found === null || !touches(segments, found.rule.commands)) return [];
+      if (!proposalReaches(db, project, reach)) return [];
+      return [
+        {
+          ref: `p${String(int(r, "id"))}`,
+          action: found.rule.action,
+          text: found.text,
+          instead: found.rule.instead ?? null,
+          confirmed: false,
+        },
+      ];
+    });
+}
+
+/** The constraint with a rule that a stored proposal holds, if it holds one. */
+function waitingRule(payload: string): { rule: CommandRule; text: string } | null {
+  let entry: unknown;
+  try {
+    entry = (JSON.parse(payload) as { entry?: unknown }).entry;
+  } catch {
+    return null;
+  }
+  const shape = WaitingConstraint.safeParse(entry);
+  return shape.success ? { rule: shape.data.action, text: shape.data.text } : null;
+}
+
+const WaitingConstraint = z.object({
+  type: z.literal("constraint"),
+  text: z.string(),
+  sensitive: z.literal(false),
+  action: CommandRule,
+});
+
 /**
  * The rules a command line touches: critical ones first, at most `MAX_RULES`. A rule that asks
  * is never pushed out by rules that only add context.
@@ -106,7 +185,8 @@ export function matchingRules(
   const shown = found.slice(0, MAX_RULES);
   const asking = found.find(asks);
   if (asking !== undefined && !shown.some(asks)) shown[shown.length - 1] = asking;
-  return shown;
+  // Rules still waiting for approval come last: they only ever add context.
+  return [...shown, ...proposedRules(db, project, segments, now)].slice(0, MAX_RULES);
 }
 
 export type ConstraintEventKind = "surfaced" | "blocked" | "passed" | "handoff-done";

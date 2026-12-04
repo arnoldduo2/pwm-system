@@ -3,9 +3,17 @@
  * user at most: nothing here runs, allows or blocks anything by itself.
  */
 import os from "node:os";
+import {
+  blamedSegment,
+  classOf,
+  failureKind,
+  type FailureKind,
+} from "../actions/failures.js";
 import { operands, readCommand, type Segment } from "../actions/command.js";
 import { rankCommand, rankTool, segmentDanger } from "../actions/tiers.js";
-import type { PackLimits } from "../config/limits.js";
+import { DAY_MS, type PackLimits } from "../config/limits.js";
+import { proposedBy } from "../learning/proposals.js";
+import { hasOpenFlag, openItem } from "../learning/review.js";
 import type { ActionCheck, Handoff, RuleMatch } from "../domain/action.js";
 import { advertisementOf } from "../install/hosts.js";
 import { handoffNotice } from "../render/action-text.js";
@@ -19,17 +27,28 @@ import {
   setHandoff,
 } from "../sessions/handoff.js";
 import { asks, matchingRules, recordConstraintEvent } from "../memory/constraints.js";
+import { recordSignal, signalsSince } from "../memory/records.js";
 import { isClean, scan } from "../safety/redact.js";
 import { plain } from "../safety/text.js";
-import { inline } from "../render/pack-text.js";
-import type { BrainDb } from "../storage/db.js";
-import { NotFoundError, projectForPath } from "../storage/store.js";
+import { DATA_LABEL, END_LABEL, inline } from "../render/pack-text.js";
+import { DAILY_CAP, registerSession } from "../sessions/ledger.js";
+import { withTransaction, type BrainDb } from "../storage/db.js";
+import { getEntry, NotFoundError, projectForPath } from "../storage/store.js";
 import { adoptedSession, ownSessionId, type SessionWhere } from "./session-ops.js";
 
 export interface ActionRequest extends SessionWhere {
   /** The host's name for the tool: Bash, PowerShell or a full MCP tool name. */
   readonly tool: string;
   readonly input: unknown;
+}
+
+export interface ToolReport extends SessionWhere {
+  readonly tool: string;
+  readonly command: string;
+  readonly failed: boolean;
+  readonly error?: string | undefined;
+  readonly background: boolean;
+  readonly interrupted: boolean;
 }
 
 export interface HandoffAsk extends SessionWhere {
@@ -58,6 +77,8 @@ export interface ActionOps {
     worked?: boolean;
     note?: string | undefined;
   }): Handoff;
+  /** Hook: a shell command has run. Learns from a refusal; notes a rule that no longer holds. */
+  reportToolResult(request: ToolReport): { context: string | null };
   /** Hook: what the project is told at session start. */
   startHandoffs(request: { cwd: string }): Handoff[];
   /** Hook: the waiting hand-off for a command just queued here, if there is one. */
@@ -69,6 +90,8 @@ export interface ActionOpsContext {
   requireEnabled(): void;
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
   write<T>(work: (db: BrainDb, storeDir: string) => T): T;
+  /** Ordinary proposal intake: dedup, block list, daily cap. */
+  propose(request: SessionWhere & { input: unknown }): unknown;
   /** Throws the one-line notice where Project Brain is not set up. */
   storeFile(): unknown;
   readIfCurrent(work: (db: BrainDb, storeDir: string) => void): void;
@@ -99,11 +122,143 @@ function shown(segment: Segment): string {
   return `${words} (arguments withheld)`;
 }
 
+/** A failure's lesson as an ordinary proposal: fixed words, or the program and subcommand. */
+function lesson(segment: Segment, kind: FailureKind, inProject: boolean): object | null {
+  const known = classOf(segment, kind);
+  const common = {
+    kind: "new-entry",
+    sourceClass: "observed",
+    reason:
+      kind === "permission"
+        ? "A command was refused here for lack of rights."
+        : "A command needed a person at a terminal here.",
+  };
+  const entry = (scope: string, text: string, commands: readonly string[], instead: string) => ({
+    ...common,
+    entry: {
+      type: "constraint",
+      scope,
+      text,
+      triggers: commands.slice(0, 8),
+      stability: "drift",
+      action: { action: "hand-off", commands, instead },
+    },
+  });
+  if (known !== null) return entry("instance", known.text, known.commands, known.instead);
+  const name = programWords(segment);
+  if (name === null || !inProject) return null;
+  const text =
+    kind === "permission"
+      ? `Running "${name}" fails here for lack of rights.`
+      : `Running "${name}" needs a person at a terminal here.`;
+  return entry("project", text, [name], "Give the user the exact command with request_handoff.");
+}
+
+/** The program and, when it is plainly a word of letters, its subcommand. Nothing else. */
+function programWords(segment: Segment): string | null {
+  const program = segment.words[0] ?? "";
+  if (!/^[A-Za-z0-9_.+-]{1,29}$/.test(program) || !safe(program)) return null;
+  const sub = operands(segment)[0] ?? "";
+  return /^[a-z][a-z-]{0,24}$/i.test(sub) && safe(sub) ? `${program} ${sub}` : program;
+}
+
+const BLOCKED_ADVICE = [
+  DATA_LABEL,
+  "That command was blocked for lack of rights or because it needs a person. Do not retry variants of it. Compose the exact command the user has to run and call request_handoff; then continue with independent work, or park.",
+  END_LABEL,
+].join("\n");
+
 export function createActionOps(ctx: ActionOpsContext): ActionOps {
   const folder = (db: BrainDb, where: SessionWhere) =>
     projectForPath(db, ctx.sessionCwd(db, where))?.id ?? null;
 
+  /** The host's session this report belongs to, registered if the host never said it began. */
+  const sessionOf = (db: BrainDb, where: SessionWhere): string | null => {
+    const host = where.hostSession;
+    if (host === undefined) return null;
+    const adopted = adoptedSession(db, where);
+    if (adopted !== null) return adopted.id;
+    return registerSession(db, { host: host.host, hostSessionId: host.id, cwd: where.cwd }).id;
+  };
+
+  /** A refusal ran into rules already approved: noted, and each counts as confirmed once. */
+  function blocked(
+    db: BrainDb,
+    rules: readonly RuleMatch[],
+    sessionId: string | null,
+    projectId: string | null,
+  ): void {
+    for (const rule of rules) {
+      recordConstraintEvent(db, { entryId: rule.ref, kind: "blocked", sessionId, projectId });
+      const entry = getEntry(db, rule.ref);
+      if (sessionId === null || entry === null || entry.stability === "bedrock") continue;
+      // A session cannot confirm its own entry, and has a daily limit like any signal.
+      const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+      if (proposedBy(db, entry.id, [sessionId])) continue;
+      if (signalsSince(db, sessionId, since) >= DAILY_CAP.signal) continue;
+      recordSignal(db, { entryId: entry.id, signal: "restated", sessionId, projectId });
+    }
+  }
+
+  function onFailure(request: ToolReport, segments: readonly Segment[]): string | null {
+    const kind = failureKind(segments, request.error ?? "");
+    const segment = kind === null ? null : blamedSegment(segments, kind);
+    if (kind === null || segment === null) return null;
+    const known = ctx.write((db) => {
+      const cwd = ctx.sessionCwd(db, request);
+      const project = projectForPath(db, cwd);
+      const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
+      if (rules.length > 0) blocked(db, rules, sessionOf(db, request), project?.id ?? null);
+      return { confirmed: rules.length > 0, inProject: project !== null };
+    });
+    const input = known.confirmed ? null : lesson(segment, kind, known.inProject);
+    if (input !== null) ctx.propose({ ...request, input });
+    return BLOCKED_ADVICE;
+  }
+
+  /** A command a rule hands to the user ran fine: the machine may have changed. */
+  function onSuccess(request: ToolReport, segments: readonly Segment[]): void {
+    ctx.readIfCurrent((db) => {
+      const cwd = ctx.sessionCwd(db, request);
+      const project = projectForPath(db, cwd);
+      const passed = matchingRules(db, project, segments, db.now(), cwd).filter(
+        (r) => r.confirmed && r.action === "hand-off",
+      );
+      if (passed.length === 0) return;
+      const sessionId = sessionOf(db, request);
+      for (const rule of passed) {
+        withTransaction(db, () => {
+          const added = recordConstraintEvent(db, {
+            entryId: rule.ref,
+            kind: "passed",
+            sessionId,
+            projectId: project?.id ?? null,
+          });
+          if (added === "already" || hasOpenFlag(db, rule.ref, "constraint-passed")) return;
+          openItem(db, {
+            kind: "flag",
+            reason: "constraint-passed",
+            projectId: getEntry(db, rule.ref)?.projectId ?? null,
+            entryId: rule.ref,
+            raisedSessionId: sessionId,
+          });
+        });
+      }
+    });
+  }
+
   return {
+    reportToolResult(request: ToolReport): { context: string | null } {
+      ctx.requireEnabled();
+      const shell = SHELLS[request.tool];
+      if (shell === undefined || request.interrupted) return { context: null };
+      const segments = readCommand(request.command, shell);
+      if (segments.length === 0) return { context: null };
+      if (request.failed) return { context: onFailure(request, segments) };
+      if (!request.background) onSuccess(request, segments);
+      return { context: null };
+    },
+
     requestHandoff(request: HandoffAsk): HandoffAnswer {
       ctx.requireEnabled();
       return ctx.write((db) => {

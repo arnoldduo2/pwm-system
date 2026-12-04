@@ -15,6 +15,7 @@ export const CLAUDE_CODE_EVENTS = [
   "pre-tool-use",
   "pre-tool-check",
   "tool-result",
+  "tool-failure",
   "pre-compact",
   "stop",
   "session-end",
@@ -68,6 +69,7 @@ function claudeEvent(event: string): LifecycleEvent | null {
     case "pre-tool-check":
       return "tool-check";
     case "tool-result":
+    case "tool-failure":
       return "tool-result";
     case "pre-compact":
       return "context-refresh";
@@ -164,6 +166,9 @@ export function createClaudeCodeAdapter(
           tool: str(record, "tool_name"),
           toolInput: record["tool_input"],
           toolResponse: record["tool_response"],
+          failed: event === "tool-failure",
+          error: str(record, "error"),
+          interrupted: record["is_interrupt"] === true,
           transcript: str(record, "transcript_path"),
           source: str(record, "source"),
           stopActive: record["stop_hook_active"] === true,

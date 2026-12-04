@@ -17,6 +17,10 @@ export interface HookInput {
   tool?: string;
   toolInput?: unknown;
   toolResponse?: unknown;
+  /** For tool-result: the tool failed, with this text. Looked at, never stored. */
+  failed?: boolean | null;
+  error?: string | null;
+  interrupted?: boolean | null;
   lines?: readonly string[];
   mark?: string | null;
   transcript?: string | null;
@@ -123,6 +127,15 @@ export function parseHookInput(raw: unknown): HookInput | null {
     if (value.toolInput !== undefined) input.toolInput = value.toolInput;
 
     if (value.toolResponse !== undefined) input.toolResponse = value.toolResponse;
+
+    const failed = parseNullableBoolean(value.failed);
+    if (failed !== null) input.failed = failed;
+
+    const error = parseNullableString(value.error);
+    if (error !== null) input.error = error;
+
+    const interrupted = parseNullableBoolean(value.interrupted);
+    if (interrupted !== null) input.interrupted = interrupted;
 
     const lines = parseLines(value.lines);
     if (lines !== null) input.lines = lines;

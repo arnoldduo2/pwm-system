@@ -718,10 +718,22 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     resolveProject,
   };
 
+  const learning = createLearningOps({
+    ...ctx,
+    limits,
+    env: options.env,
+    readPack,
+    withContinuation,
+  });
+
   return {
     ...createSessionOps(ctx),
-    ...createActionOps({ ...ctx, limits }),
-    ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
+    ...createActionOps({
+      ...ctx,
+      limits,
+      propose: (request) => learning.submitProposal(request),
+    }),
+    ...learning,
 
     nudgeEvery(): number {
       return nudge;

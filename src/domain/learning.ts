@@ -421,7 +421,9 @@ export type ReviewReason =
   | "contested-helpful"
   | "conflict"
   | "protected-entry"
-  | "needs-owner";
+  | "needs-owner"
+  | "poor-skill"
+  | "constraint-passed";
 export type Escalation = "born-flag" | "reviewer" | "disagreement" | "demotion" | "approver";
 export type ReviewOutcome =
   "confirmed" | "rejected" | "approved" | "withdrawn" | "restored" | "retired";
