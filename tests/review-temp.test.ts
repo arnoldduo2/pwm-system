@@ -98,7 +98,7 @@ describe("links", () => {
   expectExempt([[`New-Item -ItemType Directory -Path ${TEMP}\\d; Remove-Item ${TEMP}\\d`]]);
 
   it("asks about more targets than are looked up", () => {
-    const many = Array.from({ length: 300 }, (_, i) => `${FWD}/f${i}`).join(" ");
+    const many = Array.from({ length: 300 }, (_, i) => `${FWD}/f${String(i)}`).join(" ");
     expect(rank(`rm ${many}`).tier).toBe(2);
   });
 

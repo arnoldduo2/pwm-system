@@ -71,7 +71,7 @@ describe("a command waiting for the owner is the command that was asked for", ()
 
   it("still finds a secret hidden by spacing or look-alike characters", () => {
     const w = learningWorld();
-    const wide = [..."password"].map((c) => at(c.charCodeAt(0) + 0xfee0)).join("");
+    const wide = Array.from("password", (c) => at(c.charCodeAt(0) + 0xfee0)).join("");
     const secret = "Sw0rdfish" + "-93x";
     expect(ask(w, `db connect ${wide}=${secret}`).outcome).toBe("refused");
     expect(stored(w)).toEqual([]);

@@ -88,6 +88,7 @@ export interface ActionOpsContext {
   /** Ordinary proposal intake: dedup, block list, daily cap. */
   propose(request: SessionWhere & { input: unknown }): unknown;
   /** Throws the one-line notice where Project Brain is not set up. */
+  /** Throws the one-line notice where Project Brain is not set up. */
   storeFile(): unknown;
   readIfCurrent(work: (db: BrainDb, storeDir: string) => void): void;
   sessionCwd(db: BrainDb, where: SessionWhere): string;
@@ -202,14 +203,17 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
     const kind = failureKind(segments, request.error ?? "");
     const segment = kind === null ? null : blamedSegment(segments, kind);
     if (kind === null || segment === null) return null;
-    const known = ctx.write((db) => {
+    // A report after every failed command must never be what migrates a store: with an older
+    // one, or none, only the advice is given.
+    const seen: { lesson?: object | null } = {};
+    ctx.readIfCurrent((db) => {
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
       if (rules.length > 0) blocked(db, rules, sessionOf(db, request), project?.id ?? null);
-      return { confirmed: rules.length > 0, inProject: project !== null };
+      seen.lesson = rules.length > 0 ? null : lesson(segment, kind, project !== null);
     });
-    const input = known.confirmed ? null : lesson(segment, kind, known.inProject);
+    const input = seen.lesson ?? null;
     if (input !== null) ctx.propose({ ...request, input });
     return BLOCKED_ADVICE;
   }
@@ -346,6 +350,9 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
 
     checkAction(request: ActionRequest): ActionCheck {
       ctx.requireEnabled();
+      // Throws where nothing is set up and where the configured store has gone: the host
+      // contract then has every event stay silent but the one line at session start, so nothing
+      // is asked either.
       ctx.storeFile();
       const shell = SHELLS[request.tool];
       if (shell === undefined) {
@@ -353,7 +360,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         const name = inline(request.tool);
         return { ...ranked, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
       }
-      // Decided from the text alone, before anything can fail.
+      // The tier is decided from the text alone: nothing about the store changes it.
       const segments = readCommand(commandOf(request.input), shell);
       const tempDir = os.tmpdir();
       const { ranked, risky: read } = readRank(segments, { tempDir, cwd: request.cwd });

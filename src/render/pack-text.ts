@@ -413,16 +413,25 @@ export function renderClassCard(card: ClassCard): string[] {
   if (card.decisions.length > 0) {
     lines.push(
       "Decisions in force:",
-      ...card.decisions.map(
-        (d) => `  ${inline(d.text)} (${inline(d.id)}, since ${inline(d.effectiveAt.slice(0, 10))})`,
-      ),
+      ...card.decisions.map((d) => {
+        const day = inline(d.effectiveAt.slice(0, 10));
+        const when =
+          d.pending === true
+            ? `takes effect ${day}, not yet in force`
+            : d.until === undefined
+              ? `since ${day}`
+              : `since ${day}, in force until ${inline(d.until.slice(0, 10))}`;
+        const doubt = d.disputed === true ? ", disputed" : "";
+        return `  ${inline(d.text)} (${inline(d.id)}, ${when}${doubt})`;
+      }),
     );
   }
   if (card.constraints.length > 0) {
     lines.push(
       "Constraints:",
       ...card.constraints.map(
-        (c) => `  ${c.critical ? "(critical) " : ""}${inline(c.text)} (${inline(c.id)})`,
+        (c) =>
+          `  ${c.critical ? "(critical) " : ""}${inline(c.text)} (${inline(c.id)}${c.disputed === true ? ", disputed" : ""})`,
       ),
     );
   }

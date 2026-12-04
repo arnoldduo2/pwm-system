@@ -219,8 +219,16 @@ function clearSkills(root: string): void {
   for (const found of fs.readdirSync(root, { withFileTypes: true })) {
     if (!found.isDirectory()) continue;
     const folder = path.join(root, found.name);
-    for (const name of ["skill.md", "record.md"])
-      fs.rmSync(path.join(folder, name), { force: true });
+    for (const [name, banner] of [
+      ["skill.md", BANNER],
+      ["record.md", SKILL_BANNER],
+    ] as const) {
+      const file = path.join(folder, name);
+      // A file someone else put here does not carry the banner, and stays.
+      if (fs.existsSync(file) && fs.readFileSync(file, "utf8").startsWith(`${banner}\n`)) {
+        fs.rmSync(file);
+      }
+    }
     if (fs.readdirSync(folder).length === 0) fs.rmdirSync(folder);
   }
 }

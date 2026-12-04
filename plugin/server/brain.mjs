@@ -25920,6 +25920,105 @@ function marksToday(db, sessionId) {
   );
 }
 
+// src/memory/decisions.ts
+var MAX_REASON = 300;
+function storedOf(db, entryId) {
+  const row3 = hasTable(db, "decision_record") ? db.sqlite.prepare("SELECT effective_at, reversed_at FROM decision_record WHERE entry_id = ?").get(entryId) : void 0;
+  return row3 === void 0 ? { effectiveAt: null, reversedAt: null } : {
+    effectiveAt: textOrNull(row3, "effective_at"),
+    reversedAt: textOrNull(row3, "reversed_at")
+  };
+}
+function pendingFrom(db, entryId, now) {
+  const { effectiveAt } = storedOf(db, entryId);
+  return effectiveAt !== null && Date.parse(effectiveAt) > now.getTime() ? effectiveAt : null;
+}
+function reasonOf(db, entry) {
+  const revision = db.sqlite.prepare("SELECT reason FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
+  const own2 = revision === void 0 ? null : textOrNull(revision, "reason");
+  if (own2 !== null && own2 !== "") return own2;
+  const approved = db.sqlite.prepare(
+    `SELECT payload FROM proposal WHERE result_entry_id = ? AND status = 'approved'
+       ORDER BY id DESC LIMIT 1`
+  ).get(entry.id);
+  return approved === void 0 ? "" : payloadOf(text(approved, "payload")).reason ?? "";
+}
+function payloadOf(stored) {
+  try {
+    return JSON.parse(stored);
+  } catch {
+    return {};
+  }
+}
+var startOfDay = (date4) => (/* @__PURE__ */ new Date(`${date4}T00:00:00Z`)).toISOString();
+function decisionOf(db, entry, now) {
+  const stored = storedOf(db, entry.id);
+  const dated2 = db.sqlite.prepare("SELECT created_at FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
+  const effectiveAt = stored.effectiveAt ?? (dated2 === void 0 ? null : text(dated2, "created_at"));
+  const state = (() => {
+    if (stored.reversedAt !== null) return "reversed";
+    if (entry.state !== "active") return "superseded";
+    return pendingFrom(db, entry.id, now) === null ? "active" : "approved";
+  })();
+  return { ref: entry.id, state, rationale: reasonOf(db, entry), effectiveAt, text: entry.text };
+}
+function listDecisions(db, project, now) {
+  const entries = db.sqlite.prepare(
+    "SELECT id FROM entry WHERE type = 'decision' AND project_id = ? ORDER BY created_at DESC, id"
+  ).all(project.id).flatMap((row3) => {
+    const entry = getEntry(db, text(row3, "id"));
+    if (entry === null || entry.sensitive || entry.state === "deleted") return [];
+    return [decisionOf(db, entry, now)];
+  });
+  const proposals = db.sqlite.prepare(
+    `SELECT id, status, scope, scope_key, payload FROM proposal
+       WHERE kind IN ('new-entry', 'supersede') AND status IN ('open', 'rejected')
+         AND scope IN ('project', 'area') ORDER BY id DESC`
+  ).all().flatMap((row3) => {
+    const scope = text(row3, "scope") === "area" ? "area" : "project";
+    if (projectOfScope(scope, text(row3, "scope_key")) !== project.id) return [];
+    const { entry, reason: reason2 } = payloadOf(text(row3, "payload"));
+    if (entry?.type !== "decision" || entry.sensitive === true) return [];
+    return [
+      {
+        ref: `p${String(row3["id"])}`,
+        state: text(row3, "status") === "open" ? "proposed" : "rejected",
+        rationale: reason2 ?? "",
+        effectiveAt: entry.effectiveFrom === void 0 ? null : startOfDay(entry.effectiveFrom),
+        text: entry.text ?? ""
+      }
+    ];
+  });
+  return [...entries, ...proposals];
+}
+function recordEffective(db, entryId, date4) {
+  db.sqlite.prepare("INSERT OR REPLACE INTO decision_record (entry_id, effective_at) VALUES (?, ?)").run(entryId, startOfDay(date4));
+}
+function forgetDecision(db, entryId) {
+  db.sqlite.prepare("DELETE FROM decision_record WHERE entry_id = ?").run(entryId);
+}
+function reverseDecision(db, entryId, reason2, actor = "owner-cli") {
+  const why3 = persistable(plain(reason2).trim(), "refuse").value;
+  if (why3 === "" || why3.length > MAX_REASON) {
+    throw new Error("Not saved: say in one short line why the decision is reversed.");
+  }
+  withTransaction(db, () => {
+    const entry = getEntry(db, entryId);
+    if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+    if (entry.type !== "decision" || entry.state !== "active") {
+      throw new Error(`Only a decision in use can be reversed; ${entryId} is not one.`);
+    }
+    db.sqlite.prepare(
+      `INSERT INTO decision_record (entry_id, reversed_at, reversal_reason) VALUES (?, ?, ?)
+         ON CONFLICT (entry_id) DO UPDATE SET
+           reversed_at = excluded.reversed_at, reversal_reason = excluded.reversal_reason`
+    ).run(entryId, db.now().toISOString(), why3);
+    archiveEntry(db, entryId, actor);
+    retireItemsOfEntry(db, entryId, "owner-cli");
+    audit(db, actor, "decision.reversed", entryId);
+  });
+}
+
 // src/domain/skill.ts
 var SKILL_OUTCOMES = ["success", "failed"];
 var MAX_SKILL_NOTE = 200;
@@ -27144,105 +27243,6 @@ function assess(db, input, by) {
   });
 }
 
-// src/memory/decisions.ts
-var MAX_REASON = 300;
-function storedOf(db, entryId) {
-  const row3 = hasTable(db, "decision_record") ? db.sqlite.prepare("SELECT effective_at, reversed_at FROM decision_record WHERE entry_id = ?").get(entryId) : void 0;
-  return row3 === void 0 ? { effectiveAt: null, reversedAt: null } : {
-    effectiveAt: textOrNull(row3, "effective_at"),
-    reversedAt: textOrNull(row3, "reversed_at")
-  };
-}
-function pendingFrom(db, entryId, now) {
-  const { effectiveAt } = storedOf(db, entryId);
-  return effectiveAt !== null && Date.parse(effectiveAt) > now.getTime() ? effectiveAt : null;
-}
-function reasonOf(db, entry) {
-  const revision = db.sqlite.prepare("SELECT reason FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
-  const own2 = revision === void 0 ? null : textOrNull(revision, "reason");
-  if (own2 !== null && own2 !== "") return own2;
-  const approved = db.sqlite.prepare(
-    `SELECT payload FROM proposal WHERE result_entry_id = ? AND status = 'approved'
-       ORDER BY id DESC LIMIT 1`
-  ).get(entry.id);
-  return approved === void 0 ? "" : payloadOf(text(approved, "payload")).reason ?? "";
-}
-function payloadOf(stored) {
-  try {
-    return JSON.parse(stored);
-  } catch {
-    return {};
-  }
-}
-var startOfDay = (date4) => (/* @__PURE__ */ new Date(`${date4}T00:00:00Z`)).toISOString();
-function decisionOf(db, entry, now) {
-  const stored = storedOf(db, entry.id);
-  const dated2 = db.sqlite.prepare("SELECT created_at FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
-  const effectiveAt = stored.effectiveAt ?? (dated2 === void 0 ? null : text(dated2, "created_at"));
-  const state = (() => {
-    if (stored.reversedAt !== null) return "reversed";
-    if (entry.state !== "active") return "superseded";
-    return pendingFrom(db, entry.id, now) === null ? "active" : "approved";
-  })();
-  return { ref: entry.id, state, rationale: reasonOf(db, entry), effectiveAt, text: entry.text };
-}
-function listDecisions(db, project, now) {
-  const entries = db.sqlite.prepare(
-    "SELECT id FROM entry WHERE type = 'decision' AND project_id = ? ORDER BY created_at DESC, id"
-  ).all(project.id).flatMap((row3) => {
-    const entry = getEntry(db, text(row3, "id"));
-    if (entry === null || entry.sensitive || entry.state === "deleted") return [];
-    return [decisionOf(db, entry, now)];
-  });
-  const proposals = db.sqlite.prepare(
-    `SELECT id, status, scope, scope_key, payload FROM proposal
-       WHERE kind IN ('new-entry', 'supersede') AND status IN ('open', 'rejected')
-         AND scope IN ('project', 'area') ORDER BY id DESC`
-  ).all().flatMap((row3) => {
-    const scope = text(row3, "scope") === "area" ? "area" : "project";
-    if (projectOfScope(scope, text(row3, "scope_key")) !== project.id) return [];
-    const { entry, reason: reason2 } = payloadOf(text(row3, "payload"));
-    if (entry?.type !== "decision" || entry.sensitive === true) return [];
-    return [
-      {
-        ref: `p${String(row3["id"])}`,
-        state: text(row3, "status") === "open" ? "proposed" : "rejected",
-        rationale: reason2 ?? "",
-        effectiveAt: entry.effectiveFrom === void 0 ? null : startOfDay(entry.effectiveFrom),
-        text: entry.text ?? ""
-      }
-    ];
-  });
-  return [...entries, ...proposals];
-}
-function recordEffective(db, entryId, date4) {
-  db.sqlite.prepare("INSERT OR REPLACE INTO decision_record (entry_id, effective_at) VALUES (?, ?)").run(entryId, startOfDay(date4));
-}
-function forgetDecision(db, entryId) {
-  db.sqlite.prepare("DELETE FROM decision_record WHERE entry_id = ?").run(entryId);
-}
-function reverseDecision(db, entryId, reason2, actor = "owner-cli") {
-  const why3 = persistable(plain(reason2).trim(), "refuse").value;
-  if (why3 === "" || why3.length > MAX_REASON) {
-    throw new Error("Not saved: say in one short line why the decision is reversed.");
-  }
-  withTransaction(db, () => {
-    const entry = getEntry(db, entryId);
-    if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
-    if (entry.type !== "decision" || entry.state !== "active") {
-      throw new Error(`Only a decision in use can be reversed; ${entryId} is not one.`);
-    }
-    db.sqlite.prepare(
-      `INSERT INTO decision_record (entry_id, reversed_at, reversal_reason) VALUES (?, ?, ?)
-         ON CONFLICT (entry_id) DO UPDATE SET
-           reversed_at = excluded.reversed_at, reversal_reason = excluded.reversal_reason`
-    ).run(entryId, db.now().toISOString(), why3);
-    archiveEntry(db, entryId, actor);
-    retireItemsOfEntry(db, entryId, "owner-cli");
-    audit(db, actor, "decision.reversed", entryId);
-  });
-}
-
 // src/memory/effective.ts
 var CONFIRMING = /* @__PURE__ */ new Set([
   "accepted-unedited",
@@ -27350,6 +27350,264 @@ function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Ma
     );
   }
   return out;
+}
+
+// src/memory/verify.ts
+import fs6 from "node:fs";
+var PREFIX = /^\s*path-exists\s*:/i;
+var DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
+var FORBIDDEN = /[<>"|?*\p{Cc}]/u;
+function remote(p) {
+  return p.startsWith("//") || p === "/dev" || p.startsWith("/dev/");
+}
+function checkablePath(verify, projectRoot) {
+  if (verify === null || !PREFIX.test(verify)) return null;
+  const asked = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
+  if (asked === "" || FORBIDDEN.test(asked) || remote(asked)) return null;
+  const drive = /^[A-Za-z]:\//.test(asked);
+  const rest = drive ? asked.slice(3) : asked;
+  if (rest.includes(":")) return null;
+  for (const segment of rest.split("/")) {
+    if (segment.startsWith("..") && /^[. ]*$/.test(segment)) return null;
+    if (DEVICE.test((segment.split(".")[0] ?? "").trimEnd())) return null;
+  }
+  if (drive || asked.startsWith("/")) return asked;
+  if (projectRoot === null) return null;
+  const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+  const inside2 = rest.split("/").filter((s) => s !== "" && s !== ".").join("/");
+  if (root === "" || remote(root) || inside2 === "") return null;
+  return `${root}/${inside2}`;
+}
+function present2(p) {
+  fs6.lstatSync(p);
+  return true;
+}
+function look(p, exists) {
+  try {
+    return exists(p) ? "passed" : "failed";
+  } catch (err) {
+    const code = err.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "failed" : null;
+  }
+}
+function folder(root) {
+  const slashed = root.replaceAll("\\", "/").replace(/\/+$/, "");
+  return slashed === "" || slashed.endsWith(":") ? `${slashed}/` : slashed;
+}
+function standsOn(verify, target, projectRoot, registered) {
+  const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
+  const drive = /^[A-Za-z]:\//;
+  if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
+    return folder(projectRoot);
+  }
+  const [holder] = registered().map(folder).filter((root) => !remote(root) && isInside2(target, root)).sort((a, b) => b.length - a.length);
+  return holder ?? (drive.test(target) ? target.slice(0, 3) : "/");
+}
+function runCheck(entry, projectRoot, exists = present2, onMissing, registered = () => projectRoot === null ? [] : [projectRoot]) {
+  const target = checkablePath(entry.verify, projectRoot);
+  if (target === null) return null;
+  const outcome = look(target, exists);
+  if (outcome !== "failed") return outcome;
+  const base = standsOn(entry.verify ?? "", target, projectRoot, registered);
+  const there = look(base, exists);
+  if (there === "passed") return outcome;
+  if (there === "failed") onMissing?.(base);
+  return null;
+}
+function budget(clock = Date.now) {
+  const started = clock();
+  return () => clock() - started > TUNING.checkBudgetMs;
+}
+function checkInProject(db, entry, exists = present2, spent = () => false) {
+  const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
+  let found = null;
+  const missing = [];
+  for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
+    if (index > 0 && spent()) return { outcome: null, missing: null };
+    const outcome = runCheck(
+      entry,
+      root,
+      exists,
+      (base) => {
+        missing.push(base);
+      },
+      () => listProjects(db).flatMap((p) => p.roots)
+    );
+    if (outcome === "passed") return { outcome, missing: null };
+    found ??= outcome;
+  }
+  const [first] = missing;
+  return first === void 0 ? { outcome: found, missing: null } : { outcome: null, missing: first };
+}
+function asksForCheck(verify) {
+  return verify !== null && PREFIX.test(verify);
+}
+function checkEntry(db, entry) {
+  return checkInProject(db, entry);
+}
+function flagForOwner(db, entry) {
+  const waiting = db.sqlite.prepare(
+    `SELECT 1 AS x FROM review_item WHERE entry_id = ? AND state <> 'closed'
+         AND reason = 'needs-owner' AND proposal_id IS NULL AND feedback_id IS NULL`
+  ).get(entry.id);
+  if (waiting !== void 0) return;
+  openItem(db, {
+    kind: "flag",
+    reason: "needs-owner",
+    projectId: entry.projectId,
+    entryId: entry.id,
+    escalation: "born-flag"
+  });
+}
+function mayNameFolder(db, base, readerProjectId) {
+  const projects = listProjects(db);
+  const own2 = projects.find((p) => p.id === readerProjectId)?.roots ?? [];
+  if (own2.some((root) => folder(root).toLowerCase() === base.toLowerCase())) return true;
+  return !projects.some(
+    (p) => p.visibility === "private" && p.id !== readerProjectId && p.roots.some((root) => isInside2(base, folder(root)))
+  );
+}
+function missingBases(db, entries, probe = {}) {
+  const missing = /* @__PURE__ */ new Set();
+  const asking = entries.filter((e) => asksForCheck(e.verify));
+  const spent = budget(probe.clock);
+  for (const entry of asking.slice(0, TUNING.maxChecks)) {
+    if (spent()) break;
+    const found = checkInProject(db, entry, probe.exists, spent).missing;
+    if (found !== null) missing.add(found);
+  }
+  return [...missing];
+}
+function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
+  const found = /* @__PURE__ */ new Map();
+  const checked2 = [];
+  let looked = 0;
+  const spent = budget(probe.clock);
+  for (const entry of entries) {
+    if (looked >= TUNING.maxChecks || spent()) break;
+    if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
+    looked += 1;
+    const { outcome, missing } = checkInProject(db, entry, probe.exists, spent);
+    if (missing !== null) onMissing?.(missing);
+    if (outcome === null) continue;
+    found.set(entry.id, outcome);
+    checked2.push(entry);
+  }
+  if (checked2.length === 0) return found;
+  let before = 0;
+  let after = 0;
+  const written = bestEffort(db, () => {
+    before = watermark(db);
+    const when = db.now();
+    for (const entry of checked2) {
+      const outcome = found.get(entry.id);
+      if (outcome === void 0) continue;
+      recordCheck(db, entry.id, entry.revision, outcome, when);
+      if (outcome === "failed" && entry.stability === "bedrock") flagForOwner(db, entry);
+    }
+    after = watermark(db);
+  });
+  if (written) onWrite?.(before, after);
+  return found;
+}
+
+// src/memory/aging.ts
+function decayedEntries(db, only) {
+  const drifting = activeDriftingEntries(db).filter(
+    (e) => decays(e) && (only === void 0 || only.has(e.id))
+  );
+  const now = db.now();
+  const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
+  return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
+}
+function leftOut(db, listed) {
+  const rest = activeEntries(db).filter((e) => !e.critical && !listed.has(e.id));
+  const now = db.now();
+  const standing = standingFor(db, rest, now);
+  const stored = effectiveFor(db, rest, standing, now);
+  const low = rest.filter((e) => (stored.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+  const passing = /* @__PURE__ */ new Map();
+  for (const entry of low) {
+    if (!entry.sensitive && checkEntry(db, entry).outcome === "passed") {
+      passing.set(entry.id, "passed");
+    }
+  }
+  const checked2 = effectiveFor(db, low, standing, now, passing);
+  return low.filter((e) => (checked2.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
+}
+function previewSweep(db) {
+  const archive = [];
+  const saved = [];
+  const unchecked = [];
+  const heldBack = [];
+  const leads = criticalReach(db, variantLinks(db));
+  for (const entry of decayedEntries(db)) {
+    const { outcome, missing } = checkEntry(db, entry);
+    if (missing !== null) unchecked.push(entry);
+    else if (outcome === "passed") saved.push(entry);
+    else (leads(entry.id) ? heldBack : archive).push(entry);
+  }
+  const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
+  return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
+}
+function sweepDecayed(db, probe = {}) {
+  const clock = probe.clock ?? Date.now;
+  const started = clock();
+  const late = () => clock() - started > TUNING.sweepBudgetMs;
+  const due = decayedEntries(db);
+  if (due.length === 0) return [];
+  const spent = budget(probe.clock);
+  const outcomes = /* @__PURE__ */ new Map();
+  for (const entry of due) {
+    if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
+    else if (!spent()) {
+      const { outcome, missing } = checkEntry(db, entry);
+      if (missing === null) outcomes.set(entry.id, outcome);
+    }
+  }
+  const links = cachedLinks(db);
+  const reach = () => criticalReach(db, links());
+  const stamp = watermark(db);
+  let leads = reach();
+  const archived = [];
+  const written = bestEffort(db, () => {
+    if (watermark(db) !== stamp) leads = reach();
+    let settled = false;
+    for (const entry of decayedEntries(db, new Set(outcomes.keys()))) {
+      const outcome = outcomes.get(entry.id);
+      if (outcome === void 0) continue;
+      const keep = outcome === "passed" || leads(entry.id);
+      if (outcome === null && keep) continue;
+      if (settled && late()) break;
+      if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
+      settled ||= outcome === "passed" || !keep;
+      if (keep) continue;
+      archiveEntry(db, entry.id, "decay");
+      retireItemsOfEntry(db, entry.id, "system");
+      archived.push(entry.id);
+    }
+  });
+  return written ? archived : [];
+}
+function predecessorsOf(db, id) {
+  const found = db.sqlite.prepare(
+    `SELECT e.id AS id,
+         (SELECT a.id FROM audit_event a WHERE a.kind = 'entry.superseded' AND a.subject = e.id
+            AND json_extract(a.detail, '$.by') = ?1 ORDER BY a.id DESC LIMIT 1) AS event
+       FROM entry e WHERE e.superseded_by = ?1 AND e.state = 'superseded'
+       ORDER BY event DESC, e.id`
+  ).all(id);
+  const successor = getEntry(db, id);
+  return found.map((r) => {
+    const event = r["event"];
+    const detail2 = event === null || event === void 0 ? void 0 : db.sqlite.prepare(
+      "SELECT json_extract(detail, '$.reason') AS reason FROM audit_event WHERE id = ?"
+    ).get(event)?.["reason"];
+    return {
+      id: String(r["id"]),
+      reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
+    };
+  });
 }
 
 // src/domain/pack.ts
@@ -27638,16 +27896,19 @@ function renderClassCard(card2) {
   if (card2.decisions.length > 0) {
     lines.push(
       "Decisions in force:",
-      ...card2.decisions.map(
-        (d) => `  ${inline(d.text)} (${inline(d.id)}, since ${inline(d.effectiveAt.slice(0, 10))})`
-      )
+      ...card2.decisions.map((d) => {
+        const day = inline(d.effectiveAt.slice(0, 10));
+        const when = d.pending === true ? `takes effect ${day}, not yet in force` : d.until === void 0 ? `since ${day}` : `since ${day}, in force until ${inline(d.until.slice(0, 10))}`;
+        const doubt = d.disputed === true ? ", disputed" : "";
+        return `  ${inline(d.text)} (${inline(d.id)}, ${when}${doubt})`;
+      })
     );
   }
   if (card2.constraints.length > 0) {
     lines.push(
       "Constraints:",
       ...card2.constraints.map(
-        (c) => `  ${c.critical ? "(critical) " : ""}${inline(c.text)} (${inline(c.id)})`
+        (c) => `  ${c.critical ? "(critical) " : ""}${inline(c.text)} (${inline(c.id)}${c.disputed === true ? ", disputed" : ""})`
       )
     );
   }
@@ -27774,6 +28035,29 @@ function declaredStack(db, project) {
   const own2 = db.sqlite.prepare("SELECT item FROM project_stack WHERE project_id = ? ORDER BY item").all(project.id).map((r) => text(r, "item"));
   return own2.length > 0 ? own2 : [...project.domains];
 }
+function stillHolding(db, id, until, now) {
+  return predecessorsOf(db, id).flatMap((previous) => {
+    const entry = getEntry(db, previous.id);
+    if (entry === null || entry.type !== "decision" || entry.sensitive) return [];
+    if (entry.state !== "superseded") return [];
+    const view = decisionOf(db, entry, now);
+    const date4 = view.effectiveAt ?? "";
+    if (Date.parse(date4) > now.getTime()) return stillHolding(db, entry.id, until, now);
+    return [{ id: entry.id, text: entry.text, effectiveAt: date4, until }];
+  });
+}
+function decisionsFor(db, entries, now) {
+  return entries.flatMap((e) => {
+    const view = decisionOf(db, e, now);
+    const date4 = view.effectiveAt ?? "";
+    const own2 = { id: e.id, text: e.text, effectiveAt: date4 };
+    if (view.state === "active") return [{ date: date4, group: [own2] }];
+    if (view.state !== "approved") return [];
+    return [{ date: date4, group: [...stillHolding(db, e.id, date4, now), { ...own2, pending: true }] }];
+  }).sort(
+    (a, b) => b.date.localeCompare(a.date) || (a.group[0]?.id ?? "").localeCompare(b.group[0]?.id ?? "")
+  ).flatMap((g) => g.group);
+}
 function buildClassCard(db, project, now) {
   const entries = usable(db, project, now);
   const facts = entries.filter((e) => e.type === "fact" && PATH_CHECK.test(e.verify ?? ""));
@@ -27781,20 +28065,32 @@ function buildClassCard(db, project, now) {
     ...project.roots,
     ...facts.slice(0, MAX_LOCATIONS).map((e) => `${e.text} (${e.id})`)
   ];
-  const inForce = entries.filter((e) => e.type === "decision" && e.projectId === project.id).flatMap((e) => {
-    const view = decisionOf(db, e, now);
-    if (view.state !== "active") return [];
-    return [{ id: e.id, text: e.text, effectiveAt: view.effectiveAt ?? "" }];
-  }).sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt) || a.id.localeCompare(b.id));
+  const inForce = decisionsFor(
+    db,
+    entries.filter((e) => e.type === "decision" && e.projectId === project.id),
+    now
+  );
   const rules = entries.filter((e) => e.type === "constraint").sort((a, b) => Number(b.critical) - Number(a.critical) || a.id.localeCompare(b.id));
   const shownRules = rules.slice(0, MAX_CONSTRAINTS);
+  const disputed = new Set(
+    openDisputesOf(
+      db,
+      [...inForce, ...shownRules].map((e) => e.id)
+    ).flatMap((d) => [d.a, d.b])
+  );
+  const questioned = (id) => disputed.has(id) ? { disputed: true } : {};
   const card2 = {
     project: project.name,
     purpose: project.purpose.slice(0, TUNING.maxPurposeChars),
     stack: declaredStack(db, project),
     locations,
-    decisions: inForce.slice(0, MAX_DECISIONS),
-    constraints: shownRules.map((e) => ({ id: e.id, text: e.text, critical: e.critical })),
+    decisions: inForce.slice(0, MAX_DECISIONS).map((d) => ({ ...d, ...questioned(d.id) })),
+    constraints: shownRules.map((e) => ({
+      id: e.id,
+      text: e.text,
+      critical: e.critical,
+      ...questioned(e.id)
+    })),
     omitted: Math.max(0, facts.length - MAX_LOCATIONS) + (inForce.length - Math.min(inForce.length, MAX_DECISIONS)) + rules.slice(MAX_CONSTRAINTS).filter((e) => !e.critical).length,
     omittedCritical: rules.slice(MAX_CONSTRAINTS).filter((e) => e.critical).map((e) => e.id)
   };
@@ -27860,7 +28156,7 @@ function setStack(db, projectId, items) {
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // src/artifacts/artifacts.ts
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import path7 from "node:path";
 var MAX_ARTIFACT_BYTES = 2 * 1024 * 1024;
 var DOCUMENT_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown", ".txt"]);
@@ -27898,19 +28194,19 @@ function snapshotPath(storeDir, projectId, id, hash2, ext) {
   return target;
 }
 function writeSnapshot(target, content) {
-  fs6.mkdirSync(path7.dirname(target), { recursive: true });
+  fs7.mkdirSync(path7.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${String(process.pid)}`;
   try {
-    fs6.writeFileSync(tmp, content, "utf8");
-    fs6.renameSync(tmp, target);
+    fs7.writeFileSync(tmp, content, "utf8");
+    fs7.renameSync(tmp, target);
   } catch (err) {
-    fs6.rmSync(tmp, { force: true });
+    fs7.rmSync(tmp, { force: true });
     throw err;
   }
 }
 function real(p) {
   try {
-    return fs6.realpathSync(p);
+    return fs7.realpathSync(p);
   } catch {
     return path7.resolve(p);
   }
@@ -27940,7 +28236,7 @@ function owningProject(db, realFile, policy) {
 }
 function trackArtifact(db, storeDir, request, policy) {
   const asked = path7.resolve(request.cwd, request.file);
-  const stat = fs6.statSync(asked, { throwIfNoEntry: false });
+  const stat = fs7.statSync(asked, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile()) throw new NotFoundError(`The file ${asked}`);
   const file = real(asked);
   const ext = path7.extname(file).toLowerCase();
@@ -27958,7 +28254,7 @@ function trackArtifact(db, storeDir, request, policy) {
       `The file is larger than ${String(MAX_ARTIFACT_BYTES)} bytes and was not tracked.`
     );
   }
-  const content = decodeText(fs6.readFileSync(file));
+  const content = decodeText(fs7.readFileSync(file));
   if (content === null) {
     throw new NotTrackableError("The file is not plain text and was not tracked.");
   }
@@ -27994,7 +28290,7 @@ function trackArtifact(db, storeDir, request, policy) {
   }
   const hash2 = sha256(content);
   const target = snapshotPath(storeDir, project.id, id, hash2, ext);
-  if (!fs6.existsSync(target)) writeSnapshot(target, content);
+  if (!fs7.existsSync(target)) writeSnapshot(target, content);
   const saved = saveArtifact(db, {
     ...base,
     status: "live",
@@ -28016,7 +28312,7 @@ function scanArtifacts(db, storeDir, hostPlanDirs) {
   for (const project of listProjects(db)) {
     for (const artifact of listArtifacts(db, project.id)) {
       checked2 += 1;
-      if (fs6.existsSync(artifact.originPath)) {
+      if (fs7.existsSync(artifact.originPath)) {
         try {
           const result = trackArtifact(
             db,
@@ -28064,9 +28360,9 @@ function sectionOf(content, wanted) {
   return lines.slice(start, end).join("\n");
 }
 function readLive(originPath) {
-  const stat = fs6.statSync(originPath, { throwIfNoEntry: false });
+  const stat = fs7.statSync(originPath, { throwIfNoEntry: false });
   if (stat === void 0 || !stat.isFile() || stat.size > MAX_ARTIFACT_BYTES) return null;
-  const content = decodeText(fs6.readFileSync(originPath));
+  const content = decodeText(fs7.readFileSync(originPath));
   return content === null || looksSecret(content) ? null : content;
 }
 function readArtifact(db, id, options = {}) {
@@ -28081,8 +28377,8 @@ function readArtifact(db, id, options = {}) {
       content = readLive(artifact.originPath);
       if (content !== null) from = "live";
     }
-    if (content === null && chosen !== void 0 && fs6.existsSync(chosen.snapshotPath)) {
-      content = fs6.readFileSync(chosen.snapshotPath, "utf8");
+    if (content === null && chosen !== void 0 && fs7.existsSync(chosen.snapshotPath)) {
+      content = fs7.readFileSync(chosen.snapshotPath, "utf8");
       from = "archived-copy";
     }
   }
@@ -28127,264 +28423,6 @@ function locateProjectArtifact(file, context) {
   if (/(^|[-_ .])(plan|roadmap)([-_ .]|$)/.test(name)) return { kind: "plan" };
   if (/workflow/.test(name)) return { kind: "workflow" };
   return null;
-}
-
-// src/memory/verify.ts
-import fs7 from "node:fs";
-var PREFIX = /^\s*path-exists\s*:/i;
-var DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
-var FORBIDDEN = /[<>"|?*\p{Cc}]/u;
-function remote(p) {
-  return p.startsWith("//") || p === "/dev" || p.startsWith("/dev/");
-}
-function checkablePath(verify, projectRoot) {
-  if (verify === null || !PREFIX.test(verify)) return null;
-  const asked = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
-  if (asked === "" || FORBIDDEN.test(asked) || remote(asked)) return null;
-  const drive = /^[A-Za-z]:\//.test(asked);
-  const rest = drive ? asked.slice(3) : asked;
-  if (rest.includes(":")) return null;
-  for (const segment of rest.split("/")) {
-    if (segment.startsWith("..") && /^[. ]*$/.test(segment)) return null;
-    if (DEVICE.test((segment.split(".")[0] ?? "").trimEnd())) return null;
-  }
-  if (drive || asked.startsWith("/")) return asked;
-  if (projectRoot === null) return null;
-  const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-  const inside2 = rest.split("/").filter((s) => s !== "" && s !== ".").join("/");
-  if (root === "" || remote(root) || inside2 === "") return null;
-  return `${root}/${inside2}`;
-}
-function present2(p) {
-  fs7.lstatSync(p);
-  return true;
-}
-function look(p, exists) {
-  try {
-    return exists(p) ? "passed" : "failed";
-  } catch (err) {
-    const code = err.code;
-    return code === "ENOENT" || code === "ENOTDIR" ? "failed" : null;
-  }
-}
-function folder(root) {
-  const slashed = root.replaceAll("\\", "/").replace(/\/+$/, "");
-  return slashed === "" || slashed.endsWith(":") ? `${slashed}/` : slashed;
-}
-function standsOn(verify, target, projectRoot, registered) {
-  const written = verify.replace(PREFIX, "").trim().replaceAll("\\", "/");
-  const drive = /^[A-Za-z]:\//;
-  if (projectRoot !== null && !written.startsWith("/") && !drive.test(written)) {
-    return folder(projectRoot);
-  }
-  const [holder] = registered().map(folder).filter((root) => !remote(root) && isInside2(target, root)).sort((a, b) => b.length - a.length);
-  return holder ?? (drive.test(target) ? target.slice(0, 3) : "/");
-}
-function runCheck(entry, projectRoot, exists = present2, onMissing, registered = () => projectRoot === null ? [] : [projectRoot]) {
-  const target = checkablePath(entry.verify, projectRoot);
-  if (target === null) return null;
-  const outcome = look(target, exists);
-  if (outcome !== "failed") return outcome;
-  const base = standsOn(entry.verify ?? "", target, projectRoot, registered);
-  const there = look(base, exists);
-  if (there === "passed") return outcome;
-  if (there === "failed") onMissing?.(base);
-  return null;
-}
-function budget(clock = Date.now) {
-  const started = clock();
-  return () => clock() - started > TUNING.checkBudgetMs;
-}
-function checkInProject(db, entry, exists = present2, spent = () => false) {
-  const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
-  let found = null;
-  const missing = [];
-  for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
-    if (index > 0 && spent()) return { outcome: null, missing: null };
-    const outcome = runCheck(
-      entry,
-      root,
-      exists,
-      (base) => {
-        missing.push(base);
-      },
-      () => listProjects(db).flatMap((p) => p.roots)
-    );
-    if (outcome === "passed") return { outcome, missing: null };
-    found ??= outcome;
-  }
-  const [first] = missing;
-  return first === void 0 ? { outcome: found, missing: null } : { outcome: null, missing: first };
-}
-function asksForCheck(verify) {
-  return verify !== null && PREFIX.test(verify);
-}
-function checkEntry(db, entry) {
-  return checkInProject(db, entry);
-}
-function flagForOwner(db, entry) {
-  const waiting = db.sqlite.prepare(
-    `SELECT 1 AS x FROM review_item WHERE entry_id = ? AND state <> 'closed'
-         AND reason = 'needs-owner' AND proposal_id IS NULL AND feedback_id IS NULL`
-  ).get(entry.id);
-  if (waiting !== void 0) return;
-  openItem(db, {
-    kind: "flag",
-    reason: "needs-owner",
-    projectId: entry.projectId,
-    entryId: entry.id,
-    escalation: "born-flag"
-  });
-}
-function mayNameFolder(db, base, readerProjectId) {
-  const projects = listProjects(db);
-  const own2 = projects.find((p) => p.id === readerProjectId)?.roots ?? [];
-  if (own2.some((root) => folder(root).toLowerCase() === base.toLowerCase())) return true;
-  return !projects.some(
-    (p) => p.visibility === "private" && p.id !== readerProjectId && p.roots.some((root) => isInside2(base, folder(root)))
-  );
-}
-function missingBases(db, entries, probe = {}) {
-  const missing = /* @__PURE__ */ new Set();
-  const asking = entries.filter((e) => asksForCheck(e.verify));
-  const spent = budget(probe.clock);
-  for (const entry of asking.slice(0, TUNING.maxChecks)) {
-    if (spent()) break;
-    const found = checkInProject(db, entry, probe.exists, spent).missing;
-    if (found !== null) missing.add(found);
-  }
-  return [...missing];
-}
-function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
-  const found = /* @__PURE__ */ new Map();
-  const checked2 = [];
-  let looked = 0;
-  const spent = budget(probe.clock);
-  for (const entry of entries) {
-    if (looked >= TUNING.maxChecks || spent()) break;
-    if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
-    looked += 1;
-    const { outcome, missing } = checkInProject(db, entry, probe.exists, spent);
-    if (missing !== null) onMissing?.(missing);
-    if (outcome === null) continue;
-    found.set(entry.id, outcome);
-    checked2.push(entry);
-  }
-  if (checked2.length === 0) return found;
-  let before = 0;
-  let after = 0;
-  const written = bestEffort(db, () => {
-    before = watermark(db);
-    const when = db.now();
-    for (const entry of checked2) {
-      const outcome = found.get(entry.id);
-      if (outcome === void 0) continue;
-      recordCheck(db, entry.id, entry.revision, outcome, when);
-      if (outcome === "failed" && entry.stability === "bedrock") flagForOwner(db, entry);
-    }
-    after = watermark(db);
-  });
-  if (written) onWrite?.(before, after);
-  return found;
-}
-
-// src/memory/aging.ts
-function decayedEntries(db, only) {
-  const drifting = activeDriftingEntries(db).filter(
-    (e) => decays(e) && (only === void 0 || only.has(e.id))
-  );
-  const now = db.now();
-  const effective = effectiveFor(db, drifting, standingFor(db, drifting, now), now);
-  return drifting.filter((e) => effective.get(e.id)?.confidence === 0);
-}
-function leftOut(db, listed) {
-  const rest = activeEntries(db).filter((e) => !e.critical && !listed.has(e.id));
-  const now = db.now();
-  const standing = standingFor(db, rest, now);
-  const stored = effectiveFor(db, rest, standing, now);
-  const low = rest.filter((e) => (stored.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
-  const passing = /* @__PURE__ */ new Map();
-  for (const entry of low) {
-    if (!entry.sensitive && checkEntry(db, entry).outcome === "passed") {
-      passing.set(entry.id, "passed");
-    }
-  }
-  const checked2 = effectiveFor(db, low, standing, now, passing);
-  return low.filter((e) => (checked2.get(e.id)?.confidence ?? 0) < TUNING.packFloor);
-}
-function previewSweep(db) {
-  const archive = [];
-  const saved = [];
-  const unchecked = [];
-  const heldBack = [];
-  const leads = criticalReach(db, variantLinks(db));
-  for (const entry of decayedEntries(db)) {
-    const { outcome, missing } = checkEntry(db, entry);
-    if (missing !== null) unchecked.push(entry);
-    else if (outcome === "passed") saved.push(entry);
-    else (leads(entry.id) ? heldBack : archive).push(entry);
-  }
-  const listed = new Set([...archive, ...saved, ...unchecked, ...heldBack].map((e) => e.id));
-  return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
-}
-function sweepDecayed(db, probe = {}) {
-  const clock = probe.clock ?? Date.now;
-  const started = clock();
-  const late = () => clock() - started > TUNING.sweepBudgetMs;
-  const due = decayedEntries(db);
-  if (due.length === 0) return [];
-  const spent = budget(probe.clock);
-  const outcomes = /* @__PURE__ */ new Map();
-  for (const entry of due) {
-    if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
-    else if (!spent()) {
-      const { outcome, missing } = checkEntry(db, entry);
-      if (missing === null) outcomes.set(entry.id, outcome);
-    }
-  }
-  const links = cachedLinks(db);
-  const reach = () => criticalReach(db, links());
-  const stamp = watermark(db);
-  let leads = reach();
-  const archived = [];
-  const written = bestEffort(db, () => {
-    if (watermark(db) !== stamp) leads = reach();
-    let settled = false;
-    for (const entry of decayedEntries(db, new Set(outcomes.keys()))) {
-      const outcome = outcomes.get(entry.id);
-      if (outcome === void 0) continue;
-      const keep = outcome === "passed" || leads(entry.id);
-      if (outcome === null && keep) continue;
-      if (settled && late()) break;
-      if (outcome !== null) recordCheck(db, entry.id, entry.revision, outcome);
-      settled ||= outcome === "passed" || !keep;
-      if (keep) continue;
-      archiveEntry(db, entry.id, "decay");
-      retireItemsOfEntry(db, entry.id, "system");
-      archived.push(entry.id);
-    }
-  });
-  return written ? archived : [];
-}
-function predecessorsOf(db, id) {
-  const found = db.sqlite.prepare(
-    `SELECT e.id AS id,
-         (SELECT a.id FROM audit_event a WHERE a.kind = 'entry.superseded' AND a.subject = e.id
-            AND json_extract(a.detail, '$.by') = ?1 ORDER BY a.id DESC LIMIT 1) AS event
-       FROM entry e WHERE e.superseded_by = ?1 AND e.state = 'superseded'
-       ORDER BY event DESC, e.id`
-  ).all(id);
-  const successor = getEntry(db, id);
-  return found.map((r) => {
-    const event = r["event"];
-    const detail2 = event === null || event === void 0 ? void 0 : db.sqlite.prepare(
-      "SELECT json_extract(detail, '$.reason') AS reason FROM audit_event WHERE id = ?"
-    ).get(event)?.["reason"];
-    return {
-      id: String(r["id"]),
-      reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
-    };
-  });
 }
 
 // src/memory/disputes.ts
@@ -32697,8 +32735,16 @@ function clearSkills(root) {
   for (const found of fs12.readdirSync(root, { withFileTypes: true })) {
     if (!found.isDirectory()) continue;
     const folder2 = path13.join(root, found.name);
-    for (const name of ["skill.md", "record.md"])
-      fs12.rmSync(path13.join(folder2, name), { force: true });
+    for (const [name, banner] of [
+      ["skill.md", BANNER],
+      ["record.md", SKILL_BANNER]
+    ]) {
+      const file = path13.join(folder2, name);
+      if (fs12.existsSync(file) && fs12.readFileSync(file, "utf8").startsWith(`${banner}
+`)) {
+        fs12.rmSync(file);
+      }
+    }
     if (fs12.readdirSync(folder2).length === 0) fs12.rmdirSync(folder2);
   }
 }
@@ -35630,14 +35676,15 @@ function createActionOps(ctx) {
     const kind = failureKind(segments, request.error ?? "");
     const segment = kind === null ? null : blamedSegment(segments, kind);
     if (kind === null || segment === null) return null;
-    const known = ctx.write((db) => {
+    const seen = {};
+    ctx.readIfCurrent((db) => {
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
       if (rules.length > 0) blocked(db, rules, sessionOf(db, request), project?.id ?? null);
-      return { confirmed: rules.length > 0, inProject: project !== null };
+      seen.lesson = rules.length > 0 ? null : lesson(segment, kind, project !== null);
     });
-    const input = known.confirmed ? null : lesson(segment, kind, known.inProject);
+    const input = seen.lesson ?? null;
     if (input !== null) ctx.propose({ ...request, input });
     return BLOCKED_ADVICE;
   }
