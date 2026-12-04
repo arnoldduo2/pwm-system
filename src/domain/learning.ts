@@ -337,6 +337,17 @@ export const MarkInput = z
 export type MarkInput = z.output<typeof MarkInput>;
 
 /** The loose shape a transport passes in; `MarkInput` checks it. */
+export interface VerifyRequest {
+  readonly proposalId: number;
+  /** One item: what was checked, of kind "file" or "tool". */
+  readonly evidence?: { readonly kind: string; readonly pointer: string } | undefined;
+}
+
+export interface VerifyReport {
+  readonly outcome: "verified" | "already" | "refused";
+  readonly note: string;
+}
+
 export interface MarkRequest {
   readonly entryId: string;
   readonly kind: string;
@@ -456,6 +467,8 @@ export interface ReviewItemSummary {
   readonly proposalId: number | null;
   readonly feedbackId: number | null;
   readonly headline: string;
+  /** For a waiting finding someone else checked: what they checked it against. */
+  readonly verification?: string;
   readonly blocks: 0 | 1 | 2;
   readonly assessments: number;
   readonly createdAt: string;

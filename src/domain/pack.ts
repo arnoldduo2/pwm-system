@@ -26,6 +26,19 @@ export interface ProjectCard {
   readonly domains?: readonly string[];
 }
 
+/** One finding on the notice board. */
+export interface Notice {
+  readonly proposalId: number;
+  readonly type: "fact" | "decision" | "procedure" | "constraint" | "skill";
+  readonly text: string;
+  readonly host: string;
+  readonly when: string;
+  /** Checked by someone else with evidence. Still not approved. */
+  readonly verified: boolean;
+  /** The entry it was found to disagree with. */
+  readonly contradicts: string | null;
+}
+
 export interface PackEntry {
   readonly trust?: "approved-knowledge";
   readonly expansion?: { readonly tool: "get_entry"; readonly id: string };
@@ -206,6 +219,8 @@ export interface ContextPack {
   readonly recentActivity?: readonly ActivityItem[];
   /** Commands waiting for the owner to run, and ones just done, in the session's own project. */
   readonly handoffs?: readonly Handoff[];
+  /** Findings other sessions have queued here. Not approved knowledge. */
+  readonly notices?: readonly Notice[];
   readonly resolution: Resolution;
   /** Other projects the task names, as directory cards (never their knowledge). */
   readonly mentionedProjects?: readonly ProjectPointer[];
@@ -225,6 +240,7 @@ export function packHasContent(pack: ContextPack): boolean {
     (pack.sessionRecords?.length ?? 0) > 0 ||
     (pack.recentActivity?.length ?? 0) > 0 ||
     (pack.handoffs?.length ?? 0) > 0 ||
+    (pack.notices?.length ?? 0) > 0 ||
     (pack.missing?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
     (pack.resolution.overflowCritical?.length ?? 0) > 0 ||

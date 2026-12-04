@@ -201,7 +201,7 @@ const MARK_DESCRIPTION = [
 const SUBMIT_DESCRIPTION = [
   "Propose something worth keeping: a fact, decision, procedure, constraint or skill, or a change",
   "to an existing entry (revision, supersede, pitfall, promotion). The proposal waits for review",
-  "and is not trusted knowledge until it is approved; it appears in no context pack before then.",
+  "and is not trusted knowledge until it is approved; before then other sessions of the project see it only as an unapproved finding on the notice board.",
   "Say where it comes from in `sourceClass`: only what the user stated or what you observed",
   "yourself can be a source. One line of text, short trigger phrases, no secrets and no pasted",
   "conversation. A restatement of something already known is counted as a confirmation of it.",
@@ -737,6 +737,25 @@ export function createMcpServer(
       }),
     },
     ({ id, note, cwd }) => guarded(() => service.parkHandoff({ ...where(cwd), id, note })),
+  );
+
+  server.registerTool(
+    "verify_finding",
+    {
+      description:
+        "Say you checked another session's finding on the notice board yourself, with one piece of evidence: a file you read, or a command or test result you saw. It approves nothing.",
+      inputSchema: z.object({
+        proposalId: z.number().int().positive().describe("The number after p on the board."),
+        evidence: z.object({
+          kind: z.enum(["file", "tool"]),
+          pointer: Line.describe("The file and place, or the command and what it showed."),
+        }),
+        cwd: Cwd,
+        session: Session,
+      }),
+    },
+    ({ proposalId, evidence, cwd, session }) =>
+      guarded(() => service.verifyFinding({ ...where(cwd, session), proposalId, evidence })),
   );
 
   server.registerTool(

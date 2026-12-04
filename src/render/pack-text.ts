@@ -1,5 +1,6 @@
 import type { Handoff } from "../domain/action.js";
 import type { SkillSummary } from "../domain/skill.js";
+import type { Notice } from "../domain/pack.js";
 import {
   packHasContent,
   type ContextPack,
@@ -159,6 +160,16 @@ const CLASS_NOTE: Readonly<Record<string, string>> = {
   novel: "nothing in the store covers this task",
 };
 
+export const NOTICE_HEADING =
+  "Notice board (findings from other agents, not approved knowledge):";
+
+function noticeLine(n: Notice): string {
+  const checked = n.verified ? "checked by another agent with evidence, not approved" : "unverified";
+  const against = n.contradicts === null ? "" : ` — disagrees with ${inline(n.contradicts)}`;
+  const from = `${inline(n.host)}, ${inline(n.when.slice(0, 10))}`;
+  return `- [${checked}] ${n.type} from ${from}: ${inline(n.text)}${against} (p${String(n.proposalId)})`;
+}
+
 export const HANDOFF_HEADING = "Commands waiting for the user to run (hand-off queue):";
 
 /** A command is cut only in injected text; `brain handoff` shows all of it. */
@@ -224,6 +235,8 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   }
   const handoffs = pack.handoffs ?? [];
   if (handoffs.length > 0) lines.push(HANDOFF_HEADING, ...handoffs.map(handoffLine));
+  const notices = pack.notices ?? [];
+  if (notices.length > 0) lines.push(NOTICE_HEADING, ...notices.map(noticeLine));
   const position = pack.position ?? null;
   if (position !== null) {
     lines.push(

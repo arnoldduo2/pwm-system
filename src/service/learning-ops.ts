@@ -90,6 +90,14 @@ import {
   settleMarkItem,
   type ReviewItemRow,
 } from "../learning/review.js";
+import type { VerifyReport, VerifyRequest } from "../domain/learning.js";
+import type { Notice } from "../domain/pack.js";
+import {
+  checkVerification,
+  noticesFor,
+  verifyFinding,
+  type Verification,
+} from "../learning/board.js";
 import { SKILL_OUTCOMES, type SkillReport, type SkillRequest } from "../domain/skill.js";
 import { settle } from "../memory/disputes.js";
 import {
@@ -225,6 +233,12 @@ export interface LearningOps {
    * project, so feedback never crosses projects. A mark never changes the entry itself.
    */
   markEntry(request: SessionWhere & MarkRequest): MarkResult;
+  /** A session says it checked another session's waiting finding. */
+  verifyFinding(request: SessionWhere & VerifyRequest): VerifyReport;
+  /** The owner, at a terminal. */
+  ownerVerifyFinding(request: VerifyRequest): VerifyReport;
+  /** Every finding waiting for this folder's project. */
+  board(request: SessionWhere): Notice[];
   /** A session says how a use of a skill went. Same refusals as a mark. */
   reportSkillOutcome(request: SessionWhere & SkillRequest): SkillReport;
   /**
@@ -547,6 +561,9 @@ class Refusal extends Error {
   }
 }
 
+/** How many findings `brain board` lists. */
+const BOARD_PAGE = 50;
+
 export function createLearningOps(ctx: LearningOpsContext): LearningOps {
   /** The session the transport says is acting. An id the agent typed is not looked at. */
   function hostActingSession(db: BrainDb, where: SessionWhere): SessionInfo | null {
@@ -570,6 +587,21 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     const session = hostActingSession(db, where);
     if (session === null || where.hostSession === undefined) return null;
     return { session, process: sessionIdFor(where.hostSession.host, where.hostSession.id) };
+  }
+
+  function fileVerification(db: BrainDb, w: Verification): VerifyReport {
+    return withTransaction(db, () => {
+      const checked = checkVerification(db, w);
+      if (!checked.ok) {
+        audit(db, w.source, "finding.refused", `p${String(w.proposalId)}`);
+        return { outcome: "refused" as const, note: `Not saved: ${checked.why}` };
+      }
+      const outcome = verifyFinding(db, w);
+      return {
+        outcome,
+        note: "The finding is marked as checked. It is still not approved knowledge.",
+      };
+    });
   }
 
   function refusedSkill(db: BrainDb, actor: string, why: string): SkillReport {
@@ -1062,7 +1094,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         proposalId,
         reviewItemId,
         similarTo: verdict.kind === "none" ? verdict.similarTo : verdict.entryId,
-        note: "Queued for review. It is not trusted knowledge and appears in no context pack until it is approved.",
+        note: "Queued for review. It is not trusted knowledge until it is approved; until then other sessions of this project may see it only as an unapproved finding on the notice board.",
       };
     });
   }
@@ -1595,6 +1627,42 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
           return applyMark(db, mark, entry, { actor, projectId: here?.id ?? null });
         });
       });
+    },
+
+    verifyFinding(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const actor = actorOf(db, request);
+        return fileVerification(db, {
+          proposalId: request.proposalId,
+          evidence: request.evidence,
+          source: "agent",
+          sessionId: actor?.session.id ?? null,
+          ids: actor === null ? [] : idsOf(actor),
+          projectId: projectForPath(db, request.cwd)?.id ?? null,
+        });
+      });
+    },
+
+    ownerVerifyFinding(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) =>
+        fileVerification(db, {
+          proposalId: request.proposalId,
+          evidence: request.evidence,
+          source: "owner",
+          sessionId: null,
+        }),
+      );
+    },
+
+    board(request) {
+      ctx.requireEnabled();
+      return ctx.read(
+        (db) =>
+          noticesFor(db, projectForPath(db, ctx.sessionCwd(db, request)), null, [], BOARD_PAGE),
+        () => [],
+      );
     },
 
     reportSkillOutcome(request) {

@@ -101,6 +101,8 @@ export const CLI_COMMANDS = [
   "check",
   "handoff",
   "skill",
+  "board",
+  "verify",
   "search",
   "entry",
   "history",
@@ -151,6 +153,7 @@ const VALUE_FLAGS = new Set([
   "store",
   "cwd",
   "role",
+  "evidence",
   "host",
   "config",
   "id",
@@ -257,6 +260,8 @@ const HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain board                     findings of other sessions still waiting here",
+  "  brain verify <p> --evidence file|tool:<pointer>    you checked a finding",
   "  brain skill <id>                a skill and how its uses went",
   '  brain skill outcome <id> success|failed [--note "..."]    how a use went',
   '  brain skill note <id> "..."     your own note beside a skill',
@@ -1122,6 +1127,28 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         }
         io.out(json(view));
         return 0;
+      }
+      case "board": {
+        io.out(json(service.board(reader)));
+        return 0;
+      }
+      case "verify": {
+        const usage = "brain verify <proposal> --evidence file|tool:<what you checked>";
+        const id = proposalNumber(rest[0], usage);
+        if (id === null) return 2;
+        const given = flag("evidence") ?? "";
+        const colon = given.indexOf(":");
+        if (colon < 1) {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain verify")) return 1;
+        const done = service.ownerVerifyFinding({
+          proposalId: id,
+          evidence: { kind: given.slice(0, colon), pointer: given.slice(colon + 1) },
+        });
+        io.out(json(done));
+        return done.outcome === "refused" ? 1 : 0;
       }
       case "search": {
         const query = need(words, 'brain search "<topic>"');

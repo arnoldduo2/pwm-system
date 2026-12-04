@@ -10,6 +10,8 @@ export interface PackLimits {
   readonly maxActivityNotes: number;
   /** Commands waiting for the owner, or just done by them. */
   readonly maxHandoffs: number;
+  /** Findings of other sessions, still waiting for the owner. */
+  readonly maxNotices: number;
 }
 
 export const DEFAULT_LIMITS: PackLimits = {
@@ -21,6 +23,7 @@ export const DEFAULT_LIMITS: PackLimits = {
   maxRecordPointers: 2,
   maxActivityNotes: 2,
   maxHandoffs: 3,
+  maxNotices: 3,
 };
 
 /**

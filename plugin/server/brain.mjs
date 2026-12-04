@@ -21602,7 +21602,8 @@ var DEFAULT_LIMITS = {
   maxArtifactPointers: 2,
   maxRecordPointers: 2,
   maxActivityNotes: 2,
-  maxHandoffs: 3
+  maxHandoffs: 3,
+  maxNotices: 3
 };
 var DEFAULT_NUDGE_PROMPTS = 10;
 var NUDGE_ENV = "PROJECT_BRAIN_NUDGE_PROMPTS";
@@ -25611,6 +25612,14 @@ function entryFacts(db, items) {
     suppressed: (id) => standing.get(id)?.suppressed === true
   };
 }
+function checkedHeadline(db, item) {
+  const shown4 = headline(db, item);
+  if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown4 };
+  const checks2 = db.sqlite.prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id").all(item.proposalId);
+  if (checks2.length === 0) return { headline: shown4 };
+  const verification = checks2.map((c) => `${text(c, "source")}, ${text(c, "kind")}: ${text(c, "pointer")}`).join("; ");
+  return { headline: `${shown4} [checked with evidence]`, verification };
+}
 function summarise(db, item, known) {
   return {
     id: item.id,
@@ -25622,7 +25631,7 @@ function summarise(db, item, known) {
     entryId: item.entryId,
     proposalId: item.proposalId,
     feedbackId: item.feedbackId,
-    headline: headline(db, item),
+    ...checkedHeadline(db, item),
     blocks: blocks(db, item, known),
     assessments: countAssessments(db, item.id),
     createdAt: item.createdAt
@@ -27392,7 +27401,7 @@ function locateProjectArtifact(file, context) {
 
 // src/domain/pack.ts
 function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.notices?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
 }
 
 // src/render/pack-text.ts
@@ -27481,6 +27490,13 @@ var CLASS_NOTE = {
   "related-but-novel": "the store has nearby knowledge only; the way to do this task is not established, so investigate normally",
   novel: "nothing in the store covers this task"
 };
+var NOTICE_HEADING = "Notice board (findings from other agents, not approved knowledge):";
+function noticeLine(n) {
+  const checked2 = n.verified ? "checked by another agent with evidence, not approved" : "unverified";
+  const against = n.contradicts === null ? "" : ` \u2014 disagrees with ${inline(n.contradicts)}`;
+  const from = `${inline(n.host)}, ${inline(n.when.slice(0, 10))}`;
+  return `- [${checked2}] ${n.type} from ${from}: ${inline(n.text)}${against} (p${String(n.proposalId)})`;
+}
 var HANDOFF_HEADING = "Commands waiting for the user to run (hand-off queue):";
 var HANDOFF_CHARS = 300;
 function handoffLine(h) {
@@ -27538,6 +27554,8 @@ function renderPack(pack, extra = []) {
   }
   const handoffs = pack.handoffs ?? [];
   if (handoffs.length > 0) lines.push(HANDOFF_HEADING, ...handoffs.map(handoffLine));
+  const notices = pack.notices ?? [];
+  if (notices.length > 0) lines.push(NOTICE_HEADING, ...notices.map(noticeLine));
   const position = pack.position ?? null;
   if (position !== null) {
     lines.push(
@@ -28971,6 +28989,354 @@ function projectPosition(db, project) {
     (r) => (r.role === "status" || r.role === "tasks") && liveFile(db, project, r.path) !== null
   );
   return somethingThere ? { artifactId: null, changedAt: null, text: NONE_FOUND } : null;
+}
+
+// src/domain/learning.ts
+var SOURCE_CLASSES = ["stated", "observed"];
+var EVIDENCE_CLASSES = [
+  "file",
+  "web",
+  "email",
+  "transcript",
+  "tool",
+  "rag",
+  "session-record",
+  "artifact",
+  "entry"
+];
+var CONTENT_CLASSES = [...SOURCE_CLASSES, ...EVIDENCE_CLASSES, "inferred"];
+function isSourceClass(value) {
+  return SOURCE_CLASSES.includes(value);
+}
+var EvidenceInput = object({
+  kind: _enum(EVIDENCE_CLASSES),
+  pointer: line(300, "A pointer"),
+  digest: string2().regex(/^[0-9a-f]{64}$/).optional()
+});
+var Triggers = array(line(120, "A trigger")).min(1).max(8);
+var ProposedEntry = object({
+  /** Generated at approval when absent. */
+  id: Id2.optional(),
+  type: _enum(ENTRY_TYPES),
+  scope: _enum(SCOPES).default("project"),
+  /** Scope "area": a path inside the project. */
+  area: string2().trim().max(200).optional(),
+  /** Scope "domain": must be a domain of the session's project. */
+  domain: Id2.optional(),
+  text: line(600, "The text"),
+  triggers: Triggers,
+  examples: array(line(160, "An example")).max(6).default([]),
+  /** Default "drift" for a fact, else "decision". */
+  stability: _enum(STABILITIES).optional(),
+  critical: boolean2().default(false),
+  sensitive: boolean2().default(false),
+  verify: line(200, "verify").nullable().default(null),
+  fits: line(200, "fits").nullable().default(null),
+  variantOf: Id2.nullable().default(null),
+  /** Only a constraint: what to do when a command it names is about to run. */
+  action: CommandRule.optional(),
+  /** Only a skill: where it was built. Left out, approval records the project and month. */
+  origin: line(120, "origin").optional()
+});
+var EntryPatchInput = object({
+  text: line(600, "The text"),
+  triggers: Triggers,
+  examples: array(line(160, "An example")).max(6),
+  verify: line(200, "verify").nullable(),
+  fits: line(200, "fits").nullable(),
+  critical: boolean2(),
+  sensitive: boolean2(),
+  /** Null removes the rule. */
+  action: CommandRule.nullable()
+}).partial().refine((p) => Object.keys(p).length > 0, "nothing to change");
+var Common = {
+  sourceClass: _enum(CONTENT_CLASSES),
+  reason: line(300, "The reason"),
+  evidence: array(EvidenceInput).max(5).default([])
+};
+var Rev = number2().int().positive();
+var ProposalInput = discriminatedUnion("kind", [
+  object({ kind: literal("new-entry"), entry: ProposedEntry, ...Common }),
+  object({
+    kind: literal("revision"),
+    entryId: Id2,
+    expectedRevision: Rev,
+    patch: EntryPatchInput,
+    ...Common
+  }),
+  object({ kind: literal("supersede"), entryId: Id2, replacement: ProposedEntry, ...Common }),
+  object({
+    kind: literal("pitfall"),
+    entryId: Id2,
+    pitfall: line(400, "The pitfall"),
+    instead: line(300, "instead").optional(),
+    ...Common
+  }),
+  object({
+    kind: literal("promotion"),
+    entryId: Id2,
+    toScope: _enum(["domain", "instance"]),
+    toDomain: Id2.optional(),
+    ...Common
+  }),
+  object({
+    kind: literal("import-edit"),
+    entryId: Id2,
+    expectedRevision: Rev,
+    patch: EntryPatchInput,
+    ...Common
+  }),
+  object({
+    kind: literal("from-session-record"),
+    recordId: string2().regex(/^rec-[0-9a-z-]{1,60}$/),
+    decisionIndex: number2().int().min(0),
+    entry: ProposedEntry.partial().extend({ triggers: Triggers }),
+    ...Common
+  })
+]);
+var MarkInput = object({
+  entryId: Id2,
+  kind: _enum(["helpful", "harmful"]),
+  /** Required for harmful, refused for helpful. 1 is a nudge; 5 takes the entry out of packs. */
+  severity: number2().int().min(1).max(5).optional(),
+  /** Required for harmful. */
+  reason: line(300, "The reason").optional(),
+  /** A mark sourced from content that was only read is refused. */
+  sourceClass: _enum(CONTENT_CLASSES).default("observed")
+}).refine((m) => m.kind !== "harmful" || m.severity !== void 0, {
+  path: ["severity"],
+  message: "a harmful mark needs a severity from 1 to 5"
+}).refine((m) => m.kind !== "harmful" || m.reason !== void 0, {
+  path: ["reason"],
+  message: "a harmful mark needs a reason"
+}).refine((m) => m.kind !== "helpful" || m.severity === void 0, {
+  path: ["severity"],
+  message: "only a harmful mark has a severity"
+});
+var AGENT_SIGNALS = [
+  "accepted-unedited",
+  "restated",
+  "edited-back",
+  "overridden",
+  "rejected-proposal",
+  "unhelpful"
+];
+var SignalInput = object({
+  entryId: string2().trim().min(1).max(128),
+  signal: _enum(AGENT_SIGNALS),
+  sourceClass: string2().trim().min(1).max(40).default("observed")
+});
+var AssessInput = object({
+  itemId: number2().int().positive(),
+  verdict: _enum(["confirm", "reject", "escalate"]),
+  reasoning: line(600, "The reasoning")
+});
+var GRANT_ROLES = ["reviewer", "approver"];
+var ENTRY_FIELDS = [
+  "type",
+  "scope",
+  "area",
+  "domain",
+  "text",
+  "triggers",
+  "examples",
+  "stability",
+  "critical",
+  "sensitive",
+  "verify",
+  "fits",
+  "variantOf",
+  "action"
+];
+var PATCH_FIELDS = [
+  "text",
+  "triggers",
+  "examples",
+  "verify",
+  "fits",
+  "critical",
+  "sensitive",
+  "action"
+];
+function pick2(flat, keys) {
+  const out = {};
+  for (const key of keys) if (flat[key] !== void 0) out[key] = flat[key];
+  return out;
+}
+function foldProposal(flat) {
+  const kind = flat["kind"] ?? (typeof flat["recordId"] === "string" ? "from-session-record" : "new-entry");
+  const common = {
+    kind,
+    sourceClass: flat["sourceClass"],
+    reason: flat["reason"],
+    evidence: flat["evidence"]
+  };
+  const entry = () => pick2(flat, ENTRY_FIELDS);
+  switch (kind) {
+    case "new-entry":
+      return { ...common, entry: entry() };
+    case "revision":
+    case "import-edit":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        expectedRevision: flat["expectedRevision"],
+        patch: pick2(flat, PATCH_FIELDS)
+      };
+    case "supersede":
+      return { ...common, entryId: flat["entryId"], replacement: entry() };
+    case "pitfall":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        pitfall: flat["pitfall"],
+        instead: flat["instead"]
+      };
+    case "promotion":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        toScope: flat["toScope"],
+        toDomain: flat["toDomain"]
+      };
+    case "from-session-record":
+      return {
+        ...common,
+        recordId: flat["recordId"],
+        decisionIndex: flat["decisionIndex"],
+        entry: entry()
+      };
+    default:
+      return common;
+  }
+}
+
+// src/learning/board.ts
+var SHOWN_DAYS = 14;
+var SHARED_WORDS = 2;
+var EVIDENCE_KINDS = /* @__PURE__ */ new Set(["file", "tool"]);
+var READ_CONTENT = /* @__PURE__ */ new Set([
+  "file",
+  "web",
+  "email",
+  "transcript",
+  "rag",
+  "artifact"
+]);
+function findingOf(db, view) {
+  if (view.status !== "open") return null;
+  if (view.evidence.some((e) => READ_CONTENT.has(e.kind))) return null;
+  if (view.scope !== "project" && view.scope !== "area") return null;
+  const entry = view.payload.entry;
+  if (view.kind === "new-entry") {
+    if (entry === void 0 || entry.sensitive) return null;
+    return { view, type: entry.type, text: entry.text, triggers: entry.triggers };
+  }
+  if (view.kind !== "pitfall" || view.targetEntryId === null) return null;
+  const target = getEntry(db, view.targetEntryId);
+  if (target === null || target.sensitive || target.state !== "active") return null;
+  return {
+    view,
+    type: "constraint",
+    text: pitfallText(view.payload.pitfall ?? "", view.payload.instead),
+    triggers: target.triggers
+  };
+}
+function aboutTask(found, task) {
+  const whole = found.triggers.some((phrase) => {
+    const words2 = tokenize(phrase);
+    return words2.length > 0 && words2.every((w) => task.has(w));
+  });
+  if (whole) return true;
+  const said = new Set([found.text, ...found.triggers].flatMap((t) => topicTokens(tokenize(t))));
+  return topicTokens([...task]).filter((w) => said.has(w)).length >= SHARED_WORDS;
+}
+function verified(db, proposalId) {
+  return hasTable(db, "finding_verification") && db.sqlite.prepare("SELECT 1 AS x FROM finding_verification WHERE proposal_id = ? LIMIT 1").get(proposalId) !== void 0;
+}
+function noticeOf(db, found) {
+  const { view } = found;
+  const session = view.sessionId === null ? void 0 : db.sqlite.prepare("SELECT host FROM session WHERE id = ?").get(view.sessionId);
+  const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
+  return {
+    proposalId: view.id,
+    type: found.type,
+    text: found.text,
+    host: session === void 0 ? view.origin : text(session, "host"),
+    when: view.createdAt,
+    verified: verified(db, view.id),
+    contradicts: conflict?.entryId ?? null
+  };
+}
+function noticesFor(db, project, taskTokens, ownSessionIds, limit) {
+  if (project === null) return [];
+  const since = new Date(db.now().getTime() - SHOWN_DAYS * DAY_MS).toISOString();
+  const task = taskTokens === null ? null : new Set(taskTokens);
+  const mine = new Set(ownSessionIds.filter((id) => id !== ""));
+  if (task !== null && mine.size === 0) return [];
+  const rows4 = db.sqlite.prepare(
+    `SELECT id, scope, scope_key FROM proposal
+       WHERE status = 'open' AND kind IN ('new-entry', 'pitfall')
+         AND scope IN ('project', 'area') AND created_at >= ? ORDER BY id DESC`
+  ).all(since);
+  const notices = [];
+  for (const row3 of rows4) {
+    if (notices.length >= limit) break;
+    const scope = text(row3, "scope") === "area" ? "area" : "project";
+    if (projectOfScope(scope, text(row3, "scope_key")) !== project.id) continue;
+    const view = getProposal(db, int2(row3, "id"));
+    if (view === null) continue;
+    if (mine.has(view.sessionId ?? "") || mine.has(view.processSessionId ?? "")) continue;
+    const found = findingOf(db, view);
+    if (found === null || task !== null && !aboutTask(found, task)) continue;
+    notices.push(noticeOf(db, found));
+  }
+  return notices;
+}
+function checkVerification(db, w) {
+  const no = (why3) => ({ ok: false, why: why3 });
+  const view = getProposal(db, w.proposalId);
+  const found = view === null ? null : findingOf(db, view);
+  const elsewhere = w.source === "agent" && view !== null && (w.projectId ?? null) !== projectOfScope(view.scope === "area" ? "area" : "project", view.scopeKey);
+  if (found === null || elsewhere) return no("no finding of that number is waiting here.");
+  const ids2 = new Set([w.sessionId ?? "", ...w.ids ?? []].filter((id) => id !== ""));
+  if (w.source === "agent") {
+    if (ids2.size === 0) return no("the host did not say which session this is.");
+    const posters = [found.view.sessionId ?? "", found.view.processSessionId ?? ""];
+    if (posters.some((id) => ids2.has(id))) return no("a session cannot verify its own finding.");
+  }
+  const checked2 = examine(EvidenceInput, w.evidence ?? {});
+  if (!checked2.ok) return no(checked2.reason);
+  if (!EVIDENCE_KINDS.has(checked2.data.kind)) {
+    return no("verification needs a file or a command or test result (kind file or tool).");
+  }
+  return { ok: true, evidence: checked2.data };
+}
+function verifyFinding(db, w) {
+  return withTransaction(db, () => {
+    const checked2 = checkVerification(db, w);
+    if (!checked2.ok) return "refused";
+    const done = db.sqlite.prepare(
+      "SELECT 1 AS x FROM finding_verification WHERE proposal_id = ? AND source = ? AND session_id IS ?"
+    ).get(w.proposalId, w.source, w.sessionId);
+    if (done !== void 0) return "already";
+    const { kind, pointer: pointer2, digest } = checked2.evidence;
+    db.sqlite.prepare(
+      `INSERT INTO finding_verification
+           (proposal_id, session_id, source, kind, pointer, digest, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      w.proposalId,
+      w.sessionId,
+      w.source,
+      kind,
+      pointer2,
+      digest ?? null,
+      db.now().toISOString()
+    );
+    audit(db, w.source, "finding.verified", `p${String(w.proposalId)}`, { kind });
+    return "verified";
+  });
 }
 
 // src/actions/command.ts
@@ -30833,6 +31199,13 @@ function resolveContext(db, request) {
     request.limits.maxActivityNotes
   );
   const handoffs = current !== null && lookup === null && request.only === void 0 ? handoffsToShow(db, current.id, request.limits.maxHandoffs) : [];
+  const notices = current !== null && lookup === null && request.only === void 0 ? noticesFor(
+    db,
+    current,
+    [...taskSet],
+    request.ownSessionIds ?? [request.sessionId ?? ""],
+    request.limits.maxNotices
+  ) : [];
   const exclude = /* @__PURE__ */ new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
   const covered = /* @__PURE__ */ new Set();
@@ -30864,7 +31237,7 @@ function resolveContext(db, request) {
   const shownUnresolved = unresolved.slice(0, TUNING.maxUnresolved).map((t) => t.slice(0, TUNING.maxWordLength));
   const build2 = (estimatedTokens) => {
     const overflow = overflowCritical.length > 0;
-    const hasAnything = instanceCard.length + subjectKit.length + artifacts.length + mentionedProjects.length + sessionDelta.length + sessionRecords.length + recentActivity2.length + handoffs.length > 0 || position !== null || overflow;
+    const hasAnything = instanceCard.length + subjectKit.length + artifacts.length + mentionedProjects.length + sessionDelta.length + sessionRecords.length + recentActivity2.length + handoffs.length + notices.length > 0 || position !== null || overflow;
     return {
       kind: "context-pack",
       version: 1,
@@ -30885,6 +31258,7 @@ function resolveContext(db, request) {
       sessionRecords: [...sessionRecords],
       recentActivity: [...recentActivity2],
       ...handoffs.length === 0 ? {} : { handoffs: [...handoffs] },
+      ...notices.length === 0 ? {} : { notices: [...notices] },
       resolution: {
         taskFrame: frame,
         matchClass,
@@ -30922,6 +31296,7 @@ function resolveContext(db, request) {
     }
     if (mentionedProjects.pop() !== void 0) {
     } else if (recentActivity2.pop() !== void 0) {
+    } else if (notices.pop() !== void 0) {
     } else if (sessionDelta.pop() !== void 0) {
     } else if (sessionRecords.pop() !== void 0) {
     } else if (artifacts.pop() !== void 0) {
@@ -34864,226 +35239,6 @@ function renderCaptureAsk(hints, options = { ownerWords: true }) {
 import fs17 from "node:fs";
 import path19 from "node:path";
 
-// src/domain/learning.ts
-var SOURCE_CLASSES = ["stated", "observed"];
-var EVIDENCE_CLASSES = [
-  "file",
-  "web",
-  "email",
-  "transcript",
-  "tool",
-  "rag",
-  "session-record",
-  "artifact",
-  "entry"
-];
-var CONTENT_CLASSES = [...SOURCE_CLASSES, ...EVIDENCE_CLASSES, "inferred"];
-function isSourceClass(value) {
-  return SOURCE_CLASSES.includes(value);
-}
-var EvidenceInput = object({
-  kind: _enum(EVIDENCE_CLASSES),
-  pointer: line(300, "A pointer"),
-  digest: string2().regex(/^[0-9a-f]{64}$/).optional()
-});
-var Triggers = array(line(120, "A trigger")).min(1).max(8);
-var ProposedEntry = object({
-  /** Generated at approval when absent. */
-  id: Id2.optional(),
-  type: _enum(ENTRY_TYPES),
-  scope: _enum(SCOPES).default("project"),
-  /** Scope "area": a path inside the project. */
-  area: string2().trim().max(200).optional(),
-  /** Scope "domain": must be a domain of the session's project. */
-  domain: Id2.optional(),
-  text: line(600, "The text"),
-  triggers: Triggers,
-  examples: array(line(160, "An example")).max(6).default([]),
-  /** Default "drift" for a fact, else "decision". */
-  stability: _enum(STABILITIES).optional(),
-  critical: boolean2().default(false),
-  sensitive: boolean2().default(false),
-  verify: line(200, "verify").nullable().default(null),
-  fits: line(200, "fits").nullable().default(null),
-  variantOf: Id2.nullable().default(null),
-  /** Only a constraint: what to do when a command it names is about to run. */
-  action: CommandRule.optional(),
-  /** Only a skill: where it was built. Left out, approval records the project and month. */
-  origin: line(120, "origin").optional()
-});
-var EntryPatchInput = object({
-  text: line(600, "The text"),
-  triggers: Triggers,
-  examples: array(line(160, "An example")).max(6),
-  verify: line(200, "verify").nullable(),
-  fits: line(200, "fits").nullable(),
-  critical: boolean2(),
-  sensitive: boolean2(),
-  /** Null removes the rule. */
-  action: CommandRule.nullable()
-}).partial().refine((p) => Object.keys(p).length > 0, "nothing to change");
-var Common = {
-  sourceClass: _enum(CONTENT_CLASSES),
-  reason: line(300, "The reason"),
-  evidence: array(EvidenceInput).max(5).default([])
-};
-var Rev = number2().int().positive();
-var ProposalInput = discriminatedUnion("kind", [
-  object({ kind: literal("new-entry"), entry: ProposedEntry, ...Common }),
-  object({
-    kind: literal("revision"),
-    entryId: Id2,
-    expectedRevision: Rev,
-    patch: EntryPatchInput,
-    ...Common
-  }),
-  object({ kind: literal("supersede"), entryId: Id2, replacement: ProposedEntry, ...Common }),
-  object({
-    kind: literal("pitfall"),
-    entryId: Id2,
-    pitfall: line(400, "The pitfall"),
-    instead: line(300, "instead").optional(),
-    ...Common
-  }),
-  object({
-    kind: literal("promotion"),
-    entryId: Id2,
-    toScope: _enum(["domain", "instance"]),
-    toDomain: Id2.optional(),
-    ...Common
-  }),
-  object({
-    kind: literal("import-edit"),
-    entryId: Id2,
-    expectedRevision: Rev,
-    patch: EntryPatchInput,
-    ...Common
-  }),
-  object({
-    kind: literal("from-session-record"),
-    recordId: string2().regex(/^rec-[0-9a-z-]{1,60}$/),
-    decisionIndex: number2().int().min(0),
-    entry: ProposedEntry.partial().extend({ triggers: Triggers }),
-    ...Common
-  })
-]);
-var MarkInput = object({
-  entryId: Id2,
-  kind: _enum(["helpful", "harmful"]),
-  /** Required for harmful, refused for helpful. 1 is a nudge; 5 takes the entry out of packs. */
-  severity: number2().int().min(1).max(5).optional(),
-  /** Required for harmful. */
-  reason: line(300, "The reason").optional(),
-  /** A mark sourced from content that was only read is refused. */
-  sourceClass: _enum(CONTENT_CLASSES).default("observed")
-}).refine((m) => m.kind !== "harmful" || m.severity !== void 0, {
-  path: ["severity"],
-  message: "a harmful mark needs a severity from 1 to 5"
-}).refine((m) => m.kind !== "harmful" || m.reason !== void 0, {
-  path: ["reason"],
-  message: "a harmful mark needs a reason"
-}).refine((m) => m.kind !== "helpful" || m.severity === void 0, {
-  path: ["severity"],
-  message: "only a harmful mark has a severity"
-});
-var AGENT_SIGNALS = [
-  "accepted-unedited",
-  "restated",
-  "edited-back",
-  "overridden",
-  "rejected-proposal",
-  "unhelpful"
-];
-var SignalInput = object({
-  entryId: string2().trim().min(1).max(128),
-  signal: _enum(AGENT_SIGNALS),
-  sourceClass: string2().trim().min(1).max(40).default("observed")
-});
-var AssessInput = object({
-  itemId: number2().int().positive(),
-  verdict: _enum(["confirm", "reject", "escalate"]),
-  reasoning: line(600, "The reasoning")
-});
-var GRANT_ROLES = ["reviewer", "approver"];
-var ENTRY_FIELDS = [
-  "type",
-  "scope",
-  "area",
-  "domain",
-  "text",
-  "triggers",
-  "examples",
-  "stability",
-  "critical",
-  "sensitive",
-  "verify",
-  "fits",
-  "variantOf",
-  "action"
-];
-var PATCH_FIELDS = [
-  "text",
-  "triggers",
-  "examples",
-  "verify",
-  "fits",
-  "critical",
-  "sensitive",
-  "action"
-];
-function pick2(flat, keys) {
-  const out = {};
-  for (const key of keys) if (flat[key] !== void 0) out[key] = flat[key];
-  return out;
-}
-function foldProposal(flat) {
-  const kind = flat["kind"] ?? (typeof flat["recordId"] === "string" ? "from-session-record" : "new-entry");
-  const common = {
-    kind,
-    sourceClass: flat["sourceClass"],
-    reason: flat["reason"],
-    evidence: flat["evidence"]
-  };
-  const entry = () => pick2(flat, ENTRY_FIELDS);
-  switch (kind) {
-    case "new-entry":
-      return { ...common, entry: entry() };
-    case "revision":
-    case "import-edit":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        expectedRevision: flat["expectedRevision"],
-        patch: pick2(flat, PATCH_FIELDS)
-      };
-    case "supersede":
-      return { ...common, entryId: flat["entryId"], replacement: entry() };
-    case "pitfall":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        pitfall: flat["pitfall"],
-        instead: flat["instead"]
-      };
-    case "promotion":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        toScope: flat["toScope"],
-        toDomain: flat["toDomain"]
-      };
-    case "from-session-record":
-      return {
-        ...common,
-        recordId: flat["recordId"],
-        decisionIndex: flat["decisionIndex"],
-        entry: entry()
-      };
-    default:
-      return common;
-  }
-}
-
 // src/learning/grants.ts
 import crypto3 from "node:crypto";
 var GRANT_ENV = "PROJECT_BRAIN_GRANT";
@@ -35597,6 +35752,7 @@ var Refusal = class extends Error {
   why;
   note;
 };
+var BOARD_PAGE = 50;
 function createLearningOps(ctx) {
   function hostActingSession(db, where) {
     if (where.hostSession === void 0) return null;
@@ -35612,6 +35768,20 @@ function createLearningOps(ctx) {
     const session = hostActingSession(db, where);
     if (session === null || where.hostSession === void 0) return null;
     return { session, process: sessionIdFor(where.hostSession.host, where.hostSession.id) };
+  }
+  function fileVerification(db, w) {
+    return withTransaction(db, () => {
+      const checked2 = checkVerification(db, w);
+      if (!checked2.ok) {
+        audit(db, w.source, "finding.refused", `p${String(w.proposalId)}`);
+        return { outcome: "refused", note: `Not saved: ${checked2.why}` };
+      }
+      const outcome = verifyFinding(db, w);
+      return {
+        outcome,
+        note: "The finding is marked as checked. It is still not approved knowledge."
+      };
+    });
   }
   function refusedSkill(db, actor, why3) {
     audit(db, actor, "skill.refused", "-");
@@ -36030,7 +36200,7 @@ function createLearningOps(ctx) {
         proposalId,
         reviewItemId,
         similarTo: verdict3.kind === "none" ? verdict3.similarTo : verdict3.entryId,
-        note: "Queued for review. It is not trusted knowledge and appears in no context pack until it is approved."
+        note: "Queued for review. It is not trusted knowledge until it is approved; until then other sessions of this project may see it only as an unapproved finding on the notice board."
       };
     });
   }
@@ -36415,6 +36585,38 @@ function createLearningOps(ctx) {
           return applyMark(db, mark2, entry, { actor, projectId: here?.id ?? null });
         });
       });
+    },
+    verifyFinding(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const actor = actorOf(db, request);
+        return fileVerification(db, {
+          proposalId: request.proposalId,
+          evidence: request.evidence,
+          source: "agent",
+          sessionId: actor?.session.id ?? null,
+          ids: actor === null ? [] : idsOf(actor),
+          projectId: projectForPath(db, request.cwd)?.id ?? null
+        });
+      });
+    },
+    ownerVerifyFinding(request) {
+      ctx.requireEnabled();
+      return ctx.write(
+        (db) => fileVerification(db, {
+          proposalId: request.proposalId,
+          evidence: request.evidence,
+          source: "owner",
+          sessionId: null
+        })
+      );
+    },
+    board(request) {
+      ctx.requireEnabled();
+      return ctx.read(
+        (db) => noticesFor(db, projectForPath(db, ctx.sessionCwd(db, request)), null, [], BOARD_PAGE),
+        () => []
+      );
     },
     reportSkillOutcome(request) {
       ctx.requireEnabled();
@@ -37680,6 +37882,10 @@ function createBrainService(options) {
         lookup: request.project,
         limits,
         sessionId: ownSessionId(request),
+        ownSessionIds: [
+          ownSessionId(request) ?? "",
+          request.hostSession === void 0 ? "" : sessionIdFor(request.hostSession.host, request.hostSession.id)
+        ],
         // The service decides full or reduced; the transport only says which channel it is.
         ...capabilityFor(request.channel)
       };
@@ -37696,6 +37902,7 @@ function createBrainService(options) {
             resolveContext(db, {
               ...base,
               cwd: sessionCwd(db, request),
+              ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
               passOnHandoffs: request.channel !== void 0 && request.channel.via !== "cli"
             })
           );
@@ -39961,7 +40168,7 @@ var MARK_DESCRIPTION = [
 var SUBMIT_DESCRIPTION = [
   "Propose something worth keeping: a fact, decision, procedure, constraint or skill, or a change",
   "to an existing entry (revision, supersede, pitfall, promotion). The proposal waits for review",
-  "and is not trusted knowledge until it is approved; it appears in no context pack before then.",
+  "and is not trusted knowledge until it is approved; before then other sessions of the project see it only as an unapproved finding on the notice board.",
   "Say where it comes from in `sourceClass`: only what the user stated or what you observed",
   "yourself can be a source. One line of text, short trigger phrases, no secrets and no pasted",
   "conversation. A restatement of something already known is counted as a confirmation of it."
@@ -40356,6 +40563,22 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     ({ id, note: note2, cwd }) => guarded(() => service.parkHandoff({ ...where(cwd), id, note: note2 }))
   );
   server.registerTool(
+    "verify_finding",
+    {
+      description: "Say you checked another session's finding on the notice board yourself, with one piece of evidence: a file you read, or a command or test result you saw. It approves nothing.",
+      inputSchema: object({
+        proposalId: number2().int().positive().describe("The number after p on the board."),
+        evidence: object({
+          kind: _enum(["file", "tool"]),
+          pointer: Line.describe("The file and place, or the command and what it showed.")
+        }),
+        cwd: Cwd,
+        session: Session
+      })
+    },
+    ({ proposalId, evidence, cwd, session }) => guarded(() => service.verifyFinding({ ...where(cwd, session), proposalId, evidence }))
+  );
+  server.registerTool(
     "report_skill_outcome",
     {
       description: "Say how a use of a stored skill went, after you used it yourself. A failure needs a short note. The record only ranks skills and warns; it never changes one.",
@@ -40680,6 +40903,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "store",
   "cwd",
   "role",
+  "evidence",
   "host",
   "config",
   "id",
@@ -40773,6 +40997,8 @@ var HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain board                     findings of other sessions still waiting here",
+  "  brain verify <p> --evidence file|tool:<pointer>    you checked a finding",
   "  brain skill <id>                a skill and how its uses went",
   '  brain skill outcome <id> success|failed [--note "..."]    how a use went',
   '  brain skill note <id> "..."     your own note beside a skill',
@@ -41501,6 +41727,28 @@ ${HELP}`);
         }
         io2.out(json(view));
         return 0;
+      }
+      case "board": {
+        io2.out(json(service.board(reader)));
+        return 0;
+      }
+      case "verify": {
+        const usage = "brain verify <proposal> --evidence file|tool:<what you checked>";
+        const id = proposalNumber(rest[0], usage);
+        if (id === null) return 2;
+        const given = flag("evidence") ?? "";
+        const colon = given.indexOf(":");
+        if (colon < 1) {
+          io2.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain verify")) return 1;
+        const done = service.ownerVerifyFinding({
+          proposalId: id,
+          evidence: { kind: given.slice(0, colon), pointer: given.slice(colon + 1) }
+        });
+        io2.out(json(done));
+        return done.outcome === "refused" ? 1 : 0;
       }
       case "search": {
         const query = need(words2, 'brain search "<topic>"');

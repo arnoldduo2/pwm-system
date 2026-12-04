@@ -41,6 +41,7 @@ import {
   watermark,
 } from "../storage/store.js";
 import { skillRank, skillRecordOf, type SkillRecord } from "../memory/skills.js";
+import { noticesFor } from "../learning/board.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
@@ -82,6 +83,8 @@ export interface ResolveRequest {
   readonly limits: PackLimits;
   /** The asking session, so its own checkpoints and notes are not echoed back to it. */
   readonly sessionId?: string | null | undefined;
+  /** Every identity of the asking session, so its own findings are not shown back to it. */
+  readonly ownSessionIds?: readonly string[] | undefined;
   /** True when an agent's host asks: a done hand-off it is shown counts as passed on. */
   readonly passOnHandoffs?: boolean | undefined;
   /** Set false to skip the trace write (read-only callers). */
@@ -897,6 +900,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       ? handoffsToShow(db, current.id, request.limits.maxHandoffs)
       : [];
 
+  // The board is of the session's own project too, and no part of what the task matched.
+  const notices =
+    current !== null && lookup === null && request.only === undefined
+      ? noticesFor(
+          db,
+          current,
+          [...taskSet],
+          request.ownSessionIds ?? [request.sessionId ?? ""],
+          request.limits.maxNotices,
+        )
+      : [];
+
   const exclude = new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
 
@@ -946,7 +961,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         sessionDelta.length +
         sessionRecords.length +
         recentActivity.length +
-        handoffs.length >
+        handoffs.length +
+        notices.length >
         0 ||
       position !== null ||
       overflow;
@@ -970,6 +986,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       sessionRecords: [...sessionRecords],
       recentActivity: [...recentActivity],
       ...(handoffs.length === 0 ? {} : { handoffs: [...handoffs] }),
+      ...(notices.length === 0 ? {} : { notices: [...notices] }),
       resolution: {
         taskFrame: frame,
         matchClass,
@@ -1015,6 +1032,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       // dropped a directory card
     } else if (recentActivity.pop() !== undefined) {
       // dropped a recent-activity note
+    } else if (notices.pop() !== undefined) {
+      // dropped a finding from the notice board
     } else if (sessionDelta.pop() !== undefined) {
       // dropped another session's checkpoint
     } else if (sessionRecords.pop() !== undefined) {

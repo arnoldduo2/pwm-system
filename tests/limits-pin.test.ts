@@ -17,6 +17,7 @@ describe("pinned limits and labels", () => {
       maxRecordPointers: 2,
       maxActivityNotes: 2,
       maxHandoffs: 3,
+      maxNotices: 3,
     });
   });
 

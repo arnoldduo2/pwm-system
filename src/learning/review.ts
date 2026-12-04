@@ -17,7 +17,8 @@ import type {
 } from "../domain/learning.js";
 import { DAY_MS } from "../config/limits.js";
 import type { EntryRecord } from "../domain/entry.js";
-import { int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
+import {
+  hasTable, int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
 import { NotFoundError, audit, getEntry, revisionHistory } from "../storage/store.js";
 import { feedbackOf, getFeedback, reinstateFeedback, setFeedbackStatus } from "./feedback.js";
 import { decide, getProposal } from "./proposals.js";
@@ -239,6 +240,23 @@ function entryFacts(db: BrainDb, items: readonly ReviewItemRow[]): EntryFacts {
   };
 }
 
+/** The headline, with the evidence someone else checked a waiting finding against. */
+function checkedHeadline(
+  db: BrainDb,
+  item: ReviewItemRow,
+): Pick<ReviewItemSummary, "headline" | "verification"> {
+  const shown = headline(db, item);
+  if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown };
+  const checks = db.sqlite
+    .prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id")
+    .all(item.proposalId);
+  if (checks.length === 0) return { headline: shown };
+  const verification = checks
+    .map((c) => `${text(c, "source")}, ${text(c, "kind")}: ${text(c, "pointer")}`)
+    .join("; ");
+  return { headline: `${shown} [checked with evidence]`, verification };
+}
+
 function summarise(db: BrainDb, item: ReviewItemRow, known?: EntryFacts): ReviewItemSummary {
   return {
     id: item.id,
@@ -250,7 +268,7 @@ function summarise(db: BrainDb, item: ReviewItemRow, known?: EntryFacts): Review
     entryId: item.entryId,
     proposalId: item.proposalId,
     feedbackId: item.feedbackId,
-    headline: headline(db, item),
+    ...checkedHeadline(db, item),
     blocks: blocks(db, item, known),
     assessments: countAssessments(db, item.id),
     createdAt: item.createdAt,

@@ -50,6 +50,7 @@ const ORDINARY_TOOLS = [
   "submit_finding",
   "submit_proposal",
   "track_artifact",
+  "verify_finding",
   "withdraw_proposal",
 ];
 

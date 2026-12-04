@@ -124,6 +124,7 @@ import {
   ownSessionId,
   type HostSession,
   type SessionOps,
+  adoptedSession,
 } from "./session-ops.js";
 
 export interface BrainStatus {
@@ -837,6 +838,12 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         lookup: request.project,
         limits,
         sessionId: ownSessionId(request),
+        ownSessionIds: [
+          ownSessionId(request) ?? "",
+          request.hostSession === undefined
+            ? ""
+            : sessionIdFor(request.hostSession.host, request.hostSession.id),
+        ],
         // The service decides full or reduced; the transport only says which channel it is.
         ...capabilityFor(request.channel),
       };
@@ -856,6 +863,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             resolveContext(db, {
               ...base,
               cwd: sessionCwd(db, request),
+              ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
               passOnHandoffs: request.channel !== undefined && request.channel.via !== "cli",
             }),
           );
