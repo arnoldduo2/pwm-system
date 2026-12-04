@@ -361,7 +361,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       const ranked = rankCommand(segments, { tempDir, cwd: request.cwd });
       const risky =
         segments.find((s) => segmentDanger(s, tempDir) !== null) ??
-        segments.find((s) => s.unread === true);
+        segments.find((s) => s.unread === true || s.opaque);
       let rules: readonly RuleMatch[] = [];
       let storeRead = false;
       let ruled: Segment | undefined;

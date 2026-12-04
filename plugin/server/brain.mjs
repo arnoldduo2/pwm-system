@@ -3652,14 +3652,14 @@ var memo = {
     (_a3 = inst._zod).deferred ?? (_a3.deferred = []);
     inst._zod.deferred.push(() => {
       const base = inst._zod.parse;
-      const wrapped = (payload, ctx) => {
+      const wrapped2 = (payload, ctx) => {
         if (ctx.direction !== "backward" && isBackEdge(ctx, payload.value))
           throw new $ZodCyclicError();
         return base(payload, ctx);
       };
-      inst._zod.parse = wrapped;
+      inst._zod.parse = wrapped2;
       if (inst._zod.run === base)
-        inst._zod.run = wrapped;
+        inst._zod.run = wrapped2;
     });
   },
   attach(inst) {
@@ -3671,12 +3671,12 @@ var memo = {
     (_a3 = inst._zod).deferred ?? (_a3.deferred = []);
     inst._zod.deferred.push(() => {
       const base = inst._zod.parse;
-      const wrapped = (payload, ctx) => {
+      const wrapped2 = (payload, ctx) => {
         if (isRecursiveInst === void 0) {
           const walked = isRecursive(inst, /* @__PURE__ */ new Set(), false);
           if (walked === NONE) {
             inst._zod.parse = base;
-            if (inst._zod.run === wrapped)
+            if (inst._zod.run === wrapped2)
               inst._zod.run = base;
             return base(payload, ctx);
           }
@@ -3730,9 +3730,9 @@ var memo = {
           entry.issues = result.issues.length ? cloneIssues(result.issues) : NO_ISSUES;
         return result;
       };
-      inst._zod.parse = wrapped;
+      inst._zod.parse = wrapped2;
       if (inst._zod.run === base)
-        inst._zod.run = wrapped;
+        inst._zod.run = wrapped2;
     });
   }
 };
@@ -29630,15 +29630,60 @@ function roleWords(role) {
 var MAX_COMMAND_CHARS = 2e4;
 var MAX_WRAPPERS = 4;
 var MAX_NESTING = 8;
-var UNREAD = { words: [], raw: "", opaque: true, wrappers: [], unread: true };
-function lex(src, shell, from, closer, nesting, out) {
+var UNREAD = {
+  words: [],
+  raw: "",
+  opaque: true,
+  wrappers: [],
+  unread: true,
+  shell: "bash"
+};
+var ESCAPES = {
+  n: "\n",
+  t: "	",
+  r: "\r",
+  "\\": "\\",
+  "'": "'",
+  '"': '"'
+};
+function ansiQuoted(src, from) {
+  let text2 = "";
+  let i = from;
+  while (i < src.length) {
+    const c = src.charAt(i);
+    if (c === "'") return { text: text2, end: i + 1 };
+    if (c !== "\\") {
+      text2 += c;
+      i += 1;
+      continue;
+    }
+    const code = /^(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|([0-7]{1,3}))/.exec(
+      src.slice(i + 1, i + 6)
+    );
+    if (code === null) {
+      const next = src.charAt(i + 1);
+      text2 += ESCAPES[next] ?? `\\${next}`;
+      i += 2;
+    } else {
+      const hex = code[1] ?? code[2];
+      text2 += String.fromCharCode(parseInt(hex ?? code[3] ?? "0", hex === void 0 ? 8 : 16));
+      i += 1 + code[0].length;
+    }
+  }
+  return { text: text2, end: -1 };
+}
+function lex(src, shell, from, closer, nesting, out, arithmetic = false, comments = true) {
   let piece = { words: [], start: from, end: from };
   let word = null;
   let quoted2 = false;
   let substituted = false;
+  let made = false;
   let dropNext = false;
   let open2 = 0;
   const heredocs = [];
+  let sums = arithmetic ? -1 : null;
+  let summed = [];
+  let special = -1;
   let i = from;
   const building = () => word;
   const bare = () => !quoted2;
@@ -29649,36 +29694,71 @@ function lex(src, shell, from, closer, nesting, out) {
   const endWord = () => {
     if (word === null) return;
     if (dropNext) dropNext = false;
-    else piece.words.push({ text: word, quoted: quoted2, substituted });
+    else piece.words.push({ text: word, quoted: quoted2, substituted, ...made ? { made } : {} });
     word = null;
     quoted2 = false;
     substituted = false;
+    made = false;
   };
   const endPiece = (at, next) => {
     endWord();
     dropNext = false;
     piece.end = at;
-    if (piece.words.length > 0 || heredocs.some((h) => h.piece === piece)) out.push(piece);
-    piece = { words: [], start: next, end: next };
+    const kept = piece.words.length > 0 || piece.broken === true || heredocs.some((h) => h.piece === piece);
+    if (kept) {
+      if (sums !== null) {
+        piece.data = true;
+        summed.push(piece);
+      }
+      out.push(piece);
+    }
+    const piped = !kept && piece.piped === true;
+    piece = { words: [], start: next, end: next, ...piped ? { piped } : {} };
   };
   const substitution = (at, inner, skip) => {
     word = (word ?? "") + (inner === ")" ? "$()" : "``");
     substituted = true;
-    return lex(src, shell, at + skip, inner, nesting + 1, out);
+    const sum = shell === "bash" && inner === ")" && src.charAt(at + skip) === "(";
+    return lex(src, shell, at + skip, inner, nesting + 1, out, sum);
+  };
+  const inside2 = (start, stop) => {
+    const limited = src.slice(0, stop);
+    let j = start;
+    while (j < stop) {
+      const c = src.charAt(j);
+      if (c === (shell === "bash" ? "\\" : "`")) j += 2;
+      else if (c === "$" && src.charAt(j + 1) === "(") {
+        if (nesting >= MAX_NESTING) {
+          piece.broken = true;
+          return;
+        }
+        const sum = shell === "bash" && src.charAt(j + 2) === "(";
+        j = lex(limited, shell, j + 2, ")", nesting + 1, out, sum);
+      } else if (shell === "bash" && c === "`" && nesting < MAX_NESTING) {
+        j = lex(limited, shell, j + 1, "`", nesting + 1, out);
+      } else j += 1;
+    }
   };
   const bodies = (at) => {
     let pos = at;
     for (const doc of heredocs.splice(0)) {
       const lines = [];
+      const start = Math.min(pos, src.length);
+      let stop = start;
+      let closed = false;
       while (pos < src.length) {
         const newline = src.indexOf("\n", pos);
-        const stop = newline === -1 ? src.length : newline;
-        const line2 = src.slice(pos, stop);
-        pos = stop + 1;
-        if (line2.trim() === doc.delimiter) break;
+        const end = newline === -1 ? src.length : newline;
+        const line2 = src.slice(pos, end);
+        pos = end + 1;
+        closed = line2.trim() === doc.delimiter;
+        if (closed) break;
         lines.push(line2);
+        stop = end;
       }
       doc.piece.input = lines.join("\n");
+      if (!closed) doc.piece.broken = true;
+      if (!doc.quoted) inside2(start, stop);
     }
     return Math.min(pos, src.length);
   };
@@ -29711,6 +29791,7 @@ function lex(src, shell, from, closer, nesting, out) {
         j += 1;
       }
     }
+    piece.broken = true;
     return j;
   };
   while (i < src.length) {
@@ -29727,6 +29808,22 @@ function lex(src, shell, from, closer, nesting, out) {
       endPiece(i, i + 1);
       i = bodies(i + 1);
       piece.start = i;
+    } else if (shell === "bash" && c === "$" && n === "'") {
+      const found = ansiQuoted(src, i + 2);
+      add(found.text, true);
+      made = true;
+      if (found.end === -1) piece.broken = true;
+      i = found.end === -1 ? src.length : found.end;
+    } else if (shell === "bash" && c === "$" && n === '"') {
+      made = true;
+      i += 1;
+    } else if (shell === "powershell" && comments && c === "<" && n === "#" && building() === null) {
+      const close = src.indexOf("#>", i + 2);
+      if (close === -1) piece.broken = true;
+      i = close === -1 ? src.length : close + 2;
+    } else if (shell === "bash" && "&|<>()".includes(c) && inCondition(piece)) {
+      add(c);
+      i += 1;
     } else if (shell === "bash" && c === "\\") {
       if (n !== "\n" && n !== "\r") add(n);
       i += 2;
@@ -29737,7 +29834,10 @@ function lex(src, shell, from, closer, nesting, out) {
       const close = src.indexOf(`
 ${n}@`, i + 2);
       const stop = close === -1 ? src.length : close;
-      add(src.slice(src.indexOf("\n", i) + 1, stop), true);
+      const start = src.indexOf("\n", i) + 1;
+      add(src.slice(start, stop), true);
+      if (close === -1) piece.broken = true;
+      if (n === '"') inside2(start, stop);
       i = close === -1 ? src.length : close + 3;
     } else if (c === "'") {
       let j = i + 1;
@@ -29746,6 +29846,7 @@ ${n}@`, i + 2);
         const close = src.indexOf("'", j);
         if (close === -1) {
           add(src.slice(j));
+          piece.broken = true;
           j = src.length;
           break;
         }
@@ -29763,44 +29864,89 @@ ${n}@`, i + 2);
     } else if (shell === "bash" && c === "`" && nesting < MAX_NESTING) {
       i = substitution(i, "`", 1);
     } else if (c === "$" && n === "{") {
-      const close = src.indexOf("}", i + 2);
-      const stop = close === -1 ? src.length : close + 1;
-      add(src.slice(i, stop));
-      i = stop;
-    } else if (c === "#" && building() === null) {
+      if (special < i + 2) {
+        const next = shell === "bash" ? /\}|`|\$\(/g : /\}|\$\(/g;
+        next.lastIndex = i + 2;
+        special = next.exec(src)?.index ?? src.length;
+      }
+      if (special === src.length) {
+        piece.broken = true;
+        add(src.slice(i));
+        i = src.length;
+      } else if (src.charAt(special) === "}") {
+        add(src.slice(i, special + 1));
+        i = special + 1;
+      } else {
+        add("${");
+        i += 2;
+      }
+    } else if (comments && c === "#" && building() === null) {
       const newline = src.indexOf("\n", i);
       i = newline === -1 ? src.length : newline;
     } else if (c === "<" || c === ">" || c === "&" && n === ">") {
       if (/^\d+$/.test(building() ?? "") && bare()) word = null;
       else endWord();
-      if (shell === "bash" && c === "<" && n === "<" && src.charAt(i + 2) !== "<") {
+      const opens = shell === "bash" && c === "<" && n === "<" && src.charAt(i + 2) !== "<";
+      if (opens && sums === null) {
         const found = /^<<-?[ \t]*(\\?)(["']?)([^\s"';&|<>()]+)\2/.exec(src.slice(i, i + 200));
         if (found === null) {
           i += 2;
         } else {
-          heredocs.push({ delimiter: found[3] ?? "", piece });
+          const literal3 = found[1] !== "" || found[2] !== "";
+          heredocs.push({ delimiter: found[3] ?? "", quoted: literal3, piece });
           i += found[0].length;
         }
       } else if ((c === "<" || c === ">") && n === "(") {
         i += 1;
       } else {
         const operator = /^(?:<<<|>>|>&|<&|>\||&>>|&>|<|>)/.exec(src.slice(i, i + 3));
+        if (operator?.[0] === "<<<") piece.herestring = true;
         i += operator?.[0].length ?? 1;
         dropNext = true;
       }
-    } else if (c === "&" && shell === "powershell" && n !== "&" && building() === null && piece.words.length === 0) {
+    } else if (c === "&" && shell === "powershell" && n !== "&" && calls(piece, building())) {
+      endWord();
+      piece.called = true;
       i += 1;
-    } else if (c === ";" || c === "&" || c === "|") {
+      if (/^[ \t]*\(/.test(src.slice(i, i + 40))) {
+        piece.words.push({ text: "$()", quoted: false, substituted: true });
+      }
+    } else if (c === "|" && n === "|") {
+      endPiece(i, i + 2);
+      delete piece.piped;
+      i += 2;
+    } else if (c === "|") {
+      endPiece(i, i + 1);
+      piece.piped = true;
+      i += n === "&" ? 2 : 1;
+    } else if (c === ";" || c === "&") {
       endPiece(i, i + 1);
       i += 1;
     } else if (c === "(") {
+      if (shell === "powershell") {
+        endWord();
+        if (piece.words.length > 0) piece.bracket = true;
+      }
       endPiece(i, i + 1);
+      if (shell === "bash" && n === "(" && sums === null) sums = open2;
       open2 += 1;
       i += 1;
     } else if (c === ")") {
+      endWord();
+      if (shell === "bash" && open2 === 0 && closer !== ")") piece.data = true;
       endPiece(i, i + 1);
       if (open2 === 0 && closer === ")") return i + 1;
       open2 = Math.max(0, open2 - 1);
+      if (sums !== null) {
+        if (open2 === sums + 1 && n !== ")") {
+          for (const found of summed) delete found.data;
+          sums = null;
+          summed = [];
+        } else if (open2 <= sums) {
+          sums = null;
+          summed = [];
+        }
+      }
       i += 1;
     } else if (shell === "powershell" && (c === "{" || c === "}")) {
       endPiece(i, i + 1);
@@ -29810,9 +29956,20 @@ ${n}@`, i + 2);
       i += 1;
     }
   }
+  if (closer !== null || inCondition(piece)) piece.broken = true;
   endPiece(src.length, src.length);
   bodies(src.length);
   return src.length;
+}
+function inCondition(piece) {
+  const opening = piece.words.find((w) => w.quoted || !KEYWORDS.has(w.text));
+  if (opening?.text !== "[[" || opening.quoted) return false;
+  return !piece.words.some((w) => w.text === "]]");
+}
+function calls(piece, word) {
+  if (word !== null) return /^\$[\w:]+\+?=$/.test(word);
+  const last = piece.words.at(-1)?.text;
+  return last === void 0 || last === "=" || last === "+=";
 }
 var KEYWORDS = /* @__PURE__ */ new Set(["then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"]);
 function programName(word) {
@@ -29820,14 +29977,62 @@ function programName(word) {
   return base.toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
 }
 var WRAPPER_VALUES = {
-  sudo: ["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-r", "-t", "-U"],
-  env: ["-u", "-C"],
+  sudo: [
+    "-u",
+    "-g",
+    "-h",
+    "-p",
+    "-C",
+    "-D",
+    "-R",
+    "-T",
+    "-r",
+    "-t",
+    "-U",
+    "--user",
+    "--group",
+    "--host",
+    "--prompt",
+    "--close-from",
+    "--chdir",
+    "--chroot",
+    "--command-timeout",
+    "--role",
+    "--type",
+    "--other-user"
+  ],
+  doas: ["-u", "-a", "-C"],
+  env: ["-u", "-C", "--unset", "--chdir"],
   time: ["-o", "-f"],
   nohup: [],
-  xargs: ["-n", "-I", "-P", "-L", "-s", "-d", "-E", "-a"]
+  xargs: [
+    "-n",
+    "-I",
+    "-P",
+    "-L",
+    "-s",
+    "-d",
+    "-E",
+    "-a",
+    "--max-args",
+    "--max-procs",
+    "--max-lines",
+    "--delimiter",
+    "--arg-file"
+  ],
+  timeout: ["-s", "-k", "--signal", "--kill-after"],
+  nice: ["-n", "--adjustment"],
+  exec: ["-a"],
+  stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"],
+  command: [],
+  setsid: [],
+  busybox: []
 };
+var UNIX_WRAPPERS = /* @__PURE__ */ new Set(["timeout", "nice", "exec", "stdbuf", "command", "setsid"]);
+var CLUSTERED = /* @__PURE__ */ new Set(["sudo", "doas"]);
 function skipOptions(words2, program) {
   const values = WRAPPER_VALUES[program] ?? [];
+  const takes = (text2) => values.includes(text2) || CLUSTERED.has(program) && /^-[A-Za-z]{2,}$/.test(text2) && values.includes(`-${text2.slice(-1)}`);
   let i = 1;
   while (i < words2.length) {
     const text2 = words2[i]?.text ?? "";
@@ -29835,43 +30040,87 @@ function skipOptions(words2, program) {
     else if (text2 === "--") {
       i += 1;
       break;
-    } else if (text2.startsWith("-")) i += values.includes(text2) ? 2 : 1;
+    } else if (text2.startsWith("-")) i += takes(text2) ? 2 : 1;
     else break;
   }
-  return words2.slice(i);
+  return words2.slice(program === "timeout" ? i + 1 : i);
+}
+function wrapped(words2, program, dialect) {
+  if (!Object.hasOwn(WRAPPER_VALUES, program)) return null;
+  if (dialect !== "bash" && UNIX_WRAPPERS.has(program)) return null;
+  if (program === "command" && words2.slice(1, 3).some((w) => /^-[A-Za-z]*[vV]/.test(w.text))) {
+    return null;
+  }
+  const rest = skipOptions(words2, program);
+  return rest.length === 0 ? null : rest;
+}
+function splitString(words2) {
+  for (let i = 1; i < words2.length; i += 1) {
+    const text2 = words2[i]?.text ?? "";
+    if (!text2.startsWith("-") && !/^[A-Za-z_]\w*=/.test(text2)) return null;
+    const found = /^(?:--split-string(?:=(.*))?|-[A-Za-z0-9]*?S(.*))$/s.exec(text2);
+    if (found === null) continue;
+    const attached = found[1] ?? found[2] ?? "";
+    const rest = words2.slice(i + 1).map((w) => w.text);
+    return [attached, ...rest].join(" ").trim();
+  }
+  return null;
 }
 function joined(words2) {
   return words2.map((w) => w.text).join(" ");
 }
+var VARIABLE_ONLY = /^\$(\{[^}]*\}|[\w:.]+|\(\))$/;
+var SHELL_PROGRAMS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "ash"]);
+function unknowable(head, ctx) {
+  if (head.made === true) return true;
+  const text2 = head.text;
+  if (ctx.dialect === "powershell") {
+    if (text2.startsWith("$")) return ctx.called;
+    return head.substituted;
+  }
+  if (head.substituted || text2.includes("``")) return true;
+  if (ctx.data) return false;
+  if (ctx.dialect === "cmd") return /[$%^!]/.test(text2);
+  return text2.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text2);
+}
 function unwrap(given, ctx) {
   let words2 = [...given];
   const wrappers = [...ctx.wrappers];
-  const shell = ctx.shell;
-  const emit = (program, opaque) => [
-    {
-      words: [program, ...words2.slice(1).map((w) => w.text)],
-      raw: ctx.raw,
-      opaque,
-      wrappers,
-      ...ctx.input === void 0 ? {} : { input: ctx.input }
-    }
-  ];
+  const dialect = ctx.dialect;
+  const segment = (program, opaque, unread = false) => ({
+    words: [program, ...words2.slice(1).map((w) => w.text)],
+    raw: ctx.raw,
+    opaque,
+    wrappers,
+    shell: dialect,
+    ...ctx.input === void 0 ? {} : { input: ctx.input },
+    ...ctx.piped ? { piped: true } : {},
+    ...ctx.bracket ? { bracket: true } : {},
+    ...unread ? { unread: true } : {}
+  });
+  const emit = (program, opaque) => [segment(program, opaque)];
   const script = (text2, inner, wrapper) => read(text2, inner, [...wrappers, wrapper]);
+  const fed = ctx.piped || ctx.herestring || ctx.input !== void 0;
+  const fedShell = (program, inner) => [
+    ...ctx.input === void 0 ? [] : script(ctx.input, inner, program),
+    segment(program, false, true)
+  ];
+  const made = (program, inner, known) => known ? inner : [...inner, segment(program, false, true)];
   for (; ; ) {
     const head = words2[0];
     if (head === void 0) return [];
-    if (shell === "bash" && !head.quoted && KEYWORDS.has(head.text)) {
+    if (dialect === "bash" && !head.quoted && KEYWORDS.has(head.text)) {
       words2 = words2.slice(1);
       continue;
     }
-    if (shell === "bash" && /^[A-Za-z_]\w*\+?=/.test(head.text)) {
+    if (dialect === "bash" && /^[A-Za-z_]\w*\+?=/.test(head.text)) {
       words2 = words2.slice(1);
       continue;
     }
-    if (shell === "powershell" && head.text.startsWith("$") && !head.substituted) {
+    if (dialect === "powershell" && head.text.startsWith("$") && !head.substituted) {
       const next = words2[1];
       if (next !== void 0 && (next.text === "=" || next.text === "+=")) {
-        if (words2[2]?.quoted === true) return [];
+        if (words2[2]?.quoted === true && !ctx.called) return [];
         words2 = words2.slice(2);
         continue;
       }
@@ -29882,58 +30131,96 @@ function unwrap(given, ctx) {
       }
     }
     const program = programName(head.text);
-    if (head.substituted || head.text.startsWith("$") || head.text.includes("``")) {
+    if (unknowable(head, ctx)) return emit(program, true);
+    const args = words2.slice(1);
+    if (dialect === "powershell" && head.text === "." && args[0]?.text.startsWith("$") === true) {
       return emit(program, true);
     }
-    if (wrappers.length >= MAX_WRAPPERS && isWrapper(program, words2)) return [UNREAD];
-    const args = words2.slice(1);
-    if (Object.hasOwn(WRAPPER_VALUES, program)) {
-      const rest = skipOptions(words2, program);
-      if (rest.length === 0) return emit(program, false);
+    if (wrappers.length >= MAX_WRAPPERS && isWrapper(program, words2, dialect)) return [UNREAD];
+    if (program === "env") {
+      const split = splitString(words2);
+      if (split !== null) return script(split, "bash", "env");
+    }
+    const rest = wrapped(words2, program, dialect);
+    if (rest !== null) {
       wrappers.push(program);
       words2 = rest;
       continue;
     }
-    if (program === "bash" || program === "sh" || program === "zsh" || program === "dash") {
-      const at = args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w.text));
-      const text2 = at === -1 ? void 0 : args[at + 1]?.text;
-      if (text2 !== void 0) return script(text2, "bash", program);
-      if (ctx.input !== void 0) return script(ctx.input, "bash", program);
+    if (SHELL_PROGRAMS.has(program)) {
+      const at = args.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
+      const text2 = at === -1 ? void 0 : args.slice(at + 1).find((w) => !/^-/.test(w.text))?.text;
+      const added = wrappers.includes("xargs");
+      if (text2 !== void 0) return made(program, script(text2, "bash", program), !added);
+      const fromInput = args.some((w) => w.text === "-s" || w.text === "-") || args.every((w) => w.text.startsWith("-"));
+      if (added || fed && fromInput) return fedShell(program, "bash");
       return emit(program, false);
     }
     if (program === "powershell" || program === "pwsh") {
       let i = 0;
       while (i < args.length) {
-        const option = (args[i]?.text ?? "").toLowerCase();
-        if (/^-(e|ec|enc|enco|encod|encode|encoded|encodedcommand)$/.test(option)) {
-          return emit(program, true);
-        }
-        if (/^-(f|fi|fil|file)$/.test(option)) return emit(program, false);
-        if (/^-c(o(m(m(a(n(d)?)?)?)?)?)?$/.test(option)) {
+        const written = (args[i]?.text ?? "").toLowerCase();
+        if (written === "-" || !/^[-/]/.test(written)) break;
+        const name = written.slice(1);
+        const short2 = (full) => name !== "" && full.startsWith(name);
+        if (name === "ec" || short2("encodedcommand")) return emit(program, true);
+        if (short2("file")) return emit(program, false);
+        if (short2("command")) {
           i += 1;
           break;
         }
-        if (/^-(ep|ex|executionpolicy|w|windowstyle|v|version|inputformat|outputformat|wd|workingdirectory)$/.test(
-          option
-        )) {
-          i += 2;
-        } else if (option.startsWith("-")) {
-          i += 1;
-        } else break;
+        const takesValue = name === "ep" || name === "wd" || [
+          "executionpolicy",
+          "windowstyle",
+          "version",
+          "inputformat",
+          "outputformat",
+          "workingdirectory",
+          "configurationname"
+        ].some(short2);
+        i += takesValue ? 2 : 1;
       }
-      const rest = args.slice(i);
-      if (rest.length > 0) return script(joined(rest), "powershell", program);
-      if (ctx.input !== void 0) return script(ctx.input, "powershell", program);
-      return emit(program, false);
+      const run5 = args.slice(i);
+      if (run5.length === 0 || joined(run5) === "-") {
+        return fed ? fedShell(program, "powershell") : emit(program, false);
+      }
+      if (VARIABLE_ONLY.test(joined(run5))) return [segment(program, true, true)];
+      return script(joined(run5), "powershell", program);
     }
     if (program === "cmd") {
-      const at = args.findIndex((w) => /^\/\/?[ck]$/i.test(w.text));
-      if (at === -1) return emit(program, false);
-      return script(joined(args.slice(at + 1)), "powershell", "cmd");
+      const switches = /^(?:\/\/?[a-z](?::\w+)?)*?\/\/?[ckr](.*)$/i;
+      const at = args.findIndex((w) => switches.test(w.text));
+      if (at === -1) return fed ? [segment(program, false, true)] : emit(program, false);
+      const first = switches.exec(args[at]?.text ?? "")?.[1] ?? "";
+      const text2 = [first, joined(args.slice(at + 1))].join(" ").trim();
+      return script(text2, "cmd", "cmd");
+    }
+    if (dialect === "bash" && program === "eval" && args.length > 0) {
+      const known = !args.some((w) => w.substituted || w.text.includes("$"));
+      return made(program, script(joined(args), "bash", "eval"), known);
+    }
+    if (dialect !== "bash" && (program === "iex" || program === "invoke-expression")) {
+      const run5 = args.filter((w) => w.quoted || !/^-c[a-z]*$/i.test(w.text));
+      if (run5.length === 0) return [segment(program, false, true)];
+      const known = !ctx.bracket && !run5.some((w) => w.substituted || w.text.includes("$"));
+      return made(program, script(joined(run5), "powershell", "iex"), known);
+    }
+    if (dialect === "powershell" && /^(start-process|saps|start)$/.test(program)) {
+      const started = startProcess(args);
+      if (started === null) return emit(program, false);
+      if (started.program.substituted || started.program.text.startsWith("$")) {
+        return emit(program, true);
+      }
+      const inner = script(started.text, "powershell", "start-process");
+      return made(program, inner, started.known && !ctx.bracket);
+    }
+    if (dialect === "bash" && program === "find") {
+      const found = executed(args, { ...ctx, wrappers: [...wrappers, "find"] });
+      return [segment(program, false), ...found];
     }
     const agent = agentrunArgs(program, args);
     if (agent !== null && agent[0]?.text === "run") {
-      let inner = shell;
+      let inner = dialect;
       let i = 1;
       while (i < agent.length) {
         const text2 = agent[i]?.text ?? "";
@@ -29951,14 +30238,57 @@ function unwrap(given, ctx) {
           i += 1;
         } else break;
       }
-      const rest = agent.slice(i);
-      if (rest.length === 0) return emit(program, false);
+      const run5 = agent.slice(i);
+      if (run5.length === 0) return emit(program, false);
       wrappers.push("agentrun");
-      words2 = rest;
+      words2 = run5;
       continue;
     }
     return emit(program, false);
   }
+}
+function executed(args, ctx) {
+  const found = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (!/^-(exec|execdir|ok|okdir)$/.test(args[i]?.text ?? "")) continue;
+    let end = i + 1;
+    while (end < args.length && args[end]?.text !== ";" && args[end]?.text !== "+") end += 1;
+    found.push(...unwrap(args.slice(i + 1, end), { ...ctx, piped: false, herestring: false }));
+    i = end;
+  }
+  return found;
+}
+var START_LIST = /^-(a|ar|arg|args|argu\w*)$/;
+var START_VALUES = /^-(verb|workingdirectory|wd|windowstyle|credential|redirectstandard\w+)$/;
+function startProcess(args) {
+  let program;
+  const list3 = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (word === void 0) continue;
+    const option = word.quoted ? "" : word.text.toLowerCase();
+    const positional = !option.startsWith("-");
+    if (START_LIST.test(option) || positional && program !== void 0) {
+      let at = positional ? i : i + 1;
+      for (; at < args.length; at += 1) {
+        const taken = args[at];
+        if (taken === void 0) break;
+        list3.push(taken);
+        if (!taken.text.endsWith(",") && args[at + 1]?.text.startsWith(",") !== true) break;
+      }
+      i = at;
+    } else if (/^-(filepath|file|path)$/.test(option)) {
+      program = args[i + 1];
+      i += 1;
+    } else if (START_VALUES.test(option)) i += 1;
+    else if (positional) program = word;
+  }
+  if (program === void 0) return null;
+  const parts = list3.flatMap((w) => w.text.split(",")).filter((p) => p !== "");
+  const quote = (p) => parts.length > 1 && /\s/.test(p) ? `"${p}"` : p;
+  const name = /\s/.test(program.text) ? `& "${program.text}"` : program.text;
+  const known = !list3.some((w) => w.substituted || w.text.includes("$") || w.text === "@");
+  return { program, text: [name, ...parts.map(quote)].join(" "), known };
 }
 function agentrunArgs(program, args) {
   if (program === "agentrun") return args;
@@ -29966,24 +30296,39 @@ function agentrunArgs(program, args) {
   const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
   return at === -1 ? null : args.slice(at + 1);
 }
-function isWrapper(program, words2) {
-  if (/^(bash|sh|zsh|dash|powershell|pwsh|cmd|agentrun)$/.test(program)) return true;
-  return Object.hasOwn(WRAPPER_VALUES, program) && skipOptions(words2, program).length > 0;
+var OTHER_WRAPPERS = /^(powershell|pwsh|cmd|agentrun|eval|iex|invoke-expression|start-process|saps)$/;
+function isWrapper(program, words2, dialect) {
+  if (SHELL_PROGRAMS.has(program) || OTHER_WRAPPERS.test(program)) return true;
+  return wrapped(words2, program, dialect) !== null;
 }
-function read(text2, shell, wrappers) {
+function read(text2, dialect, wrappers) {
   const pieces2 = [];
-  lex(text2, shell, 0, null, 0, pieces2);
-  return pieces2.flatMap(
-    (p) => unwrap(p.words, {
-      shell,
-      raw: text2.slice(p.start, p.end).trim(),
+  const shell = dialect === "bash" ? "bash" : "powershell";
+  lex(text2, shell, 0, null, 0, pieces2, false, dialect !== "cmd");
+  return pieces2.flatMap((p) => {
+    const raw = text2.slice(p.start, p.end).trim();
+    const found = unwrap(p.words, {
+      dialect,
+      raw,
       input: p.input,
-      wrappers
-    })
-  );
+      wrappers,
+      piped: p.piped === true,
+      herestring: p.herestring === true,
+      bracket: p.bracket === true,
+      called: p.called === true,
+      data: p.data === true
+    });
+    if (p.broken !== true) return found;
+    if (found.length === 0) return [{ ...UNREAD, raw }];
+    return found.map((s) => ({ ...s, unread: true }));
+  });
 }
 function readCommand(command, shell) {
-  const segments = read(command.slice(0, MAX_COMMAND_CHARS), shell, []);
+  let text2 = command.slice(0, MAX_COMMAND_CHARS).replaceAll("\r\n", "\n");
+  if (shell === "powershell") {
+    text2 = text2.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
+  }
+  const segments = read(text2, shell, []);
   return command.length > MAX_COMMAND_CHARS ? [...segments, UNREAD] : segments;
 }
 var VALUE_OPTIONS = {
@@ -33613,7 +33958,33 @@ function failureKind(segments, error2) {
 
 // src/actions/tiers.ts
 import path16 from "node:path";
-var DELETE_PROGRAMS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "remove-item", "ri"]);
+var DELETE_PROGRAMS = /* @__PURE__ */ new Set([
+  "rm",
+  "rmdir",
+  "del",
+  "erase",
+  "rd",
+  "remove-item",
+  "ri",
+  "unlink"
+]);
+var OTHER_DELETES = /* @__PURE__ */ new Set([
+  "shred",
+  "sdelete",
+  "rimraf",
+  "del-cli",
+  "clear-content",
+  "clc",
+  "remove-itemproperty",
+  "rp",
+  "clear-itemproperty",
+  "clp",
+  "clear-recyclebin",
+  "format-volume",
+  "clear-disk",
+  "remove-partition"
+]);
+var DELETE_CALL = /(\[(system\.)?io\.(file|directory)\]::|\.)delete$/i;
 var SEND_PROGRAMS = /* @__PURE__ */ new Set(["sendmail", "mail", "send-mailmessage"]);
 var SYSTEM_PROGRAMS = /* @__PURE__ */ new Set(["msiexec", "install-module", "new-service", "netsh", "bcdedit"]);
 var PACKAGE_INSTALLERS = /* @__PURE__ */ new Set(["winget", "choco", "apt", "apt-get", "yum", "dnf", "brew"]);
@@ -33654,7 +34025,10 @@ function dangerOf(segment) {
   const lower = args.map((a) => a.toLowerCase());
   const [first, second, third] = operands(segment).map((a) => a.toLowerCase());
   const has = (...options) => lower.some((a) => options.includes(a));
-  if (DELETE_PROGRAMS.has(program)) return "delete";
+  if (DELETE_PROGRAMS.has(program) || OTHER_DELETES.has(program)) return "delete";
+  if (segment.shell === "powershell" && segment.bracket === true) {
+    if (DELETE_CALL.test(segment.words.at(-1) ?? "")) return "delete";
+  }
   if (SEND_PROGRAMS.has(program)) return "send";
   if (SYSTEM_PROGRAMS.has(program)) return "system-install";
   if (DATABASES.has(program)) {
@@ -33662,8 +34036,20 @@ function dangerOf(segment) {
   }
   if (PACKAGE_INSTALLERS.has(program)) return first === "install" ? "system-install" : null;
   switch (program) {
+    case "find":
+      return has("-delete") ? "delete" : null;
+    case "rsync":
+      return lower.some((a) => a.startsWith("--del") || a === "--remove-source-files") ? "delete" : null;
+    case "robocopy":
+      return lower.some((a) => /^\/\/?(mir|purge|mov|move)$/.test(a)) ? "delete" : null;
+    case "npx":
+    case "bunx":
+      return removes(first) ? "delete" : null;
+    case "docker-compose":
+      return composeDeletes(operands(segment), lower) ? "delete" : null;
     case "git":
       if (first === "push") return "publish";
+      if (gitDiscards(first, second, args)) return "delete";
       if (first === "clean") {
         return args.some((a) => a === "--force" || /^-[A-Za-z]*f/.test(a)) ? "delete" : null;
       }
@@ -33675,8 +34061,11 @@ function dangerOf(segment) {
       return null;
     case "docker":
       if (first === "rm" || first === "rmi") return "delete";
-      if (first === "volume" && second === "rm") return "delete";
-      if (first === "system" && second === "prune") return "delete";
+      if (/^(container|image|volume|network)$/.test(first ?? "")) {
+        if (second === "rm" || second === "remove" || second === "prune") return "delete";
+      }
+      if ((first === "system" || first === "builder") && second === "prune") return "delete";
+      if (first === "compose" && composeDeletes(operands(segment), lower)) return "delete";
       return first === "push" ? "publish" : null;
     case "kubectl":
       return first === "delete" ? "delete" : null;
@@ -33689,8 +34078,12 @@ function dangerOf(segment) {
     case "npm":
     case "pnpm":
     case "yarn":
+    case "bun":
+      if (removes(first) || /^(exec|dlx|x)$/.test(first ?? "") && removes(second)) {
+        return "delete";
+      }
       if (first === "publish") return "publish";
-      return program !== "yarn" && (first === "i" || first === "install" || first === "add") && has("-g", "--global") ? "system-install" : null;
+      return (program === "npm" || program === "pnpm") && (first === "i" || first === "install" || first === "add") && has("-g", "--global") ? "system-install" : null;
     case "cargo":
       return first === "publish" ? "publish" : null;
     case "twine":
@@ -33705,6 +34098,34 @@ function dangerOf(segment) {
       return first === "add" && lower.some((a) => /^(hklm|hkey_local_machine)/.test(a)) ? "system-install" : null;
     default:
       return null;
+  }
+}
+var removes = (word) => /^(rimraf|del-cli)(@.*)?$/.test(word ?? "");
+function composeDeletes(words2, options) {
+  const lower = words2.map((w) => w.toLowerCase());
+  if (lower.includes("rm")) return true;
+  return lower.includes("down") && options.some((a) => a === "-v" || a === "--volumes");
+}
+function gitDiscards(first, second, args) {
+  const has = (...options) => args.some((a) => options.includes(a));
+  const force = has("--force", "-f");
+  switch (first) {
+    case "rm":
+      return true;
+    case "checkout": {
+      const paths = args.indexOf("--");
+      return force || has(".", ":/") || paths !== -1 && paths < args.length - 1;
+    }
+    case "switch":
+      return force || has("--discard-changes");
+    case "restore":
+      return !has("--staged", "-S") || has("--worktree", "-W");
+    case "stash":
+      return second === "clear" || second === "drop";
+    case "worktree":
+      return second === "remove" && force;
+    default:
+      return false;
   }
 }
 function targets(segment) {
@@ -33743,7 +34164,6 @@ function temporaryOnly(segment, tempDir) {
 }
 function reads(segment) {
   const program = segment.words[0] ?? "";
-  if (segment.opaque) return false;
   if (program === "git") return GIT_READS2.has(operands(segment)[0] ?? "");
   return READERS2.has(program);
 }
@@ -33757,7 +34177,7 @@ function rankCommand(segments, ctx) {
   for (const segment of segments) {
     const danger = segmentDanger(segment, ctx.tempDir);
     if (danger !== null) dangers.add(danger);
-    if (danger !== null || segment.unread === true) tier = 2;
+    if (danger !== null || segment.unread === true || segment.opaque) tier = 2;
     else if (tier === 0 && !reads(segment)) tier = 1;
   }
   return { tier, dangers: [...dangers] };
@@ -35177,7 +35597,7 @@ function createActionOps(ctx) {
       const segments = readCommand(commandOf(request.input), shell);
       const tempDir = os3.tmpdir();
       const ranked = rankCommand(segments, { tempDir, cwd: request.cwd });
-      const risky = segments.find((s) => segmentDanger(s, tempDir) !== null) ?? segments.find((s) => s.unread === true);
+      const risky = segments.find((s) => segmentDanger(s, tempDir) !== null) ?? segments.find((s) => s.unread === true || s.opaque);
       let rules = [];
       let storeRead = false;
       let ruled;

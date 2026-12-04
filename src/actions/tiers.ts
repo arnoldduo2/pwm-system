@@ -6,7 +6,36 @@ import path from "node:path";
 import type { Danger, Ranked, Tier } from "../domain/action.js";
 import { operands, type Segment } from "./command.js";
 
-const DELETE_PROGRAMS = new Set(["rm", "rmdir", "del", "erase", "rd", "remove-item", "ri"]);
+/** Programs that delete the files they are given: only these can be excused for temp files. */
+const DELETE_PROGRAMS = new Set([
+  "rm",
+  "rmdir",
+  "del",
+  "erase",
+  "rd",
+  "remove-item",
+  "ri",
+  "unlink",
+]);
+/** Other ways of losing something for good. */
+const OTHER_DELETES = new Set([
+  "shred",
+  "sdelete",
+  "rimraf",
+  "del-cli",
+  "clear-content",
+  "clc",
+  "remove-itemproperty",
+  "rp",
+  "clear-itemproperty",
+  "clp",
+  "clear-recyclebin",
+  "format-volume",
+  "clear-disk",
+  "remove-partition",
+]);
+/** `File.Delete` of .NET, and any object's own `.Delete()`. */
+const DELETE_CALL = /(\[(system\.)?io\.(file|directory)\]::|\.)delete$/i;
 const SEND_PROGRAMS = new Set(["sendmail", "mail", "send-mailmessage"]);
 const SYSTEM_PROGRAMS = new Set(["msiexec", "install-module", "new-service", "netsh", "bcdedit"]);
 const PACKAGE_INSTALLERS = new Set(["winget", "choco", "apt", "apt-get", "yum", "dnf", "brew"]);
@@ -51,7 +80,10 @@ function dangerOf(segment: Segment): Danger | null {
   const [first, second, third] = operands(segment).map((a) => a.toLowerCase());
   const has = (...options: string[]) => lower.some((a) => options.includes(a));
 
-  if (DELETE_PROGRAMS.has(program)) return "delete";
+  if (DELETE_PROGRAMS.has(program) || OTHER_DELETES.has(program)) return "delete";
+  if (segment.shell === "powershell" && segment.bracket === true) {
+    if (DELETE_CALL.test(segment.words.at(-1) ?? "")) return "delete";
+  }
   if (SEND_PROGRAMS.has(program)) return "send";
   if (SYSTEM_PROGRAMS.has(program)) return "system-install";
   if (DATABASES.has(program)) {
@@ -59,8 +91,22 @@ function dangerOf(segment: Segment): Danger | null {
   }
   if (PACKAGE_INSTALLERS.has(program)) return first === "install" ? "system-install" : null;
   switch (program) {
+    case "find":
+      return has("-delete") ? "delete" : null;
+    case "rsync":
+      return lower.some((a) => a.startsWith("--del") || a === "--remove-source-files")
+        ? "delete"
+        : null;
+    case "robocopy":
+      return lower.some((a) => /^\/\/?(mir|purge|mov|move)$/.test(a)) ? "delete" : null;
+    case "npx":
+    case "bunx":
+      return removes(first) ? "delete" : null;
+    case "docker-compose":
+      return composeDeletes(operands(segment), lower) ? "delete" : null;
     case "git":
       if (first === "push") return "publish";
+      if (gitDiscards(first, second, args)) return "delete";
       if (first === "clean") {
         return args.some((a) => a === "--force" || /^-[A-Za-z]*f/.test(a)) ? "delete" : null;
       }
@@ -72,8 +118,11 @@ function dangerOf(segment: Segment): Danger | null {
       return null;
     case "docker":
       if (first === "rm" || first === "rmi") return "delete";
-      if (first === "volume" && second === "rm") return "delete";
-      if (first === "system" && second === "prune") return "delete";
+      if (/^(container|image|volume|network)$/.test(first ?? "")) {
+        if (second === "rm" || second === "remove" || second === "prune") return "delete";
+      }
+      if ((first === "system" || first === "builder") && second === "prune") return "delete";
+      if (first === "compose" && composeDeletes(operands(segment), lower)) return "delete";
       return first === "push" ? "publish" : null;
     case "kubectl":
       return first === "delete" ? "delete" : null;
@@ -86,8 +135,12 @@ function dangerOf(segment: Segment): Danger | null {
     case "npm":
     case "pnpm":
     case "yarn":
+    case "bun":
+      if (removes(first) || (/^(exec|dlx|x)$/.test(first ?? "") && removes(second))) {
+        return "delete";
+      }
       if (first === "publish") return "publish";
-      return program !== "yarn" &&
+      return (program === "npm" || program === "pnpm") &&
         (first === "i" || first === "install" || first === "add") &&
         has("-g", "--global")
         ? "system-install"
@@ -111,6 +164,45 @@ function dangerOf(segment: Segment): Danger | null {
         : null;
     default:
       return null;
+  }
+}
+
+/** A package that only deletes files, as a package runner names it. */
+const removes = (word: string | undefined): boolean => /^(rimraf|del-cli)(@.*)?$/.test(word ?? "");
+
+/** `compose down` keeps the volumes unless told otherwise. */
+function composeDeletes(words: readonly string[], options: readonly string[]): boolean {
+  const lower = words.map((w) => w.toLowerCase());
+  if (lower.includes("rm")) return true;
+  return lower.includes("down") && options.some((a) => a === "-v" || a === "--volumes");
+}
+
+/** The ways git throws work away without publishing anything. */
+function gitDiscards(
+  first: string | undefined,
+  second: string | undefined,
+  args: readonly string[],
+): boolean {
+  const has = (...options: string[]) => args.some((a) => options.includes(a));
+  const force = has("--force", "-f");
+  switch (first) {
+    case "rm":
+      return true;
+    case "checkout": {
+      const paths = args.indexOf("--");
+      return force || has(".", ":/") || (paths !== -1 && paths < args.length - 1);
+    }
+    case "switch":
+      return force || has("--discard-changes");
+    case "restore":
+      // `--staged` alone only takes back what was added.
+      return !has("--staged", "-S") || has("--worktree", "-W");
+    case "stash":
+      return second === "clear" || second === "drop";
+    case "worktree":
+      return second === "remove" && force;
+    default:
+      return false;
   }
 }
 
@@ -159,7 +251,6 @@ function temporaryOnly(segment: Segment, tempDir: string): boolean {
 
 function reads(segment: Segment): boolean {
   const program = segment.words[0] ?? "";
-  if (segment.opaque) return false;
   if (program === "git") return GIT_READS.has(operands(segment)[0] ?? "");
   return READERS.has(program);
 }
@@ -180,7 +271,7 @@ export function rankCommand(
     const danger = segmentDanger(segment, ctx.tempDir);
     if (danger !== null) dangers.add(danger);
     // What was not read cannot be called safe.
-    if (danger !== null || segment.unread === true) tier = 2;
+    if (danger !== null || segment.unread === true || segment.opaque) tier = 2;
     else if (tier === 0 && !reads(segment)) tier = 1;
   }
   return { tier, dangers: [...dangers] };

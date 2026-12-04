@@ -213,14 +213,16 @@ describe("rankCommand", () => {
     }
   });
 
-  it("marks a program it cannot read and does not guess", () => {
+  it("marks a program it cannot read, does not guess, and ranks it tier 2", () => {
     for (const command of ["$CMD -rf x", "$(which rm) -rf x", "`which rm` x"]) {
       expect(
         readCommand(command, "bash").some((s) => s.opaque),
         command,
       ).toBe(true);
+      expect(rank(command).tier, command).toBe(2);
     }
     expect(readCommand("& $tool push", "powershell").some((s) => s.opaque)).toBe(true);
+    expect(rank("& $tool push", "powershell").tier).toBe(2);
   });
 
   it("matches a rule command by program and subcommand", () => {
