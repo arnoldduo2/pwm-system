@@ -16,6 +16,7 @@ export const CLAUDE_CODE_EVENTS = [
   "pre-tool-check",
   "tool-result",
   "tool-failure",
+  "subagent-start",
   "pre-compact",
   "stop",
   "session-end",
@@ -71,6 +72,8 @@ function claudeEvent(event: string): LifecycleEvent | null {
     case "tool-result":
     case "tool-failure":
       return "tool-result";
+    case "subagent-start":
+      return "subagent-start";
     case "pre-compact":
       return "context-refresh";
     case "stop":

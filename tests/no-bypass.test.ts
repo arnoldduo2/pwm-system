@@ -368,6 +368,7 @@ const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
   list_handoffs: {},
   park_handoff: { id: 1, note: "Later." },
   check_action: { command: "ls" },
+  get_class_card: {},
   verify_finding: { proposalId: 1, evidence: { kind: "tool", pointer: "ran it" } },
   report_skill_outcome: { entryId: "e1", outcome: "success" },
   mark_entry: { entryId: "e1", kind: "helpful" },
@@ -462,6 +463,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
       { argv: ["skill", "outcome", "e1", "success"], expects: ["ownerSkillOutcome"] },
       { argv: ["skill", "note", "e1", "Run it at night."], expects: ["ownerSkillNote"] },
     ],
+    card: [{ argv: ["card"], expects: ["classCard"] }],
     decisions: [{ argv: ["decisions"], expects: ["decisions"] }],
     reverse: [{ argv: ["reverse", "e1", "--reason", "No longer."], expects: ["reverseDecision"] }],
     board: [{ argv: ["board"], expects: ["board"] }],
@@ -480,6 +482,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     project: [
       { argv: ["project", "add", folder, "--id", "p", "--name", "P"], expects: ["saveProject"] },
       { argv: ["project", "remove", "p"], expects: ["previewRemoveProject"] },
+      { argv: ["project", "stack", "p", "SQLite"], expects: ["setProjectStack"] },
     ],
     seed: [{ argv: ["seed", seed], expects: ["seed"] }],
     track: [{ argv: ["track", "plan.md"], expects: ["trackArtifact"] }],

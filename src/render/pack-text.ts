@@ -1,3 +1,4 @@
+import type { ClassCard } from "../domain/card.js";
 import type { Handoff } from "../domain/action.js";
 import type { SkillSummary } from "../domain/skill.js";
 import type { Notice } from "../domain/pack.js";
@@ -332,6 +333,8 @@ export function renderIndex(index: MemoryIndex): string[] {
 
 export interface SessionStartExtra {
   readonly handoffs?: readonly Handoff[];
+  /** The project's class card, already rendered line by line. */
+  readonly card?: readonly string[];
   /** The session's Project Brain id, when it was registered. */
   readonly sessionId: string | null;
   /** True when the session is starting again straight after its conversation was compacted. */
@@ -390,9 +393,54 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
       `This conversation was just compacted. Before continuing, call save_session_record (session: ${inline(sessionId)}, trigger: compaction) with a record of the stretch that was compacted: title, span (phases covered), achieved, decisions with why, questions answered, choices made, and openItems. Short summaries in your own words, no pasted conversation and no secrets.`,
     );
   }
+  // The card comes before the index: what the project is, then where to look.
+  lines.push(...(extra?.card ?? []));
   // Built from defused phrases and ids; each line is defused again as a whole.
   lines.push(...(extra?.index ?? []).map(inline));
   return wrap(lines);
+}
+
+/** A class card in fixed words, with everything stored defused. */
+export function renderClassCard(card: ClassCard): string[] {
+  const purpose = card.purpose === "" ? "" : ` — ${inline(card.purpose)}`;
+  const lines = [`Project card: ${inline(card.project)}${purpose}`];
+  if (card.stack.length > 0) lines.push(`Stack: ${card.stack.map(inline).join(", ")}`);
+  if (card.locations.length > 0) {
+    lines.push("Where things are:", ...card.locations.map((l) => `  ${inline(l)}`));
+  }
+  if (card.decisions.length > 0) {
+    lines.push(
+      "Decisions in force:",
+      ...card.decisions.map(
+        (d) => `  ${inline(d.text)} (${inline(d.id)}, since ${inline(d.effectiveAt.slice(0, 10))})`,
+      ),
+    );
+  }
+  if (card.constraints.length > 0) {
+    lines.push(
+      "Constraints:",
+      ...card.constraints.map(
+        (c) => `  ${c.critical ? "(critical) " : ""}${inline(c.text)} (${inline(c.id)})`,
+      ),
+    );
+  }
+  if (card.omittedCritical.length > 0) {
+    lines.push(
+      `Critical constraints not written out here, read each with get_entry: ${card.omittedCritical.map(inline).join(", ")}`,
+    );
+  }
+  if (card.omitted > 0) {
+    lines.push(`${String(card.omitted)} more item(s) left out; ask with get_context.`);
+  }
+  return lines;
+}
+
+/** What a sub-agent is told as it starts. */
+export function renderSubagentStart(card: ClassCard): string {
+  return wrap([
+    ...renderClassCard(card),
+    "You are starting as a sub-agent: call get_context with your task and role before you act.",
+  ]);
 }
 
 /** What a person is shown before deciding a proposal: read from the store, never from the agent. */

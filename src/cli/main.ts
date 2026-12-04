@@ -47,6 +47,7 @@ import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
 import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
 import { inline } from "../render/pack-text.js";
+import { renderClassCard } from "../render/pack-text.js";
 import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
@@ -103,6 +104,7 @@ export const CLI_COMMANDS = [
   "skill",
   "board",
   "verify",
+  "card",
   "decisions",
   "reverse",
   "search",
@@ -262,6 +264,8 @@ const HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain card [--project id]       the short card of a project (--json for the data)",
+  "  brain project stack <id> <item>...    say what a project is built with",
   "  brain decisions [--project id]  decisions and where each is in its life",
   '  brain reverse <id> --reason "..."     take a decision back',
   "  brain board                     findings of other sessions still waiting here",
@@ -1132,6 +1136,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(json(view));
         return 0;
       }
+      case "card": {
+        const found = service.classCard({ ...reader, project: flag("project") });
+        const wanted = found === null ? "No registered project here." : renderClassCard(found);
+        if (args.switches.has("json")) io.out(json(found ?? "No registered project here."));
+        else io.out(Array.isArray(wanted) ? wanted.join("\n") : wanted);
+        return 0;
+      }
       case "decisions": {
         io.out(json(service.decisions({ ...reader, project: flag("project") })));
         return 0;
@@ -1334,6 +1345,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           warnOfLinks(service, { action: "remove-project", projectId: p.projectId });
           if (!(await confirmed(`Type yes to remove project ${p.projectId}: `))) return 1;
           io.out(json(service.removeProject(target)));
+          return 0;
+        }
+        if (rest[0] === "stack") {
+          const target = need(rest[1] ?? "", "brain project stack <id> <item>...");
+          if (target === null) return 2;
+          if (!ownerAtTerminal("brain project stack")) return 1;
+          io.out(json(service.setProjectStack({ projectId: target, items: rest.slice(2) })));
           return 0;
         }
         const folder = rest[0] === "add" ? (rest[1] ?? "") : "";

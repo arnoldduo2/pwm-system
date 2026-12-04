@@ -3,6 +3,9 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import type { DecisionView } from "../domain/decision.js";
+import type { ClassCard } from "../domain/card.js";
+import { buildClassCard } from "../retrieval/class-card.js";
+import { setStack } from "../storage/stack.js";
 import { decisionOf, listDecisions, reverseDecision } from "../memory/decisions.js";
 import { skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { DatabaseSync } from "node:sqlite";
@@ -336,6 +339,10 @@ export interface BrainService extends SessionOps, LearningOps, ActionOps {
   reinstate(request: { id: string }): { entryId: string; state: string; note?: string };
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
+  /** The class card of the folder's project, or of one named. Null outside any project. */
+  classCard(request: Where & { project?: string | undefined }): ClassCard | null;
+  /** The owner says what a project is built with. An empty list takes the declaration back. */
+  setProjectStack(request: { projectId: string; items: readonly string[] }): string[];
   /** The decisions of the folder's project, or of one named, proposals included. */
   decisions(request: Where & { project?: string | undefined }): DecisionView[];
   /** The owner, at a terminal. Nothing else ever reverses a decision. */
@@ -1040,6 +1047,34 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           throw new NotFoundError(`Entry ${request.id}`);
         },
       );
+    },
+
+    classCard(request): ClassCard | null {
+      requireEnabled();
+      return read(
+        (db) => {
+          const cwd = sessionCwd(db, request);
+          const wanted = request.project?.trim() ?? "";
+          const project =
+            wanted === ""
+              ? projectForPath(db, cwd)
+              : (getProject(db, wanted) ??
+                findProjects(db, wanted).find((m) => m.strength >= 2)?.project ??
+                null);
+          if (project === null) {
+            if (wanted !== "") throw new NotFoundError(`Project ${wanted}`);
+            return null;
+          }
+          assertReadable(db, cwd, project.id);
+          return buildClassCard(db, project, db.now());
+        },
+        () => null,
+      );
+    },
+
+    setProjectStack(request): string[] {
+      requireEnabled();
+      return write((db) => setStack(db, request.projectId, request.items));
     },
 
     decisions(request): DecisionView[] {

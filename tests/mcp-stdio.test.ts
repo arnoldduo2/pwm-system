@@ -26,6 +26,7 @@ const ORDINARY_TOOLS = [
   "continue_context",
   "find_project",
   "get_artifact",
+  "get_class_card",
   "get_constraints",
   "get_context",
   "get_entry",
@@ -410,6 +411,7 @@ describe("bundled MCP server over stdio", () => {
         argv: ["session", ids.record, "--cwd", root],
       },
       { tool: "list_handoffs", args: { cwd: root }, argv: ["handoff", "--json", "--cwd", root] },
+      { tool: "get_class_card", args: { cwd: root }, argv: ["card", "--json", "--cwd", root] },
       { tool: "brain_status", args: {}, argv: ["status"] },
     ];
     // Launched as the plugin launches it, so packs are full like the owner's at the CLI.

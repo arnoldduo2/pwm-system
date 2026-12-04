@@ -1,3 +1,4 @@
+import { renderClassCard, renderSubagentStart } from "../render/pack-text.js";
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
@@ -112,10 +113,12 @@ export function handleLifecycle(
     // The index is a convenience: failing to build it never holds up the session.
     const index = quietly(() => renderIndex(service.getIndex({ cwd }))) ?? [];
     const missing = quietly(() => service.missingFolders({ cwd })) ?? [];
+    const card = quietly(() => service.classCard({ cwd })) ?? null;
     return {
       kind: "text",
       text: renderSessionStart(status, {
         index,
+        card: card === null ? [] : renderClassCard(card),
         missing,
         sessionId: sessionInfo?.id ?? null,
         handoffs: quietly(() => service.startHandoffs({ cwd })) ?? [],
@@ -131,6 +134,13 @@ export function handleLifecycle(
   // Every other event says nothing when there is no store: the one line at session start
   // is enough, not one per prompt.
   if (!service.isSetUp()) return { kind: "none" };
+
+  if (event === "subagent-start") {
+    // A sub-agent starts with the project's card, and is told to ask for the rest.
+    const found = quietly(() => service.classCard({ cwd })) ?? null;
+    if (found === null) return { kind: "none" };
+    return { kind: "tool", event: "SubagentStart", context: renderSubagentStart(found) };
+  }
 
   if (event === "task-start") {
     if (prompt === undefined) return { kind: "none" };

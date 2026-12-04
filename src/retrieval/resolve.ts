@@ -38,11 +38,13 @@ import {
   projectForPath,
   relatedEntries,
   searchEntries,
+  entriesOfScope,
   watermark,
 } from "../storage/store.js";
 import { skillRank, skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { noticesFor } from "../learning/board.js";
 import { pendingFrom } from "../memory/decisions.js";
+import { knownRole, roleWords } from "./roles.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
@@ -112,6 +114,8 @@ interface Scored {
   readonly disputeOf?: string;
   /** Took this entry's place because a check upheld it. */
   readonly replaces?: string;
+  /** Brought in for the asker's role: the task alone did not match it. */
+  readonly role?: string;
   /** Every topic word of one of its phrases is in the task. */
   readonly strong: boolean;
   /** Strong, or at least two words of one phrase are in the task. */
@@ -230,6 +234,9 @@ function score(
  * is trusted. Track record (`tier`) only separates matches that are otherwise equal, so a proven
  * entry never outranks a better match.
  */
+/** How many entries a role may add. */
+const ROLE_ENTRIES = 3;
+
 function comparing(trackOf: (entry: EntryRecord) => SkillRecord | null) {
   return (a: Scored, b: Scored): number =>
     Number(b.strong) - Number(a.strong) ||
@@ -318,6 +325,7 @@ export function areasOf(db: BrainDb, view: Pick<EligibleView, "target" | "area" 
 }
 
 function whySelected(s: Scored): string {
+  if (s.role !== undefined) return `for the role ${s.role}`;
   if (s.disputeOf !== undefined) return `disputed with ${s.disputeOf}`;
   if (s.replaces !== undefined) return `a check upheld it over ${s.replaces}, which it replaces`;
   if (s.relatedTo !== undefined) {
@@ -694,6 +702,42 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     })
     .sort(compare);
 
+  /** Up to three entries a known role reads about, when the task and the role cover a phrase. */
+  function forRole(taken: readonly Scored[]): Scored[] {
+    const role = knownRole(request.role);
+    if (role === null || target === null) return [];
+    const wider = new Set([...taskSet, ...tokenize(roleWords(role).join(" "))]);
+    const known = new Set([...taken.map((s) => s.entry.id), ...suppressed, ...floored]);
+    const pool = [
+      ...entriesOfScope(db, "project", target.id),
+      ...entriesOfScope(db, "domain").filter((e) => target.domains.includes(e.scopeKey)),
+    ].filter(
+      (e) =>
+        e.state === "active" &&
+        !e.critical &&
+        !e.sensitive &&
+        e.variantOf === null &&
+        !known.has(e.id) &&
+        eligible(e.scope, e.scopeKey, e.projectId, e.type),
+    );
+    const states = standingFor(db, pool, now);
+    const effective = effectiveFor(db, pool, states, now);
+    const disputed = new Set(
+      openDisputesOf(
+        db,
+        pool.map((e) => e.id),
+      ).flatMap((d) => [d.a, d.b]),
+    );
+    return pool
+      .filter((e) => states.get(e.id)?.suppressed !== true && !disputed.has(e.id))
+      .flatMap((e) => {
+        const s = score(e, wider, now, states.get(e.id) ?? null, effective.get(e.id));
+        return s === null || !s.strong || belowFloor(s) ? [] : [{ ...s, role }];
+      })
+      .sort(compare)
+      .slice(0, ROLE_ENTRIES);
+  }
+
   // A single shared word is weak evidence. When something matches properly, weak matches are
   // noise and are dropped, except critical constraints, which are kept to be safe. When nothing
   // matches properly, a few weak matches are offered as anchors and the task is "related".
@@ -815,6 +859,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     ...scored.filter((s) => s.entry.critical),
     ...scored.filter((s) => !s.entry.critical),
   ];
+  // A role's own entries come after everything the task matched, inside the same limits. They
+  // are no part of what the task matched, so they change neither the class nor the scope.
+  ordered.push(...forRole(ordered));
   const instanceCard: PackEntry[] = [];
   const subjectKit: PackEntry[] = [];
   const overflowCritical: string[] = [];
