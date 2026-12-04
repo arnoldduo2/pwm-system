@@ -1051,7 +1051,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               : { decision: decisionOf(db, entry, db.now()) }),
             ...(entry.type !== "skill" || entry.state === "deleted"
               ? {}
-              : { record: skillRecordOf(db, entry) }),
+              : { record: skillRecordOf(db, entry, projectForPath(db, cwd)?.id ?? null) }),
           };
         },
         () => {

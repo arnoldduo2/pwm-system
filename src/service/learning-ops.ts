@@ -629,7 +629,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     if (why !== null || recordSkillOutcome(db, write) === "refused") {
       return refusedSkill(db, by.source, why ?? "it could not be stored.");
     }
-    const record = skillRecordOf(db, entry);
+    const record = skillRecordOf(db, entry, by.projectId);
     if (record.standing === "poor" && !hasOpenFlag(db, entry.id, "poor-skill")) {
       openItem(db, {
         kind: "flag",
