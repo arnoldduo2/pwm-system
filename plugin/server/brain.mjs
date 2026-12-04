@@ -19460,10 +19460,10 @@ var require__2020 = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
-  function fmtDef(validate2, compare2) {
+  function fmtDef(validate2, compare) {
     return {
       validate: validate2,
-      compare: compare2
+      compare
     };
   }
   exports.fullFormats = {
@@ -23351,14 +23351,85 @@ import fs18 from "node:fs";
 import crypto4 from "node:crypto";
 import os4 from "node:os";
 import path20 from "node:path";
-import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
-// src/artifacts/artifacts.ts
-import fs6 from "node:fs";
-import path7 from "node:path";
+// src/config/tuning.ts
+var TUNING = {
+  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
+  partialCoverage: 0.5,
+  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
+  deltaShare: 0.5,
+  /** ...and at least this many topic words are uncovered. */
+  deltaMinWords: 3,
+  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
+  driftDays: 45,
+  /** A non-critical entry below this effective confidence is left out of packs and the index. */
+  packFloor: 2,
+  /** An agent's report step lowers confidence no further than this. Age is subtracted afterwards. */
+  contradictFloor: 2,
+  /** How many `verify` paths one retrieval checks at most. */
+  maxChecks: 16,
+  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
+  checkBudgetMs: 1e3,
+  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
+  sweepBudgetMs: 3e3,
+  /** Fixed allowance for the pack's own framing lines. */
+  baseTokens: 40,
+  /** An artifact is offered when at least this many topic words of the task name it. */
+  artifactMinWords: 2,
+  /** How many weak matches to offer as anchors when nothing matches properly. */
+  maxAnchors: 3,
+  /** How many uncovered words of the task are listed, and how long each may be. */
+  maxUnresolved: 12,
+  maxWordLength: 40,
+  /** How much of the task text and of a project purpose is echoed back. */
+  maxEchoChars: 240,
+  maxPurposeChars: 160,
+  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
+  maxOverflowIds: 20,
+  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
+  /** The weight of a feedback event halves every this many days. */
+  feedbackHalfLifeDays: 90,
+  /** Base weight of one mark, by who made it. */
+  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
+  /** Multiplier of a harmful mark, by severity 1 to 5. */
+  harmSeverityWeight: [1, 2, 4, 6, 10],
+  establishedHelpful: 2,
+  provenHelpful: 6,
+  provenMaxHarmShare: 0.1,
+  flaggedMinHarm: 4,
+  flaggedHarmShare: 0.4,
+  harmSessionsToSuppress: 3,
+  suppressSeverity: 5,
+  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
+  dedupSure: 0.95,
+  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
+  dedupOverlap: 0.85,
+  /** Opposite direction and at least this overlap: a conflict for the owner. */
+  conflictOverlap: 0.75,
+  /** At least this overlap: named to the owner as similar, nothing more. */
+  similarHint: 0.6,
+  /** Overlap is only considered when at least this many words are shared. */
+  dedupMinShared: 3,
+  /**
+   * A sure restatement also needs at least this share of its ordered word pairs in common, so
+   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
+   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
+   */
+  dedupOrder: 0.5,
+  // --- Skill records (wave 3). Provisional. ---
+  /** Fewer runs than this say nothing about a skill. */
+  skillMinRuns: 3,
+  /** At least this share of successes: proven. */
+  skillProven: 0.8,
+  /** Under this share of successes: poor. */
+  skillPoor: 0.5,
+  /** Only this many of the latest runs are judged. */
+  skillWindow: 20
+};
 
-// src/storage/store.ts
-import path6 from "node:path";
+// src/domain/skill.ts
+var SKILL_OUTCOMES = ["success", "failed"];
+var MAX_SKILL_NOTE = 200;
 
 // src/storage/db.ts
 import fs5 from "node:fs";
@@ -24309,6 +24380,9 @@ function int2(row3, key) {
   return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : 0;
 }
 
+// src/storage/store.ts
+import path6 from "node:path";
+
 // src/memory/records.ts
 var BEST_EFFORT_WAIT_MS = 100;
 function bestEffort(db, write) {
@@ -24485,72 +24559,6 @@ function forgetMemoryRecords(db, entryIds) {
     }
   });
 }
-
-// src/config/tuning.ts
-var TUNING = {
-  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
-  partialCoverage: 0.5,
-  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
-  deltaShare: 0.5,
-  /** ...and at least this many topic words are uncovered. */
-  deltaMinWords: 3,
-  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
-  driftDays: 45,
-  /** A non-critical entry below this effective confidence is left out of packs and the index. */
-  packFloor: 2,
-  /** An agent's report step lowers confidence no further than this. Age is subtracted afterwards. */
-  contradictFloor: 2,
-  /** How many `verify` paths one retrieval checks at most. */
-  maxChecks: 16,
-  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
-  checkBudgetMs: 1e3,
-  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
-  sweepBudgetMs: 3e3,
-  /** Fixed allowance for the pack's own framing lines. */
-  baseTokens: 40,
-  /** An artifact is offered when at least this many topic words of the task name it. */
-  artifactMinWords: 2,
-  /** How many weak matches to offer as anchors when nothing matches properly. */
-  maxAnchors: 3,
-  /** How many uncovered words of the task are listed, and how long each may be. */
-  maxUnresolved: 12,
-  maxWordLength: 40,
-  /** How much of the task text and of a project purpose is echoed back. */
-  maxEchoChars: 240,
-  maxPurposeChars: 160,
-  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
-  maxOverflowIds: 20,
-  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
-  /** The weight of a feedback event halves every this many days. */
-  feedbackHalfLifeDays: 90,
-  /** Base weight of one mark, by who made it. */
-  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
-  /** Multiplier of a harmful mark, by severity 1 to 5. */
-  harmSeverityWeight: [1, 2, 4, 6, 10],
-  establishedHelpful: 2,
-  provenHelpful: 6,
-  provenMaxHarmShare: 0.1,
-  flaggedMinHarm: 4,
-  flaggedHarmShare: 0.4,
-  harmSessionsToSuppress: 3,
-  suppressSeverity: 5,
-  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
-  dedupSure: 0.95,
-  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
-  dedupOverlap: 0.85,
-  /** Opposite direction and at least this overlap: a conflict for the owner. */
-  conflictOverlap: 0.75,
-  /** At least this overlap: named to the owner as similar, nothing more. */
-  similarHint: 0.6,
-  /** Overlap is only considered when at least this many words are shared. */
-  dedupMinShared: 3,
-  /**
-   * A sure restatement also needs at least this share of its ordered word pairs in common, so
-   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
-   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
-   */
-  dedupOrder: 0.5
-};
 
 // src/learning/feedback.ts
 var AlreadyMarkedError = class extends Error {
@@ -25026,6 +25034,16 @@ function activeTarget(db, view) {
   return target;
 }
 function applyProposal(db, view, options) {
+  const entry = applyChange(db, view, options);
+  if (entry.type === "skill" && (view.kind === "new-entry" || view.kind === "supersede")) {
+    const given = view.payload.entry?.origin;
+    const where = view.projectId === null ? null : getProject(db, view.projectId)?.name ?? null;
+    const built = `built ${where === null ? "outside any project" : `in ${where}`}, ${view.createdAt.slice(0, 7)}`;
+    noteSkillOrigin(db, entry.id, given ?? built);
+  }
+  return entry;
+}
+function applyChange(db, view, options) {
   const p = view.payload;
   const actor = options.actor;
   switch (view.kind) {
@@ -25540,7 +25558,8 @@ function clip(value, max) {
   return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
 }
 var FLAG_HEADLINES = {
-  "constraint-passed": "let its command through: the environment may have changed"
+  "constraint-passed": "let its command through: the environment may have changed",
+  "poor-skill": "has a poor record: check, revise or archive the skill"
 };
 function headline(db, item) {
   if (item.proposalId !== null) {
@@ -26998,7 +27017,112 @@ function addTraceBestEffort(db, t) {
   }
 }
 
+// src/memory/skills.ts
+var PER_SKILL = 5;
+var PER_DAY = 30;
+var SHOWN_NOTES = 3;
+var BY_OWNER = "added by the owner";
+function standingOfRuns(runs, succeeded) {
+  if (runs < TUNING.skillMinRuns) return "untried";
+  const share = succeeded / runs;
+  if (share >= TUNING.skillProven) return "proven";
+  return share < TUNING.skillPoor ? "poor" : "mixed";
+}
+function skillRecordOf(db, entry) {
+  const stored = hasTable(db, "skill_outcome");
+  const runs = stored ? db.sqlite.prepare(
+    `SELECT outcome, note, at FROM skill_outcome WHERE entry_id = ? AND counted = 1
+           ORDER BY at DESC, id DESC`
+  ).all(entry.id) : [];
+  const about = stored ? db.sqlite.prepare("SELECT origin, notes FROM skill_record WHERE entry_id = ?").get(entry.id) : void 0;
+  const recent = runs.slice(0, TUNING.skillWindow);
+  const succeeded = recent.filter((r) => text(r, "outcome") === "success").length;
+  const last = runs[0];
+  return {
+    origin: about === void 0 ? BY_OWNER : text(about, "origin"),
+    uses: runs.length,
+    lastUsed: last === void 0 ? null : text(last, "at"),
+    succeeded,
+    failed: recent.length - succeeded,
+    recentNotes: recent.map((r) => textOrNull(r, "note") ?? "").filter((note2) => note2 !== "").slice(0, SHOWN_NOTES),
+    ownerNote: about === void 0 ? "" : text(about, "notes"),
+    standing: standingOfRuns(recent.length, succeeded)
+  };
+}
+function skillRank(record3) {
+  if (record3?.standing === "proven") return 1;
+  return record3?.standing === "poor" ? -1 : 0;
+}
+function skillNote(value) {
+  const flat = plain(value).replace(/\s+/g, " ").trim();
+  return flat.length <= MAX_SKILL_NOTE && isClean(scan(flat)) && isClean(scan(value)) ? flat : null;
+}
+function skillRefusal(db, w) {
+  const note2 = skillNote(w.note);
+  if (note2 === null) {
+    return `the note must be one line of at most ${String(MAX_SKILL_NOTE)} characters without secrets.`;
+  }
+  if (w.outcome === "failed" && note2 === "") return "say in a note what failed.";
+  if (w.source === "owner" || w.sessionId === null) return null;
+  const count = (sql, ...values) => int2(db.sqlite.prepare(sql).get(...values) ?? {}, "n");
+  const same = count(
+    "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND entry_id = ?",
+    w.sessionId,
+    w.entryId
+  );
+  if (same >= PER_SKILL) return "this session has reported on this skill often enough.";
+  const today = count(
+    "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND at >= ?",
+    w.sessionId,
+    new Date(db.now().getTime() - DAY_MS).toISOString()
+  );
+  return today >= PER_DAY ? "this session has reached its daily limit of skill reports." : null;
+}
+function recordSkillOutcome(db, w) {
+  return withTransaction(db, () => {
+    const note2 = skillNote(w.note);
+    if (note2 === null || skillRefusal(db, w) !== null) return "refused";
+    db.sqlite.prepare(
+      `INSERT INTO skill_outcome
+           (entry_id, revision, outcome, note, session_id, project_id, source, counted, at)
+         SELECT id, current_revision, ?, ?, ?, ?, ?, ?, ? FROM entry WHERE id = ?`
+    ).run(
+      w.outcome,
+      note2,
+      w.sessionId,
+      w.projectId,
+      w.source,
+      w.counted === false ? 0 : 1,
+      db.now().toISOString(),
+      w.entryId
+    );
+    audit(db, w.source, "skill.outcome", w.entryId, { outcome: w.outcome });
+    return "recorded";
+  });
+}
+function noteSkillOrigin(db, entryId, origin) {
+  db.sqlite.prepare("INSERT OR IGNORE INTO skill_record (entry_id, origin) VALUES (?, ?)").run(entryId, origin);
+}
+function setSkillNote(db, entryId, note2) {
+  const kept = skillNote(note2);
+  if (kept === null) {
+    throw new Error("Not saved: the note must be one short line without secrets.");
+  }
+  withTransaction(db, () => {
+    db.sqlite.prepare(
+      `INSERT INTO skill_record (entry_id, origin, notes) VALUES (?, ?, ?)
+         ON CONFLICT (entry_id) DO UPDATE SET notes = excluded.notes`
+    ).run(entryId, BY_OWNER, kept);
+    audit(db, "owner", "skill.note", entryId);
+  });
+}
+
+// src/service/brain-service.ts
+import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
+
 // src/artifacts/artifacts.ts
+import fs6 from "node:fs";
+import path7 from "node:path";
 var MAX_ARTIFACT_BYTES = 2 * 1024 * 1024;
 var DOCUMENT_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".markdown", ".txt"]);
 var NotTrackableError = class extends Error {
@@ -27325,6 +27449,15 @@ function ruleWords(rule) {
   const instead = rule.instead === void 0 ? "" : `; instead: ${inline(rule.instead)}`;
   return `${ACTION_WORDS[rule.action]} (${rule.commands.map(inline).join(", ")})${instead}`;
 }
+function skillWords(r) {
+  const judged = r.succeeded + r.failed;
+  const worked = String(r.succeeded);
+  if (r.standing === "poor") {
+    return `poor record: ${worked} of ${String(judged)} worked; check before using`;
+  }
+  const times = `used ${String(r.uses)} ${r.uses === 1 ? "time" : "times"}`;
+  return r.uses > judged ? `${times}, ${worked} of the last ${String(judged)} worked` : `${times}, ${worked} worked`;
+}
 function entryLine(entry) {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -27335,7 +27468,8 @@ function entryLine(entry) {
   const others = entry.otherVariants ?? [];
   const variants = others.length === 0 ? "" : ` \u2014 other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
   const rule = entry.action === void 0 ? "" : ` \u2014 action: ${ruleWords(entry.action)}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${rule}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  const runs = entry.record === void 0 ? "" : ` \u2014 ${skillWords(entry.record)}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${rule}${runs}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -30214,8 +30348,23 @@ function score(entry, task, now, standing, effective) {
     ...trustOf(entry, standing, effective, now)
   };
 }
-function compare(a, b) {
-  return Number(b.strong) - Number(a.strong) || RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] || b.coverage - a.coverage || b.textOverlap - a.textOverlap || SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] || b.confidence - a.confidence || b.tier - a.tier || b.confirmedAt.localeCompare(a.confirmedAt) || a.entry.id.localeCompare(b.entry.id);
+function comparing(trackOf) {
+  return (a, b) => Number(b.strong) - Number(a.strong) || RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] || b.coverage - a.coverage || // A skill's record separates equal matches only: a better match still comes first.
+  skillRank(trackOf(b.entry)) - skillRank(trackOf(a.entry)) || b.textOverlap - a.textOverlap || SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] || b.confidence - a.confidence || b.tier - a.tier || b.confirmedAt.localeCompare(a.confirmedAt) || a.entry.id.localeCompare(b.entry.id);
+}
+function skillTracks(db) {
+  const read2 = /* @__PURE__ */ new Map();
+  return (entry) => {
+    if (entry.type !== "skill") return null;
+    const record3 = read2.get(entry.id) ?? skillRecordOf(db, entry);
+    read2.set(entry.id, record3);
+    return record3;
+  };
+}
+function summaryOf(record3) {
+  if (record3 === null || record3.uses === 0) return {};
+  const { uses, succeeded, failed, standing } = record3;
+  return { record: { uses, succeeded, failed, standing } };
 }
 function areaApplies(entry, project, area, cwd) {
   return areaKeyApplies(entry.scopeKey, project, area, cwd);
@@ -30439,6 +30588,8 @@ function resolveContext(db, request) {
   const standing = standingFor(db, candidates, now);
   const before = effectiveFor(db, candidates, standing, now);
   const suppressed = [];
+  const trackOf = skillTracks(db);
+  const compare = comparing(trackOf);
   const floored = [];
   const offered = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, before.get(e.id))).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
@@ -30629,6 +30780,7 @@ function resolveContext(db, request) {
     );
     const packed = {
       ...toPackEntry(s),
+      ...summaryOf(trackOf(s.entry)),
       ...others === void 0 ? {} : { otherVariants: others },
       ...sides.length === 0 ? {} : { disputedWith: sides },
       ...unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}
@@ -31203,6 +31355,10 @@ function indexed(db, project) {
   const standing = standingFor(db, candidates, now);
   const effective = effectiveFor(db, candidates, standing, now);
   const unhelpful = unhelpfulSessions(db, candidates);
+  const track = new Map(
+    candidates.filter((e) => e.type === "skill").map((e) => [e.id, skillRecordOf(db, e)])
+  );
+  const ranked = (e) => skillRank(track.get(e.id) ?? null);
   return candidates.map((entry) => {
     const confidence = effective.get(entry.id)?.confidence ?? entry.confidence;
     const doubts = unhelpful.get(entry.id) ?? 0;
@@ -31213,7 +31369,7 @@ function indexed(db, project) {
       retired: !entry.critical && doubts >= UNHELPFUL_LIMIT
     };
   }).filter(({ entry, confidence }) => entry.critical || confidence >= TUNING.packFloor).filter(({ entry }) => standing.get(entry.id)?.suppressed !== true).sort(
-    (a, b) => Number(b.entry.critical) - Number(a.entry.critical) || RUNG[a.entry.scope] - RUNG[b.entry.scope] || SOURCE[a.entry.source] - SOURCE[b.entry.source] || b.rank - a.rank || a.entry.id.localeCompare(b.entry.id)
+    (a, b) => Number(b.entry.critical) - Number(a.entry.critical) || RUNG[a.entry.scope] - RUNG[b.entry.scope] || ranked(b.entry) - ranked(a.entry) || SOURCE[a.entry.source] - SOURCE[b.entry.source] || b.rank - a.rank || a.entry.id.localeCompare(b.entry.id)
   );
 }
 function drafts(db, project) {
@@ -34751,7 +34907,9 @@ var ProposedEntry = object({
   fits: line(200, "fits").nullable().default(null),
   variantOf: Id2.nullable().default(null),
   /** Only a constraint: what to do when a command it names is about to run. */
-  action: CommandRule.optional()
+  action: CommandRule.optional(),
+  /** Only a skill: where it was built. Left out, approval records the project and month. */
+  origin: line(120, "origin").optional()
 });
 var EntryPatchInput = object({
   text: line(600, "The text"),
@@ -35454,6 +35612,36 @@ function createLearningOps(ctx) {
     const session = hostActingSession(db, where);
     if (session === null || where.hostSession === void 0) return null;
     return { session, process: sessionIdFor(where.hostSession.host, where.hostSession.id) };
+  }
+  function refusedSkill(db, actor, why3) {
+    audit(db, actor, "skill.refused", "-");
+    return { outcome: "refused", note: `Not saved: ${why3}` };
+  }
+  function fileOutcome(db, entry, request, by) {
+    if (entry.type !== "skill") return refusedSkill(db, by.source, `${entry.id} is not a skill.`);
+    if (entry.state !== "active") {
+      return refusedSkill(db, by.source, `${entry.id} is ${entry.state}.`);
+    }
+    const outcome = SKILL_OUTCOMES.find((o) => o === request.outcome);
+    if (outcome === void 0) {
+      return refusedSkill(db, by.source, `an outcome is one of ${SKILL_OUTCOMES.join(", ")}.`);
+    }
+    const write = { ...by, entryId: entry.id, outcome, note: request.note ?? "" };
+    const why3 = skillRefusal(db, write);
+    if (why3 !== null || recordSkillOutcome(db, write) === "refused") {
+      return refusedSkill(db, by.source, why3 ?? "it could not be stored.");
+    }
+    const record3 = skillRecordOf(db, entry);
+    if (record3.standing === "poor" && !hasOpenFlag(db, entry.id, "poor-skill")) {
+      openItem(db, {
+        kind: "flag",
+        reason: "poor-skill",
+        projectId: entry.projectId,
+        entryId: entry.id,
+        raisedSessionId: by.sessionId
+      });
+    }
+    return { outcome: "recorded", record: record3 };
   }
   function visibleFrom(db, view, here) {
     if (view.scope === "project" || view.scope === "area") {
@@ -36226,6 +36414,60 @@ function createLearningOps(ctx) {
           }
           return applyMark(db, mark2, entry, { actor, projectId: here?.id ?? null });
         });
+      });
+    },
+    reportSkillOutcome(request) {
+      ctx.requireEnabled();
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const refuse2 = (note2) => refusedSkill(db, "agent", note2);
+          if (!isSourceClass(request.sourceClass ?? "observed")) {
+            return refuse2(
+              "a report must come from what you did or saw yourself, or from what the user said."
+            );
+          }
+          const actor = actorOf(db, request);
+          if (actor === null) return refuse2("the host did not say which session this is.");
+          const entry = getEntry(db, request.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+          ctx.assertReadable(db, request.cwd, entry.projectId);
+          const here = projectForPath(db, request.cwd);
+          if (!entryInReach(entry, here)) {
+            return refuse2("that skill belongs to a different project than this session's.");
+          }
+          return fileOutcome(db, entry, request, {
+            source: "agent",
+            sessionId: actor.session.id,
+            projectId: here?.id ?? null,
+            counted: !proposedBy(db, entry.id, idsOf(actor))
+          });
+        })
+      );
+    },
+    ownerSkillOutcome(request) {
+      ctx.requireEnabled();
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const entry = getEntry(db, request.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+          return fileOutcome(db, entry, request, {
+            source: "owner",
+            sessionId: null,
+            projectId: entry.projectId,
+            counted: true
+          });
+        })
+      );
+    },
+    ownerSkillNote(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const entry = getEntry(db, request.entryId);
+        if (entry === null || entry.type !== "skill") {
+          throw new NotFoundError(`Skill ${request.entryId}`);
+        }
+        setSkillNote(db, entry.id, request.note);
+        return skillRecordOf(db, entry);
       });
     },
     reportSignal(request) {
@@ -37585,7 +37827,8 @@ function createBrainService(options) {
             note: note2,
             ...standing === void 0 || standing.maturity === "candidate" ? {} : { maturity: standing.maturity },
             ...previous.length === 0 ? {} : { previous },
-            ...disputedWith.length === 0 ? {} : { disputedWith }
+            ...disputedWith.length === 0 ? {} : { disputedWith },
+            ...entry.type !== "skill" || entry.state === "deleted" ? {} : { record: skillRecordOf(db, entry) }
           };
         },
         () => {
@@ -40113,6 +40356,29 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     ({ id, note: note2, cwd }) => guarded(() => service.parkHandoff({ ...where(cwd), id, note: note2 }))
   );
   server.registerTool(
+    "report_skill_outcome",
+    {
+      description: "Say how a use of a stored skill went, after you used it yourself. A failure needs a short note. The record only ranks skills and warns; it never changes one.",
+      inputSchema: object({
+        entryId: Line.describe("The id of the skill."),
+        outcome: _enum(["success", "failed"]),
+        note: Line.optional().describe("One line; required for a failure."),
+        sourceClass: Line.optional().describe('Default "observed".'),
+        cwd: Cwd,
+        session: Session
+      })
+    },
+    ({ entryId, outcome, note: note2, sourceClass, cwd, session }) => guarded(
+      () => service.reportSkillOutcome({
+        ...where(cwd, session),
+        entryId,
+        outcome,
+        note: note2,
+        sourceClass
+      })
+    )
+  );
+  server.registerTool(
     "mark_entry",
     {
       description: MARK_DESCRIPTION,
@@ -40507,6 +40773,9 @@ var HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain skill <id>                a skill and how its uses went",
+  '  brain skill outcome <id> success|failed [--note "..."]    how a use went',
+  '  brain skill note <id> "..."     your own note beside a skill',
   '  brain search "<topic>" [--project <name>]',
   "  brain index [--project <name>] [--page <n>]",
   "                                  task phrases and the entries they point at, best first",
@@ -41199,6 +41468,38 @@ ${HELP}`);
           note: note2
         });
         io2.out(json(changed));
+        return 0;
+      }
+      case "skill": {
+        const usage = 'brain skill <id> | brain skill outcome <id> success|failed [--note "..."] | brain skill note <id> "..."';
+        const [step, id, value] = rest;
+        if (step === "outcome") {
+          if (id === void 0 || value === void 0) {
+            io2.err(`Usage: ${usage}`);
+            return 2;
+          }
+          if (!ownerAtTerminal("brain skill outcome")) return 1;
+          const done = service.ownerSkillOutcome({ entryId: id, outcome: value, note: flag("note") });
+          io2.out(json(done));
+          return done.outcome === "recorded" ? 0 : 1;
+        }
+        if (step === "note") {
+          if (id === void 0 || value === void 0) {
+            io2.err(`Usage: ${usage}`);
+            return 2;
+          }
+          if (!ownerAtTerminal("brain skill note")) return 1;
+          io2.out(json(service.ownerSkillNote({ entryId: id, note: value })));
+          return 0;
+        }
+        const wanted = need(step ?? "", usage);
+        if (wanted === null) return 2;
+        const view = service.getEntry({ id: wanted, ...reader });
+        if (view.record === void 0) {
+          io2.err(`${wanted} is not a skill.`);
+          return 1;
+        }
+        io2.out(json(view));
         return 0;
       }
       case "search": {

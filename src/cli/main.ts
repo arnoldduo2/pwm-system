@@ -100,6 +100,7 @@ export const CLI_COMMANDS = [
   "constraints",
   "check",
   "handoff",
+  "skill",
   "search",
   "entry",
   "history",
@@ -256,6 +257,9 @@ const HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain skill <id>                a skill and how its uses went",
+  '  brain skill outcome <id> success|failed [--note "..."]    how a use went',
+  '  brain skill note <id> "..."     your own note beside a skill',
   '  brain search "<topic>" [--project <name>]',
   "  brain index [--project <name>] [--page <n>]",
   "                                  task phrases and the entries they point at, best first",
@@ -1084,6 +1088,39 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           note,
         });
         io.out(json(changed));
+        return 0;
+      }
+      case "skill": {
+        const usage =
+          'brain skill <id> | brain skill outcome <id> success|failed [--note "..."] | brain skill note <id> "..."';
+        const [step, id, value] = rest;
+        if (step === "outcome") {
+          if (id === undefined || value === undefined) {
+            io.err(`Usage: ${usage}`);
+            return 2;
+          }
+          if (!ownerAtTerminal("brain skill outcome")) return 1;
+          const done = service.ownerSkillOutcome({ entryId: id, outcome: value, note: flag("note") });
+          io.out(json(done));
+          return done.outcome === "recorded" ? 0 : 1;
+        }
+        if (step === "note") {
+          if (id === undefined || value === undefined) {
+            io.err(`Usage: ${usage}`);
+            return 2;
+          }
+          if (!ownerAtTerminal("brain skill note")) return 1;
+          io.out(json(service.ownerSkillNote({ entryId: id, note: value })));
+          return 0;
+        }
+        const wanted = need(step ?? "", usage);
+        if (wanted === null) return 2;
+        const view = service.getEntry({ id: wanted, ...reader });
+        if (view.record === undefined) {
+          io.err(`${wanted} is not a skill.`);
+          return 1;
+        }
+        io.out(json(view));
         return 0;
       }
       case "search": {

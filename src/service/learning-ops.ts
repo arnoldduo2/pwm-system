@@ -84,12 +84,22 @@ import {
   openItemsOfProposal,
   recordOwnerAssessment,
   retireItemsOfEntry,
+  hasOpenFlag,
   isCheckFlag,
   closeItem,
   settleMarkItem,
   type ReviewItemRow,
 } from "../learning/review.js";
+import { SKILL_OUTCOMES, type SkillReport, type SkillRequest } from "../domain/skill.js";
 import { settle } from "../memory/disputes.js";
+import {
+  recordSkillOutcome,
+  setSkillNote,
+  skillRecordOf,
+  skillRefusal,
+  type SkillOutcomeWrite,
+  type SkillRecord,
+} from "../memory/skills.js";
 import { effectiveFor } from "../memory/effective.js";
 import {
   addDependency,
@@ -215,6 +225,8 @@ export interface LearningOps {
    * project, so feedback never crosses projects. A mark never changes the entry itself.
    */
   markEntry(request: SessionWhere & MarkRequest): MarkResult;
+  /** A session says how a use of a skill went. Same refusals as a mark. */
+  reportSkillOutcome(request: SessionWhere & SkillRequest): SkillReport;
   /**
    * Any session: what the user did with work an entry shaped. One signal per entry per session,
    * under the same scope and source rules as a mark. It changes effective confidence only.
@@ -288,6 +300,9 @@ export interface LearningOps {
   ownerUndo(id: number): DecisionResult;
   /** The owner's own mark: weighs more than a session's, opens no review item, any project. */
   ownerMark(request: MarkRequest): MarkResult;
+  /** The owner, at a terminal. */
+  ownerSkillOutcome(request: SkillRequest): SkillReport;
+  ownerSkillNote(request: { entryId: string; note: string }): SkillRecord;
   /** The owner's own confirmation (`brain confirm`) or contradiction (`brain contradict`). */
   ownerSignal(request: {
     entryId: string;
@@ -555,6 +570,44 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
     const session = hostActingSession(db, where);
     if (session === null || where.hostSession === undefined) return null;
     return { session, process: sessionIdFor(where.hostSession.host, where.hostSession.id) };
+  }
+
+  function refusedSkill(db: BrainDb, actor: string, why: string): SkillReport {
+    audit(db, actor, "skill.refused", "-");
+    return { outcome: "refused", note: `Not saved: ${why}` };
+  }
+
+  /** Store one report on an active skill, and flag the skill when its record has turned poor. */
+  function fileOutcome(
+    db: BrainDb,
+    entry: EntryRecord,
+    request: SkillRequest,
+    by: Pick<SkillOutcomeWrite, "source" | "sessionId" | "projectId" | "counted">,
+  ): SkillReport {
+    if (entry.type !== "skill") return refusedSkill(db, by.source, `${entry.id} is not a skill.`);
+    if (entry.state !== "active") {
+      return refusedSkill(db, by.source, `${entry.id} is ${entry.state}.`);
+    }
+    const outcome = SKILL_OUTCOMES.find((o) => o === request.outcome);
+    if (outcome === undefined) {
+      return refusedSkill(db, by.source, `an outcome is one of ${SKILL_OUTCOMES.join(", ")}.`);
+    }
+    const write = { ...by, entryId: entry.id, outcome, note: request.note ?? "" };
+    const why = skillRefusal(db, write);
+    if (why !== null || recordSkillOutcome(db, write) === "refused") {
+      return refusedSkill(db, by.source, why ?? "it could not be stored.");
+    }
+    const record = skillRecordOf(db, entry);
+    if (record.standing === "poor" && !hasOpenFlag(db, entry.id, "poor-skill")) {
+      openItem(db, {
+        kind: "flag",
+        reason: "poor-skill",
+        projectId: entry.projectId,
+        entryId: entry.id,
+        raisedSessionId: by.sessionId,
+      });
+    }
+    return { outcome: "recorded", record };
   }
 
   /** May a session whose project is `here` act on or be shown this proposal? */
@@ -1541,6 +1594,63 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
           }
           return applyMark(db, mark, entry, { actor, projectId: here?.id ?? null });
         });
+      });
+    },
+
+    reportSkillOutcome(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const refuse = (note: string): SkillReport => refusedSkill(db, "agent", note);
+          if (!isSourceClass(request.sourceClass ?? "observed")) {
+            return refuse(
+              "a report must come from what you did or saw yourself, or from what the user said.",
+            );
+          }
+          const actor = actorOf(db, request);
+          if (actor === null) return refuse("the host did not say which session this is.");
+          const entry = getEntry(db, request.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+          ctx.assertReadable(db, request.cwd, entry.projectId);
+          const here = projectForPath(db, request.cwd);
+          if (!entryInReach(entry, here)) {
+            return refuse("that skill belongs to a different project than this session's.");
+          }
+          return fileOutcome(db, entry, request, {
+            source: "agent",
+            sessionId: actor.session.id,
+            projectId: here?.id ?? null,
+            counted: !proposedBy(db, entry.id, idsOf(actor)),
+          });
+        }),
+      );
+    },
+
+    ownerSkillOutcome(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const entry = getEntry(db, request.entryId);
+          if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+          return fileOutcome(db, entry, request, {
+            source: "owner",
+            sessionId: null,
+            projectId: entry.projectId,
+            counted: true,
+          });
+        }),
+      );
+    },
+
+    ownerSkillNote(request) {
+      ctx.requireEnabled();
+      return ctx.write((db) => {
+        const entry = getEntry(db, request.entryId);
+        if (entry === null || entry.type !== "skill") {
+          throw new NotFoundError(`Skill ${request.entryId}`);
+        }
+        setSkillNote(db, entry.id, request.note);
+        return skillRecordOf(db, entry);
       });
     },
 

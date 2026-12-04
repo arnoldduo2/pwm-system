@@ -153,6 +153,7 @@ const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   park_handoff: { id: 1, note: "Later." },
   check_action: { command: "rm -rf build" },
   mark_entry: { entryId: "e1", kind: "helpful" },
+  report_skill_outcome: { entryId: "e1", outcome: "success" },
   report_signal: { entryId: "e1", signal: "unhelpful" },
   get_index: {},
   withdraw_proposal: { id: 1 },

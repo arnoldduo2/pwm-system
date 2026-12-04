@@ -1,3 +1,4 @@
+import { noteSkillOrigin } from "../memory/skills.js";
 import { DAY_MS } from "../config/limits.js";
 import { canonicalJson, type EntryInput, type EntryRecord, type Scope } from "../domain/entry.js";
 import type {
@@ -22,6 +23,7 @@ import {
   archiveEntry,
   audit,
   createEntry,
+  getProject,
   entryAtRevision,
   getEntry,
   restoreSuperseded,
@@ -312,6 +314,17 @@ function activeTarget(db: BrainDb, view: ProposalView): EntryRecord {
 
 /** Make the change a proposal asks for, through the same store calls the owner's tools use. */
 export function applyProposal(db: BrainDb, view: ProposalView, options: ApplyOptions): EntryRecord {
+  const entry = applyChange(db, view, options);
+  if (entry.type === "skill" && (view.kind === "new-entry" || view.kind === "supersede")) {
+    const given = view.payload.entry?.origin;
+    const where = view.projectId === null ? null : (getProject(db, view.projectId)?.name ?? null);
+    const built = `built ${where === null ? "outside any project" : `in ${where}`}, ${view.createdAt.slice(0, 7)}`;
+    noteSkillOrigin(db, entry.id, given ?? built);
+  }
+  return entry;
+}
+
+function applyChange(db: BrainDb, view: ProposalView, options: ApplyOptions): EntryRecord {
   const p = view.payload;
   const actor = options.actor;
   switch (view.kind) {

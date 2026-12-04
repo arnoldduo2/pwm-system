@@ -40,6 +40,7 @@ import {
   searchEntries,
   watermark,
 } from "../storage/store.js";
+import { skillRank, skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
@@ -225,18 +226,37 @@ function score(
  * is trusted. Track record (`tier`) only separates matches that are otherwise equal, so a proven
  * entry never outranks a better match.
  */
-function compare(a: Scored, b: Scored): number {
-  return (
+function comparing(trackOf: (entry: EntryRecord) => SkillRecord | null) {
+  return (a: Scored, b: Scored): number =>
     Number(b.strong) - Number(a.strong) ||
     RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] ||
     b.coverage - a.coverage ||
+    // A skill's record separates equal matches only: a better match still comes first.
+    skillRank(trackOf(b.entry)) - skillRank(trackOf(a.entry)) ||
     b.textOverlap - a.textOverlap ||
     SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] ||
     b.confidence - a.confidence ||
     b.tier - a.tier ||
     b.confirmedAt.localeCompare(a.confirmedAt) ||
-    a.entry.id.localeCompare(b.entry.id)
-  );
+    a.entry.id.localeCompare(b.entry.id);
+}
+
+/** Skill records, read once per pack. */
+function skillTracks(db: BrainDb): (entry: EntryRecord) => SkillRecord | null {
+  const read = new Map<string, SkillRecord>();
+  return (entry) => {
+    if (entry.type !== "skill") return null;
+    const record = read.get(entry.id) ?? skillRecordOf(db, entry);
+    read.set(entry.id, record);
+    return record;
+  };
+}
+
+/** What a pack line says of a skill that has been used. */
+function summaryOf(record: SkillRecord | null): Pick<PackEntry, "record"> {
+  if (record === null || record.uses === 0) return {};
+  const { uses, succeeded, failed, standing } = record;
+  return { record: { uses, succeeded, failed, standing } };
 }
 
 function areaApplies(
@@ -579,6 +599,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const standing = standingFor(db, candidates, now);
   const before = effectiveFor(db, candidates, standing, now);
   const suppressed: string[] = [];
+  const trackOf = skillTracks(db);
+  const compare = comparing(trackOf);
   // Ids of entries trusted too little to offer: traced, never listed as omitted for size.
   const floored: string[] = [];
   const offered = candidates
@@ -801,6 +823,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     );
     const packed: PackEntry = {
       ...toPackEntry(s),
+      ...summaryOf(trackOf(s.entry)),
       ...(others === undefined ? {} : { otherVariants: others }),
       ...(sides.length === 0 ? {} : { disputedWith: sides }),
       ...(unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}),

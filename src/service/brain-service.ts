@@ -2,6 +2,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { DatabaseSync } from "node:sqlite";
 import {
   readArtifact,
@@ -211,6 +212,8 @@ export interface EntryView {
   readonly previous?: readonly { readonly id: string; readonly reason: string }[];
   /** Entries in an open dispute with this one: ask the user before relying on either. */
   readonly disputedWith?: readonly string[];
+  /** A skill's record: origin, uses and how they went. */
+  readonly record?: SkillRecord;
 }
 
 /** What the next ageing sweep would do to the store as it stands. */
@@ -1009,6 +1012,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               : { maturity: standing.maturity }),
             ...(previous.length === 0 ? {} : { previous }),
             ...(disputedWith.length === 0 ? {} : { disputedWith }),
+            ...(entry.type !== "skill" || entry.state === "deleted"
+              ? {}
+              : { record: skillRecordOf(db, entry) }),
           };
         },
         () => {

@@ -66,4 +66,14 @@ export const TUNING = {
    * ("In this repository, use pnpm...") changes one or two pairs and still counts.
    */
   dedupOrder: 0.5,
+
+  // --- Skill records (wave 3). Provisional. ---
+  /** Fewer runs than this say nothing about a skill. */
+  skillMinRuns: 3,
+  /** At least this share of successes: proven. */
+  skillProven: 0.8,
+  /** Under this share of successes: poor. */
+  skillPoor: 0.5,
+  /** Only this many of the latest runs are judged. */
+  skillWindow: 20,
 } as const;

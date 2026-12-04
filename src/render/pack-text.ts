@@ -1,4 +1,5 @@
 import type { Handoff } from "../domain/action.js";
+import type { SkillSummary } from "../domain/skill.js";
 import {
   packHasContent,
   type ContextPack,
@@ -106,6 +107,19 @@ function ruleWords(rule: CommandRule): string {
   return `${ACTION_WORDS[rule.action]} (${rule.commands.map(inline).join(", ")})${instead}`;
 }
 
+/** A skill's record in fixed words and counts. */
+function skillWords(r: SkillSummary): string {
+  const judged = r.succeeded + r.failed;
+  const worked = String(r.succeeded);
+  if (r.standing === "poor") {
+    return `poor record: ${worked} of ${String(judged)} worked; check before using`;
+  }
+  const times = `used ${String(r.uses)} ${r.uses === 1 ? "time" : "times"}`;
+  return r.uses > judged
+    ? `${times}, ${worked} of the last ${String(judged)} worked`
+    : `${times}, ${worked} worked`;
+}
+
 function entryLine(entry: PackEntry): string {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -125,7 +139,8 @@ function entryLine(entry: PackEntry): string {
       ? ""
       : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
   const rule = entry.action === undefined ? "" : ` — action: ${ruleWords(entry.action)}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  const runs = entry.record === undefined ? "" : ` — ${skillWords(entry.record)}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${runs}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {

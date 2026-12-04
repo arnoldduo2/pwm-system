@@ -740,6 +740,32 @@ export function createMcpServer(
   );
 
   server.registerTool(
+    "report_skill_outcome",
+    {
+      description:
+        "Say how a use of a stored skill went, after you used it yourself. A failure needs a short note. The record only ranks skills and warns; it never changes one.",
+      inputSchema: z.object({
+        entryId: Line.describe("The id of the skill."),
+        outcome: z.enum(["success", "failed"]),
+        note: Line.optional().describe("One line; required for a failure."),
+        sourceClass: Line.optional().describe('Default "observed".'),
+        cwd: Cwd,
+        session: Session,
+      }),
+    },
+    ({ entryId, outcome, note, sourceClass, cwd, session }) =>
+      guarded(() =>
+        service.reportSkillOutcome({
+          ...where(cwd, session),
+          entryId,
+          outcome,
+          note,
+          sourceClass,
+        }),
+      ),
+  );
+
+  server.registerTool(
     "mark_entry",
     {
       description: MARK_DESCRIPTION,

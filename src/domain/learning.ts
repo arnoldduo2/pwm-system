@@ -86,6 +86,8 @@ export const ProposedEntry = z.object({
   variantOf: Id.nullable().default(null),
   /** Only a constraint: what to do when a command it names is about to run. */
   action: CommandRule.optional(),
+  /** Only a skill: where it was built. Left out, approval records the project and month. */
+  origin: line(120, "origin").optional(),
 });
 export type ProposedEntry = z.output<typeof ProposedEntry>;
 

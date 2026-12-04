@@ -151,6 +151,7 @@ function clip(value: string, max: number): string {
 
 const FLAG_HEADLINES: Partial<Record<ReviewReason, string>> = {
   "constraint-passed": "let its command through: the environment may have changed",
+  "poor-skill": "has a poor record: check, revise or archive the skill",
 };
 
 function headline(db: BrainDb, item: ReviewItemRow): string {

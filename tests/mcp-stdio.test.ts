@@ -42,6 +42,7 @@ const ORDINARY_TOOLS = [
   "register_session",
   "report_checkpoint",
   "report_signal",
+  "report_skill_outcome",
   "report_task_outcome",
   "request_handoff",
   "save_session_record",

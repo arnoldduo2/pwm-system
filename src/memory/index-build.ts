@@ -13,6 +13,7 @@ import { estimateTokens } from "../retrieval/tokens.js";
 import { text, type BrainDb } from "../storage/db.js";
 import { entriesOfScope } from "../storage/store.js";
 import { effectiveFor } from "./effective.js";
+import { skillRank, skillRecordOf } from "./skills.js";
 
 const MAX_TRIGGERS = 3;
 const MAX_IDS = 5;
@@ -77,6 +78,10 @@ function indexed(db: BrainDb, project: ProjectRecord | null) {
   const standing = standingFor(db, candidates, now);
   const effective = effectiveFor(db, candidates, standing, now);
   const unhelpful = unhelpfulSessions(db, candidates);
+  const track = new Map(
+    candidates.filter((e) => e.type === "skill").map((e) => [e.id, skillRecordOf(db, e)]),
+  );
+  const ranked = (e: EntryRecord) => skillRank(track.get(e.id) ?? null);
   return candidates
     .map((entry) => {
       const confidence = effective.get(entry.id)?.confidence ?? entry.confidence;
@@ -94,6 +99,7 @@ function indexed(db: BrainDb, project: ProjectRecord | null) {
       (a, b) =>
         Number(b.entry.critical) - Number(a.entry.critical) ||
         RUNG[a.entry.scope] - RUNG[b.entry.scope] ||
+        ranked(b.entry) - ranked(a.entry) ||
         SOURCE[a.entry.source] - SOURCE[b.entry.source] ||
         b.rank - a.rank ||
         a.entry.id.localeCompare(b.entry.id),
