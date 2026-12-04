@@ -50,6 +50,30 @@ export function opencodeStaticFiles() {
   ]);
 }
 
+/**
+ * The files of plugin/antigravity/, by path inside it. Nothing is bundled: the installed plugin
+ * runs a copy of brain.mjs, and its mcp_config.json is written at install time (it names the
+ * Node to run).
+ */
+export function antigravityStaticFiles() {
+  const skill = fs.readFileSync(
+    path.join(root, "src", "plugins", "antigravity", "SKILL.md"),
+    "utf8",
+  );
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const manifest = {
+    name: "project-brain",
+    displayName: "Project Brain",
+    version,
+    description:
+      "Local memory layer: bounded, task-relevant project context, plans and decisions through the project-brain MCP server.",
+  };
+  return new Map([
+    ["plugin.json", `${JSON.stringify(manifest, null, 2)}\n`],
+    ["skills/project-brain/SKILL.md", skill.replaceAll("\r\n", "\n")],
+  ]);
+}
+
 // Build only when run as a script, not when a test imports the options.
 function isEntryPoint() {
   const entry = process.argv[1];
@@ -109,6 +133,9 @@ async function buildAtomic() {
   }
   for (const [file, body] of opencodeStaticFiles()) {
     writeInOneRename(path.join(root, "plugin", "opencode", file), body);
+  }
+  for (const [file, body] of antigravityStaticFiles()) {
+    writeInOneRename(path.join(root, "plugin", "antigravity", file), body);
   }
 }
 

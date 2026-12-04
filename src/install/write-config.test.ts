@@ -241,6 +241,7 @@ describe("host registry", () => {
       "codex",
       "gemini-cli",
       "opencode",
+      "antigravity",
       "hermes",
       "chatgpt-desktop",
       "chatgpt-web",

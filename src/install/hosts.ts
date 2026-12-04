@@ -145,11 +145,21 @@ export const HOSTS: readonly HostSpec[] = [
     name: "Google Antigravity",
     potential: "B",
     today: "A",
-    method: "json-merge",
-    configFile: (p) => path.join(p.home, ".gemini", "config", "mcp_config.json"),
-    serversKey: "mcpServers",
+    method: "plugin",
+    pluginDirs: (p) => [
+      path.join(p.home, ".gemini", "config", "plugins"),
+      path.join(p.home, ".gemini", "antigravity", "plugin_data"),
+    ],
+    manualSteps: () => [
+      "Install it with: brain install --host antigravity --yes",
+      "Remove it with: brain uninstall --host antigravity --yes",
+    ],
     instructionsFile: "GEMINI.md",
-    notes: ["Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."],
+    notes: [
+      "A plugin installed with Antigravity's own agy command: the MCP server and the skill, no hooks.",
+      "No config file is edited. Nothing tells Project Brain when a session starts: add the snippet.",
+      "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once.",
+    ],
   },
   {
     id: "gemini-cli",

@@ -7,8 +7,8 @@ var __export = (target, all) => {
 };
 
 // src/index.ts
-import os5 from "node:os";
-import path26 from "node:path";
+import os6 from "node:os";
+import path27 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path27) {
-  if (!path27)
+function getElementAtPath(obj, path28) {
+  if (!path28)
     return obj;
-  return path27.reduce((acc, key) => acc?.[key], obj);
+  return path28.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path27, issues) {
+function prefixIssues(path28, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path27);
+    iss.path.unshift(path28);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path27 = []) => {
+  const processError = (error3, path28 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path27, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path28, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path27, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path28, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path27, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path28, ...issue2.path]);
       } else {
-        const fullpath = [...path27, ...issue2.path];
+        const fullpath = [...path28, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -3203,9 +3203,9 @@ var $ZodTransform = /* @__PURE__ */ $constructor("$ZodTransform", (inst, def) =>
     }
     const _out = def.transform(payload.value, payload);
     if (ctx.async) {
-      const output = _out instanceof Promise ? _out : Promise.resolve(_out);
-      return output.then((output2) => {
-        payload.value = output2;
+      const output2 = _out instanceof Promise ? _out : Promise.resolve(_out);
+      return output2.then((output3) => {
+        payload.value = output3;
         return payload;
       });
     }
@@ -6668,14 +6668,14 @@ var ZodTransform = /* @__PURE__ */ $constructor("ZodTransform", (inst, def) => {
         payload.issues.push(util_exports.issue(_issue));
       }
     };
-    const output = def.transform(payload.value, payload);
-    if (output instanceof Promise) {
-      return output.then((output2) => {
-        payload.value = output2;
+    const output2 = def.transform(payload.value, payload);
+    if (output2 instanceof Promise) {
+      return output2.then((output3) => {
+        payload.value = output3;
         return payload;
       });
     }
-    payload.value = output;
+    payload.value = output2;
     return payload;
   };
 });
@@ -10488,9 +10488,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path27 = issue2.path.map(String);
-      const key = path27.length > 0 ? path27.join(".") : "_meta";
-      if (path27.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path28 = issue2.path.map(String);
+      const key = path28.length > 0 ? path28.join(".") : "_meta";
+      if (path28.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10798,17 +10798,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path27, reachable) => {
+  const visit = (node2, path28, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path27.length === 0) return `${pathName(path27)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path28.length === 0) return `${pathName(path28)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path27)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path27)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path28)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path28)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path27)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path28)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10817,14 +10817,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path27,
+        path: path28,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path27, key], reachable);
+      const fault$1 = visit(child, [...path28, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10832,7 +10832,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path27, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path28, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10877,8 +10877,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path27) {
-  return path27.length === 0 ? "<root>" : path27.join(".");
+function pathName(path28) {
+  return path28.length === 0 ? "<root>" : path28.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11131,7 +11131,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path27, vendor, unsupported) {
+function walkProperty(node2, path28, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11139,8 +11139,8 @@ function walkProperty(node2, path27, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path27}.${key}`);
-  } else unsupported.push(`${path27}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path28}.${key}`);
+  } else unsupported.push(`${path28}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11157,11 +11157,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path27 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path27}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path28 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path28}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path27 ? `${path27}.${key}` : key;
+    const childPath = path28 ? `${path28}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15299,18 +15299,18 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path27) {
-    let input = path27;
-    const output = [];
+  function removeDotSegments(path28) {
+    let input = path28;
+    const output2 = [];
     let nextSlash = -1;
     let len = 0;
     while (len = input.length) {
       if (len === 1) if (input === ".") break;
       else if (input === "/") {
-        output.push("/");
+        output2.push("/");
         break;
       } else {
-        output.push(input);
+        output2.push(input);
         break;
       }
       else if (len === 2) {
@@ -15322,14 +15322,14 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
           }
         } else if (input[0] === "/") {
           if (input[1] === "." || input[1] === "/") {
-            output.push("/");
+            output2.push("/");
             break;
           }
         }
       } else if (len === 3) {
         if (input === "/..") {
-          if (output.length !== 0) output.pop();
-          output.push("/");
+          if (output2.length !== 0) output2.pop();
+          output2.push("/");
           break;
         }
       }
@@ -15351,21 +15351,21 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
           } else if (input[2] === ".") {
             if (input[3] === "/") {
               input = input.slice(3);
-              if (output.length !== 0) output.pop();
+              if (output2.length !== 0) output2.pop();
               continue;
             }
           }
         }
       }
       if ((nextSlash = input.indexOf("/", 1)) === -1) {
-        output.push(input);
+        output2.push(input);
         break;
       } else {
-        output.push(input.slice(0, nextSlash));
+        output2.push(input.slice(0, nextSlash));
         input = input.slice(nextSlash);
       }
     }
-    return output.join("");
+    return output2.join("");
   }
   const HOST_DELIMS = {
     "@": "%40",
@@ -15383,25 +15383,25 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   }
   function normalizePercentEncoding(input, decodeUnreserved = false) {
     if (input.indexOf("%") === -1) return input;
-    let output = "";
+    let output2 = "";
     for (let i = 0; i < input.length; i++) {
       if (input[i] === "%" && i + 2 < input.length) {
         const hex = input.slice(i + 1, i + 3);
         if (isHexPair(hex)) {
           const normalizedHex = hex.toUpperCase();
           const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-          if (decodeUnreserved && isUnreserved(decoded)) output += decoded;
-          else output += "%" + normalizedHex;
+          if (decodeUnreserved && isUnreserved(decoded)) output2 += decoded;
+          else output2 += "%" + normalizedHex;
           i += 2;
           continue;
         }
       }
-      output += input[i];
+      output2 += input[i];
     }
-    return output;
+    return output2;
   }
   function normalizePathEncoding(input) {
-    let output = "";
+    let output2 = "";
     for (let i = 0; i < input.length; i++) {
       const ch = input[i];
       if (ch === "%" && i + 2 < input.length) {
@@ -15409,85 +15409,85 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
         if (isHexPair(hex)) {
           const normalizedHex = hex.toUpperCase();
           const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-          if (decoded !== "." && isUnreserved(decoded)) output += decoded;
-          else output += "%" + normalizedHex;
+          if (decoded !== "." && isUnreserved(decoded)) output2 += decoded;
+          else output2 += "%" + normalizedHex;
           i += 2;
           continue;
         }
       }
-      if (isPathCharacter(ch)) output += ch;
+      if (isPathCharacter(ch)) output2 += ch;
       else {
         const code = input.charCodeAt(i);
-        if (code < 128) output += isEscapeSafe(code) ? ch : BYTE_HEX[code];
-        else if (code < 55296 || code > 57343) output += percentEncodeNonAscii(code);
+        if (code < 128) output2 += isEscapeSafe(code) ? ch : BYTE_HEX[code];
+        else if (code < 55296 || code > 57343) output2 += percentEncodeNonAscii(code);
         else if (code <= 56319 && i + 1 < input.length) {
           const low = input.charCodeAt(i + 1);
           if (low >= 56320 && low <= 57343) {
-            output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
+            output2 += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
             i++;
-          } else output += percentEncodeNonAscii(65533);
-        } else output += percentEncodeNonAscii(65533);
+          } else output2 += percentEncodeNonAscii(65533);
+        } else output2 += percentEncodeNonAscii(65533);
       }
     }
-    return output;
+    return output2;
   }
   function serializePathEncoding(input, pathNoScheme = false) {
-    let output = "";
+    let output2 = "";
     let firstSegment = pathNoScheme && input[0] !== "/";
     for (let i = 0; i < input.length; i++) {
       const ch = input[i];
       if (ch === "%" && i + 2 < input.length) {
         const hex = input.slice(i + 1, i + 3);
         if (isHexPair(hex)) {
-          output += "%" + hex.toUpperCase();
+          output2 += "%" + hex.toUpperCase();
           i += 2;
           continue;
         }
       }
       if (ch === "/") firstSegment = false;
-      if (isPathCharacter(ch) && (ch !== ":" || !firstSegment)) output += ch;
+      if (isPathCharacter(ch) && (ch !== ":" || !firstSegment)) output2 += ch;
       else {
         const code = input.charCodeAt(i);
-        if (code < 128) output += BYTE_HEX[code];
-        else if (code < 55296 || code > 57343) output += percentEncodeNonAscii(code);
+        if (code < 128) output2 += BYTE_HEX[code];
+        else if (code < 55296 || code > 57343) output2 += percentEncodeNonAscii(code);
         else if (code <= 56319 && i + 1 < input.length) {
           const low = input.charCodeAt(i + 1);
           if (low >= 56320 && low <= 57343) {
-            output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
+            output2 += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
             i++;
-          } else output += percentEncodeNonAscii(65533);
-        } else output += percentEncodeNonAscii(65533);
+          } else output2 += percentEncodeNonAscii(65533);
+        } else output2 += percentEncodeNonAscii(65533);
       }
     }
-    return output;
+    return output2;
   }
   function encodeComponent(input, isAllowed) {
-    let output = "";
+    let output2 = "";
     for (let i = 0; i < input.length; i++) {
       const ch = input[i];
       if (ch === "%" && i + 2 < input.length) {
         const hex = input.slice(i + 1, i + 3);
         if (isHexPair(hex)) {
-          output += "%" + hex.toUpperCase();
+          output2 += "%" + hex.toUpperCase();
           i += 2;
           continue;
         }
       }
-      if (isAllowed(ch)) output += ch;
+      if (isAllowed(ch)) output2 += ch;
       else {
         const code = input.charCodeAt(i);
-        if (code < 128) output += BYTE_HEX[code];
-        else if (code < 55296 || code > 57343) output += percentEncodeNonAscii(code);
+        if (code < 128) output2 += BYTE_HEX[code];
+        else if (code < 55296 || code > 57343) output2 += percentEncodeNonAscii(code);
         else if (code <= 56319 && i + 1 < input.length) {
           const low = input.charCodeAt(i + 1);
           if (low >= 56320 && low <= 57343) {
-            output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
+            output2 += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
             i++;
-          } else output += percentEncodeNonAscii(65533);
-        } else output += percentEncodeNonAscii(65533);
+          } else output2 += percentEncodeNonAscii(65533);
+        } else output2 += percentEncodeNonAscii(65533);
       }
     }
-    return output;
+    return output2;
   }
   function encodeUserinfo(input) {
     return encodeComponent(input, isUserinfoCharacter);
@@ -15502,7 +15502,7 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     return cp >= 48 && cp <= 57 || cp >= 65 && cp <= 90 || cp >= 97 && cp <= 122 || cp === 42 || cp === 43 || cp === 45 || cp === 46 || cp === 47 || cp === 64 || cp === 95;
   }
   function normalizeQueryFragmentEncoding(input) {
-    let output = "";
+    let output2 = "";
     for (let i = 0; i < input.length; i++) {
       const ch = input[i];
       if (ch === "%" && i + 2 < input.length) {
@@ -15510,42 +15510,42 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
         if (isHexPair(hex)) {
           const normalizedHex = hex.toUpperCase();
           const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-          if (isUnreserved(decoded)) output += decoded;
-          else output += "%" + normalizedHex;
+          if (isUnreserved(decoded)) output2 += decoded;
+          else output2 += "%" + normalizedHex;
           i += 2;
           continue;
         }
       }
-      if (isQueryFragmentCharacter(ch)) output += ch;
+      if (isQueryFragmentCharacter(ch)) output2 += ch;
       else {
         const code = input.charCodeAt(i);
-        if (code < 128) output += isEscapeSafe(code) ? ch : BYTE_HEX[code];
-        else if (code < 55296 || code > 57343) output += percentEncodeNonAscii(code);
+        if (code < 128) output2 += isEscapeSafe(code) ? ch : BYTE_HEX[code];
+        else if (code < 55296 || code > 57343) output2 += percentEncodeNonAscii(code);
         else if (code <= 56319 && i + 1 < input.length) {
           const low = input.charCodeAt(i + 1);
           if (low >= 56320 && low <= 57343) {
-            output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
+            output2 += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
             i++;
-          } else output += percentEncodeNonAscii(65533);
-        } else output += percentEncodeNonAscii(65533);
+          } else output2 += percentEncodeNonAscii(65533);
+        } else output2 += percentEncodeNonAscii(65533);
       }
     }
-    return output;
+    return output2;
   }
   function escapePreservingEscapes(input) {
-    let output = "";
+    let output2 = "";
     for (let i = 0; i < input.length; i++) {
       if (input[i] === "%" && i + 2 < input.length) {
         const hex = input.slice(i + 1, i + 3);
         if (isHexPair(hex)) {
-          output += "%" + hex.toUpperCase();
+          output2 += "%" + hex.toUpperCase();
           i += 2;
           continue;
         }
       }
-      output += escape(input[i]);
+      output2 += escape(input[i]);
     }
-    return output;
+    return output2;
   }
   function recomposeAuthority(component) {
     const uriTokens = [];
@@ -15638,8 +15638,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path27 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path27 && path27 !== "/" ? path27 : void 0;
+      const path28 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path28 && path28 !== "/" ? path28 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs25, exportName) {
+  function addFormats2(ajv, list3, fs26, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs25[f]);
+    for (const f of list3) ajv.addFormat(f, fs26[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,8 +21590,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs24 from "node:fs";
-import path25 from "node:path";
+import fs25 from "node:fs";
+import path26 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -27564,8 +27564,8 @@ function autoSettle(db, dispute, outcomes, links = cachedLinks(db)) {
   if (kept.scope !== gone.scope || kept.scopeKey !== gone.scopeKey) return null;
   const now = db.now();
   const standing = standingFor(db, [kept], now);
-  const trusted2 = effectiveFor(db, [kept], standing, now, outcomes).get(kept.id)?.confidence;
-  if ((trusted2 ?? 0) < TUNING.packFloor) return null;
+  const trusted3 = effectiveFor(db, [kept], standing, now, outcomes).get(kept.id)?.confidence;
+  if ((trusted3 ?? 0) < TUNING.packFloor) return null;
   settle2(db, found.winner, found.loser, CHECKER);
   return found;
 }
@@ -31310,11 +31310,21 @@ var HOSTS = [
     name: "Google Antigravity",
     potential: "B",
     today: "A",
-    method: "json-merge",
-    configFile: (p) => path15.join(p.home, ".gemini", "config", "mcp_config.json"),
-    serversKey: "mcpServers",
+    method: "plugin",
+    pluginDirs: (p) => [
+      path15.join(p.home, ".gemini", "config", "plugins"),
+      path15.join(p.home, ".gemini", "antigravity", "plugin_data")
+    ],
+    manualSteps: () => [
+      "Install it with: brain install --host antigravity --yes",
+      "Remove it with: brain uninstall --host antigravity --yes"
+    ],
     instructionsFile: "GEMINI.md",
-    notes: ["Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."]
+    notes: [
+      "A plugin installed with Antigravity's own agy command: the MCP server and the skill, no hooks.",
+      "No config file is edited. Nothing tells Project Brain when a session starts: add the snippet.",
+      "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."
+    ]
   },
   {
     id: "gemini-cli",
@@ -32108,8 +32118,8 @@ function extract(lines, projectRoot, earlier = []) {
           if (c["is_error"] === true) failedUses.add(str4(c["tool_use_id"]) ?? "");
           const use = uses.get(str4(c["tool_use_id"]) ?? "");
           if (use === void 0) continue;
-          const output = resultText(c["content"]);
-          const failed = c["is_error"] === true || /^Exit code [1-9]\d*\s*$/m.test(output);
+          const output2 = resultText(c["content"]);
+          const failed = c["is_error"] === true || /^Exit code [1-9]\d*\s*$/m.test(output2);
           if (use.name === "Bash") {
             const command = str4(use.input["command"]) ?? "";
             commandsRun += 1;
@@ -32120,13 +32130,13 @@ function extract(lines, projectRoot, earlier = []) {
               tests.push({ command: shown3, passed: !failed });
             }
             if (/\bgit\b[^\n]*\bcommit\b/.test(command) && !failed) {
-              const made = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] ([^\n]+)/.exec(output);
+              const made = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] ([^\n]+)/.exec(output2);
               const commit = made === null ? null : cleanLine(`${made[1] ?? ""} ${made[2] ?? ""}`, LIMITS.item - 10);
               if (commit !== null) commits.push(commit);
             }
           } else if (use.name === "AskUserQuestion" && !sidechain) {
             const questions = Array.isArray(use.input["questions"]) ? use.input["questions"].map(asRecord4) : [];
-            for (const m of output.matchAll(/"([^"]{1,600})"="([^"]{0,600})"/g)) {
+            for (const m of output2.matchAll(/"([^"]{1,600})"="([^"]{0,600})"/g)) {
               const asked_ = m[1] ?? "";
               const answer = m[2] ?? "";
               if (UNANSWERED.test(answer.trim())) continue;
@@ -36393,14 +36403,14 @@ function opencodePluginDir(home, env) {
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseRecord(text2) {
+function parseRecord(text2, host) {
   let value;
   try {
     value = JSON.parse(text2);
   } catch {
     return null;
   }
-  if (!isRecord(value) || value["product"] !== PLUGIN_NAME || value["host"] !== "opencode") {
+  if (!isRecord(value) || value["product"] !== PLUGIN_NAME || value["host"] !== host) {
     return null;
   }
   const { version: version2, node: node2, files } = value;
@@ -36418,14 +36428,16 @@ function contents(dir, inside2 = "") {
   });
 }
 function inspectOpencodePlugin(home, env) {
-  const dir = opencodePluginDir(home, env);
+  return inspectPluginFolder(opencodePluginDir(home, env), "opencode");
+}
+function inspectPluginFolder(dir, host) {
   const refused2 = (reason2) => ({ state: "refused", dir, reason: reason2 });
   const found = fs19.lstatSync(dir, { throwIfNoEntry: false });
   if (found === void 0) return { state: "absent", dir };
   if (found.isSymbolicLink()) return refused2(`${dir} is a link or junction, not a folder.`);
   if (!found.isDirectory()) return refused2(`${dir} is not a folder.`);
   const recordFile = path20.join(dir, RECORD);
-  const record3 = fs19.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs19.readFileSync(recordFile, "utf8")) : null;
+  const record3 = fs19.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs19.readFileSync(recordFile, "utf8"), host) : null;
   if (record3 === null) {
     return refused2(
       `${dir} carries no Project Brain install record (${RECORD}), so it is not known to be ours. Look at it, then remove or rename it yourself.`
@@ -36591,17 +36603,260 @@ function applyOpencodeUninstall(plan2, options = {}) {
   }
 }
 
+// src/install/antigravity.ts
+import fs20 from "node:fs";
+import os4 from "node:os";
+import path21 from "node:path";
+var HOST3 = "antigravity";
+var STATIC_FILES = ["plugin.json", `skills/${PLUGIN_NAME}/SKILL.md`];
+var MCP_CONFIG = "mcp_config.json";
+var INSTALL_TRIES = 5;
+var RETRY_WAIT_MS = 2e3;
+function antigravityConfigDir(home) {
+  return path21.join(home, ".gemini", "config");
+}
+function antigravityPluginDir(home) {
+  return path21.join(antigravityConfigDir(home), "plugins", PLUGIN_NAME);
+}
+function antigravityMcpConfigFile(home) {
+  return path21.join(antigravityConfigDir(home), "mcp_config.json");
+}
+function antigravityMcpConfig(nodePath) {
+  const servers = {
+    [SERVER_NAME]: {
+      command: nodePath,
+      args: ["${PLUGIN_ROOT}/brain.mjs", "mcp"],
+      env: { [HOST_ENV]: HOST3 }
+    }
+  };
+  return `${JSON.stringify({ mcpServers: servers }, null, 2)}
+`;
+}
+function legacyMcpEntry(home) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs20.readFileSync(antigravityMcpConfigFile(home), "utf8"));
+  } catch {
+    return false;
+  }
+  if (typeof parsed !== "object" || parsed === null) return false;
+  const servers = parsed["mcpServers"];
+  return typeof servers === "object" && servers !== null && Object.hasOwn(servers, SERVER_NAME);
+}
+var LEGACY_NOTICE = (home) => `Note: ${antigravityMcpConfigFile(home)} also registers a "${SERVER_NAME}" server, left by an older install. With the plugin it would run twice: remove that entry yourself (agy mcp remove ${SERVER_NAME}, or Antigravity's MCP settings). It was not changed.`;
+function planAntigravityInstall(request) {
+  const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
+  const bundle = path21.resolve(request.bundlePath);
+  const source = path21.resolve(path21.dirname(bundle), "..", "antigravity");
+  if (!path21.isAbsolute(request.nodePath)) {
+    return refuse2("Cannot install: the path of the running Node is not absolute.");
+  }
+  const files = /* @__PURE__ */ new Map();
+  const wanted = [
+    ["brain.mjs", bundle],
+    ...STATIC_FILES.map((file) => [file, path21.join(source, file)])
+  ];
+  for (const [file, from] of wanted) {
+    if (!fs20.existsSync(from)) {
+      return refuse2(
+        `Cannot install the Antigravity plugin: ${from} is missing. Run this command with the brain.mjs of a built Project Brain checkout (pnpm build).`
+      );
+    }
+    files.set(file, fs20.readFileSync(from, "utf8"));
+  }
+  files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
+  const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST3);
+  if (found.state === "refused") return refuse2(`Refusing to replace it. ${found.reason}`);
+  if (found.state === "installed") {
+    const mine = [...found.changed, ...found.unknown];
+    if (mine.length > 0) {
+      return refuse2(
+        `Refusing to replace ${found.dir}: changed or unknown files would be lost: ${mine.join(", ")}. Move them away, then run this again.`
+      );
+    }
+  }
+  return {
+    ok: true,
+    dir: found.dir,
+    files,
+    record: {
+      product: PLUGIN_NAME,
+      host: HOST3,
+      version: VERSION,
+      schema: STORE_SCHEMA,
+      node: request.nodePath,
+      files: Object.fromEntries([...files].map(([file, body]) => [file, sha256(body)]))
+    },
+    replaces: found.state === "installed" ? found.record.version : null,
+    legacy: legacyMcpEntry(request.home)
+  };
+}
+function planAntigravityUninstall(home) {
+  const found = inspectPluginFolder(antigravityPluginDir(home), HOST3);
+  const legacy = legacyMcpEntry(home);
+  if (found.state === "absent") return { ...found, legacy };
+  if (found.state === "refused") {
+    return { state: "refused", reason: `Refusing to remove it. ${found.reason}` };
+  }
+  if (found.changed.length > 0 || found.unknown.length > 0) {
+    const listed = [...found.changed, ...found.unknown].join(", ");
+    return {
+      state: "refused",
+      reason: `Refusing to remove ${found.dir}: Antigravity's uninstall deletes the whole folder, and these files were changed or added since the install: ${listed}. Move them away, then run this again.`
+    };
+  }
+  const missing = new Set(found.missing);
+  return {
+    state: "ready",
+    dir: found.dir,
+    remove: Object.keys(found.record.files).filter((file) => !missing.has(file)),
+    legacy
+  };
+}
+function stageAntigravityPlugin(plan2, tmpRoot) {
+  const parent = fs20.mkdtempSync(path21.join(tmpRoot, "pb-antigravity-"));
+  const dir = path21.join(parent, PLUGIN_NAME);
+  for (const [file, body] of plan2.files) {
+    const target = path21.join(dir, file);
+    fs20.mkdirSync(path21.dirname(target), { recursive: true });
+    fs20.writeFileSync(target, body, "utf8");
+  }
+  fs20.writeFileSync(path21.join(dir, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+`);
+  return dir;
+}
+function trusted2(ctx, file) {
+  if (ctx.untrusted.some((dir) => isInside(file, dir, ctx.platform))) return false;
+  return path21.win32.dirname(file).toLowerCase() !== path21.win32.resolve(ctx.home).toLowerCase();
+}
+async function findAgy(ctx) {
+  if (ctx.platform !== "win32") return "agy";
+  const exists = ctx.exists ?? fs20.existsSync;
+  const known = path21.win32.join(ctx.localAppData, "agy", "bin", "agy.exe");
+  if (exists(known) && trusted2(ctx, known)) return known;
+  if (ctx.run === void 0) return null;
+  const where = ctx.systemRoot === void 0 || ctx.systemRoot.trim() === "" ? "where.exe" : path21.win32.join(ctx.systemRoot, "System32", "where.exe");
+  const result = await ctx.run(where, ["agy"], { timeoutMs: QUERY_TIMEOUT_MS, cwd: ctx.home });
+  if (result.code !== 0) return null;
+  return result.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /\.exe$/i.test(l) && trusted2(ctx, l)) ?? null;
+}
+function output(result) {
+  return [result.error, result.stderr.trim(), result.stdout.trim()].filter((t) => t !== void 0 && t !== "").join("\n");
+}
+var NO_AGY = "Antigravity's agy command was not found in its install folder or on PATH (one in the current folder or the repo is never used).";
+var sleep2 = (ms) => new Promise((resolve) => {
+  setTimeout(resolve, ms);
+});
+async function installAntigravity(ctx) {
+  const lines = [];
+  const fail = (...why2) => ({ code: 1, lines: [...lines, ...why2] });
+  const plan2 = planAntigravityInstall({
+    home: ctx.home,
+    bundlePath: ctx.bundlePath,
+    nodePath: ctx.nodePath
+  });
+  if (!plan2.ok) return fail(plan2.reason, "Nothing was written.");
+  lines.push(
+    `Folder: ${plan2.dir}`,
+    plan2.replaces === null ? "A new install." : `Replaces the installed version ${plan2.replaces} with ${plan2.record.version}.`,
+    `Files: ${[...plan2.files.keys()].join(", ")}, ${RECORD}`,
+    `Its MCP server runs ${plan2.record.node} with the copy of brain.mjs, as ${HOST_ENV}=${HOST3}. To upgrade, run this command again.`,
+    `Runs: agy plugin install <a temporary copy of the plugin>`
+  );
+  if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
+  if (!ctx.yes) {
+    return {
+      code: 0,
+      lines: [...lines, "", "Nothing was written. Run the same command with --yes to apply it."]
+    };
+  }
+  const run5 = ctx.run;
+  const agy = run5 === void 0 ? null : await findAgy(ctx);
+  if (run5 === void 0 || agy === null) return fail(NO_AGY, "Nothing was written.");
+  const staged = stageAntigravityPlugin(plan2, ctx.tmpRoot ?? os4.tmpdir());
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      const result = await run5(agy, ["plugin", "install", staged], {
+        timeoutMs: COMMAND_TIMEOUT_MS,
+        cwd: ctx.home
+      });
+      if (result.code === 0) break;
+      const said = output(result);
+      const busy = /access is denied|being used by another process/i.test(said);
+      if (!busy || attempt >= INSTALL_TRIES) {
+        return fail(`agy plugin install failed:`, said === "" ? "(no output)" : said);
+      }
+      await sleep2(ctx.retryWaitMs ?? RETRY_WAIT_MS);
+    }
+  } finally {
+    fs20.rmSync(path21.dirname(staged), { recursive: true, force: true });
+  }
+  const after = inspectPluginFolder(plan2.dir, HOST3);
+  const exact = after.state === "installed" && after.record.files["brain.mjs"] === plan2.record.files["brain.mjs"] && after.changed.length + after.missing.length + after.unknown.length === 0;
+  if (!exact) {
+    return fail(
+      `agy reported success, but ${plan2.dir} does not hold exactly what was installed. Check it with: brain doctor`
+    );
+  }
+  return {
+    code: 0,
+    lines: [
+      ...lines,
+      "",
+      "Installed. Antigravity picks up a new plugin without a restart; after an upgrade, restart the server from its MCP Servers settings. Check with: brain doctor"
+    ]
+  };
+}
+async function uninstallAntigravity(ctx) {
+  const lines = [];
+  const fail = (...why2) => ({ code: 1, lines: [...lines, ...why2] });
+  const plan2 = planAntigravityUninstall(ctx.home);
+  if (plan2.state === "refused") return fail(plan2.reason, "Nothing was removed.");
+  if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
+  if (plan2.state === "absent") {
+    return { code: 0, lines: [...lines, `Nothing to remove: ${plan2.dir} does not exist.`] };
+  }
+  lines.push(
+    `Folder: ${plan2.dir}`,
+    `Files to remove: ${plan2.remove.join(", ")}, ${RECORD}`,
+    `Runs: agy plugin uninstall ${PLUGIN_NAME}`
+  );
+  if (!ctx.yes) {
+    return {
+      code: 0,
+      lines: [...lines, "", "Nothing was removed. Run the same command with --yes to apply it."]
+    };
+  }
+  const run5 = ctx.run;
+  const agy = run5 === void 0 ? null : await findAgy(ctx);
+  if (run5 === void 0 || agy === null) return fail(NO_AGY, "Nothing was removed.");
+  const result = await run5(agy, ["plugin", "uninstall", PLUGIN_NAME], {
+    timeoutMs: COMMAND_TIMEOUT_MS,
+    cwd: ctx.home
+  });
+  if (result.code !== 0) {
+    const said = output(result);
+    return fail("agy plugin uninstall failed:", said === "" ? "(no output)" : said);
+  }
+  if (fs20.existsSync(plan2.dir)) {
+    return fail(
+      `agy reported success, but ${plan2.dir} is still there. Close Antigravity and run this again.`
+    );
+  }
+  return { code: 0, lines: [...lines, "", "Removed."] };
+}
+
 // src/install/doctor.ts
+import fs23 from "node:fs";
+import path24 from "node:path";
+
+// src/install/setup.ts
 import fs22 from "node:fs";
 import path23 from "node:path";
 
-// src/install/setup.ts
+// src/install/shim.ts
 import fs21 from "node:fs";
 import path22 from "node:path";
-
-// src/install/shim.ts
-import fs20 from "node:fs";
-import path21 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
 var CMD_UNSAFE = /["%!^&|<>]/;
@@ -36634,8 +36889,8 @@ function shimFiles(dir, nodePath, bundlePath) {
   return {
     ok: true,
     files: [
-      { path: path21.join(dir, "brain.cmd"), text: cmd },
-      { path: path21.join(dir, "brain"), text: sh }
+      { path: path22.join(dir, "brain.cmd"), text: cmd },
+      { path: path22.join(dir, "brain"), text: sh }
     ]
   };
 }
@@ -36652,10 +36907,10 @@ var SHAPES = {
   )
 };
 function hasShimShape(file, text2) {
-  return SHAPES[path21.basename(file)]?.test(text2) ?? false;
+  return SHAPES[path22.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs20.existsSync(f.path) ? fs20.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs21.existsSync(f.path) ? fs21.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -36675,7 +36930,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs20.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs21.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -36683,7 +36938,7 @@ function receiptHashes(receiptFile) {
       const file = f["path"];
       const hash2 = f["sha256"];
       if (typeof file === "string" && typeof hash2 === "string") {
-        hashes.set(path21.resolve(file).toLowerCase(), hash2);
+        hashes.set(path22.resolve(file).toLowerCase(), hash2);
       }
     }
     return hashes;
@@ -36700,11 +36955,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs20.existsSync(file.path)) continue;
-    const text2 = fs20.readFileSync(file.path, "utf8");
-    const recorded = hashes.get(path21.resolve(file.path).toLowerCase());
+    if (!fs21.existsSync(file.path)) continue;
+    const text2 = fs21.readFileSync(file.path, "utf8");
+    const recorded = hashes.get(path22.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs20.rmSync(file.path, { force: true });
+      fs21.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -36712,7 +36967,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs20.rmSync(receiptFile, { force: true });
+  fs21.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -36722,7 +36977,7 @@ var RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 var BAD_NAME_CHARS = /[<>:"|?*]/;
 var NO_TERMINAL = "No interactive terminal was detected. In Git Bash this can happen under mintty; run brain setup from PowerShell or Windows Terminal.";
 function defaultStoreDir(home) {
-  return path22.join(home, ".project-brain");
+  return path23.join(home, ".project-brain");
 }
 function setupPaths(input) {
   const hostPaths = {
@@ -36743,9 +36998,9 @@ function setupPaths(input) {
   for (const dir of [
     input.env["TEMP"],
     input.env["TMP"],
-    path22.join(input.localAppData, "Temp"),
+    path23.join(input.localAppData, "Temp"),
     // The fixed default too, so an environment without TEMP cannot unlock it.
-    path22.join(input.home, "AppData", "Local", "Temp")
+    path23.join(input.home, "AppData", "Local", "Temp")
   ]) {
     add(dir, "a temporary folder, which gets cleaned out.");
   }
@@ -36754,7 +37009,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs21.existsSync(path22.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs22.existsSync(path23.join(a, ".git")));
 }
 function refuse(reason2) {
   return { ok: false, reason: reason2 };
@@ -36864,9 +37119,9 @@ function earlierSetupEvidence(home, configFile) {
     [storeRecordFile(configFile), "the record of the store setup last confirmed"],
     [shimReceipt(configFile), "the brain command's receipt"],
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
-    [path22.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
+    [path23.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs21.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs22.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -36883,7 +37138,7 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   };
   if (plan2.devBackup !== null) {
     step(
-      `Back up ${path22.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
+      `Back up ${path23.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
     );
   }
   if (plan2.probe.kind === "store") {
@@ -36923,8 +37178,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused2) {
-  fs21.mkdirSync(dir, { recursive: true });
-  const real3 = fs21.realpathSync.native(dir);
+  fs22.mkdirSync(dir, { recursive: true });
+  const real3 = fs22.realpathSync.native(dir);
   for (const spelling of [dir, real3]) {
     const problem2 = locationProblem(spelling, refused2, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -36997,14 +37252,14 @@ function applyPlan(plan2, deps) {
   return true;
 }
 function shimFolder(appData) {
-  return path22.join(appData, "npm");
+  return path23.join(appData, "npm");
 }
 function shimReceipt(configFile) {
-  return path22.join(path22.dirname(configFile), "shim.json");
+  return path23.join(path23.dirname(configFile), "shim.json");
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs21.existsSync(dir)) {
+  if (!fs22.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -37062,8 +37317,8 @@ async function removeShimCommand(options, ui) {
 }
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
-  const dir = path22.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs21.existsSync(path22.join(dir, STORE_FILENAME))) return null;
+  const dir = path23.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
+  if (!fs22.existsSync(path23.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -37145,7 +37400,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs21.existsSync(path22.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs22.existsSync(path23.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -37253,11 +37508,11 @@ function plural(n, one, many = `${one}s`) {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 function sameFile2(a, b) {
-  const key = (p) => path23.resolve(p).replaceAll("\\", "/").toLowerCase();
+  const key = (p) => path24.resolve(p).replaceAll("\\", "/").toLowerCase();
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs22.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs23.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -37290,8 +37545,8 @@ function configSection(ctx, storeConfigured) {
 }
 function restoreFix(dir, backups) {
   const newest = backups.at(-1);
-  const db = path23.join(dir, STORE_FILENAME);
-  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path23.join(dir, newest)}" "${db}"`;
+  const db = path24.join(dir, STORE_FILENAME);
+  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path24.join(dir, newest)}" "${db}"`;
 }
 function storeFindings(dir, source, diagnosis) {
   const where = `${dir} (${SOURCE2[source]})`;
@@ -37405,7 +37660,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs22.readFileSync(file, "utf8");
+  const text2 = fs23.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -37439,7 +37694,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs22.existsSync(where)) {
+  if (where === null || !fs23.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -37447,7 +37702,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs22.existsSync(readFrom)) {
+  if (readFrom !== null && !fs23.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -37483,7 +37738,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs22.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs23.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -37493,7 +37748,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs22.existsSync(target)) {
+  if (target === null || !fs23.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -37516,9 +37771,7 @@ function installedStoreSchema(ctx) {
   const { probe } = diagnoseStore(store.dir);
   return probe.kind === "store" || probe.kind === "newer-schema" ? probe.schema : null;
 }
-function openCodeFindings(ctx, label) {
-  const install2 = "brain install --host opencode --yes";
-  const found = inspectOpencodePlugin(ctx.home, ctx.env);
+function pluginFindings(ctx, label, found, install2) {
   if (found.state === "absent") {
     return [note(`${label}: not installed (no plugin folder at ${found.dir}).`, install2)];
   }
@@ -37533,7 +37786,7 @@ function openCodeFindings(ctx, label) {
     ...changed.map((file) => `${file} was changed`),
     ...missing.map((file) => `${file} is missing`),
     ...unknown2.map((file) => `${file} is not ours`),
-    ...fs22.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
+    ...fs23.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
   ];
   if (wrong.length > 0) {
     return [
@@ -37549,7 +37802,7 @@ function openCodeFindings(ctx, label) {
       `the installed copy cannot read the store: it reads schema v${String(record3.schema)} and the store is at v${String(store)}.`
     );
   }
-  const running = fs22.existsSync(ctx.bundlePath) ? sha256(fs22.readFileSync(ctx.bundlePath, "utf8")) : null;
+  const running = fs23.existsSync(ctx.bundlePath) ? sha256(fs23.readFileSync(ctx.bundlePath, "utf8")) : null;
   if (running !== null && record3.files["brain.mjs"] !== running) {
     return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
   }
@@ -37561,7 +37814,14 @@ function hostsSection(ctx) {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
     if (host.id === "claude-code") return claudeCodeFindings(ctx, label);
-    if (host.id === "opencode") return openCodeFindings(ctx, label);
+    if (host.id === "opencode") {
+      const found = inspectOpencodePlugin(ctx.home, ctx.env);
+      return pluginFindings(ctx, label, found, "brain install --host opencode --yes");
+    }
+    if (host.id === "antigravity") {
+      const found = inspectPluginFolder(antigravityPluginDir(ctx.home), "antigravity");
+      return pluginFindings(ctx, label, found, "brain install --host antigravity --yes");
+    }
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     return [
       note(
@@ -37575,8 +37835,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs22.existsSync(file)) return null;
-  const text2 = fs22.readFileSync(file, "utf8");
+  if (!fs23.existsSync(file)) return null;
+  const text2 = fs23.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -37586,7 +37846,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs22.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs23.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -37606,11 +37866,11 @@ function shimSection(ctx) {
         findings: [note(`A brain command in ${dir} was not written by setup. It is left alone.`)]
       };
     case "ours": {
-      const target = shimTarget(path23.join(dir, "brain.cmd"));
+      const target = shimTarget(path24.join(dir, "brain.cmd"));
       return {
         title,
         findings: [
-          target !== null && !fs22.existsSync(target) ? problem(
+          target !== null && !fs23.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -37959,10 +38219,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path27, kind, phase, title, cwd }) => guarded(
+    ({ path: path28, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path27, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path28, kind, phase, title, owner: false })
       )
     )
   );
@@ -38239,9 +38499,9 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
 }
 
 // src/service/benchmark.ts
-import fs23 from "node:fs";
-import os4 from "node:os";
-import path24 from "node:path";
+import fs24 from "node:fs";
+import os5 from "node:os";
+import path25 from "node:path";
 function isProposalCase(c) {
   return c.kind === "proposal" || c.write === true;
 }
@@ -38337,20 +38597,20 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs23.readFileSync(path24.join(dir, name), "utf8"));
+  return JSON.parse(fs24.readFileSync(path25.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs23.mkdtempSync(path24.join(os4.tmpdir(), "pb-benchmark-"));
+  const tmp = fs24.mkdtempSync(path25.join(os5.tmpdir(), "pb-benchmark-"));
   try {
-    const nowhere = path24.join(tmp, "no-project");
-    fs23.mkdirSync(nowhere);
+    const nowhere = path25.join(tmp, "no-project");
+    fs24.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
-      storeFlag: path24.join(tmp, "store"),
-      home: path24.join(tmp, "home"),
+      storeFlag: path25.join(tmp, "store"),
+      home: path25.join(tmp, "home"),
       limits: { ...DEFAULT_LIMITS, ...limits }
     });
     const service = make();
@@ -38392,7 +38652,7 @@ function runBenchmark(fixturesDir) {
       metrics
     };
   } finally {
-    fs23.rmSync(tmp, { recursive: true, force: true });
+    fs24.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -38583,6 +38843,9 @@ var HELP = [
   "  brain uninstall --host <id> [--config <file>] [--yes]",
   "  brain install --host opencode [--yes]  copy the OpenCode plugin and brain.mjs into OpenCode's",
   "                                  plugins folder; shows the plan first. uninstall removes it",
+  "  brain install --host antigravity [--yes]  install the Antigravity plugin (MCP server and",
+  "                                  skill) with agy plugin install; shows the plan first.",
+  "                                  uninstall runs agy plugin uninstall",
   "  brain install --host claude-code    register this repo as a Claude Code plugin marketplace",
   "                                  (committed work only) and install the plugin, or update it;",
   "                                  shows Claude Code's commands and runs them only after a",
@@ -38612,7 +38875,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward(path25.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward(path26.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -38648,7 +38911,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path25.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -38797,6 +39060,38 @@ function openCode(args, io2, removing2) {
   }
   io2.out(lines.join("\n"));
   return 0;
+}
+async function antigravity(args, io2, removing2) {
+  if (args.values.has("config") || args.values.has("store")) {
+    io2.err(
+      "Antigravity takes no --config or --store: agy installs the plugin, and the brain finds its store from `brain setup`. Nothing was written."
+    );
+    return 2;
+  }
+  const host = findHost("antigravity");
+  const repoRoot = findDevRepoRoot(io2.moduleDir);
+  const ctx = {
+    home: io2.home,
+    localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
+    // A program is never taken from the folder brain was started in, or from the repo.
+    untrusted: [io2.cwd, ...repoRoot === void 0 ? [] : [repoRoot]],
+    bundlePath: io2.bundlePath,
+    nodePath: io2.nodePath ?? process.execPath,
+    platform: process.platform,
+    systemRoot: io2.env["SystemRoot"] ?? io2.env["SYSTEMROOT"],
+    yes: args.switches.has("yes"),
+    run: io2.run
+  };
+  const result = removing2 ? await uninstallAntigravity(ctx) : await installAntigravity(ctx);
+  const lines = [
+    `Host: ${host?.name ?? "Google Antigravity"}`,
+    ...(host?.notes ?? []).map((n) => `Note: ${n}`),
+    ...result.lines,
+    ...removing2 || result.code !== 0 || host === void 0 ? [] : snippetAdvice(host)
+  ];
+  if (result.code === 0) io2.out(lines.join("\n"));
+  else io2.err(lines.join("\n"));
+  return result.code;
 }
 async function claudeCode(args, io2, service, removing2) {
   const status = service.status();
@@ -39032,7 +39327,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path25.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -39071,8 +39366,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path25.resolve(cwd, given) : repo === void 0 ? void 0 : path25.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs24.existsSync(path25.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path26.resolve(cwd, given) : repo === void 0 ? void 0 : path26.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs25.existsSync(path26.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -39141,7 +39436,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path25.resolve(cwd, target),
+            file: path26.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -39261,8 +39556,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path25.resolve(cwd, folder2);
-        if (!fs24.existsSync(root) || !fs24.statSync(root).isDirectory()) {
+        const root = path26.resolve(cwd, folder2);
+        if (!fs25.existsSync(root) || !fs25.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -39283,7 +39578,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs24.readFileSync(path25.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs25.readFileSync(path26.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -39570,7 +39865,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path25.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path26.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -39625,8 +39920,10 @@ ${HELP}`);
         io2.out(hostList());
         return 0;
       case "install":
+        if (flag("host") === "antigravity") return await antigravity(args, io2, false);
         return flag("host") === "claude-code" ? await claudeCode(args, io2, service, false) : install(args, io2, false);
       case "uninstall":
+        if (flag("host") === "antigravity") return await antigravity(args, io2, true);
         return flag("host") === "claude-code" ? await claudeCode(args, io2, service, true) : install(args, io2, true);
       case void 0:
       case "help":
@@ -39698,11 +39995,11 @@ function ask(question) {
   });
 }
 var givenRoot = process.env["SystemRoot"] ?? "";
-var systemRoot = path26.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
+var systemRoot = path27.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
 var run4 = makeRunner({
   spawn: spawnProgram,
   killTree: (pid) => {
-    spawnSync2(path26.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path27.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -39728,12 +40025,12 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path26.dirname(self),
+  moduleDir: path27.dirname(self),
   bundlePath: self,
   nodePath: process.execPath,
-  home: os5.homedir(),
-  appData: process.env["APPDATA"] ?? path26.join(os5.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path26.join(os5.homedir(), "AppData", "Local"),
+  home: os6.homedir(),
+  appData: process.env["APPDATA"] ?? path27.join(os6.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path27.join(os6.homedir(), "AppData", "Local"),
   run: run4
 };
 try {

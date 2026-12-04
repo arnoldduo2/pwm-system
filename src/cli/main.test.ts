@@ -3,10 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOSTS, INSTRUCTIONS_SNIPPET } from "../install/hosts.js";
+import { fakeAgy } from "../../tests/install/fake-agy.js";
 import { DATA_LABEL, END_LABEL, NOT_SET_UP } from "../render/pack-text.js";
 import { CLI_COMMANDS, runCli, type CliIo } from "./main.js";
 
 const dirs: string[] = [];
+/** The built bundle, for the plugin hosts whose install copies it with the plugin beside it. */
+const realBundle = path.resolve(import.meta.dirname, "..", "..", "plugin/server/brain.mjs");
 afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
@@ -407,7 +410,7 @@ describe("instructions snippet (4.5.2)", () => {
 
   it("is what every level A host is told to add, word for word", async () => {
     for (const host of HOSTS.filter((h) => h.today === "A")) {
-      const { io, seen } = harness();
+      const { io, seen } = harness(host.method === "plugin" ? { bundlePath: realBundle } : {});
       expect(await runCli(["install", "--host", host.id], io), host.id).toBe(0);
       expect(seen.out.join("\n"), host.id).toContain(INSTRUCTIONS_SNIPPET);
     }
@@ -451,6 +454,7 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
     },
     // Remote only: there is no local config to touch.
     "chatgpt-web": null,
+    // A plugin installed by agy; its MCP config holds other servers and is only read.
     antigravity: {
       file: (home) => path.join(home, ".gemini", "config", "mcp_config.json"),
       text: json('{ "command": "uvx", "args": ["other-server"] }'),
@@ -484,15 +488,18 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
   it.each(HOSTS.map((h) => [h.id, h] as const))("%s", async (hostId, host) => {
     const plugin = hostId === "claude-code";
     if (plugin && process.platform !== "win32") return;
+    if (hostId === "antigravity" && process.platform !== "win32") return;
     const fake = fakeClaude();
+    const agyHome = fs.mkdtempSync(path.join(os.tmpdir(), "pb-cli-agy-"));
+    dirs.push(agyHome);
+    const agy = fakeAgy(agyHome);
     const { io, seen } = harness({
-      run: fake.run,
-      // OpenCode's install copies the real bundle and the plugin built beside it.
-      ...(host.id === "opencode"
-        ? {
-            bundlePath: path.resolve(import.meta.dirname, "..", "..", "plugin/server/brain.mjs"),
-          }
+      run: hostId === "antigravity" ? agy.run : fake.run,
+      ...(hostId === "antigravity"
+        ? { home: agyHome, appData: path.join(agyHome, "AppData") }
         : {}),
+      // OpenCode's and Antigravity's installs copy the real bundle and the plugin beside it.
+      ...(host.method === "plugin" && !plugin ? { bundlePath: realBundle } : {}),
       // Claude Code's install needs a set-up store and a typed yes at a terminal.
       ...(plugin
         ? {
@@ -558,6 +565,15 @@ describe("every registry host: install and uninstall (4.5.3)", () => {
       ]);
     } else {
       expect(fake.changes()).toEqual([]);
+    }
+    // Antigravity's plugin goes in and out through its own agy, and nothing is left behind.
+    expect(agy.commands()).toEqual(
+      hostId === "antigravity" ? ["plugin install", "plugin uninstall project-brain"] : [],
+    );
+    if (hostId === "antigravity") {
+      expect(
+        fs.existsSync(path.join(io.home, ".gemini", "config", "plugins", "project-brain")),
+      ).toBe(false);
     }
   });
 

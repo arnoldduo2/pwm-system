@@ -73,6 +73,27 @@ describe("committed bundle", () => {
     expect(listed).toEqual(["SKILL.md", "index.js", "package.json"]);
   }, 60_000);
 
+  it("plugin/antigravity holds exactly its static files (run `pnpm build`)", async () => {
+    const script = pathToFileURL(path.join(root, "scripts", "build.mjs")).href;
+    const { antigravityStaticFiles } = (await import(script)) as {
+      antigravityStaticFiles: () => Map<string, string>;
+    };
+    const built = path.join(root, "plugin", "antigravity");
+    const files = antigravityStaticFiles();
+    for (const [file, body] of files) {
+      expect(fs.readFileSync(path.join(built, file), "utf8"), file).toBe(body);
+    }
+    const listed = fs
+      .readdirSync(built, { recursive: true, withFileTypes: true })
+      .filter((e) => !e.isDirectory())
+      .map((e) => path.relative(built, path.join(e.parentPath, e.name)).replaceAll("\\", "/"))
+      .sort();
+    expect(listed).toEqual([...files.keys()].sort());
+    // The manifest's name is the folder agy installs to and the name uninstall takes.
+    const manifest = JSON.parse(files.get("plugin.json") ?? "{}") as Record<string, unknown>;
+    expect(manifest).toMatchObject({ name: "project-brain", displayName: "Project Brain" });
+  });
+
   it("the atomic build retries a rename Windows reports busy, and only that (C12)", async () => {
     const script = pathToFileURL(path.join(root, "scripts", "build.mjs")).href;
     const { renameWithRetry } = (await import(script)) as {

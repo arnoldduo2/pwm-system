@@ -1,0 +1,6 @@
+{
+  "name": "project-brain",
+  "displayName": "Project Brain",
+  "version": "0.1.0",
+  "description": "Local memory layer: bounded, task-relevant project context, plans and decisions through the project-brain MCP server."
+}

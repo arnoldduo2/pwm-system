@@ -13,7 +13,7 @@ import { STORE_SCHEMA } from "../service/brain-service.js";
  */
 
 export const PLUGIN_NAME = "project-brain";
-const RECORD = "install.json";
+export const RECORD = "install.json";
 /** Plugin files, relative to `plugin/opencode/`; brain.mjs comes from the bundle itself. */
 const PLUGIN_FILES = ["index.js", "package.json", `skills/${PLUGIN_NAME}/SKILL.md`] as const;
 const SAFE_PATH = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
@@ -23,9 +23,12 @@ const RENAME_WAIT_MS = 100;
 type Env = Readonly<Record<string, string | undefined>>;
 type Rename = (from: string, to: string) => void;
 
+/** The hosts whose plugin folder carries our install record. */
+export type PluginHost = "opencode" | "antigravity";
+
 export interface InstallRecord {
   readonly product: typeof PLUGIN_NAME;
-  readonly host: "opencode";
+  readonly host: PluginHost;
   readonly version: string;
   /** The store schema the installed brain.mjs reads. */
   readonly schema?: number;
@@ -50,14 +53,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseRecord(text: string): InstallRecord | null {
+function parseRecord(text: string, host: PluginHost): InstallRecord | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
     return null;
   }
-  if (!isRecord(value) || value["product"] !== PLUGIN_NAME || value["host"] !== "opencode") {
+  if (!isRecord(value) || value["product"] !== PLUGIN_NAME || value["host"] !== host) {
     return null;
   }
   const { version, node, files } = value;
@@ -93,7 +96,11 @@ function contents(dir: string, inside = ""): { path: string; link: boolean }[] {
 
 /** What is in the plugin folder now. Read-only. */
 export function inspectOpencodePlugin(home: string, env: Env): Inspection {
-  const dir = opencodePluginDir(home, env);
+  return inspectPluginFolder(opencodePluginDir(home, env), "opencode");
+}
+
+/** What is in a plugin folder of `host` now: ours only when it carries our record. Read-only. */
+export function inspectPluginFolder(dir: string, host: PluginHost): Inspection {
   const refused = (reason: string): Inspection => ({ state: "refused", dir, reason });
   const found = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (found === undefined) return { state: "absent", dir };
@@ -102,7 +109,7 @@ export function inspectOpencodePlugin(home: string, env: Env): Inspection {
   const recordFile = path.join(dir, RECORD);
   const record =
     fs.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true
-      ? parseRecord(fs.readFileSync(recordFile, "utf8"))
+      ? parseRecord(fs.readFileSync(recordFile, "utf8"), host)
       : null;
   if (record === null) {
     return refused(

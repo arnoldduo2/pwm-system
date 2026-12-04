@@ -25,6 +25,7 @@ import {
   type HostSpec,
   type McpEntry,
 } from "../install/hosts.js";
+import { installAntigravity, uninstallAntigravity } from "../install/antigravity.js";
 import { renderDoctor, runDoctor } from "../install/doctor.js";
 import { runSetup, setupPaths, validateStorePath } from "../install/setup.js";
 import {
@@ -340,6 +341,9 @@ const HELP = [
   "  brain uninstall --host <id> [--config <file>] [--yes]",
   "  brain install --host opencode [--yes]  copy the OpenCode plugin and brain.mjs into OpenCode's",
   "                                  plugins folder; shows the plan first. uninstall removes it",
+  "  brain install --host antigravity [--yes]  install the Antigravity plugin (MCP server and",
+  "                                  skill) with agy plugin install; shows the plan first.",
+  "                                  uninstall runs agy plugin uninstall",
   "  brain install --host claude-code    register this repo as a Claude Code plugin marketplace",
   "                                  (committed work only) and install the plugin, or update it;",
   "                                  shows Claude Code's commands and runs them only after a",
@@ -590,6 +594,43 @@ function openCode(args: ParsedArgs, io: CliIo, removing: boolean): number {
   }
   io.out(lines.join("\n"));
   return 0;
+}
+
+/**
+ * `brain install|uninstall --host antigravity`: show the plan, and with --yes install or remove
+ * the plugin through Antigravity's own agy (src/install/antigravity.ts holds the rules).
+ */
+async function antigravity(args: ParsedArgs, io: CliIo, removing: boolean): Promise<number> {
+  if (args.values.has("config") || args.values.has("store")) {
+    io.err(
+      "Antigravity takes no --config or --store: agy installs the plugin, and the brain finds its store from `brain setup`. Nothing was written.",
+    );
+    return 2;
+  }
+  const host = findHost("antigravity");
+  const repoRoot = findDevRepoRoot(io.moduleDir);
+  const ctx = {
+    home: io.home,
+    localAppData: io.localAppData ?? path.join(io.home, "AppData", "Local"),
+    // A program is never taken from the folder brain was started in, or from the repo.
+    untrusted: [io.cwd, ...(repoRoot === undefined ? [] : [repoRoot])],
+    bundlePath: io.bundlePath,
+    nodePath: io.nodePath ?? process.execPath,
+    platform: process.platform,
+    systemRoot: io.env["SystemRoot"] ?? io.env["SYSTEMROOT"],
+    yes: args.switches.has("yes"),
+    run: io.run,
+  };
+  const result = removing ? await uninstallAntigravity(ctx) : await installAntigravity(ctx);
+  const lines = [
+    `Host: ${host?.name ?? "Google Antigravity"}`,
+    ...(host?.notes ?? []).map((n) => `Note: ${n}`),
+    ...result.lines,
+    ...(removing || result.code !== 0 || host === undefined ? [] : snippetAdvice(host)),
+  ];
+  if (result.code === 0) io.out(lines.join("\n"));
+  else io.err(lines.join("\n"));
+  return result.code;
 }
 
 /**
@@ -1538,10 +1579,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(hostList());
         return 0;
       case "install":
+        if (flag("host") === "antigravity") return await antigravity(args, io, false);
         return flag("host") === "claude-code"
           ? await claudeCode(args, io, service, false)
           : install(args, io, false);
       case "uninstall":
+        if (flag("host") === "antigravity") return await antigravity(args, io, true);
         return flag("host") === "claude-code"
           ? await claudeCode(args, io, service, true)
           : install(args, io, true);

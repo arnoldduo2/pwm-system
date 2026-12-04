@@ -18,7 +18,8 @@ import {
 } from "../service/brain-service.js";
 import { claudeCodeReceiptFile, readClaudeCodeReceipt } from "./claude-code.js";
 import { sha256 } from "../safety/hash.js";
-import { inspectOpencodePlugin } from "./plugin.js";
+import { antigravityPluginDir } from "./antigravity.js";
+import { inspectOpencodePlugin, inspectPluginFolder, type Inspection } from "./plugin.js";
 import { HOSTS, SERVER_NAME, type HostSpec } from "./hosts.js";
 import { readConfig, shimFolder, shimReceipt } from "./setup.js";
 import { SHIM_MARKER, shimFiles, shimState } from "./shim.js";
@@ -399,9 +400,13 @@ function installedStoreSchema(ctx: DoctorContext): number | null {
   return probe.kind === "store" || probe.kind === "newer-schema" ? probe.schema : null;
 }
 
-function openCodeFindings(ctx: DoctorContext, label: string): Finding[] {
-  const install = "brain install --host opencode --yes";
-  const found = inspectOpencodePlugin(ctx.home, ctx.env);
+/** A plugin folder carrying our install record (OpenCode, Antigravity). */
+function pluginFindings(
+  ctx: DoctorContext,
+  label: string,
+  found: Inspection,
+  install: string,
+): Finding[] {
   if (found.state === "absent") {
     return [note(`${label}: not installed (no plugin folder at ${found.dir}).`, install)];
   }
@@ -447,7 +452,14 @@ function hostsSection(ctx: DoctorContext): DoctorSection {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
     if (host.id === "claude-code") return claudeCodeFindings(ctx, label);
-    if (host.id === "opencode") return openCodeFindings(ctx, label);
+    if (host.id === "opencode") {
+      const found = inspectOpencodePlugin(ctx.home, ctx.env);
+      return pluginFindings(ctx, label, found, "brain install --host opencode --yes");
+    }
+    if (host.id === "antigravity") {
+      const found = inspectPluginFolder(antigravityPluginDir(ctx.home), "antigravity");
+      return pluginFindings(ctx, label, found, "brain install --host antigravity --yes");
+    }
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     // Not a problem, so no fix line: one line per host keeps the report to one screen.
     return [

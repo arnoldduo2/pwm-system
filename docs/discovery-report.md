@@ -106,6 +106,14 @@ Consequences for the installer (slice S.6b):
   and a merge by key.
 - Claude Desktop reads its config only at startup: edit while the app is closed, or ship a `.mcpb` extension.
 - Antigravity and Gemini CLI share `~/.gemini/GEMINI.md`; the snippet must be added once, not twice.
+- Antigravity (checked live with agy 1.5.20, 2026-12-01): a plugin is a folder with `plugin.json`
+  (`name`, `displayName`, `version`, `description`), `mcp_config.json` (`mcpServers`, where `${PLUGIN_ROOT}`
+  and `${PLUGIN_DATA}` expand in `args`, `env` and `cwd` but not in `command`) and `skills/<name>/SKILL.md`.
+  `agy plugin install <dir>` copies it to `~/.gemini/config/plugins/<name>/`; `agy plugin uninstall <name>`
+  deletes that whole folder. `agy plugin validate <dir> --strict --json` accepted Project Brain's plugin with
+  no errors or warnings (one note: no logo). Its renames often fail with "Access is denied" and pass on a
+  retry. `brain install --host antigravity` now uses this, MCP server and skill only; hooks wait until their
+  event contracts are verified, so the host stays level A.
 - Codex already has `SessionStart` and `SessionEnd` hooks in `~/.codex/hooks.json` on this machine: merge,
   never overwrite. Codex and Hermes skip hooks the user has not approved, so the installer must say so.
 - Artifact tracking: Antigravity's plan folder is the clearest second locator after Claude Code. Codex
