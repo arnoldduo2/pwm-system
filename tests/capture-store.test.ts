@@ -230,7 +230,7 @@ describe("capture store", () => {
       .run(T0);
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(17);
+    expect(MIGRATIONS).toHaveLength(18);
     expect(db.sqlite.prepare("SELECT outcome FROM task_capture").all()).toEqual([
       { outcome: "asked" },
     ]);
@@ -252,7 +252,7 @@ describe("capture store", () => {
     old.sqlite.prepare("UPDATE session SET capture_offset = 250 WHERE id = 's1'").run();
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(17);
+    expect(MIGRATIONS).toHaveLength(18);
     expect(getCaptureOffset(db, "s1")).toBe(250);
     expect(getCaptureMark(db, "s1")).toBeNull();
     expect(db.sqlite.prepare("SELECT id, capture_offset FROM session").all()).toEqual([

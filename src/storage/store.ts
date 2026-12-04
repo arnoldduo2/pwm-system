@@ -588,6 +588,7 @@ export function privacyDelete(
     for (const proposal of proposals) {
       run(db, "UPDATE proposal SET payload = '{}', decision_reason = NULL WHERE id = ?", proposal);
       run(db, "DELETE FROM evidence_reference WHERE proposal_id = ?", proposal);
+      run(db, "DELETE FROM finding_verification WHERE proposal_id = ?", proposal);
       run(
         db,
         `UPDATE review_assessment SET reasoning = ''

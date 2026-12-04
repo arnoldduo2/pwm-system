@@ -646,4 +646,137 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX dispute_a ON dispute (a_id);
   CREATE INDEX dispute_b ON dispute (b_id);
   `,
+  // v18: skills, constraints and the hand-off queue. Eight tables of facts beside the entries;
+  // no revision is rewritten. `review_item` is rebuilt (SQLite cannot change a CHECK) to allow two
+  // reasons, `poor-skill` and `constraint-passed`, keeping every row, id, index and the place its
+  // id sequence had reached.
+  // - `entry_action`: the command rule of one constraint revision.
+  // - `constraint_event`: when a rule was shown, blocked a command, saw it pass, or was handed off.
+  // - `handoff`: commands waiting for the owner to run.
+  // - `skill_record`, `skill_outcome`: where a skill came from and how its uses went.
+  // - `finding_verification`: evidence that someone else checked a waiting finding.
+  // - `decision_record`: when a decision takes effect, and a reversal by the owner.
+  // - `project_stack`: what the owner says a project is built with.
+  `
+  CREATE TABLE entry_action (
+    entry_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('hand-off', 'ask-first', 'never')),
+    commands TEXT NOT NULL,
+    instead TEXT,
+    PRIMARY KEY (entry_id, revision),
+    FOREIGN KEY (entry_id, revision) REFERENCES entry_revision(entry_id, revision)
+  );
+  CREATE TABLE constraint_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    kind TEXT NOT NULL CHECK (kind IN ('surfaced', 'blocked', 'passed', 'handoff-done')),
+    session_id TEXT,
+    project_id TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX constraint_event_entry ON constraint_event (entry_id, at);
+  CREATE UNIQUE INDEX constraint_event_once ON constraint_event (entry_id, kind, session_id)
+    WHERE session_id IS NOT NULL;
+  CREATE TABLE handoff (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT REFERENCES project(id),
+    session_id TEXT,
+    host TEXT NOT NULL,
+    command TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    entry_id TEXT REFERENCES entry(id),
+    state TEXT NOT NULL CHECK (state IN ('open', 'parked', 'done', 'cancelled')),
+    worked INTEGER CHECK (worked IN (0, 1)),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    seen_at TEXT
+  );
+  CREATE INDEX handoff_project ON handoff (project_id, state);
+  CREATE TABLE skill_record (
+    entry_id TEXT PRIMARY KEY REFERENCES entry(id),
+    origin TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE skill_outcome (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    revision INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failed')),
+    note TEXT NOT NULL DEFAULT '',
+    session_id TEXT,
+    project_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('owner', 'agent')),
+    counted INTEGER NOT NULL DEFAULT 1 CHECK (counted IN (0, 1)),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX skill_outcome_entry ON skill_outcome (entry_id, at);
+  CREATE TABLE finding_verification (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id INTEGER NOT NULL REFERENCES proposal(id),
+    session_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('owner', 'agent')),
+    kind TEXT NOT NULL,
+    pointer TEXT NOT NULL,
+    digest TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX finding_verification_proposal ON finding_verification (proposal_id);
+  CREATE TABLE decision_record (
+    entry_id TEXT PRIMARY KEY REFERENCES entry(id),
+    effective_at TEXT,
+    reversed_at TEXT,
+    reversal_reason TEXT
+  );
+  CREATE TABLE project_stack (
+    project_id TEXT NOT NULL REFERENCES project(id),
+    item TEXT NOT NULL,
+    PRIMARY KEY (project_id, item)
+  );
+
+  CREATE TABLE review_item_v18 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('discovery', 'mark', 'flag')),
+    reason TEXT NOT NULL CHECK (reason IN ('proposal', 'harmful-mark', 'unsure-restatement', 'contested-helpful', 'conflict', 'protected-entry', 'needs-owner', 'poor-skill', 'constraint-passed')),
+    project_id TEXT REFERENCES project(id),
+    proposal_id INTEGER REFERENCES proposal(id),
+    feedback_id INTEGER REFERENCES feedback_event(id),
+    entry_id TEXT REFERENCES entry(id),
+    raised_session_id TEXT,
+    state TEXT NOT NULL CHECK (state IN ('open', 'escalated', 'closed')),
+    escalation TEXT CHECK (escalation IN ('born-flag', 'reviewer', 'disagreement', 'demotion', 'approver')),
+    outcome TEXT CHECK (outcome IN ('confirmed', 'rejected', 'approved', 'withdrawn', 'restored', 'retired')),
+    settled_by TEXT CHECK (settled_by IN ('review-agent', 'approver-agent', 'owner-cli', 'owner-chat', 'system')),
+    created_at TEXT NOT NULL,
+    settled_at TEXT,
+    raised_process_id TEXT,
+    CHECK (kind <> 'discovery' OR proposal_id IS NOT NULL),
+    CHECK (kind <> 'mark' OR feedback_id IS NOT NULL),
+    CHECK (kind <> 'flag' OR state <> 'open'),
+    CHECK (kind <> 'discovery' OR state <> 'escalated'),
+    CHECK (state <> 'open' OR escalation IS NULL),
+    CHECK (state <> 'escalated' OR escalation IS NOT NULL),
+    CHECK ((state = 'closed') = (outcome IS NOT NULL)),
+    CHECK ((state = 'closed') = (settled_at IS NOT NULL))
+  );
+  INSERT INTO review_item_v18 (id, kind, reason, project_id, proposal_id, feedback_id, entry_id,
+      raised_session_id, state, escalation, outcome, settled_by, created_at, settled_at,
+      raised_process_id)
+    SELECT id, kind, reason, project_id, proposal_id, feedback_id, entry_id, raised_session_id,
+      state, escalation, outcome, settled_by, created_at, settled_at, raised_process_id
+    FROM review_item;
+  INSERT INTO sqlite_sequence (name, seq)
+    SELECT 'review_item_v18', seq FROM sqlite_sequence WHERE name = 'review_item'
+      AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'review_item_v18');
+  UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE(
+      (SELECT seq FROM sqlite_sequence WHERE name = 'review_item'), 0))
+    WHERE name = 'review_item_v18';
+  DROP TABLE review_item;
+  ALTER TABLE review_item_v18 RENAME TO review_item;
+  CREATE INDEX review_queue ON review_item (state, project_id, created_at);
+  CREATE INDEX review_entry ON review_item (entry_id, state);
+  CREATE INDEX review_feedback ON review_item (feedback_id);
+  CREATE INDEX review_proposal ON review_item (proposal_id);
+  `,
 ];

@@ -212,11 +212,17 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
     run(db, "DELETE FROM approval_ticket WHERE project_id = ?", projectId);
     deleteIn(db, "approval_ticket", "proposal_id", proposals);
     deleteIn(db, "evidence_reference", "proposal_id", proposals);
+    deleteIn(db, "finding_verification", "proposal_id", proposals);
     deleteIn(db, "evidence_reference", "entry_id", entries);
     deleteIn(db, "feedback_event", "id", feedback);
     deleteIn(db, "proposal", "id", proposals);
 
     forgetMemoryRecords(db, entries);
+    // Hand-offs, stack and events of this project, including those about entries that stay.
+    run(db, "DELETE FROM handoff WHERE project_id = ?", projectId);
+    run(db, "DELETE FROM project_stack WHERE project_id = ?", projectId);
+    run(db, "DELETE FROM constraint_event WHERE project_id = ?", projectId);
+    run(db, "DELETE FROM skill_outcome WHERE project_id = ?", projectId);
     // Signals sent from this project about entries that stay.
     run(db, "DELETE FROM entry_signal WHERE project_id = ?", projectId);
     deleteIn(db, "entry_fts", "entry_id", entries);
@@ -252,6 +258,10 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
       deleteIn(db, "activity_note", "session_id", sessions);
     deleteIn(db, "checkpoint", "session_id", sessions);
     deleteIn(db, "entry_signal", "session_id", sessions);
+    deleteIn(db, "handoff", "session_id", sessions);
+    deleteIn(db, "constraint_event", "session_id", sessions);
+    deleteIn(db, "skill_outcome", "session_id", sessions);
+    deleteIn(db, "finding_verification", "session_id", sessions);
     run(db, "DELETE FROM session_file_event WHERE project_id = ?", projectId);
     deleteIn(db, "session_file_event", "session_id", sessions);
     run(db, "DELETE FROM task_outcome WHERE project_id = ?", projectId);

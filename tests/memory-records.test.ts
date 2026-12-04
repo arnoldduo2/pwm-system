@@ -79,7 +79,7 @@ describe("memory records", () => {
     const before = dump(old);
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(17);
+    expect(MIGRATIONS).toHaveLength(18);
     expect(dump(db)).toEqual(before);
     expect(rowCounts(db)).toEqual({
       entry_check: 0,

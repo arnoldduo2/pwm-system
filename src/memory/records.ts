@@ -269,6 +269,19 @@ export function forgetMemoryRecords(db: BrainDb, entryIds: readonly string[]): v
         for (let n = 0; n < times; n += 1) params.push(...chunk);
         db.sqlite.prepare(sql).run(...params);
       };
+      // Wave 3: what is recorded beside an entry goes with it. A hand-off that names it keeps
+      // its place in the queue's history but loses every word.
+      drop(`DELETE FROM entry_action WHERE entry_id IN (${list})`, 1);
+      drop(`DELETE FROM constraint_event WHERE entry_id IN (${list})`, 1);
+      drop(`DELETE FROM skill_record WHERE entry_id IN (${list})`, 1);
+      drop(`DELETE FROM skill_outcome WHERE entry_id IN (${list})`, 1);
+      drop(`DELETE FROM decision_record WHERE entry_id IN (${list})`, 1);
+      drop(
+        `UPDATE handoff SET command = '', reason = '', note = '', entry_id = NULL,
+           state = CASE WHEN state = 'done' THEN state ELSE 'cancelled' END
+         WHERE entry_id IN (${list})`,
+        1,
+      );
       drop(`DELETE FROM entry_check WHERE entry_id IN (${list})`, 1);
       drop(`DELETE FROM entry_signal WHERE entry_id IN (${list})`, 1);
       drop(`DELETE FROM entry_depends WHERE entry_id IN (${list}) OR on_entry_id IN (${list})`, 2);
