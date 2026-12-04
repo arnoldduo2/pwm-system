@@ -219,9 +219,7 @@ describe("schema 18", () => {
     ]);
     expect(
       db.sqlite
-        .prepare(
-          `SELECT r.id FROM review_assessment a JOIN review_item r ON r.id = a.item_id`,
-        )
+        .prepare(`SELECT r.id FROM review_assessment a JOIN review_item r ON r.id = a.item_id`)
         .all(),
     ).toEqual([{ id: 9 }]);
     expect(db.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -280,7 +278,9 @@ describe("schema 18", () => {
       expect(count(db, `SELECT COUNT(*) AS n FROM ${t} WHERE entry_id = ?`, "one-b"), t).toBe(1);
     }
     expect(
-      db.sqlite.prepare("SELECT command, reason, note, entry_id, state FROM handoff ORDER BY id").all(),
+      db.sqlite
+        .prepare("SELECT command, reason, note, entry_id, state FROM handoff ORDER BY id")
+        .all(),
     ).toEqual([
       { command: "", reason: "", note: "", entry_id: null, state: "cancelled" },
       {
