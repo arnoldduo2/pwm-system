@@ -38,7 +38,7 @@ import {
 const MAX_READINGS = 4;
 
 const RULE_WORDS =
-  /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
+  /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer|i(?:'|’)?(?:ll| will) (?:run|do) (?:that|this|it|those)(?: one)? (?:my ?self))\b/i;
 
 const CHOICE_HINTS = 2;
 

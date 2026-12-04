@@ -210,6 +210,20 @@ export function withTransaction<T>(db: BrainDb, work: () => T): T {
   }
 }
 
+const present = new WeakMap<DatabaseSync, Set<string>>();
+
+/** Whether a table exists: a store opened for reading may be older than the code reading it. */
+export function hasTable(db: BrainDb, name: string): boolean {
+  const known = present.get(db.sqlite) ?? new Set<string>();
+  if (known.has(name)) return true;
+  const found =
+    db.sqlite
+      .prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(name) !== undefined;
+  if (found) present.set(db.sqlite, known.add(name));
+  return found;
+}
+
 export type Row = Record<string, unknown>;
 
 export function text(row: Row, key: string): string {

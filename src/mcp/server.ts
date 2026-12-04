@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { VERSION } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
+import { RULE_ACTIONS } from "../domain/action.js";
 import { ARTIFACT_KINDS, ENTRY_TYPES, SCOPES, STABILITIES } from "../domain/entry.js";
 import {
   AGENT_SIGNALS,
@@ -152,6 +153,17 @@ const ProposalShape = z.object({
   verify: Line.optional().describe("How to check it still holds, if it can go stale."),
   fits: Line.optional(),
   variantOf: Line.optional().describe("Id of an entry this is a variant of."),
+  action: z
+    .object({
+      action: z.enum(RULE_ACTIONS),
+      commands: z.array(Line).max(20),
+      instead: Line.optional(),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "For a constraint only: what to do when a command it names is about to run. `hand-off` (the user runs it), `ask-first`, or `never` (never automatically). `commands` are plain words such as \"netsh\" or \"git push\". Null in a revision removes the rule.",
+    ),
   entryId: Line.optional().describe("For revision, supersede, pitfall and promotion: the entry."),
   expectedRevision: z.number().int().positive().optional().describe("The revision you read."),
   pitfall: Line.optional().describe("For pitfall: what goes wrong when the entry is followed."),

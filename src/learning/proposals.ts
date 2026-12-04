@@ -296,6 +296,7 @@ function entryInput(
     verify: entry.verify,
     fits: entry.fits,
     variantOf: entry.variantOf,
+    ...(entry.action === undefined ? {} : { action: entry.action }),
   };
 }
 
@@ -383,6 +384,8 @@ export function applyProposal(db: BrainDb, view: ProposalView, options: ApplyOpt
           confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
           critical: old.critical,
           sensitive: old.sensitive,
+          // A pitfall says nothing about the command rule: it stays.
+          ...(old.action === null ? {} : { action: old.action }),
         },
         p.reason,
         actor,
@@ -408,6 +411,7 @@ export function applyProposal(db: BrainDb, view: ProposalView, options: ApplyOpt
           sensitive: old.sensitive,
           verify: old.verify,
           fits: old.fits,
+          ...(old.action === null ? {} : { action: old.action }),
         },
         p.reason,
         actor,

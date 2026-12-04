@@ -5,6 +5,7 @@ import { UNPROVEN_RECORD, provesOwnerWords } from "../config/host-trust.js";
 import { DAY_MS, type PackLimits } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
 import {
+  canonicalJson,
   Id,
   projectOfScope,
   type EntryRecord,
@@ -825,6 +826,11 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       }
       const { prepared, extraEvidence } = made;
       const session = args.session;
+      const rule = prepared.payload.entry?.action ?? prepared.payload.patch?.action;
+      if (rule && (prepared.payload.entry ?? prepared.target)?.type !== "constraint") {
+        auditRefusal(db, actor, "invalid");
+        return refusedIntake("invalid", "Only a constraint carries a command rule.");
+      }
       if (session !== null && proposalsToday(db, session.id) >= DAILY_CAP.proposal) {
         auditRefusal(db, actor, "cap");
         return refusedIntake(
@@ -1083,10 +1089,24 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
    * blind: a sensitive payload, a change to an entry whose text is withheld, and any change of
    * the `sensitive` setting are the owner's to decide where the text can be read.
    */
+  /** Whether approving would alter or drop the command rule an entry has now. */
+  function changesRule(view: ProposalView, target: EntryRecord | null): boolean {
+    if (!target?.action) return false;
+    const p = view.payload;
+    const next =
+      view.kind === "supersede"
+        ? (p.entry?.action ?? null)
+        : view.kind === "revision" || view.kind === "import-edit"
+          ? p.patch?.action
+          : undefined;
+    return next !== undefined && canonicalJson(next) !== canonicalJson(target.action);
+  }
+
   function needsOwner(db: BrainDb, view: ProposalView): string | null {
     const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
     const p = view.payload;
     if (view.kind === "promotion") return "a promotion up the scope ladder";
+    if (changesRule(view, target)) return "a change to a command rule";
     if (view.scope === "instance" || view.scope === "domain") return `${view.scope}-wide knowledge`;
     if (p.entry?.type === "decision" || target?.type === "decision") return "a decision";
     if (p.entry?.critical === true || p.patch?.critical === true || target?.critical === true) {

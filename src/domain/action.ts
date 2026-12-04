@@ -1,4 +1,6 @@
 /** Shared shapes of wave 3: what a command does, and how much care it needs. */
+import * as z from "zod/v4";
+import { line } from "../sessions/validate.js";
 
 /** 0 reads, 1 changes something the host already shows or asks about, 2 is asked about here. */
 export type Tier = 0 | 1 | 2;
@@ -9,3 +11,29 @@ export interface Ranked {
   readonly tier: Tier;
   readonly dangers: readonly Danger[];
 }
+
+export const RULE_ACTIONS = ["hand-off", "ask-first", "never"] as const;
+export type RuleAction = (typeof RULE_ACTIONS)[number];
+
+/** A command as a rule names it: a program and its subcommands. Words only, no shell syntax. */
+const RuleCommand = line(60, "A command").refine(
+  (value) => /^[A-Za-z0-9_.+-]+( [A-Za-z0-9_.+-]+)*$/.test(value),
+  "a command is plain words (a program and its subcommand), without shell syntax",
+);
+
+/**
+ * What a constraint asks when a command it names is about to run. `hand-off`: the owner runs it.
+ * `ask-first`: ask before running it. `never`: never run it automatically.
+ */
+export const CommandRule = z.object({
+  action: z.enum(RULE_ACTIONS),
+  commands: z.array(RuleCommand).min(1).max(12),
+  instead: line(300, "instead").optional(),
+});
+export type CommandRule = z.output<typeof CommandRule>;
+
+export const ACTION_WORDS: Readonly<Record<RuleAction, string>> = {
+  "hand-off": "hand off",
+  "ask-first": "ask first",
+  never: "never automatically",
+};

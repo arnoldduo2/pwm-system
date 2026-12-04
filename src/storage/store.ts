@@ -17,6 +17,7 @@ import {
   type Stability,
   type Visibility,
 } from "../domain/entry.js";
+import { RULE_ACTIONS, type CommandRule, type RuleAction } from "../domain/action.js";
 import {
   dependentsOf,
   forgetMemoryRecords,
@@ -29,6 +30,7 @@ import { persistable } from "../safety/redact.js";
 import { isStopword, tokenize, words } from "../text/tokens.js";
 import {
   checkpoint,
+  hasTable,
   int,
   text,
   textOrNull,
@@ -272,6 +274,22 @@ function phrases(db: BrainDb, id: string, revision: number, kind: string): strin
   ).map((r) => text(r, "phrase"));
 }
 
+/** The command rule of one revision, if it has one. */
+export function ruleOf(db: BrainDb, id: string, revision: number): CommandRule | null {
+  if (!hasTable(db, "entry_action")) return null;
+  const r = row(db, "SELECT * FROM entry_action WHERE entry_id = ? AND revision = ?", id, revision);
+  if (r === undefined) return null;
+  const action = text(r, "action") as RuleAction;
+  const instead = textOrNull(r, "instead");
+  const commands: unknown = JSON.parse(text(r, "commands"));
+  if (!RULE_ACTIONS.includes(action) || !Array.isArray(commands)) return null;
+  return {
+    action,
+    commands: commands.filter((c): c is string => typeof c === "string"),
+    ...(instead === null ? {} : { instead }),
+  };
+}
+
 function entryFromRow(db: BrainDb, r: Row): EntryRecord {
   const id = text(r, "id");
   const revision = int(r, "current_revision");
@@ -298,6 +316,7 @@ function entryFromRow(db: BrainDb, r: Row): EntryRecord {
     reason: textOrNull(r, "reason"),
     createdAt: text(r, "created_at"),
     lastConfirmed: text(r, "last_confirmed"),
+    action: ruleOf(db, id, revision),
   };
 }
 
@@ -367,6 +386,7 @@ export interface RevisionFields {
   readonly sensitive: boolean;
   readonly verify: string | null;
   readonly fits: string | null;
+  readonly action?: CommandRule | null | undefined;
 }
 
 function insertRevision(
@@ -377,6 +397,14 @@ function insertRevision(
   reason: string | null,
   lastConfirmed: string,
 ): void {
+  // An entry without a rule hashes as it did before rules existed.
+  const { action, ...rest } = f;
+  const hashed = {
+    ...rest,
+    ...(action ? { action } : {}),
+    triggers: [...f.triggers],
+    examples: [...f.examples],
+  };
   run(
     db,
     `INSERT INTO entry_revision (entry_id, revision, text, status, source, confidence, stability,
@@ -393,10 +421,21 @@ function insertRevision(
     f.verify,
     f.fits,
     reason,
-    hashOf({ ...f, triggers: [...f.triggers], examples: [...f.examples] }),
+    hashOf(hashed),
     iso(db),
     lastConfirmed,
   );
+  if (action) {
+    run(
+      db,
+      "INSERT INTO entry_action (entry_id, revision, action, commands, instead) VALUES (?, ?, ?, ?, ?)",
+      id,
+      revision,
+      action.action,
+      JSON.stringify(action.commands),
+      action.instead ?? null,
+    );
+  }
   for (const [kind, list] of [
     ["trigger", f.triggers],
     ["example", f.examples],
@@ -490,6 +529,9 @@ export function reviseEntry(
     const fields: RevisionFields = { ...current, ...patch };
     if (fields.text.trim() === "" || fields.triggers.length === 0) {
       throw new Error("An entry needs text and at least one trigger.");
+    }
+    if (fields.action && current.type !== "constraint") {
+      throw new Error("Only a constraint carries a command rule.");
     }
     if (fields.source === "inferred" && fields.confidence > 3) {
       throw new Error("An inferred entry cannot exceed confidence 3.");
@@ -772,6 +814,7 @@ export function entryAtRevision(db: BrainDb, id: string, revision: number): Revi
     sensitive: int(r, "sensitive") === 1,
     verify: textOrNull(r, "verify"),
     fits: textOrNull(r, "fits"),
+    action: ruleOf(db, id, revision),
   };
 }
 

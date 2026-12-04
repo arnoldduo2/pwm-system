@@ -1,4 +1,5 @@
 import type { PackLimits } from "../config/limits.js";
+import type { CommandRule } from "./action.js";
 
 /** How well the store knows the task. See the design, section 5.2. */
 export type MatchClass = "known" | "known-with-delta" | "related-but-novel" | "novel";
@@ -39,6 +40,8 @@ export interface PackEntry {
   readonly projectId?: string | null;
   /** Set when the fact should be checked before it is relied on. */
   readonly verify?: string | null;
+  /** The command rule of a constraint that has one. */
+  readonly action?: CommandRule;
   /** True when a drifting fact has gone unconfirmed long enough to lose confidence. */
   readonly stale?: boolean;
   /**

@@ -313,6 +313,7 @@ function toPackEntry(s: Scored): PackEntry {
     why: whySelected(s),
     projectId: s.entry.projectId,
     verify: s.entry.verify,
+    ...(s.entry.action ? { action: s.entry.action } : {}),
     stale: s.stale,
     ...(s.check === null ? {} : { check: s.check }),
     // A candidate is the ordinary case and is not spelled out.

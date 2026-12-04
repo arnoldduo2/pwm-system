@@ -21861,6 +21861,436 @@ function resolveStorePath(input) {
   };
 }
 
+// src/safety/secrets.ts
+var SECRET_KINDS = [
+  "api-key",
+  "token",
+  "password",
+  "connection-string",
+  "private-key",
+  "card-number",
+  "id-number"
+];
+var NAMED_PATTERNS = [
+  { kind: "api-key", pattern: /sk-ant-[A-Za-z0-9_-]{16,}/ },
+  { kind: "api-key", pattern: /sk-[A-Za-z0-9]{24,}/ },
+  { kind: "api-key", pattern: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/ },
+  { kind: "token", pattern: /gh[pousr]_[A-Za-z0-9]{20,}/ },
+  { kind: "token", pattern: /github_pat_[A-Za-z0-9_]{20,}/ },
+  { kind: "token", pattern: /xox[abprs]-[A-Za-z0-9-]{10,}/ },
+  // Project Brain's own role-grant tokens
+  { kind: "token", pattern: /pbg_[0-9a-f]{32,}/ },
+  { kind: "api-key", pattern: /AKIA[0-9A-Z]{16}/ },
+  { kind: "api-key", pattern: /AIza[0-9A-Za-z_-]{30,}/ },
+  { kind: "private-key", pattern: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/ },
+  { kind: "token", pattern: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/ },
+  { kind: "token", pattern: /\bBearer\s{1,5}[A-Za-z0-9._~+/-]{20,}/ },
+  // scheme://user:password@host
+  {
+    kind: "connection-string",
+    pattern: /[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{1,100}:[^\s@]{3,200}@/i
+  },
+  // KEY=value or "key": "value" where the name says it is a secret
+  {
+    kind: "password",
+    pattern: /(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["']?[^\s"']{4,}/i
+  },
+  // DB_PASS=..., PWD: ... (the short names, only when they stand alone)
+  { kind: "password", pattern: /(?:^|[^A-Za-z])(?:pass|pwd)["']?\s{0,5}[:=]\s{0,5}["']?\S{3,}/i },
+  // a quoted passphrase with spaces
+  {
+    kind: "password",
+    pattern: /(?:password|passphrase|secret)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["'][^"'\n]{4,200}["']/i
+  }
+];
+var PATTERNS = NAMED_PATTERNS.map((p) => p.pattern);
+var PIECE = 600;
+var OVERLAP = 200;
+function* pieces(text2) {
+  for (const line2 of text2.split(/\r?\n/)) {
+    if (line2.length <= PIECE) {
+      yield line2;
+      continue;
+    }
+    for (let at = 0; at < line2.length; at += PIECE - OVERLAP) yield line2.slice(at, at + PIECE);
+  }
+}
+function looksSecret(text2) {
+  for (const piece of pieces(text2)) {
+    if (PATTERNS.some((pattern) => pattern.test(piece))) return true;
+  }
+  return false;
+}
+function decodeText(bytes) {
+  let text2;
+  if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) {
+    text2 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  } else if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) {
+    text2 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  } else {
+    text2 = bytes.toString("utf8");
+    if (text2.charCodeAt(0) === 65279) text2 = text2.slice(1);
+  }
+  const NUL = String.fromCharCode(0);
+  const REPLACEMENT = String.fromCharCode(65533);
+  return text2.includes(NUL) || text2.includes(REPLACEMENT) ? null : text2;
+}
+
+// src/safety/text.ts
+var PayloadRefusedError = class extends Error {
+  constructor(reason2) {
+    super(`Not saved: ${reason2}`);
+    this.name = "PayloadRefusedError";
+  }
+};
+function plain(text2) {
+  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
+}
+
+// src/safety/redact.ts
+var EMPTY = { total: 0, counts: {}, uncertain: 0 };
+function luhn(digits) {
+  if (!/^\d+$/.test(digits)) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let d = digits.charCodeAt(i) - 48;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+var DIGIT_RUN = /(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g;
+var ZW_ID = /\b\d{2}-\d{6,7}\s?[A-Za-z]\s?\d{2}\b/g;
+var US_SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
+var LONG_RUN = /[A-Za-z0-9_+/=-]{32,}/g;
+var URL_OR_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/|[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])/i;
+function digitRunKind(match) {
+  const digits = match.replace(/[ -]/g, "");
+  if (/^(\d)\1+$/.test(digits) || !luhn(digits)) return null;
+  if (digits.length === 13 && digits === match) {
+    const month = Number(digits.slice(2, 4));
+    const day = Number(digits.slice(4, 6));
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return "id-number";
+  }
+  return "card-number";
+}
+function isUncertainRun(run5) {
+  if (!/[a-z]/.test(run5) || !/[A-Z]/.test(run5) || !/\d/.test(run5)) return false;
+  if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
+  return true;
+}
+function countUncertain(text2) {
+  let found = 0;
+  for (const word of text2.split(/\s+/)) {
+    if (word.length < 32) continue;
+    if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
+    for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
+  }
+  return found;
+}
+function global(pattern) {
+  return new RegExp(
+    pattern.source,
+    pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
+  );
+}
+var NAMED_GLOBAL = NAMED_PATTERNS.map((p) => ({ kind: p.kind, pattern: global(p.pattern) }));
+function redactPiece(piece, counts) {
+  const hit = (kind) => {
+    counts[kind] = (counts[kind] ?? 0) + 1;
+    return `[redacted:${kind}]`;
+  };
+  let out = piece;
+  for (const { kind, pattern } of NAMED_GLOBAL) out = out.replace(pattern, () => hit(kind));
+  out = out.replace(ZW_ID, () => hit("id-number"));
+  out = out.replace(US_SSN, () => hit("id-number"));
+  out = out.replace(DIGIT_RUN, (match) => {
+    const kind = digitRunKind(match);
+    return kind === null ? match : hit(kind);
+  });
+  return out;
+}
+function process3(text2) {
+  const counts = {};
+  const lines = [];
+  let uncertain = 0;
+  for (const line2 of text2.split(/(\r?\n)/)) {
+    if (line2 === "\n" || line2 === "\r\n") {
+      lines.push(line2);
+      continue;
+    }
+    let redacted = line2;
+    if (line2.length <= 600) {
+      redacted = redactPiece(line2, counts);
+    } else {
+      const before = Object.values(counts).reduce((a, b) => a + b, 0);
+      for (const piece of pieces(line2)) redactPiece(piece, counts);
+      const after = Object.values(counts).reduce((a, b) => a + b, 0);
+      if (after > before) redacted = "[redacted:long-line]";
+    }
+    uncertain += countUncertain(redacted);
+    lines.push(redacted);
+  }
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return { text: lines.join(""), report: { total, counts, uncertain } };
+}
+function scan(text2) {
+  return process3(text2).report;
+}
+function redact(text2) {
+  const result = process3(text2);
+  if (result.report.uncertain > 0) {
+    throw new PayloadRefusedError(
+      "it contains a long random-looking value that could be a credential. Describe it without the value."
+    );
+  }
+  return result;
+}
+function mergeReports(a, b) {
+  const counts = { ...a.counts };
+  for (const kind of SECRET_KINDS) {
+    const add = b.counts[kind] ?? 0;
+    if (add > 0) counts[kind] = (counts[kind] ?? 0) + add;
+  }
+  return { total: a.total + b.total, counts, uncertain: a.uncertain + b.uncertain };
+}
+var MAX_DEPTH = 8;
+var MAX_STRING = 2e4;
+function scanDeep(value, depth2 = 0) {
+  if (depth2 > MAX_DEPTH) return EMPTY;
+  if (typeof value === "string") return scan(plain(value.slice(0, MAX_STRING)));
+  if (Array.isArray(value)) {
+    return value.reduce((r, v) => mergeReports(r, scanDeep(v, depth2 + 1)), EMPTY);
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).reduce(
+      (r, v) => mergeReports(r, scanDeep(v, depth2 + 1)),
+      EMPTY
+    );
+  }
+  return EMPTY;
+}
+function isClean(report) {
+  return report.total === 0 && report.uncertain === 0;
+}
+function persistable(value, policy) {
+  let report = EMPTY;
+  const walk2 = (node2, depth2) => {
+    if (depth2 > MAX_DEPTH) throw new PayloadRefusedError("it is nested too deeply.");
+    if (typeof node2 === "string") {
+      if (node2.length > MAX_STRING) throw new PayloadRefusedError("a field is far too long.");
+      const flat = plain(node2);
+      if (policy === "replace") {
+        const result = redact(flat);
+        report = mergeReports(report, result.report);
+        return result.text;
+      }
+      const found = scan(flat);
+      report = mergeReports(report, found);
+      if (found.total > 0 || found.uncertain > 0) {
+        throw new PayloadRefusedError(
+          "it contains text that looks like a secret, a card number or an ID number. Describe what was done without the value."
+        );
+      }
+      return flat;
+    }
+    if (Array.isArray(node2)) return node2.map((item) => walk2(item, depth2 + 1));
+    if (typeof node2 === "object" && node2 !== null) {
+      return Object.fromEntries(
+        Object.entries(node2).map(([key, item]) => [key, walk2(item, depth2 + 1)])
+      );
+    }
+    return node2;
+  };
+  const out = walk2(value, 0);
+  return { value: out, report };
+}
+
+// src/sessions/validate.ts
+var CHECKPOINT_KINDS = ["start", "progress", "blocker", "completion", "handoff"];
+var RECORD_TRIGGERS = ["compaction", "stopping-point", "manual"];
+var RECORD_STATUSES = ["in-progress", "completed", "blocked", "abandoned"];
+var TASK_OUTCOMES = ["done-from-pack", "needed-extra-reading", "misled"];
+var LIMITS = {
+  summary: 400,
+  area: 120,
+  title: 120,
+  span: 80,
+  item: 300,
+  shortItem: 160,
+  itemsPerList: 12,
+  options: 6,
+  references: 20,
+  topic: 120,
+  asked: 300,
+  pointer: 300
+};
+var ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
+var ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
+function looksLikeTranscript(text2) {
+  const lines = text2.split(/\r?\n/);
+  if (lines.some((l) => ASKER_LINE.test(l)) && lines.some((l) => ANSWERER_LINE.test(l))) {
+    return true;
+  }
+  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text2)) return true;
+  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text2)) return true;
+  return false;
+}
+function line(max, what) {
+  return string2().trim().min(1, `${what} is empty`).max(max, `${what} is longer than ${String(max)} characters; summarise it`).refine((v) => !/[\r\n]/.test(v), `${what} must be one line with no line breaks`);
+}
+function list(item, what) {
+  return array(item).max(LIMITS.itemsPerList, `${what} has more than ${String(LIMITS.itemsPerList)} items`).default([]);
+}
+var Id = string2().trim().min(1).max(80);
+var CheckpointInput = object({
+  kind: _enum(CHECKPOINT_KINDS),
+  area: string2().trim().max(LIMITS.area).default(""),
+  summary: line(LIMITS.summary, "The summary")
+});
+var SessionRecordInput = object({
+  trigger: _enum(RECORD_TRIGGERS).default("manual"),
+  status: _enum(RECORD_STATUSES).default("in-progress"),
+  title: line(LIMITS.title, "The title"),
+  /** Which phases or stages the stretch covered, for example "P0 to P1". */
+  span: string2().trim().max(LIMITS.span).default(""),
+  achieved: list(line(LIMITS.item, "An achieved item"), "achieved"),
+  decisions: list(
+    object({
+      decision: line(LIMITS.item, "A decision"),
+      why: string2().trim().max(LIMITS.item).default("")
+    }),
+    "decisions"
+  ),
+  questions: list(
+    object({
+      question: line(LIMITS.item, "A question"),
+      answer: line(LIMITS.item, "An answer")
+    }),
+    "questions"
+  ),
+  choices: list(
+    object({
+      question: line(LIMITS.item, "A choice question"),
+      options: array(line(LIMITS.shortItem, "An option")).max(LIMITS.options).default([]),
+      chosen: line(LIMITS.shortItem, "The chosen option")
+    }),
+    "choices"
+  ),
+  openItems: list(line(LIMITS.item, "An open item"), "openItems"),
+  /** Ids of tracked plans and documents this stretch produced or used. */
+  artifacts: array(Id).max(LIMITS.references).default([]),
+  /** Ids of knowledge entries this stretch relied on or touched. */
+  entries: array(Id).max(LIMITS.references).default([])
+});
+var ActivityNoteInput = object({
+  topic: line(LIMITS.topic, "The topic"),
+  asked: line(LIMITS.asked, "What was asked"),
+  /** Where the result lives: a file path, a URL, or a tracked document id. */
+  resultPointer: string2().trim().max(LIMITS.pointer).default("")
+});
+var MAX_DEPTH2 = 6;
+var MAX_NODES = 2e3;
+function plainCopy(value, budget2, depth2 = 0) {
+  budget2.nodes += 1;
+  if (budget2.nodes > MAX_NODES || depth2 > MAX_DEPTH2) {
+    throw new PayloadRefusedError("it is far larger than a summary should be.");
+  }
+  if (typeof value === "string") {
+    if (value.length > 2e4) throw new PayloadRefusedError("a field is far too long.");
+    return plain(value);
+  }
+  if (Array.isArray(value)) return value.map((v) => plainCopy(v, budget2, depth2 + 1));
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, plainCopy(v, budget2, depth2 + 1)])
+    );
+  }
+  return value;
+}
+function strings(value, out = []) {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const v of value) strings(v, out);
+  else if (typeof value === "object" && value !== null) {
+    for (const v of Object.values(value)) strings(v, out);
+  }
+  return out;
+}
+function examine(schema, payload) {
+  let copy;
+  try {
+    copy = plainCopy(payload, { nodes: 0 });
+  } catch (err) {
+    const reason2 = err instanceof Error ? err.message.replace(/^Not saved: /, "") : "invalid.";
+    return { ok: false, why: "invalid", reason: reason2, report: null };
+  }
+  const result = schema.safeParse(copy);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    const where = first?.path.join(".") ?? "";
+    return {
+      ok: false,
+      why: "invalid",
+      reason: `${where === "" ? "" : `${where}: `}${first?.message ?? "invalid"}.`,
+      report: null
+    };
+  }
+  const texts = strings(result.data);
+  const report = texts.map(scan).reduce(mergeReports, { total: 0, counts: {}, uncertain: 0 });
+  if (!isClean(report)) {
+    return {
+      ok: false,
+      why: "secret",
+      reason: "it contains text that looks like a secret or credential. Describe what was done without the value.",
+      report
+    };
+  }
+  if (looksLikeTranscript(texts.join("\n"))) {
+    return {
+      ok: false,
+      why: "transcript",
+      reason: "it looks like a pasted conversation. Save a short summary of what was achieved and decided instead.",
+      report: null
+    };
+  }
+  return { ok: true, data: result.data };
+}
+function accept(schema, payload) {
+  const result = examine(schema, payload);
+  if (!result.ok) throw new PayloadRefusedError(result.reason);
+  return result.data;
+}
+var TaskOutcomeInput = object({
+  task: line(LIMITS.title, "The task"),
+  outcome: _enum(TASK_OUTCOMES),
+  // One line, so it cannot pass for lines of the printed report.
+  missing: string2().trim().max(LIMITS.item, `What was missing is longer than ${String(LIMITS.item)} characters`).refine((v) => !/[\r\n]/.test(v), "What was missing must be one line with no line breaks").default(""),
+  ruleMissed: boolean2().default(false),
+  otherSessionHelped: boolean2().default(false)
+});
+
+// src/domain/action.ts
+var RULE_ACTIONS = ["hand-off", "ask-first", "never"];
+var RuleCommand = line(60, "A command").refine(
+  (value) => /^[A-Za-z0-9_.+-]+( [A-Za-z0-9_.+-]+)*$/.test(value),
+  "a command is plain words (a program and its subcommand), without shell syntax"
+);
+var CommandRule = object({
+  action: _enum(RULE_ACTIONS),
+  commands: array(RuleCommand).min(1).max(12),
+  instead: line(300, "instead").optional()
+});
+var ACTION_WORDS = {
+  "hand-off": "hand off",
+  "ask-first": "ask first",
+  never: "never automatically"
+};
+
 // src/domain/entry.ts
 var ENTRY_TYPES = ["fact", "decision", "procedure", "constraint", "skill"];
 var SCOPES = ["instance", "domain", "project", "area"];
@@ -21868,18 +22298,18 @@ var STABILITIES = ["bedrock", "decision", "drift"];
 var SOURCES = ["stated", "observed", "inferred"];
 var VISIBILITIES = ["shared-on-request", "private"];
 var ARTIFACT_KINDS = ["plan", "workflow", "spec", "report", "other"];
-var Id = string2().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/, "ids are lowercase letters, digits, dot, dash, underscore");
+var Id2 = string2().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/, "ids are lowercase letters, digits, dot, dash, underscore");
 var ProjectInput = object({
-  id: Id,
+  id: Id2,
   name: string2().trim().min(1),
   root: string2().trim().min(1),
   aliases: array(string2().trim().min(1)).default([]),
-  domains: array(Id).default([]),
+  domains: array(Id2).default([]),
   visibility: _enum(VISIBILITIES).default("shared-on-request"),
   purpose: string2().default("")
 });
 var EntryInput = object({
-  id: Id,
+  id: Id2,
   type: _enum(ENTRY_TYPES),
   scope: _enum(SCOPES),
   scopeKey: string2().default(""),
@@ -21893,8 +22323,13 @@ var EntryInput = object({
   sensitive: boolean2().default(false),
   verify: string2().nullable().default(null),
   fits: string2().nullable().default(null),
-  variantOf: Id.nullable().default(null)
+  variantOf: Id2.nullable().default(null),
+  /** Only a constraint. Left out (not null) when there is none, so old content hashes alike. */
+  action: CommandRule.optional()
 }).superRefine((entry, ctx) => {
+  if (entry.action !== void 0 && entry.type !== "constraint") {
+    ctx.addIssue({ code: "custom", message: "only a constraint carries a command rule" });
+  }
   if (entry.scope === "instance" && entry.scopeKey !== "") {
     ctx.addIssue({ code: "custom", message: "an instance entry has no scopeKey" });
   }
@@ -22918,81 +23353,6 @@ import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import fs6 from "node:fs";
 import path7 from "node:path";
 
-// src/safety/secrets.ts
-var SECRET_KINDS = [
-  "api-key",
-  "token",
-  "password",
-  "connection-string",
-  "private-key",
-  "card-number",
-  "id-number"
-];
-var NAMED_PATTERNS = [
-  { kind: "api-key", pattern: /sk-ant-[A-Za-z0-9_-]{16,}/ },
-  { kind: "api-key", pattern: /sk-[A-Za-z0-9]{24,}/ },
-  { kind: "api-key", pattern: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/ },
-  { kind: "token", pattern: /gh[pousr]_[A-Za-z0-9]{20,}/ },
-  { kind: "token", pattern: /github_pat_[A-Za-z0-9_]{20,}/ },
-  { kind: "token", pattern: /xox[abprs]-[A-Za-z0-9-]{10,}/ },
-  // Project Brain's own role-grant tokens
-  { kind: "token", pattern: /pbg_[0-9a-f]{32,}/ },
-  { kind: "api-key", pattern: /AKIA[0-9A-Z]{16}/ },
-  { kind: "api-key", pattern: /AIza[0-9A-Za-z_-]{30,}/ },
-  { kind: "private-key", pattern: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/ },
-  { kind: "token", pattern: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/ },
-  { kind: "token", pattern: /\bBearer\s{1,5}[A-Za-z0-9._~+/-]{20,}/ },
-  // scheme://user:password@host
-  {
-    kind: "connection-string",
-    pattern: /[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{1,100}:[^\s@]{3,200}@/i
-  },
-  // KEY=value or "key": "value" where the name says it is a secret
-  {
-    kind: "password",
-    pattern: /(?:password|passwd|passphrase|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["']?[^\s"']{4,}/i
-  },
-  // DB_PASS=..., PWD: ... (the short names, only when they stand alone)
-  { kind: "password", pattern: /(?:^|[^A-Za-z])(?:pass|pwd)["']?\s{0,5}[:=]\s{0,5}["']?\S{3,}/i },
-  // a quoted passphrase with spaces
-  {
-    kind: "password",
-    pattern: /(?:password|passphrase|secret)[\w.-]{0,40}["']?\s{0,5}[:=]\s{0,5}["'][^"'\n]{4,200}["']/i
-  }
-];
-var PATTERNS = NAMED_PATTERNS.map((p) => p.pattern);
-var PIECE = 600;
-var OVERLAP = 200;
-function* pieces(text2) {
-  for (const line2 of text2.split(/\r?\n/)) {
-    if (line2.length <= PIECE) {
-      yield line2;
-      continue;
-    }
-    for (let at = 0; at < line2.length; at += PIECE - OVERLAP) yield line2.slice(at, at + PIECE);
-  }
-}
-function looksSecret(text2) {
-  for (const piece of pieces(text2)) {
-    if (PATTERNS.some((pattern) => pattern.test(piece))) return true;
-  }
-  return false;
-}
-function decodeText(bytes) {
-  let text2;
-  if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) {
-    text2 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
-  } else if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) {
-    text2 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
-  } else {
-    text2 = bytes.toString("utf8");
-    if (text2.charCodeAt(0) === 65279) text2 = text2.slice(1);
-  }
-  const NUL = String.fromCharCode(0);
-  const REPLACEMENT = String.fromCharCode(65533);
-  return text2.includes(NUL) || text2.includes(REPLACEMENT) ? null : text2;
-}
-
 // src/storage/store.ts
 import path6 from "node:path";
 
@@ -23924,6 +24284,14 @@ function withTransaction(db, work) {
     depth.set(db.sqlite, 0);
   }
 }
+var present = /* @__PURE__ */ new WeakMap();
+function hasTable(db, name) {
+  const known = present.get(db.sqlite) ?? /* @__PURE__ */ new Set();
+  if (known.has(name)) return true;
+  const found = db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== void 0;
+  if (found) present.set(db.sqlite, known.add(name));
+  return found;
+}
 function text(row3, key) {
   const value = row3[key];
   return typeof value === "string" ? value : "";
@@ -24292,7 +24660,7 @@ function marksToday(db, sessionId) {
 var STOPWORDS = new Set(
   "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
 );
-var ACTION_WORDS = new Set(
+var ACTION_WORDS2 = new Set(
   "add create make build write implement fix change update edit modify remove delete drop rename move copy install uninstall configure setup set run start stop restart open close show list find search look check explain describe tell give draft design review refactor test deploy release push commit merge use using new put place rotate scaffold generate translate analyse analyze record register enable disable load save read apply handle".split(" ").map(stem)
 );
 function stem(word) {
@@ -24316,22 +24684,11 @@ function tokenize(text2) {
   return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
 }
 function isActionWord(token) {
-  return ACTION_WORDS.has(token);
+  return ACTION_WORDS2.has(token);
 }
 function topicTokens(tokens) {
   const topical = tokens.filter((t) => !isActionWord(t));
   return topical.length > 0 ? topical : [...tokens];
-}
-
-// src/safety/text.ts
-var PayloadRefusedError = class extends Error {
-  constructor(reason2) {
-    super(`Not saved: ${reason2}`);
-    this.name = "PayloadRefusedError";
-  }
-};
-function plain(text2) {
-  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
 }
 
 // src/learning/dedup.ts
@@ -24652,7 +25009,8 @@ function entryInput(db, view, entry, options) {
     sensitive: entry.sensitive,
     verify: entry.verify,
     fits: entry.fits,
-    variantOf: entry.variantOf
+    variantOf: entry.variantOf,
+    ...entry.action === void 0 ? {} : { action: entry.action }
   };
 }
 function definedPatch(patch) {
@@ -24733,7 +25091,9 @@ function applyProposal(db, view, options) {
           source: view.sourceClass,
           confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
           critical: old.critical,
-          sensitive: old.sensitive
+          sensitive: old.sensitive,
+          // A pitfall says nothing about the command rule: it stays.
+          ...old.action === null ? {} : { action: old.action }
         },
         p.reason,
         actor
@@ -24758,7 +25118,8 @@ function applyProposal(db, view, options) {
           critical: old.critical,
           sensitive: old.sensitive,
           verify: old.verify,
-          fits: old.fits
+          fits: old.fits,
+          ...old.action === null ? {} : { action: old.action }
         },
         p.reason,
         actor
@@ -25562,170 +25923,6 @@ function assess(db, input, by) {
   });
 }
 
-// src/safety/redact.ts
-var EMPTY = { total: 0, counts: {}, uncertain: 0 };
-function luhn(digits) {
-  if (!/^\d+$/.test(digits)) return false;
-  let sum = 0;
-  let double = false;
-  for (let i = digits.length - 1; i >= 0; i -= 1) {
-    let d = digits.charCodeAt(i) - 48;
-    if (double) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    sum += d;
-    double = !double;
-  }
-  return sum % 10 === 0;
-}
-var DIGIT_RUN = /(?<![A-Za-z0-9-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9-])/g;
-var ZW_ID = /\b\d{2}-\d{6,7}\s?[A-Za-z]\s?\d{2}\b/g;
-var US_SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
-var LONG_RUN = /[A-Za-z0-9_+/=-]{32,}/g;
-var URL_OR_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/|[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])/i;
-function digitRunKind(match) {
-  const digits = match.replace(/[ -]/g, "");
-  if (/^(\d)\1+$/.test(digits) || !luhn(digits)) return null;
-  if (digits.length === 13 && digits === match) {
-    const month = Number(digits.slice(2, 4));
-    const day = Number(digits.slice(4, 6));
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return "id-number";
-  }
-  return "card-number";
-}
-function isUncertainRun(run5) {
-  if (!/[a-z]/.test(run5) || !/[A-Z]/.test(run5) || !/\d/.test(run5)) return false;
-  if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
-  return true;
-}
-function countUncertain(text2) {
-  let found = 0;
-  for (const word of text2.split(/\s+/)) {
-    if (word.length < 32) continue;
-    if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
-    for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
-  }
-  return found;
-}
-function global(pattern) {
-  return new RegExp(
-    pattern.source,
-    pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
-  );
-}
-var NAMED_GLOBAL = NAMED_PATTERNS.map((p) => ({ kind: p.kind, pattern: global(p.pattern) }));
-function redactPiece(piece, counts) {
-  const hit = (kind) => {
-    counts[kind] = (counts[kind] ?? 0) + 1;
-    return `[redacted:${kind}]`;
-  };
-  let out = piece;
-  for (const { kind, pattern } of NAMED_GLOBAL) out = out.replace(pattern, () => hit(kind));
-  out = out.replace(ZW_ID, () => hit("id-number"));
-  out = out.replace(US_SSN, () => hit("id-number"));
-  out = out.replace(DIGIT_RUN, (match) => {
-    const kind = digitRunKind(match);
-    return kind === null ? match : hit(kind);
-  });
-  return out;
-}
-function process3(text2) {
-  const counts = {};
-  const lines = [];
-  let uncertain = 0;
-  for (const line2 of text2.split(/(\r?\n)/)) {
-    if (line2 === "\n" || line2 === "\r\n") {
-      lines.push(line2);
-      continue;
-    }
-    let redacted = line2;
-    if (line2.length <= 600) {
-      redacted = redactPiece(line2, counts);
-    } else {
-      const before = Object.values(counts).reduce((a, b) => a + b, 0);
-      for (const piece of pieces(line2)) redactPiece(piece, counts);
-      const after = Object.values(counts).reduce((a, b) => a + b, 0);
-      if (after > before) redacted = "[redacted:long-line]";
-    }
-    uncertain += countUncertain(redacted);
-    lines.push(redacted);
-  }
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { text: lines.join(""), report: { total, counts, uncertain } };
-}
-function scan(text2) {
-  return process3(text2).report;
-}
-function redact(text2) {
-  const result = process3(text2);
-  if (result.report.uncertain > 0) {
-    throw new PayloadRefusedError(
-      "it contains a long random-looking value that could be a credential. Describe it without the value."
-    );
-  }
-  return result;
-}
-function mergeReports(a, b) {
-  const counts = { ...a.counts };
-  for (const kind of SECRET_KINDS) {
-    const add = b.counts[kind] ?? 0;
-    if (add > 0) counts[kind] = (counts[kind] ?? 0) + add;
-  }
-  return { total: a.total + b.total, counts, uncertain: a.uncertain + b.uncertain };
-}
-var MAX_DEPTH = 8;
-var MAX_STRING = 2e4;
-function scanDeep(value, depth2 = 0) {
-  if (depth2 > MAX_DEPTH) return EMPTY;
-  if (typeof value === "string") return scan(plain(value.slice(0, MAX_STRING)));
-  if (Array.isArray(value)) {
-    return value.reduce((r, v) => mergeReports(r, scanDeep(v, depth2 + 1)), EMPTY);
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).reduce(
-      (r, v) => mergeReports(r, scanDeep(v, depth2 + 1)),
-      EMPTY
-    );
-  }
-  return EMPTY;
-}
-function isClean(report) {
-  return report.total === 0 && report.uncertain === 0;
-}
-function persistable(value, policy) {
-  let report = EMPTY;
-  const walk2 = (node2, depth2) => {
-    if (depth2 > MAX_DEPTH) throw new PayloadRefusedError("it is nested too deeply.");
-    if (typeof node2 === "string") {
-      if (node2.length > MAX_STRING) throw new PayloadRefusedError("a field is far too long.");
-      const flat = plain(node2);
-      if (policy === "replace") {
-        const result = redact(flat);
-        report = mergeReports(report, result.report);
-        return result.text;
-      }
-      const found = scan(flat);
-      report = mergeReports(report, found);
-      if (found.total > 0 || found.uncertain > 0) {
-        throw new PayloadRefusedError(
-          "it contains text that looks like a secret, a card number or an ID number. Describe what was done without the value."
-        );
-      }
-      return flat;
-    }
-    if (Array.isArray(node2)) return node2.map((item) => walk2(item, depth2 + 1));
-    if (typeof node2 === "object" && node2 !== null) {
-      return Object.fromEntries(
-        Object.entries(node2).map(([key, item]) => [key, walk2(item, depth2 + 1)])
-      );
-    }
-    return node2;
-  };
-  const out = walk2(value, 0);
-  return { value: out, report };
-}
-
 // src/storage/links.ts
 var NONE2 = /* @__PURE__ */ new Set();
 var UNDONE = `
@@ -26134,6 +26331,20 @@ function phrases(db, id, revision, kind) {
     kind
   ).map((r) => text(r, "phrase"));
 }
+function ruleOf(db, id, revision) {
+  if (!hasTable(db, "entry_action")) return null;
+  const r = row(db, "SELECT * FROM entry_action WHERE entry_id = ? AND revision = ?", id, revision);
+  if (r === void 0) return null;
+  const action = text(r, "action");
+  const instead = textOrNull(r, "instead");
+  const commands = JSON.parse(text(r, "commands"));
+  if (!RULE_ACTIONS.includes(action) || !Array.isArray(commands)) return null;
+  return {
+    action,
+    commands: commands.filter((c) => typeof c === "string"),
+    ...instead === null ? {} : { instead }
+  };
+}
 function entryFromRow(db, r) {
   const id = text(r, "id");
   const revision = int2(r, "current_revision");
@@ -26159,7 +26370,8 @@ function entryFromRow(db, r) {
     fits: textOrNull(r, "fits"),
     reason: textOrNull(r, "reason"),
     createdAt: text(r, "created_at"),
-    lastConfirmed: text(r, "last_confirmed")
+    lastConfirmed: text(r, "last_confirmed"),
+    action: ruleOf(db, id, revision)
   };
 }
 function getEntry(db, id) {
@@ -26199,6 +26411,13 @@ function reindex(db, id) {
   );
 }
 function insertRevision(db, id, revision, f, reason2, lastConfirmed) {
+  const { action, ...rest } = f;
+  const hashed = {
+    ...rest,
+    ...action ? { action } : {},
+    triggers: [...f.triggers],
+    examples: [...f.examples]
+  };
   run(
     db,
     `INSERT INTO entry_revision (entry_id, revision, text, status, source, confidence, stability,
@@ -26215,10 +26434,21 @@ function insertRevision(db, id, revision, f, reason2, lastConfirmed) {
     f.verify,
     f.fits,
     reason2,
-    hashOf2({ ...f, triggers: [...f.triggers], examples: [...f.examples] }),
+    hashOf2(hashed),
     iso(db),
     lastConfirmed
   );
+  if (action) {
+    run(
+      db,
+      "INSERT INTO entry_action (entry_id, revision, action, commands, instead) VALUES (?, ?, ?, ?, ?)",
+      id,
+      revision,
+      action.action,
+      JSON.stringify(action.commands),
+      action.instead ?? null
+    );
+  }
   for (const [kind, list3] of [
     ["trigger", f.triggers],
     ["example", f.examples]
@@ -26283,6 +26513,9 @@ function reviseEntry(db, id, expectedRevision, patch, reason2, actor = "owner") 
     const fields = { ...current, ...patch };
     if (fields.text.trim() === "" || fields.triggers.length === 0) {
       throw new Error("An entry needs text and at least one trigger.");
+    }
+    if (fields.action && current.type !== "constraint") {
+      throw new Error("Only a constraint carries a command rule.");
     }
     if (fields.source === "inferred" && fields.confidence > 3) {
       throw new Error("An inferred entry cannot exceed confidence 3.");
@@ -26496,7 +26729,8 @@ function entryAtRevision(db, id, revision) {
     critical: int2(r, "critical") === 1,
     sensitive: int2(r, "sensitive") === 1,
     verify: textOrNull(r, "verify"),
-    fits: textOrNull(r, "fits")
+    fits: textOrNull(r, "fits"),
+    action: ruleOf(db, id, revision)
   };
 }
 function revisionHistory(db, id) {
@@ -27068,6 +27302,10 @@ function disputeNote(entry) {
   if (sides.length === 0) return "";
   return ` \u2014 disputed: ask the user which is right before relying on either (disagrees with ${sides.join(", ")})`;
 }
+function ruleWords(rule) {
+  const instead = rule.instead === void 0 ? "" : `; instead: ${inline(rule.instead)}`;
+  return `${ACTION_WORDS[rule.action]} (${rule.commands.map(inline).join(", ")})${instead}`;
+}
 function entryLine(entry) {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -27077,7 +27315,8 @@ function entryLine(entry) {
   const previous = fallback === void 0 ? "" : ` \u2014 previous version ${inline(fallback.id)}${fallback.reason === "" ? "" : ` (replaced because: ${clip2(fallback.reason, 160)})`}; read it with get_entry`;
   const others = entry.otherVariants ?? [];
   const variants = others.length === 0 ? "" : ` \u2014 other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  const rule = entry.action === void 0 ? "" : ` \u2014 action: ${ruleWords(entry.action)}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${rule}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -27253,6 +27492,18 @@ function scopeWords(view) {
   const project = inline(view.projectName ?? p.scopeKey.split(":")[0] ?? "");
   return p.scope === "area" ? `project ${project}, folder ${inline(p.scopeKey.slice(p.scopeKey.indexOf(":") + 1))}` : `project ${project}`;
 }
+function ruleLines(view) {
+  const p = view.proposal;
+  const now = view.target?.action ?? null;
+  const next = p.kind === "supersede" ? p.payload.entry?.action ?? null : p.kind === "new-entry" ? p.payload.entry?.action : p.payload.patch?.action;
+  const lines = now === null ? [] : [`Current command rule: ${ruleWords(now)}.`];
+  if (next === null) {
+    if (now !== null) lines.push("Command rule: removed.");
+  } else if (next !== void 0) {
+    lines.push(`Command rule: ${ruleWords(next)}.`);
+  }
+  return lines;
+}
 function renderDecisionPrompt(view, action) {
   const p = view.proposal;
   const payload = p.payload;
@@ -27274,8 +27525,9 @@ function renderDecisionPrompt(view, action) {
   }
   const triggers = payload.entry?.triggers ?? payload.patch?.triggers;
   if (triggers !== void 0) lines.push(`Triggers: ${triggers.map(inline).join(" | ")}`);
-  const also = Object.entries(payload.patch ?? {}).filter(([key]) => key !== "text" && key !== "triggers").map(([key]) => key);
+  const also = Object.entries(payload.patch ?? {}).filter(([key]) => key !== "text" && key !== "triggers" && key !== "action").map(([key]) => key);
   if (also.length > 0) lines.push(`Also changes: ${also.map(inline).join(", ")}.`);
+  lines.push(...ruleLines(view));
   if (p.kind === "promotion") lines.push("The entry would then apply beyond its own project.");
   lines.push(`Reason given: ${inline(payload.reason)}`);
   const kinds = /* @__PURE__ */ new Map();
@@ -27443,7 +27695,7 @@ function checkablePath(verify, projectRoot) {
   if (root === "" || remote(root) || inside2 === "") return null;
   return `${root}/${inside2}`;
 }
-function present(p) {
+function present2(p) {
   fs7.lstatSync(p);
   return true;
 }
@@ -27468,7 +27720,7 @@ function standsOn(verify, target, projectRoot, registered) {
   const [holder] = registered().map(folder).filter((root) => !remote(root) && isInside2(target, root)).sort((a, b) => b.length - a.length);
   return holder ?? (drive.test(target) ? target.slice(0, 3) : "/");
 }
-function runCheck(entry, projectRoot, exists = present, onMissing, registered = () => projectRoot === null ? [] : [projectRoot]) {
+function runCheck(entry, projectRoot, exists = present2, onMissing, registered = () => projectRoot === null ? [] : [projectRoot]) {
   const target = checkablePath(entry.verify, projectRoot);
   if (target === null) return null;
   const outcome = look(target, exists);
@@ -27483,7 +27735,7 @@ function budget(clock = Date.now) {
   const started = clock();
   return () => clock() - started > TUNING.checkBudgetMs;
 }
-function checkInProject(db, entry, exists = present, spent = () => false) {
+function checkInProject(db, entry, exists = present2, spent = () => false) {
   const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
   let found = null;
   const missing = [];
@@ -28242,13 +28494,13 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   let read = 0;
   let changed = 0;
   let complete = true;
-  const present2 = /* @__PURE__ */ new Set();
+  const present3 = /* @__PURE__ */ new Set();
   for (const rel of candidates) {
     if (hardStop !== void 0 && read >= MIN_READS && clock() - started > hardStop) {
       complete = false;
       break;
     }
-    present2.add(rel);
+    present3.add(rel);
     const abs = path10.join(root, ...rel.split("/"));
     let stat;
     try {
@@ -28357,7 +28609,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   let archived = 0;
   if (complete) {
     for (const [rel, prior] of known) {
-      if (present2.has(rel) || int2(prior, "missing") === 1) continue;
+      if (present3.has(rel) || int2(prior, "missing") === 1) continue;
       if (fs9.existsSync(path10.join(root, ...rel.split("/")))) continue;
       db.sqlite.prepare(
         "UPDATE memory_file SET missing = 1, checked_at = ? WHERE project_id = ? AND path = ?"
@@ -28431,7 +28683,7 @@ function setMemoryOverride(db, project, file, choice, role) {
 import fs10 from "node:fs";
 import path11 from "node:path";
 var MAX_TASK_BYTES = 1024 * 1024;
-var MAX_DEPTH2 = 32;
+var MAX_DEPTH3 = 32;
 var MAX_VALUES = 1e5;
 var MAX_STATUS_LENGTH = 20;
 var MAX_TASK_FILES = 3;
@@ -28485,7 +28737,7 @@ function countTaskStatuses(raw) {
   for (let next = stack.pop(); next !== void 0; next = stack.pop()) {
     const { value, depth: depth2 } = next;
     if (value === null || typeof value !== "object") continue;
-    if (depth2 >= MAX_DEPTH2) return null;
+    if (depth2 >= MAX_DEPTH3) return null;
     const isTask = !Array.isArray(value) && Object.hasOwn(value, "status");
     if (isTask) {
       const word = wordFor(value.status);
@@ -28552,169 +28804,6 @@ function projectPosition(db, project) {
   );
   return somethingThere ? { artifactId: null, changedAt: null, text: NONE_FOUND } : null;
 }
-
-// src/sessions/validate.ts
-var CHECKPOINT_KINDS = ["start", "progress", "blocker", "completion", "handoff"];
-var RECORD_TRIGGERS = ["compaction", "stopping-point", "manual"];
-var RECORD_STATUSES = ["in-progress", "completed", "blocked", "abandoned"];
-var TASK_OUTCOMES = ["done-from-pack", "needed-extra-reading", "misled"];
-var LIMITS = {
-  summary: 400,
-  area: 120,
-  title: 120,
-  span: 80,
-  item: 300,
-  shortItem: 160,
-  itemsPerList: 12,
-  options: 6,
-  references: 20,
-  topic: 120,
-  asked: 300,
-  pointer: 300
-};
-var ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
-var ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
-function looksLikeTranscript(text2) {
-  const lines = text2.split(/\r?\n/);
-  if (lines.some((l) => ASKER_LINE.test(l)) && lines.some((l) => ANSWERER_LINE.test(l))) {
-    return true;
-  }
-  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text2)) return true;
-  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text2)) return true;
-  return false;
-}
-function line(max, what) {
-  return string2().trim().min(1, `${what} is empty`).max(max, `${what} is longer than ${String(max)} characters; summarise it`).refine((v) => !/[\r\n]/.test(v), `${what} must be one line with no line breaks`);
-}
-function list(item, what) {
-  return array(item).max(LIMITS.itemsPerList, `${what} has more than ${String(LIMITS.itemsPerList)} items`).default([]);
-}
-var Id2 = string2().trim().min(1).max(80);
-var CheckpointInput = object({
-  kind: _enum(CHECKPOINT_KINDS),
-  area: string2().trim().max(LIMITS.area).default(""),
-  summary: line(LIMITS.summary, "The summary")
-});
-var SessionRecordInput = object({
-  trigger: _enum(RECORD_TRIGGERS).default("manual"),
-  status: _enum(RECORD_STATUSES).default("in-progress"),
-  title: line(LIMITS.title, "The title"),
-  /** Which phases or stages the stretch covered, for example "P0 to P1". */
-  span: string2().trim().max(LIMITS.span).default(""),
-  achieved: list(line(LIMITS.item, "An achieved item"), "achieved"),
-  decisions: list(
-    object({
-      decision: line(LIMITS.item, "A decision"),
-      why: string2().trim().max(LIMITS.item).default("")
-    }),
-    "decisions"
-  ),
-  questions: list(
-    object({
-      question: line(LIMITS.item, "A question"),
-      answer: line(LIMITS.item, "An answer")
-    }),
-    "questions"
-  ),
-  choices: list(
-    object({
-      question: line(LIMITS.item, "A choice question"),
-      options: array(line(LIMITS.shortItem, "An option")).max(LIMITS.options).default([]),
-      chosen: line(LIMITS.shortItem, "The chosen option")
-    }),
-    "choices"
-  ),
-  openItems: list(line(LIMITS.item, "An open item"), "openItems"),
-  /** Ids of tracked plans and documents this stretch produced or used. */
-  artifacts: array(Id2).max(LIMITS.references).default([]),
-  /** Ids of knowledge entries this stretch relied on or touched. */
-  entries: array(Id2).max(LIMITS.references).default([])
-});
-var ActivityNoteInput = object({
-  topic: line(LIMITS.topic, "The topic"),
-  asked: line(LIMITS.asked, "What was asked"),
-  /** Where the result lives: a file path, a URL, or a tracked document id. */
-  resultPointer: string2().trim().max(LIMITS.pointer).default("")
-});
-var MAX_DEPTH3 = 6;
-var MAX_NODES = 2e3;
-function plainCopy(value, budget2, depth2 = 0) {
-  budget2.nodes += 1;
-  if (budget2.nodes > MAX_NODES || depth2 > MAX_DEPTH3) {
-    throw new PayloadRefusedError("it is far larger than a summary should be.");
-  }
-  if (typeof value === "string") {
-    if (value.length > 2e4) throw new PayloadRefusedError("a field is far too long.");
-    return plain(value);
-  }
-  if (Array.isArray(value)) return value.map((v) => plainCopy(v, budget2, depth2 + 1));
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, plainCopy(v, budget2, depth2 + 1)])
-    );
-  }
-  return value;
-}
-function strings(value, out = []) {
-  if (typeof value === "string") out.push(value);
-  else if (Array.isArray(value)) for (const v of value) strings(v, out);
-  else if (typeof value === "object" && value !== null) {
-    for (const v of Object.values(value)) strings(v, out);
-  }
-  return out;
-}
-function examine(schema, payload) {
-  let copy;
-  try {
-    copy = plainCopy(payload, { nodes: 0 });
-  } catch (err) {
-    const reason2 = err instanceof Error ? err.message.replace(/^Not saved: /, "") : "invalid.";
-    return { ok: false, why: "invalid", reason: reason2, report: null };
-  }
-  const result = schema.safeParse(copy);
-  if (!result.success) {
-    const first = result.error.issues[0];
-    const where = first?.path.join(".") ?? "";
-    return {
-      ok: false,
-      why: "invalid",
-      reason: `${where === "" ? "" : `${where}: `}${first?.message ?? "invalid"}.`,
-      report: null
-    };
-  }
-  const texts = strings(result.data);
-  const report = texts.map(scan).reduce(mergeReports, { total: 0, counts: {}, uncertain: 0 });
-  if (!isClean(report)) {
-    return {
-      ok: false,
-      why: "secret",
-      reason: "it contains text that looks like a secret or credential. Describe what was done without the value.",
-      report
-    };
-  }
-  if (looksLikeTranscript(texts.join("\n"))) {
-    return {
-      ok: false,
-      why: "transcript",
-      reason: "it looks like a pasted conversation. Save a short summary of what was achieved and decided instead.",
-      report: null
-    };
-  }
-  return { ok: true, data: result.data };
-}
-function accept(schema, payload) {
-  const result = examine(schema, payload);
-  if (!result.ok) throw new PayloadRefusedError(result.reason);
-  return result.data;
-}
-var TaskOutcomeInput = object({
-  task: line(LIMITS.title, "The task"),
-  outcome: _enum(TASK_OUTCOMES),
-  // One line, so it cannot pass for lines of the printed report.
-  missing: string2().trim().max(LIMITS.item, `What was missing is longer than ${String(LIMITS.item)} characters`).refine((v) => !/[\r\n]/.test(v), "What was missing must be one line with no line breaks").default(""),
-  ruleMissed: boolean2().default(false),
-  otherSessionHelped: boolean2().default(false)
-});
 
 // src/sessions/ledger.ts
 var ACTIVE_MS = 30 * 60 * 1e3;
@@ -29487,6 +29576,7 @@ function toPackEntry(s) {
     why: whySelected(s),
     projectId: s.entry.projectId,
     verify: s.entry.verify,
+    ...s.entry.action ? { action: s.entry.action } : {},
     stale: s.stale,
     ...s.check === null ? {} : { check: s.check },
     // A candidate is the ordinary case and is not spelled out.
@@ -32576,7 +32666,7 @@ function nextNewline(fd, from, size) {
 // src/sessions/capture.ts
 import fs15 from "node:fs";
 var MAX_READINGS = 4;
-var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer)\b/i;
+var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer|i(?:'|’)?(?:ll| will) (?:run|do) (?:that|this|it|those)(?: one)? (?:my ?self))\b/i;
 var CHOICE_HINTS = 2;
 function placeNewSession(db, sessionId, options) {
   try {
@@ -32803,13 +32893,13 @@ var EvidenceInput = object({
 var Triggers = array(line(120, "A trigger")).min(1).max(8);
 var ProposedEntry = object({
   /** Generated at approval when absent. */
-  id: Id.optional(),
+  id: Id2.optional(),
   type: _enum(ENTRY_TYPES),
   scope: _enum(SCOPES).default("project"),
   /** Scope "area": a path inside the project. */
   area: string2().trim().max(200).optional(),
   /** Scope "domain": must be a domain of the session's project. */
-  domain: Id.optional(),
+  domain: Id2.optional(),
   text: line(600, "The text"),
   triggers: Triggers,
   examples: array(line(160, "An example")).max(6).default([]),
@@ -32819,7 +32909,9 @@ var ProposedEntry = object({
   sensitive: boolean2().default(false),
   verify: line(200, "verify").nullable().default(null),
   fits: line(200, "fits").nullable().default(null),
-  variantOf: Id.nullable().default(null)
+  variantOf: Id2.nullable().default(null),
+  /** Only a constraint: what to do when a command it names is about to run. */
+  action: CommandRule.optional()
 });
 var EntryPatchInput = object({
   text: line(600, "The text"),
@@ -32828,7 +32920,9 @@ var EntryPatchInput = object({
   verify: line(200, "verify").nullable(),
   fits: line(200, "fits").nullable(),
   critical: boolean2(),
-  sensitive: boolean2()
+  sensitive: boolean2(),
+  /** Null removes the rule. */
+  action: CommandRule.nullable()
 }).partial().refine((p) => Object.keys(p).length > 0, "nothing to change");
 var Common = {
   sourceClass: _enum(CONTENT_CLASSES),
@@ -32840,29 +32934,29 @@ var ProposalInput = discriminatedUnion("kind", [
   object({ kind: literal("new-entry"), entry: ProposedEntry, ...Common }),
   object({
     kind: literal("revision"),
-    entryId: Id,
+    entryId: Id2,
     expectedRevision: Rev,
     patch: EntryPatchInput,
     ...Common
   }),
-  object({ kind: literal("supersede"), entryId: Id, replacement: ProposedEntry, ...Common }),
+  object({ kind: literal("supersede"), entryId: Id2, replacement: ProposedEntry, ...Common }),
   object({
     kind: literal("pitfall"),
-    entryId: Id,
+    entryId: Id2,
     pitfall: line(400, "The pitfall"),
     instead: line(300, "instead").optional(),
     ...Common
   }),
   object({
     kind: literal("promotion"),
-    entryId: Id,
+    entryId: Id2,
     toScope: _enum(["domain", "instance"]),
-    toDomain: Id.optional(),
+    toDomain: Id2.optional(),
     ...Common
   }),
   object({
     kind: literal("import-edit"),
-    entryId: Id,
+    entryId: Id2,
     expectedRevision: Rev,
     patch: EntryPatchInput,
     ...Common
@@ -32876,7 +32970,7 @@ var ProposalInput = discriminatedUnion("kind", [
   })
 ]);
 var MarkInput = object({
-  entryId: Id,
+  entryId: Id2,
   kind: _enum(["helpful", "harmful"]),
   /** Required for harmful, refused for helpful. 1 is a nudge; 5 takes the entry out of packs. */
   severity: number2().int().min(1).max(5).optional(),
@@ -32926,7 +33020,8 @@ var ENTRY_FIELDS = [
   "sensitive",
   "verify",
   "fits",
-  "variantOf"
+  "variantOf",
+  "action"
 ];
 var PATCH_FIELDS = [
   "text",
@@ -32935,7 +33030,8 @@ var PATCH_FIELDS = [
   "verify",
   "fits",
   "critical",
-  "sensitive"
+  "sensitive",
+  "action"
 ];
 function pick2(flat, keys) {
   const out = {};
@@ -34185,6 +34281,11 @@ function createLearningOps(ctx) {
       }
       const { prepared, extraEvidence } = made;
       const session = args.session;
+      const rule = prepared.payload.entry?.action ?? prepared.payload.patch?.action;
+      if (rule && (prepared.payload.entry ?? prepared.target)?.type !== "constraint") {
+        auditRefusal(db, actor, "invalid");
+        return refusedIntake("invalid", "Only a constraint carries a command rule.");
+      }
       if (session !== null && proposalsToday(db, session.id) >= DAILY_CAP.proposal) {
         auditRefusal(db, actor, "cap");
         return refusedIntake(
@@ -34406,10 +34507,17 @@ function createLearningOps(ctx) {
     }
     return record3;
   }
+  function changesRule(view, target) {
+    if (!target?.action) return false;
+    const p = view.payload;
+    const next = view.kind === "supersede" ? p.entry?.action ?? null : view.kind === "revision" || view.kind === "import-edit" ? p.patch?.action : void 0;
+    return next !== void 0 && canonicalJson(next) !== canonicalJson(target.action);
+  }
   function needsOwner(db, view) {
     const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
     const p = view.payload;
     if (view.kind === "promotion") return "a promotion up the scope ladder";
+    if (changesRule(view, target)) return "a change to a command rule";
     if (view.scope === "instance" || view.scope === "domain") return `${view.scope}-wide knowledge`;
     if (p.entry?.type === "decision" || target?.type === "decision") return "a decision";
     if (p.entry?.critical === true || p.patch?.critical === true || target?.critical === true) {
@@ -35006,7 +35114,7 @@ function createLearningOps(ctx) {
       if (reason2 !== void 0) Reason.parse(reason2);
       if (request.confidence !== void 0)
         number2().int().min(1).max(5).parse(request.confidence);
-      if (request.entryId !== void 0) Id.parse(request.entryId);
+      if (request.entryId !== void 0) Id2.parse(request.entryId);
       return ctx.write(
         (db) => decide(db, request.id, request.action, {
           decidedBy: "owner-cli",
@@ -36601,19 +36709,19 @@ function inspectPluginFolder(dir, host) {
       `${dir} carries no Project Brain install record (${RECORD}), so it is not known to be ours. Look at it, then remove or rename it yourself.`
     );
   }
-  const present2 = new Map(contents(dir).map((f) => [f.path, f.link]));
-  present2.delete(RECORD);
+  const present3 = new Map(contents(dir).map((f) => [f.path, f.link]));
+  present3.delete(RECORD);
   const changed = [];
   const missing = [];
   for (const [file, hash2] of Object.entries(record3.files)) {
-    const link = present2.get(file);
-    present2.delete(file);
+    const link = present3.get(file);
+    present3.delete(file);
     if (link === void 0) missing.push(file);
     else if (link || sha256(fs19.readFileSync(path20.join(dir, file), "utf8")) !== hash2) {
       changed.push(file);
     }
   }
-  return { state: "installed", dir, record: record3, changed, missing, unknown: [...present2.keys()] };
+  return { state: "installed", dir, record: record3, changed, missing, unknown: [...present3.keys()] };
 }
 function planOpencodeInstall(request) {
   const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
@@ -38162,6 +38270,13 @@ var ProposalShape = object({
   verify: Line.optional().describe("How to check it still holds, if it can go stale."),
   fits: Line.optional(),
   variantOf: Line.optional().describe("Id of an entry this is a variant of."),
+  action: object({
+    action: _enum(RULE_ACTIONS),
+    commands: array(Line).max(20),
+    instead: Line.optional()
+  }).nullable().optional().describe(
+    'For a constraint only: what to do when a command it names is about to run. `hand-off` (the user runs it), `ask-first`, or `never` (never automatically). `commands` are plain words such as "netsh" or "git push". Null in a revision removes the rule.'
+  ),
   entryId: Line.optional().describe("For revision, supersede, pitfall and promotion: the entry."),
   expectedRevision: number2().int().positive().optional().describe("The revision you read."),
   pitfall: Line.optional().describe("For pitfall: what goes wrong when the entry is followed."),

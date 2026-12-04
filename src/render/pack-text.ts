@@ -8,6 +8,7 @@ import {
   type SessionItem,
 } from "../domain/pack.js";
 import type { EntryRecord } from "../domain/entry.js";
+import { ACTION_WORDS, type CommandRule } from "../domain/action.js";
 import type { ProposalView } from "../domain/learning.js";
 import type { BrainStatus } from "../service/brain-service.js";
 
@@ -98,6 +99,12 @@ function disputeNote(entry: PackEntry): string {
   return ` — disputed: ask the user which is right before relying on either (disagrees with ${sides.join(", ")})`;
 }
 
+/** A command rule in fixed words, with the commands and the other way as stored, defused. */
+function ruleWords(rule: CommandRule): string {
+  const instead = rule.instead === undefined ? "" : `; instead: ${inline(rule.instead)}`;
+  return `${ACTION_WORDS[rule.action]} (${rule.commands.map(inline).join(", ")})${instead}`;
+}
+
 function entryLine(entry: PackEntry): string {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -116,7 +123,8 @@ function entryLine(entry: PackEntry): string {
     others.length === 0
       ? ""
       : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  const rule = entry.action === undefined ? "" : ` — action: ${ruleWords(entry.action)}`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {
@@ -359,6 +367,25 @@ function scopeWords(view: DecisionPromptView): string {
     : `project ${project}`;
 }
 
+/** The command rule a decision keeps, sets, changes or removes. */
+function ruleLines(view: DecisionPromptView): string[] {
+  const p = view.proposal;
+  const now = view.target?.action ?? null;
+  const next =
+    p.kind === "supersede"
+      ? (p.payload.entry?.action ?? null)
+      : p.kind === "new-entry"
+        ? p.payload.entry?.action
+        : p.payload.patch?.action;
+  const lines = now === null ? [] : [`Current command rule: ${ruleWords(now)}.`];
+  if (next === null) {
+    if (now !== null) lines.push("Command rule: removed.");
+  } else if (next !== undefined) {
+    lines.push(`Command rule: ${ruleWords(next)}.`);
+  }
+  return lines;
+}
+
 /**
  * The exact text of a decision prompt. Every stored string passes through `inline()`, the whole
  * proposed text is always shown, and the block cannot be closed from inside. The same proposal
@@ -401,9 +428,10 @@ export function renderDecisionPrompt(view: DecisionPromptView, action: DecisionA
   const triggers = payload.entry?.triggers ?? payload.patch?.triggers;
   if (triggers !== undefined) lines.push(`Triggers: ${triggers.map(inline).join(" | ")}`);
   const also = Object.entries(payload.patch ?? {})
-    .filter(([key]) => key !== "text" && key !== "triggers")
+    .filter(([key]) => key !== "text" && key !== "triggers" && key !== "action")
     .map(([key]) => key);
   if (also.length > 0) lines.push(`Also changes: ${also.map(inline).join(", ")}.`);
+  lines.push(...ruleLines(view));
   if (p.kind === "promotion") lines.push("The entry would then apply beyond its own project.");
   lines.push(`Reason given: ${inline(payload.reason)}`);
   const kinds = new Map<string, number>();

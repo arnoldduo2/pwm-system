@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { CommandRule } from "./action.js";
 import { line } from "../sessions/validate.js";
 import {
   ENTRY_TYPES,
@@ -83,6 +84,8 @@ export const ProposedEntry = z.object({
   verify: line(200, "verify").nullable().default(null),
   fits: line(200, "fits").nullable().default(null),
   variantOf: Id.nullable().default(null),
+  /** Only a constraint: what to do when a command it names is about to run. */
+  action: CommandRule.optional(),
 });
 export type ProposedEntry = z.output<typeof ProposedEntry>;
 
@@ -95,6 +98,8 @@ export const EntryPatchInput = z
     fits: line(200, "fits").nullable(),
     critical: z.boolean(),
     sensitive: z.boolean(),
+    /** Null removes the rule. */
+    action: CommandRule.nullable(),
   })
   .partial()
   .refine((p) => Object.keys(p).length > 0, "nothing to change");
@@ -607,6 +612,7 @@ const ENTRY_FIELDS = [
   "verify",
   "fits",
   "variantOf",
+  "action",
 ] as const;
 const PATCH_FIELDS = [
   "text",
@@ -616,6 +622,7 @@ const PATCH_FIELDS = [
   "fits",
   "critical",
   "sensitive",
+  "action",
 ] as const;
 
 function pick(flat: FlatProposal, keys: readonly string[]): Record<string, unknown> {

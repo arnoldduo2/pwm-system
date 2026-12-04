@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { CommandRule } from "./action.js";
 
 export const ENTRY_TYPES = ["fact", "decision", "procedure", "constraint", "skill"] as const;
 export const SCOPES = ["instance", "domain", "project", "area"] as const;
@@ -63,8 +64,13 @@ export const EntryInput = z
     verify: z.string().nullable().default(null),
     fits: z.string().nullable().default(null),
     variantOf: Id.nullable().default(null),
+    /** Only a constraint. Left out (not null) when there is none, so old content hashes alike. */
+    action: CommandRule.optional(),
   })
   .superRefine((entry, ctx) => {
+    if (entry.action !== undefined && entry.type !== "constraint") {
+      ctx.addIssue({ code: "custom", message: "only a constraint carries a command rule" });
+    }
     if (entry.scope === "instance" && entry.scopeKey !== "") {
       ctx.addIssue({ code: "custom", message: "an instance entry has no scopeKey" });
     }
@@ -104,6 +110,8 @@ export interface EntryRecord {
   readonly reason: string | null;
   readonly createdAt: string;
   readonly lastConfirmed: string;
+  /** The command rule of a constraint, from the current revision. */
+  readonly action: CommandRule | null;
 }
 
 export interface RevisionRecord {
