@@ -41,6 +41,7 @@ import {
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { createOpenCodeAdapter } from "../plugins/opencode/adapter.js";
+import type { Handoff } from "../domain/action.js";
 import { adviceOf } from "../render/action-text.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
@@ -98,6 +99,7 @@ export const CLI_COMMANDS = [
   "context",
   "constraints",
   "check",
+  "handoff",
   "search",
   "entry",
   "history",
@@ -171,6 +173,7 @@ const VALUE_FLAGS = new Set([
   "category",
   "page",
   "fixtures",
+  "note",
 ]);
 const SWITCHES = new Set([
   "yes",
@@ -186,6 +189,7 @@ const SWITCHES = new Set([
   "json",
   "all",
   "refresh",
+  "failed",
 ]);
 
 interface ParsedArgs {
@@ -249,6 +253,9 @@ const HELP = [
   '  brain constraints "<task>" [--project <name>] [--area <folder>] [--role <role>]',
   "                                  the same pack, narrowed to constraints",
   '  brain check "<command>"         what a command risks and which constraints touch it',
+  "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
+  '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
+  '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
   '  brain search "<topic>" [--project <name>]',
   "  brain index [--project <name>] [--page <n>]",
   "                                  task phrases and the entries they point at, best first",
@@ -357,6 +364,17 @@ const HELP = [
   "",
   "  --store <dir>   use this store folder    --cwd <dir>   act as if run from this folder",
 ].join("\n");
+
+/** The queue as the owner reads it: each command whole, on its own lines, ready to copy. */
+function handoffList(waiting: readonly Handoff[]): string {
+  return waiting
+    .map((h) => {
+      const note = h.note === "" ? "" : `\n   note: ${h.note}`;
+      const command = h.command.split("\n").join("\n     ");
+      return `${String(h.id)}. [${h.state}] ${h.projectId ?? "no project"}: ${h.reason}\n     ${command}${note}`;
+    })
+    .join("\n");
+}
 
 function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
@@ -1033,6 +1051,39 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (line === null) return 2;
         const check = service.checkAction({ ...reader, tool: "Bash", input: { command: line } });
         io.out(json({ ...adviceOf(check), ...check }));
+        return 0;
+      }
+      case "handoff": {
+        const [step, number] = rest;
+        if (step === undefined || step === "list") {
+          const waiting = service.listHandoffs({ ...reader, everywhere: io.interactive });
+          if (args.switches.has("json")) io.out(json(waiting));
+          else io.out(waiting.length === 0 ? "No commands are waiting." : handoffList(waiting));
+          return 0;
+        }
+        const usage = 'brain handoff done|park|cancel <n> [--failed] [--note "..."]';
+        const id = proposalNumber(number, usage);
+        if (id === null) return 2;
+        const note = flag("note");
+        if (step === "park") {
+          const parked = io.interactive
+            ? service.ownerSetHandoff({ id, state: "parked", note })
+            : service.parkHandoff({ ...reader, id, note: note ?? "" });
+          io.out(json(parked));
+          return 0;
+        }
+        if (step !== "done" && step !== "cancel") {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal(`brain handoff ${step}`)) return 1;
+        const changed = service.ownerSetHandoff({
+          id,
+          state: step === "done" ? "done" : "cancelled",
+          ...(step === "done" ? { worked: !args.switches.has("failed") } : {}),
+          note,
+        });
+        io.out(json(changed));
         return 0;
       }
       case "search": {

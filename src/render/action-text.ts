@@ -87,6 +87,17 @@ export function verdictOf(check: ActionCheck, permissionMode: string | undefined
   };
 }
 
+const NOTICE_CHARS = 300;
+
+/** The one line the user is shown when a command is waiting for them. */
+export function handoffNotice(h: { id: number; command: string }): string {
+  const id = String(h.id);
+  const command = h.command.includes("\n")
+    ? "a command of several lines (see brain handoff)"
+    : clip(inline(h.command), NOTICE_CHARS);
+  return `Hand-off ${id} waiting: ${command}. Run it, then: brain handoff done ${id}`;
+}
+
 /** What check_action tells an agent on a host without the pre-tool check. */
 export function adviceOf(check: ActionCheck): { ask: boolean; advice: string } {
   const { decision, reason } = verdictOf(check, undefined);

@@ -14,6 +14,7 @@ export const CLAUDE_CODE_EVENTS = [
   "post-tool-use",
   "pre-tool-use",
   "pre-tool-check",
+  "tool-result",
   "pre-compact",
   "stop",
   "session-end",
@@ -32,7 +33,7 @@ export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
     "artifact-written": "hook",
     "approval-prompt": "hook",
     "tool-check": "hook",
-    "tool-result": "none",
+    "tool-result": "hook",
     "subagent-start": "none",
     "task-end": "hook",
     "session-close": "hook",
@@ -48,6 +49,7 @@ export const CLAUDE_CODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, str
   "artifact-written": "PostToolUse",
   "approval-prompt": "PreToolUse",
   "tool-check": "PreToolUse",
+  "tool-result": "PostToolUse",
   "task-end": "Stop",
   "session-close": "SessionEnd",
 };
@@ -65,6 +67,8 @@ function claudeEvent(event: string): LifecycleEvent | null {
       return "approval-prompt";
     case "pre-tool-check":
       return "tool-check";
+    case "tool-result":
+      return "tool-result";
     case "pre-compact":
       return "context-refresh";
     case "stop":

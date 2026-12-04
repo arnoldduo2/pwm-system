@@ -1,7 +1,7 @@
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
-import { verdictOf } from "../render/action-text.js";
+import { handoffNotice, verdictOf } from "../render/action-text.js";
 import { renderIndex, renderPack, renderSessionStart } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
 import type { BrainService } from "../service/brain-service.js";
@@ -22,6 +22,10 @@ function str(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
+
+/** Project Brain's own tool that queues a command for the user. */
+const isHandoffTool = (tool: string): boolean =>
+  /^mcp__(plugin_project-brain_)?project-brain__request_handoff$/.test(tool);
 
 /** The file a tool call wrote, for the tools that write plans and documents. */
 function writtenFile(
@@ -114,6 +118,7 @@ export function handleLifecycle(
         index,
         missing,
         sessionId: sessionInfo?.id ?? null,
+        handoffs: quietly(() => service.startHandoffs({ cwd })) ?? [],
         compacted: source === "compact",
         others:
           sessionInfo === null
@@ -224,6 +229,16 @@ export function handleLifecycle(
       ...(decision === null ? {} : { decision, reason: reason ?? "" }),
       ...(context === null ? {} : { context }),
     };
+  }
+
+  if (event === "tool-result") {
+    // A command was just queued for the user: say so to them, in fixed words.
+    const command = str(asRecord(toolInput), "command");
+    if (tool === undefined || command === undefined || !isHandoffTool(tool)) return { kind: "none" };
+    const waiting = quietly(() => service.waitingHandoff({ cwd, command }));
+    return waiting === null
+      ? { kind: "none" }
+      : { kind: "tool", event: "PostToolUse", notice: handoffNotice(waiting) };
   }
 
   if (event === "context-refresh") {

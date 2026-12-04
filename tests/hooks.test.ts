@@ -247,6 +247,7 @@ describe("Claude Code hook adapter", () => {
       "session-start": "SessionStart",
       "task-start": "UserPromptSubmit",
       "tool-check": "PreToolUse",
+      "tool-result": "PostToolUse",
       "context-refresh": "SessionStart",
       "artifact-written": "PostToolUse",
       "approval-prompt": "PreToolUse",

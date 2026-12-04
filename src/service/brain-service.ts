@@ -720,7 +720,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
   return {
     ...createSessionOps(ctx),
-    ...createActionOps(ctx),
+    ...createActionOps({ ...ctx, limits }),
     ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
 
     nudgeEvery(): number {
@@ -838,7 +838,11 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           }
           return withContinuation(
             request,
-            resolveContext(db, { ...base, cwd: sessionCwd(db, request) }),
+            resolveContext(db, {
+              ...base,
+              cwd: sessionCwd(db, request),
+              passOnHandoffs: request.channel !== undefined && request.channel.via !== "cli",
+            }),
           );
         },
         () => packWithoutStore({ ...base, cwd: request.cwd }),

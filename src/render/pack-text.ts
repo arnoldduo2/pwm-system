@@ -1,3 +1,4 @@
+import type { Handoff } from "../domain/action.js";
 import {
   packHasContent,
   type ContextPack,
@@ -143,6 +144,22 @@ const CLASS_NOTE: Readonly<Record<string, string>> = {
   novel: "nothing in the store covers this task",
 };
 
+export const HANDOFF_HEADING = "Commands waiting for the user to run (hand-off queue):";
+
+/** A command is cut only in injected text; `brain handoff` shows all of it. */
+const HANDOFF_CHARS = 300;
+
+export function handoffLine(h: Handoff): string {
+  const command = clip(h.command, HANDOFF_CHARS);
+  const note = h.note === "" ? "" : ` | note: ${clip(h.note, 160)}`;
+  if (h.state === "done") {
+    const how =
+      h.worked === false ? "run by the user, and it failed" : "done by the user: resume from there";
+    return `- ${String(h.id)}. ${how}: ${command}${note}`;
+  }
+  return `- ${String(h.id)}. ${h.state}: ${command} (${clip(h.reason, 160)})${note}`;
+}
+
 /** Text for a host to inject at task start. Empty when the pack has nothing to say. */
 export function renderPack(pack: ContextPack, extra: readonly string[] = []): string {
   if (!packHasContent(pack)) return extra.length === 0 ? "" : wrap(extra);
@@ -190,6 +207,8 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
       ),
     );
   }
+  const handoffs = pack.handoffs ?? [];
+  if (handoffs.length > 0) lines.push(HANDOFF_HEADING, ...handoffs.map(handoffLine));
   const position = pack.position ?? null;
   if (position !== null) {
     lines.push(
@@ -277,6 +296,7 @@ export function renderIndex(index: MemoryIndex): string[] {
 }
 
 export interface SessionStartExtra {
+  readonly handoffs?: readonly Handoff[];
   /** The session's Project Brain id, when it was registered. */
   readonly sessionId: string | null;
   /** True when the session is starting again straight after its conversation was compacted. */
@@ -316,6 +336,8 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
       `This session's Project Brain id is ${inline(sessionId)}. Pass it as "session" to report_checkpoint, save_session_record and note_activity.`,
     );
   }
+  const handoffs = extra?.handoffs ?? [];
+  if (handoffs.length > 0) lines.push(HANDOFF_HEADING, ...handoffs.map(handoffLine));
   const others = extra?.others ?? [];
   if (others.length > 0) {
     lines.push(

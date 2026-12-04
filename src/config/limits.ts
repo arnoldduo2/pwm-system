@@ -8,6 +8,8 @@ export interface PackLimits {
   readonly maxArtifactPointers: number;
   readonly maxRecordPointers: number;
   readonly maxActivityNotes: number;
+  /** Commands waiting for the owner, or just done by them. */
+  readonly maxHandoffs: number;
 }
 
 export const DEFAULT_LIMITS: PackLimits = {
@@ -18,6 +20,7 @@ export const DEFAULT_LIMITS: PackLimits = {
   maxArtifactPointers: 2,
   maxRecordPointers: 2,
   maxActivityNotes: 2,
+  maxHandoffs: 3,
 };
 
 /**

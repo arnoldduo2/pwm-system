@@ -61,6 +61,17 @@
         ]
       },
       {
+        "matcher": "mcp__plugin_project-brain_project-brain__request_handoff",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "hook", "tool-result"],
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {

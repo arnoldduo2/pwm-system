@@ -70,6 +70,15 @@ function claudeCodeInput(event: string, c: EventContext) {
         hostEvent: "pre-tool-check",
         raw: JSON.stringify({ ...base, tool_name: "Bash", tool_input: { command: "rm -rf x" } }),
       };
+    case "tool-result":
+      return {
+        hostEvent: "tool-result",
+        raw: JSON.stringify({
+          ...base,
+          tool_name: "mcp__plugin_project-brain_project-brain__request_handoff",
+          tool_input: { command: "netsh x", reason: "r" },
+        }),
+      };
     case "task-end":
       return { hostEvent: "stop", raw: JSON.stringify({ ...base, stop_hook_active: false }) };
     case "session-close":

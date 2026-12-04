@@ -58,6 +58,30 @@ export interface ActionCheck {
   readonly subject: string;
 }
 
+export const HANDOFF_STATES = ["open", "parked", "done", "cancelled"] as const;
+export type HandoffState = (typeof HANDOFF_STATES)[number];
+
+/** A command waiting for the owner to run it. */
+export interface Handoff {
+  readonly id: number;
+  readonly projectId: string | null;
+  readonly sessionId: string | null;
+  readonly host: string;
+  readonly command: string;
+  readonly reason: string;
+  readonly entryId: string | null;
+  readonly state: HandoffState;
+  /** For a done one: whether the command worked. */
+  readonly worked: boolean | null;
+  readonly note: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export const MAX_HANDOFF_COMMAND = 2000;
+/** Open and parked together, per project. */
+export const MAX_OPEN_HANDOFFS = 20;
+
 export const ACTION_WORDS: Readonly<Record<RuleAction, string>> = {
   "hand-off": "hand off",
   "ask-first": "ask first",

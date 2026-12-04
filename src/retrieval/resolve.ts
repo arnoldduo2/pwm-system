@@ -40,6 +40,7 @@ import {
   searchEntries,
   watermark,
 } from "../storage/store.js";
+import { handoffsToShow, markSeen } from "../sessions/handoff.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
 import { renderPack } from "../render/pack-text.js";
@@ -80,6 +81,8 @@ export interface ResolveRequest {
   readonly limits: PackLimits;
   /** The asking session, so its own checkpoints and notes are not echoed back to it. */
   readonly sessionId?: string | null | undefined;
+  /** True when an agent's host asks: a done hand-off it is shown counts as passed on. */
+  readonly passOnHandoffs?: boolean | undefined;
   /** Set false to skip the trace write (read-only callers). */
   readonly trace?: boolean | undefined;
   /** Only entries of these types (get_constraints asks for constraints alone). */
@@ -865,6 +868,12 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     request.limits.maxActivityNotes,
   );
 
+  // Only in the project the session is in: another project's queue is not this task's business.
+  const handoffs =
+    current !== null && lookup === null && request.only === undefined
+      ? handoffsToShow(db, current.id, request.limits.maxHandoffs)
+      : [];
+
   const exclude = new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
 
@@ -913,7 +922,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         mentionedProjects.length +
         sessionDelta.length +
         sessionRecords.length +
-        recentActivity.length >
+        recentActivity.length +
+        handoffs.length >
         0 ||
       position !== null ||
       overflow;
@@ -936,6 +946,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       position,
       sessionRecords: [...sessionRecords],
       recentActivity: [...recentActivity],
+      ...(handoffs.length === 0 ? {} : { handoffs: [...handoffs] }),
       resolution: {
         taskFrame: frame,
         matchClass,
@@ -990,7 +1001,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     } else {
       const ordinary = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
       if (ordinary !== undefined) rejected.push(...ordinary);
-      else if (position !== null) {
+      else if (handoffs.pop() !== undefined) {
+        // The queue can still be read, and it never displaces a critical constraint.
+      } else if (position !== null) {
         // The position never displaces a critical constraint.
         position = null;
       } else if (missing.size > 0) {
@@ -1007,6 +1020,14 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       }
     }
     pack = build(0);
+  }
+
+  if (request.passOnHandoffs === true) {
+    try {
+      markSeen(db, pack.handoffs ?? []);
+    } catch {
+      // A busy store: it is shown again next time.
+    }
   }
 
   if (request.trace !== false) {

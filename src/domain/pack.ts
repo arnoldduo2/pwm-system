@@ -1,5 +1,5 @@
 import type { PackLimits } from "../config/limits.js";
-import type { CommandRule } from "./action.js";
+import type { CommandRule, Handoff } from "./action.js";
 
 /** How well the store knows the task. See the design, section 5.2. */
 export type MatchClass = "known" | "known-with-delta" | "related-but-novel" | "novel";
@@ -201,6 +201,8 @@ export interface ContextPack {
   readonly sessionRecords?: readonly RecordPointer[];
   /** Recent topics from other sessions. Working memory, never trusted knowledge. */
   readonly recentActivity?: readonly ActivityItem[];
+  /** Commands waiting for the owner to run, and ones just done, in the session's own project. */
+  readonly handoffs?: readonly Handoff[];
   readonly resolution: Resolution;
   /** Other projects the task names, as directory cards (never their knowledge). */
   readonly mentionedProjects?: readonly ProjectPointer[];
@@ -219,6 +221,7 @@ export function packHasContent(pack: ContextPack): boolean {
     (pack.position ?? null) !== null ||
     (pack.sessionRecords?.length ?? 0) > 0 ||
     (pack.recentActivity?.length ?? 0) > 0 ||
+    (pack.handoffs?.length ?? 0) > 0 ||
     (pack.missing?.length ?? 0) > 0 ||
     (pack.mentionedProjects?.length ?? 0) > 0 ||
     (pack.resolution.overflowCritical?.length ?? 0) > 0 ||
