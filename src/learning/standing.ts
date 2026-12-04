@@ -1,5 +1,6 @@
 import { DAY_MS } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
+import { gates } from "../domain/action.js";
 import type { EntryRecord } from "../domain/entry.js";
 import type { Maturity, Standing } from "../domain/learning.js";
 import { heldReports } from "../memory/held.js";
@@ -29,7 +30,8 @@ export interface FeedbackFact {
 }
 
 export interface StandingInput {
-  readonly entry: Pick<EntryRecord, "type" | "stability" | "critical" | "lastConfirmed">;
+  readonly entry: Pick<EntryRecord, "type" | "stability" | "critical" | "lastConfirmed"> &
+    Partial<Pick<EntryRecord, "action">>;
   /** Applied events only. */
   readonly events: readonly FeedbackFact[];
   readonly now: Date;
@@ -106,9 +108,13 @@ export function computeStanding(input: StandingInput): Standing {
   const flagged =
     liveHarm ||
     (harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare);
-  // A critical constraint, a decision and a bedrock fact are flagged, never taken out.
+  // A critical constraint, a decision, a bedrock fact and a rule that asks before a command are
+  // flagged, never taken out: only the owner takes such a safeguard away.
   const suppressed =
-    !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
+    !entry.critical &&
+    !fixed &&
+    !gates(entry.action) &&
+    (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
   const maturity = deriveMaturity(helpful, harmful, flagged);
   return {
     helpful,

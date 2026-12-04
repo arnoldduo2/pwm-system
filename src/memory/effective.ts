@@ -6,6 +6,7 @@
  */
 import { DAY_MS } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
+import { gates } from "../domain/action.js";
 import type { EntryRecord } from "../domain/entry.js";
 import type { Standing } from "../domain/learning.js";
 import { int, text, textOrNull, type BrainDb } from "../storage/db.js";
@@ -44,9 +45,20 @@ const CONTRADICTING: ReadonlySet<Signal> = new Set([
   "rejected-proposal",
 ]);
 
-/** Only a drifting fact that is neither a decision nor critical loses trust with time. */
-export function decays(entry: Pick<EntryRecord, "type" | "stability" | "critical">): boolean {
-  return entry.stability === "drift" && entry.type !== "decision" && !entry.critical;
+/**
+ * Only a drifting fact loses trust with time, and never a decision, a critical constraint or a
+ * rule that asks before a command.
+ */
+export function decays(
+  entry: Pick<EntryRecord, "type" | "stability" | "critical"> &
+    Partial<Pick<EntryRecord, "action">>,
+): boolean {
+  return (
+    entry.stability === "drift" &&
+    entry.type !== "decision" &&
+    !entry.critical &&
+    !gates(entry.action)
+  );
 }
 
 function later(a: string, b: string): string {

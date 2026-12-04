@@ -47,8 +47,9 @@ function ruleLine(rule: RuleMatch): string {
   const text = clip(inline(rule.text), MAX_TEXT_CHARS);
   const instead =
     rule.instead === null ? "" : ` Instead: ${clip(inline(rule.instead), MAX_INSTEAD_CHARS)}`;
+  const review = rule.underReview === true ? " (under review)" : "";
   return rule.confirmed
-    ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}: ${text}${instead}`
+    ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text}${instead}`
     : `- (${rule.ref}) unconfirmed, seen to fail before: ${text}${instead}`;
 }
 

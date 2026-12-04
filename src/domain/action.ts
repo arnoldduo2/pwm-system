@@ -41,7 +41,13 @@ export interface RuleMatch {
   readonly instead: string | null;
   /** False: nobody has approved it. It is only ever mentioned. */
   readonly confirmed: boolean;
+  /** It asks, and has been questioned or trusted less: it keeps asking until the owner decides. */
+  readonly underReview?: boolean;
 }
+
+/** A rule that has the owner asked before the command runs, or never lets it run unasked. */
+export const gates = (rule: CommandRule | null | undefined): boolean =>
+  rule !== null && rule !== undefined && rule.action !== "hand-off";
 
 /** A rule that makes the owner be asked, as long as someone approved it. */
 export const asks = (rule: Pick<RuleMatch, "action" | "confirmed">): boolean =>

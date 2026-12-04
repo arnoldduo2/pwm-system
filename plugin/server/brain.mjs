@@ -22288,6 +22288,7 @@ var CommandRule = object({
   commands: array(RuleCommand).min(1).max(12),
   instead: line(300, "instead").optional()
 });
+var gates = (rule) => rule !== null && rule !== void 0 && rule.action !== "hand-off";
 var asks = (rule) => rule.confirmed && rule.action !== "hand-off";
 var MAX_HANDOFF_COMMAND = 2e3;
 var MAX_OPEN_HANDOFFS = 20;
@@ -24472,7 +24473,7 @@ function computeStanding(input) {
   }
   const total = helpful + harmful;
   const flagged = liveHarm || harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare;
-  const suppressed = !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
+  const suppressed = !entry.critical && !fixed && !gates(entry.action) && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
   const maturity = deriveMaturity(helpful, harmful, flagged);
   return {
     helpful,
@@ -27248,7 +27249,7 @@ var CONTRADICTING = /* @__PURE__ */ new Set([
   "rejected-proposal"
 ]);
 function decays(entry) {
-  return entry.stability === "drift" && entry.type !== "decision" && !entry.critical;
+  return entry.stability === "drift" && entry.type !== "decision" && !entry.critical && !gates(entry.action);
 }
 function later(a, b) {
   return Date.parse(b) > Date.parse(a) ? b : a;
@@ -29628,6 +29629,7 @@ function roleWords(role) {
 
 // src/actions/command.ts
 var MAX_COMMAND_CHARS = 2e4;
+var MAX_SEGMENTS = 500;
 var MAX_WRAPPERS = 4;
 var MAX_NESTING = 8;
 var UNREAD = {
@@ -30333,7 +30335,9 @@ function readCommand(command, shell) {
     text2 = text2.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
   }
   const segments = read(text2, shell, []);
-  return command.length > MAX_COMMAND_CHARS ? [...segments, UNREAD] : segments;
+  const kept = segments.slice(0, MAX_SEGMENTS);
+  const cut2 = command.length > MAX_COMMAND_CHARS || segments.length > MAX_SEGMENTS;
+  return cut2 ? [...kept, UNREAD] : kept;
 }
 var VALUE_OPTIONS = {
   git: ["-C", "-c", "--git-dir", "--work-tree", "--namespace"],
@@ -30356,22 +30360,60 @@ function operands(segment) {
   }
   return found;
 }
-function startsWithCommand(segment, ruleCommand) {
-  const rule = ruleCommand.trim().toLowerCase().split(/\s+/);
-  const [program, ...rest] = rule;
-  if (program === void 0 || program === "") return false;
-  if (rest.length === 0 && segment.wrappers.includes(program)) return true;
-  if (segment.words[0] !== program) return false;
-  const given = operands(segment).map((w) => w.toLowerCase());
-  const lower = segment.words.slice(1).map((w) => w.toLowerCase());
-  const options = rest.filter((w) => w.startsWith("-"));
-  const subcommands = rest.filter((w) => !w.startsWith("-"));
-  return options.every((o) => lower.includes(o)) && subcommands.every((w, i) => given[i] === w);
+function commandFinder(segments) {
+  const byProgram = /* @__PURE__ */ new Map();
+  const byWrapper = /* @__PURE__ */ new Map();
+  segments.forEach((segment, index) => {
+    const program = segment.words[0];
+    if (program !== void 0) {
+      const list3 = byProgram.get(program);
+      if (list3 === void 0) byProgram.set(program, [index]);
+      else list3.push(index);
+    }
+    for (const wrapper of segment.wrappers) {
+      if (!byWrapper.has(wrapper)) byWrapper.set(wrapper, index);
+    }
+  });
+  const views = [];
+  const viewOf = (index, segment) => views[index] ??= {
+    given: operands(segment).map((w) => w.toLowerCase()),
+    lower: new Set(segment.words.slice(1).map((w) => w.toLowerCase()))
+  };
+  const found = /* @__PURE__ */ new Map();
+  const find = (ruleCommand) => {
+    const [program, ...rest] = ruleCommand.split(" ");
+    if (program === void 0 || program === "") return -1;
+    const wrapped2 = rest.length === 0 ? byWrapper.get(program) ?? -1 : -1;
+    const options = rest.filter((w) => w.startsWith("-"));
+    const subcommands = rest.filter((w) => !w.startsWith("-"));
+    const first = (byProgram.get(program) ?? []).find((index) => {
+      const segment = segments[index];
+      if (segment === void 0) return false;
+      if (rest.length === 0) return true;
+      const view = viewOf(index, segment);
+      return options.every((o) => view.lower.has(o)) && subcommands.every((w, i) => view.given[i] === w);
+    });
+    if (first === void 0) return wrapped2;
+    return wrapped2 === -1 ? first : Math.min(first, wrapped2);
+  };
+  return (ruleCommand) => {
+    const key = ruleCommand.trim().toLowerCase().split(/\s+/).join(" ");
+    let at = found.get(key);
+    if (at === void 0) found.set(key, at = find(key));
+    return at;
+  };
 }
 
 // src/memory/constraints.ts
 var MAX_RULES = 5;
-var touches = (segments, commands) => segments.some((segment) => commands.some((command) => startsWithCommand(segment, command)));
+function firstTouched(find, commands) {
+  let first = -1;
+  for (const command of commands) {
+    const at = find(command);
+    if (at !== -1 && (first === -1 || at < first)) first = at;
+  }
+  return first;
+}
 function ruledEntries(db, project, cwd) {
   if (!hasTable(db, "entry_action")) return [];
   const eligible = eligibleFor({
@@ -30409,7 +30451,7 @@ function proposalReaches(db, project, w) {
   }
   return w.scope === "instance" || (project?.domains.includes(w.scopeKey) ?? false);
 }
-function proposedRules(db, project, segments, now) {
+function proposedRules(db, project, find, now) {
   const since = new Date(now.getTime() - UNCONFIRMED_DAYS * DAY_MS).toISOString();
   return db.sqlite.prepare(
     `SELECT id, project_id, scope, scope_key, payload FROM proposal
@@ -30422,7 +30464,7 @@ function proposedRules(db, project, segments, now) {
       raisedIn: textOrNull(r, "project_id")
     };
     const found = waitingRule(text(r, "payload"));
-    if (found === null || !touches(segments, found.rule.commands)) return [];
+    if (found === null || firstTouched(find, found.rule.commands) === -1) return [];
     if (!proposalReaches(db, project, reach)) return [];
     return [
       {
@@ -30451,32 +30493,46 @@ var WaitingConstraint = object({
   sensitive: literal(false),
   action: CommandRule
 });
-function matchingRules(db, project, segments, now, cwd) {
+function matchRules(db, project, segments, now, cwd) {
+  const find = commandFinder(segments);
   const hit = ruledEntries(db, project, cwd).filter(
-    (e) => touches(segments, e.action?.commands ?? [])
+    (e) => firstTouched(find, e.action?.commands ?? []) !== -1
   );
   const standing = standingFor(db, hit, now);
   const trust = effectiveFor(db, hit, standing, now);
-  const found = hit.filter((e) => standing.get(e.id)?.suppressed !== true).filter((e) => e.critical || (trust.get(e.id)?.confidence ?? e.confidence) >= TUNING.packFloor).flatMap(
-    (e) => e.action === null ? [] : [
-      {
-        critical: e.critical,
-        rule: {
-          ref: e.id,
-          action: e.action.action,
-          text: e.text,
-          instead: e.action.instead ?? null,
-          confirmed: true
-        }
-      }
-    ]
-  ).sort(
+  let ruled = -1;
+  const found = hit.flatMap((e) => {
+    if (e.action === null) return [];
+    const state = standing.get(e.id);
+    const low = (trust.get(e.id)?.confidence ?? e.confidence) < TUNING.packFloor;
+    const kept = gates(e.action);
+    if (!kept && (state?.suppressed === true || low && !e.critical)) return [];
+    if (kept) {
+      const at = firstTouched(find, e.action.commands);
+      if (ruled === -1 || at < ruled) ruled = at;
+    }
+    const rule = {
+      ref: e.id,
+      action: e.action.action,
+      text: e.text,
+      instead: e.action.instead ?? null,
+      confirmed: true,
+      ...kept && (state?.flagged === true || low) ? { underReview: true } : {}
+    };
+    return [{ critical: e.critical, rule }];
+  }).sort(
     (a, b) => Number(b.critical) - Number(a.critical) || Number(asks(b.rule)) - Number(asks(a.rule)) || a.rule.ref.localeCompare(b.rule.ref)
   ).map((f) => f.rule);
   const shown4 = found.slice(0, MAX_RULES);
   const asking = found.find(asks);
   if (asking !== void 0 && !shown4.some(asks)) shown4[shown4.length - 1] = asking;
-  return [...shown4, ...proposedRules(db, project, segments, now)].slice(0, MAX_RULES);
+  return {
+    rules: [...shown4, ...proposedRules(db, project, find, now)].slice(0, MAX_RULES),
+    ruled: segments[ruled]
+  };
+}
+function matchingRules(db, project, segments, now, cwd) {
+  return matchRules(db, project, segments, now, cwd).rules;
 }
 function recordConstraintEvent(db, w) {
   return withTransaction(db, () => {
@@ -33098,7 +33154,8 @@ function why(check) {
 function ruleLine(rule) {
   const text2 = clip3(inline(rule.text), MAX_TEXT_CHARS);
   const instead = rule.instead === null ? "" : ` Instead: ${clip3(inline(rule.instead), MAX_INSTEAD_CHARS)}`;
-  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}: ${text2}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text2}${instead}`;
+  const review = rule.underReview === true ? " (under review)" : "";
+  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text2}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text2}${instead}`;
 }
 function rulesBlock(rules) {
   if (rules.length === 0) return null;
@@ -35702,13 +35759,10 @@ function createActionOps(ctx) {
           ctx.readIfCurrent((db) => {
             const cwd = ctx.sessionCwd(db, request);
             const project = projectForPath(db, cwd);
-            rules = matchingRules(db, project, segments, db.now(), cwd);
+            const matched = matchRules(db, project, segments, db.now(), cwd);
+            rules = matched.rules;
             storeRead = true;
-            if (risky === void 0 && rules.some(asks)) {
-              ruled = segments.find(
-                (s) => matchingRules(db, project, [s], db.now(), cwd).some(asks)
-              );
-            }
+            if (risky === void 0) ruled = matched.ruled;
             const sessionId = adoptedSession(db, request)?.id ?? ownSessionId(request);
             for (const rule of rules.filter((r) => r.confirmed)) {
               recordConstraintEvent(db, {
@@ -41805,7 +41859,7 @@ function scorecard(results, options = {}) {
     ...wrongClass
   ];
 }
-function gates(results, seed) {
+function gates2(results, seed) {
   const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
   const criticalMisses = results.flatMap((r) => r.missing.filter((id) => critical.has(id)));
   const leaks = results.flatMap((r) => [...r.leaked, ...r.forbidden]);
@@ -41851,7 +41905,7 @@ function runBenchmark(fixturesDir) {
         })
       );
     });
-    const gateLines = gates(results, seed);
+    const gateLines = gates2(results, seed);
     const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
     const passed = results.length > 0 && results.every((r) => r.leaked.length === 0 && r.forbidden.length === 0) && results.every((r) => r.ordinaryOverCritical.length === 0) && results.every((r) => r.missing.every((id) => !critical.has(id))) && results.filter((r) => r.packOk).length / results.length >= 0.9;
     const metrics = {

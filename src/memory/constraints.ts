@@ -3,10 +3,10 @@
  * did. Reading a rule never runs anything and never grants anything.
  */
 import * as z from "zod/v4";
-import { startsWithCommand, type Segment } from "../actions/command.js";
+import { commandFinder, type Segment } from "../actions/command.js";
 import { DAY_MS } from "../config/limits.js";
 import { TUNING } from "../config/tuning.js";
-import { asks, CommandRule, type RuleMatch } from "../domain/action.js";
+import { asks, CommandRule, gates, type RuleMatch } from "../domain/action.js";
 import {
   projectOfScope,
   type EntryRecord,
@@ -24,8 +24,17 @@ export type { RuleMatch };
 /** The most rules one command is shown. */
 export const MAX_RULES = 5;
 
-const touches = (segments: readonly Segment[], commands: readonly string[]): boolean =>
-  segments.some((segment) => commands.some((command) => startsWithCommand(segment, command)));
+type Finder = ReturnType<typeof commandFinder>;
+
+/** The first part of the command that any of these rule commands starts, or -1. */
+function firstTouched(find: Finder, commands: readonly string[]): number {
+  let first = -1;
+  for (const command of commands) {
+    const at = find(command);
+    if (at !== -1 && (first === -1 || at < first)) first = at;
+  }
+  return first;
+}
 
 export { asks };
 
@@ -89,7 +98,7 @@ function proposalReaches(
 function proposedRules(
   db: BrainDb,
   project: ProjectRecord | null,
-  segments: readonly Segment[],
+  find: Finder,
   now: Date,
 ): RuleMatch[] {
   const since = new Date(now.getTime() - UNCONFIRMED_DAYS * DAY_MS).toISOString();
@@ -107,7 +116,7 @@ function proposedRules(
         raisedIn: textOrNull(r, "project_id"),
       };
       const found = waitingRule(text(r, "payload"));
-      if (found === null || !touches(segments, found.rule.commands)) return [];
+      if (found === null || firstTouched(find, found.rule.commands) === -1) return [];
       if (!proposalReaches(db, project, reach)) return [];
       return [
         {
@@ -142,39 +151,45 @@ const WaitingConstraint = z.object({
 
 /**
  * The rules a command line touches: critical ones first, at most `MAX_RULES`. A rule that asks
- * is never pushed out by rules that only add context.
+ * is never pushed out by rules that only add context. A rule that asks also stays when it is
+ * questioned or trusted less, marked as under review: only the owner takes it away. `ruled` is
+ * the first part of the command that such an asking rule names.
  */
-export function matchingRules(
+export function matchRules(
   db: BrainDb,
   project: ProjectRecord | null,
   segments: readonly Segment[],
   now: Date,
   cwd?: string,
-): RuleMatch[] {
-  const hit = ruledEntries(db, project, cwd).filter((e) =>
-    touches(segments, e.action?.commands ?? []),
+): { rules: RuleMatch[]; ruled: Segment | undefined } {
+  const find = commandFinder(segments);
+  const hit = ruledEntries(db, project, cwd).filter(
+    (e) => firstTouched(find, e.action?.commands ?? []) !== -1,
   );
   const standing = standingFor(db, hit, now);
   const trust = effectiveFor(db, hit, standing, now);
+  let ruled = -1;
   const found = hit
-    .filter((e) => standing.get(e.id)?.suppressed !== true)
-    .filter((e) => e.critical || (trust.get(e.id)?.confidence ?? e.confidence) >= TUNING.packFloor)
-    .flatMap((e) =>
-      e.action === null
-        ? []
-        : [
-            {
-              critical: e.critical,
-              rule: {
-                ref: e.id,
-                action: e.action.action,
-                text: e.text,
-                instead: e.action.instead ?? null,
-                confirmed: true,
-              } satisfies RuleMatch,
-            },
-          ],
-    )
+    .flatMap((e) => {
+      if (e.action === null) return [];
+      const state = standing.get(e.id);
+      const low = (trust.get(e.id)?.confidence ?? e.confidence) < TUNING.packFloor;
+      const kept = gates(e.action);
+      if (!kept && (state?.suppressed === true || (low && !e.critical))) return [];
+      if (kept) {
+        const at = firstTouched(find, e.action.commands);
+        if (ruled === -1 || at < ruled) ruled = at;
+      }
+      const rule: RuleMatch = {
+        ref: e.id,
+        action: e.action.action,
+        text: e.text,
+        instead: e.action.instead ?? null,
+        confirmed: true,
+        ...(kept && (state?.flagged === true || low) ? { underReview: true } : {}),
+      };
+      return [{ critical: e.critical, rule }];
+    })
     .sort(
       (a, b) =>
         Number(b.critical) - Number(a.critical) ||
@@ -186,7 +201,21 @@ export function matchingRules(
   const asking = found.find(asks);
   if (asking !== undefined && !shown.some(asks)) shown[shown.length - 1] = asking;
   // Rules still waiting for approval come last: they only ever add context.
-  return [...shown, ...proposedRules(db, project, segments, now)].slice(0, MAX_RULES);
+  return {
+    rules: [...shown, ...proposedRules(db, project, find, now)].slice(0, MAX_RULES),
+    ruled: segments[ruled],
+  };
+}
+
+/** The rules of `matchRules` alone. */
+export function matchingRules(
+  db: BrainDb,
+  project: ProjectRecord | null,
+  segments: readonly Segment[],
+  now: Date,
+  cwd?: string,
+): RuleMatch[] {
+  return matchRules(db, project, segments, now, cwd).rules;
 }
 
 export type ConstraintEventKind = "surfaced" | "blocked" | "passed" | "handoff-done";

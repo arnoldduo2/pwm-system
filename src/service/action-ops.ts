@@ -21,7 +21,7 @@ import {
   requestHandoff,
   setHandoff,
 } from "../sessions/handoff.js";
-import { asks, matchingRules, recordConstraintEvent } from "../memory/constraints.js";
+import { matchingRules, matchRules, recordConstraintEvent } from "../memory/constraints.js";
 import { recordSignal, signalsSince } from "../memory/records.js";
 import { isClean, scan } from "../safety/redact.js";
 import { plain } from "../safety/text.js";
@@ -363,13 +363,11 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
           ctx.readIfCurrent((db) => {
             const cwd = ctx.sessionCwd(db, request);
             const project = projectForPath(db, cwd);
-            rules = matchingRules(db, project, segments, db.now(), cwd);
+            const matched = matchRules(db, project, segments, db.now(), cwd);
+            rules = matched.rules;
             storeRead = true;
-            if (risky === undefined && rules.some(asks)) {
-              ruled = segments.find((s) =>
-                matchingRules(db, project, [s], db.now(), cwd).some(asks),
-              );
-            }
+            // Named only when nothing else made it ask.
+            if (risky === undefined) ruled = matched.ruled;
             const sessionId = adoptedSession(db, request)?.id ?? ownSessionId(request);
             for (const rule of rules.filter((r) => r.confirmed)) {
               recordConstraintEvent(db, {

@@ -42,6 +42,8 @@ export interface Segment {
 
 /** Only this much of a command is read. A longer one is treated as unread. */
 export const MAX_COMMAND_CHARS = 20_000;
+/** The most parts of one command that are looked at; the rest counts as not read. */
+const MAX_SEGMENTS = 500;
 const MAX_WRAPPERS = 4;
 /** How deep substitutions inside substitutions are followed. */
 const MAX_NESTING = 8;
@@ -897,7 +899,9 @@ export function readCommand(command: string, shell: Shell): readonly Segment[] {
     text = text.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
   }
   const segments = read(text, shell, []);
-  return command.length > MAX_COMMAND_CHARS ? [...segments, UNREAD] : segments;
+  const kept = segments.slice(0, MAX_SEGMENTS);
+  const cut = command.length > MAX_COMMAND_CHARS || segments.length > MAX_SEGMENTS;
+  return cut ? [...kept, UNREAD] : kept;
 }
 
 /** Options of a program that take the next word with them, so it is not read as a subcommand. */
@@ -930,14 +934,57 @@ export function operands(segment: Segment): string[] {
  * A one-word rule also matches a wrapper that was taken off, so `sudo` can be named.
  */
 export function startsWithCommand(segment: Segment, ruleCommand: string): boolean {
-  const rule = ruleCommand.trim().toLowerCase().split(/\s+/);
-  const [program, ...rest] = rule;
-  if (program === undefined || program === "") return false;
-  if (rest.length === 0 && segment.wrappers.includes(program)) return true;
-  if (segment.words[0] !== program) return false;
-  const given = operands(segment).map((w) => w.toLowerCase());
-  const lower = segment.words.slice(1).map((w) => w.toLowerCase());
-  const options = rest.filter((w) => w.startsWith("-"));
-  const subcommands = rest.filter((w) => !w.startsWith("-"));
-  return options.every((o) => lower.includes(o)) && subcommands.every((w, i) => given[i] === w);
+  return commandFinder([segment])(ruleCommand) === 0;
+}
+
+/**
+ * Where rule commands are first met in one command line: the index of the first part that
+ * starts with the one asked for, or -1. The line is gone through once, however many are asked.
+ */
+export function commandFinder(segments: readonly Segment[]): (ruleCommand: string) => number {
+  const byProgram = new Map<string, number[]>();
+  const byWrapper = new Map<string, number>();
+  segments.forEach((segment, index) => {
+    const program = segment.words[0];
+    if (program !== undefined) {
+      const list = byProgram.get(program);
+      if (list === undefined) byProgram.set(program, [index]);
+      else list.push(index);
+    }
+    for (const wrapper of segment.wrappers) {
+      if (!byWrapper.has(wrapper)) byWrapper.set(wrapper, index);
+    }
+  });
+  const views: ({ given: readonly string[]; lower: ReadonlySet<string> } | undefined)[] = [];
+  const viewOf = (index: number, segment: Segment) =>
+    (views[index] ??= {
+      given: operands(segment).map((w) => w.toLowerCase()),
+      lower: new Set(segment.words.slice(1).map((w) => w.toLowerCase())),
+    });
+  const found = new Map<string, number>();
+  const find = (ruleCommand: string): number => {
+    const [program, ...rest] = ruleCommand.split(" ");
+    if (program === undefined || program === "") return -1;
+    // A rule that names only a wrapper is met wherever that wrapper was taken off.
+    const wrapped = rest.length === 0 ? (byWrapper.get(program) ?? -1) : -1;
+    const options = rest.filter((w) => w.startsWith("-"));
+    const subcommands = rest.filter((w) => !w.startsWith("-"));
+    const first = (byProgram.get(program) ?? []).find((index) => {
+      const segment = segments[index];
+      if (segment === undefined) return false;
+      if (rest.length === 0) return true;
+      const view = viewOf(index, segment);
+      return (
+        options.every((o) => view.lower.has(o)) && subcommands.every((w, i) => view.given[i] === w)
+      );
+    });
+    if (first === undefined) return wrapped;
+    return wrapped === -1 ? first : Math.min(first, wrapped);
+  };
+  return (ruleCommand) => {
+    const key = ruleCommand.trim().toLowerCase().split(/\s+/).join(" ");
+    let at = found.get(key);
+    if (at === undefined) found.set(key, (at = find(key)));
+    return at;
+  };
 }
