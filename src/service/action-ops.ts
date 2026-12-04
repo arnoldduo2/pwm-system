@@ -164,8 +164,11 @@ const BLOCKED_ADVICE = [
 ].join("\n");
 
 export function createActionOps(ctx: ActionOpsContext): ActionOps {
-  const folder = (db: BrainDb, where: SessionWhere) =>
-    projectForPath(db, ctx.sessionCwd(db, where))?.id ?? null;
+  /**
+   * The project whose hand-offs a call may write or read: that of the folder the host runs in.
+   * A folder the agent only names does not decide it.
+   */
+  const folder = (db: BrainDb, where: SessionWhere) => projectForPath(db, where.cwd)?.id ?? null;
 
   /** The host's session this report belongs to, registered if the host never said it began. */
   const sessionOf = (db: BrainDb, where: SessionWhere): string | null => {
@@ -374,7 +377,8 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
                 entryId: rule.ref,
                 kind: "surfaced",
                 sessionId,
-                projectId: project?.id ?? null,
+                // Where the host is, not a folder that was only named.
+                projectId: projectForPath(db, request.cwd)?.id ?? null,
               });
             }
           });

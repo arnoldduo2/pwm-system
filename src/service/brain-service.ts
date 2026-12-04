@@ -54,7 +54,13 @@ import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-
 import { areasOf, eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
 import { buildTaskFrame } from "../retrieval/task-frame.js";
-import { DB_FILENAME, openDb, schemaVersion, withTransaction, type BrainDb } from "../storage/db.js";
+import {
+  DB_FILENAME,
+  openDb,
+  schemaVersion,
+  withTransaction,
+  type BrainDb,
+} from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
 import {
   missingProject,
@@ -878,6 +884,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             resolveContext(db, {
               ...base,
               cwd: sessionCwd(db, request),
+              hostCwd: request.cwd,
               ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
               passOnHandoffs: request.channel !== undefined && request.channel.via !== "cli",
             }),
@@ -889,56 +896,60 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     continueContext(request: ContextContinuationRequest): ContextContinuationPage {
       requireEnabled();
-      return read((db) => {
-        // The pack carries the audit watermark it was made at. A later write does not void the
-        // held ids (each is checked again below); the page only says the store has changed.
-        const changed = watermark(db) !== request.revision;
-        const { origin = request } = continuations.bindingOf(request.handle);
-        // A call that names no folder, from the same server folder, means the result's own.
-        const unnamed =
-          (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
-        // Either way the folder is judged again against what is stored now.
-        const cwd = sessionCwd(db, unnamed ? origin : request);
-        const current = projectForPath(db, cwd);
-        const target = resolveProject(db, cwd, request.project);
-        const page = continuations.next(
-          request.handle,
-          continuationBinding(request, current?.id ?? null, target?.id ?? null),
-          request.pageSize ?? 8,
-        );
-        const view = {
-          target,
-          lookup: target !== null && target.id !== current?.id,
-          area: buildTaskFrame(request).area,
-          cwd,
-        };
-        if (!unnamed) {
-          const before = areasOf(db, { ...view, cwd: sessionCwd(db, origin) });
-          if (areasOf(db, view) !== before) {
-            throw new Error(
-              "continuation does not belong to this task or scope: the folder given is in another area than the result's. Call continue_context with that result's folder, or with none.",
-            );
+      return read(
+        (db) => {
+          // The pack carries the audit watermark it was made at. A later write does not void the
+          // held ids (each is checked again below); the page only says the store has changed.
+          const changed = watermark(db) !== request.revision;
+          const { origin = request } = continuations.bindingOf(request.handle);
+          // A call that names no folder, from the same server folder, means the result's own.
+          const unnamed = (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
+          // Either way the folder is judged again against what is stored now.
+          const cwd = sessionCwd(db, unnamed ? origin : request);
+          const current = projectForPath(db, cwd);
+          const target = resolveProject(db, cwd, request.project);
+          const page = continuations.next(
+            request.handle,
+            continuationBinding(request, current?.id ?? null, target?.id ?? null),
+            request.pageSize ?? 8,
+          );
+          const view = {
+            target,
+            lookup: target !== null && target.id !== current?.id,
+            area: buildTaskFrame(request).area,
+            cwd,
+          };
+          if (!unnamed) {
+            const before = areasOf(db, { ...view, cwd: sessionCwd(db, origin) });
+            if (areasOf(db, view) !== before) {
+              throw new Error(
+                "continuation does not belong to this task or scope: the folder given is in another area than the result's. Call continue_context with that result's folder, or with none.",
+              );
+            }
           }
-        }
-        const readable = page.items.filter(({ id, only }) => {
-          const entry = getEntry(db, id);
-          if (entry === null || entry.state !== "active" || entry.sensitive) return false;
-          const eligible = eligibleFor({ ...view, only });
-          if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
-          try {
-            assertReadable(db, cwd, entry.projectId);
-          } catch {
-            return false;
-          }
-          return !standingOf(db, entry).suppressed;
-        });
-        return {
-          ids: readable.map((item) => item.id),
-          next: page.next,
-          complete: page.complete,
-          changed,
-        };
-      }, () => { throw new Error("continuation is expired or unknown; restart the search"); });
+          const readable = page.items.filter(({ id, only }) => {
+            const entry = getEntry(db, id);
+            if (entry === null || entry.state !== "active" || entry.sensitive) return false;
+            const eligible = eligibleFor({ ...view, only });
+            if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
+            try {
+              assertReadable(db, cwd, entry.projectId);
+            } catch {
+              return false;
+            }
+            return !standingOf(db, entry).suppressed;
+          });
+          return {
+            ids: readable.map((item) => item.id),
+            next: page.next,
+            complete: page.complete,
+            changed,
+          };
+        },
+        () => {
+          throw new Error("continuation is expired or unknown; restart the search");
+        },
+      );
     },
 
     getIndex(request): MemoryIndex {

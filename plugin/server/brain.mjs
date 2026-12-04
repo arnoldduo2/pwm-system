@@ -31643,7 +31643,11 @@ function resolveContext(db, request) {
     true,
     (scope, scopeKey, projectId, type) => (request.only === void 0 || request.only.some((allowed) => allowed === type)) && (lookup === null || projectId === target?.id) && (scope !== "area" || target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))
   );
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter((e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd));
+  const candidates = [
+    ...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()
+  ].filter((e) => !e.sensitive).filter((e) => request.only === void 0 || request.only.includes(e.type)).filter((e) => lookup === null || e.projectId === target?.id).filter(
+    (e) => e.scope !== "area" || target !== null && areaApplies(e, target, frame.area, request.cwd)
+  );
   const standing = standingFor(db, candidates, now);
   const before = effectiveFor(db, candidates, standing, now);
   const suppressed = [];
@@ -31773,7 +31777,8 @@ function resolveContext(db, request) {
         variantTraversalIncomplete = true;
         break;
       }
-      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
+      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type))
+        continue;
       const states = standingFor(db, [e], now);
       const state = states.get(e.id) ?? null;
       if (state?.suppressed === true) continue;
@@ -31928,7 +31933,8 @@ function resolveContext(db, request) {
     own2,
     request.limits.maxActivityNotes
   );
-  const handoffs = current !== null && lookup === null && request.only === void 0 ? handoffsToShow(db, current.id, request.limits.maxHandoffs) : [];
+  const hosted = request.hostCwd === void 0 || projectForPath(db, request.hostCwd)?.id === current?.id;
+  const handoffs = hosted && current !== null && lookup === null && request.only === void 0 ? handoffsToShow(db, current.id, request.limits.maxHandoffs) : [];
   const notices = current !== null && lookup === null && request.only === void 0 ? noticesFor(
     db,
     current,
@@ -35588,7 +35594,7 @@ var BLOCKED_ADVICE = [
   END_LABEL
 ].join("\n");
 function createActionOps(ctx) {
-  const folder2 = (db, where) => projectForPath(db, ctx.sessionCwd(db, where))?.id ?? null;
+  const folder2 = (db, where) => projectForPath(db, where.cwd)?.id ?? null;
   const sessionOf = (db, where) => {
     const host = where.hostSession;
     if (host === void 0) return null;
@@ -35769,7 +35775,8 @@ function createActionOps(ctx) {
                 entryId: rule.ref,
                 kind: "surfaced",
                 sessionId,
-                projectId: project?.id ?? null
+                // Where the host is, not a folder that was only named.
+                projectId: projectForPath(db, request.cwd)?.id ?? null
               });
             }
           });
@@ -38880,6 +38887,7 @@ function createBrainService(options) {
             resolveContext(db, {
               ...base,
               cwd: sessionCwd(db, request),
+              hostCwd: request.cwd,
               ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
               passOnHandoffs: request.channel !== void 0 && request.channel.via !== "cli"
             })
@@ -38890,53 +38898,56 @@ function createBrainService(options) {
     },
     continueContext(request) {
       requireEnabled();
-      return read2((db) => {
-        const changed = watermark(db) !== request.revision;
-        const { origin = request } = continuations.bindingOf(request.handle);
-        const unnamed = (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
-        const cwd = sessionCwd(db, unnamed ? origin : request);
-        const current = projectForPath(db, cwd);
-        const target = resolveProject(db, cwd, request.project);
-        const page = continuations.next(
-          request.handle,
-          continuationBinding(request, current?.id ?? null, target?.id ?? null),
-          request.pageSize ?? 8
-        );
-        const view = {
-          target,
-          lookup: target !== null && target.id !== current?.id,
-          area: buildTaskFrame(request).area,
-          cwd
-        };
-        if (!unnamed) {
-          const before = areasOf(db, { ...view, cwd: sessionCwd(db, origin) });
-          if (areasOf(db, view) !== before) {
-            throw new Error(
-              "continuation does not belong to this task or scope: the folder given is in another area than the result's. Call continue_context with that result's folder, or with none."
-            );
+      return read2(
+        (db) => {
+          const changed = watermark(db) !== request.revision;
+          const { origin = request } = continuations.bindingOf(request.handle);
+          const unnamed = (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
+          const cwd = sessionCwd(db, unnamed ? origin : request);
+          const current = projectForPath(db, cwd);
+          const target = resolveProject(db, cwd, request.project);
+          const page = continuations.next(
+            request.handle,
+            continuationBinding(request, current?.id ?? null, target?.id ?? null),
+            request.pageSize ?? 8
+          );
+          const view = {
+            target,
+            lookup: target !== null && target.id !== current?.id,
+            area: buildTaskFrame(request).area,
+            cwd
+          };
+          if (!unnamed) {
+            const before = areasOf(db, { ...view, cwd: sessionCwd(db, origin) });
+            if (areasOf(db, view) !== before) {
+              throw new Error(
+                "continuation does not belong to this task or scope: the folder given is in another area than the result's. Call continue_context with that result's folder, or with none."
+              );
+            }
           }
+          const readable = page.items.filter(({ id, only }) => {
+            const entry = getEntry(db, id);
+            if (entry === null || entry.state !== "active" || entry.sensitive) return false;
+            const eligible = eligibleFor({ ...view, only });
+            if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
+            try {
+              assertReadable(db, cwd, entry.projectId);
+            } catch {
+              return false;
+            }
+            return !standingOf(db, entry).suppressed;
+          });
+          return {
+            ids: readable.map((item) => item.id),
+            next: page.next,
+            complete: page.complete,
+            changed
+          };
+        },
+        () => {
+          throw new Error("continuation is expired or unknown; restart the search");
         }
-        const readable = page.items.filter(({ id, only }) => {
-          const entry = getEntry(db, id);
-          if (entry === null || entry.state !== "active" || entry.sensitive) return false;
-          const eligible = eligibleFor({ ...view, only });
-          if (!eligible(entry.scope, entry.scopeKey, entry.projectId, entry.type)) return false;
-          try {
-            assertReadable(db, cwd, entry.projectId);
-          } catch {
-            return false;
-          }
-          return !standingOf(db, entry).suppressed;
-        });
-        return {
-          ids: readable.map((item) => item.id),
-          next: page.next,
-          complete: page.complete,
-          changed
-        };
-      }, () => {
-        throw new Error("continuation is expired or unknown; restart the search");
-      });
+      );
     },
     getIndex(request) {
       requireEnabled();

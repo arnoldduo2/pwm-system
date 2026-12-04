@@ -90,6 +90,11 @@ export interface ResolveRequest {
   readonly ownSessionIds?: readonly string[] | undefined;
   /** True when an agent's host asks: a done hand-off it is shown counts as passed on. */
   readonly passOnHandoffs?: boolean | undefined;
+  /**
+   * The folder the host runs in, when `cwd` may be one the agent only named: another project's
+   * waiting commands are then neither shown nor marked as passed on.
+   */
+  readonly hostCwd?: string | undefined;
   /** Set false to skip the trace write (read-only callers). */
   readonly trace?: boolean | undefined;
   /** Only entries of these types (get_constraints asks for constraints alone). */
@@ -279,7 +284,12 @@ function areaApplies(
   return areaKeyApplies(entry.scopeKey, project, area, cwd);
 }
 
-function areaKeyApplies(scopeKey: string, project: ProjectRecord, area: string, cwd: string): boolean {
+function areaKeyApplies(
+  scopeKey: string,
+  project: ProjectRecord,
+  area: string,
+  cwd: string,
+): boolean {
   const relative = scopeKey.slice(scopeKey.indexOf(":") + 1);
   const asked = area === "unknown" ? null : area.replaceAll("\\", "/").replace(/^\.?\//, "");
   if (asked !== null) {
@@ -596,16 +606,28 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   // Keep critical candidates independent of the ordinary FTS rank cap. Both searches use
   // the same canonical state, approval and scope filters; scoring still decides relevance.
   // Every critical match is scored: no limit, so none can be dropped unseen.
-  const criticalCandidates = searchEntries(db, request.task, { project: target }, -1, true,
+  const criticalCandidates = searchEntries(
+    db,
+    request.task,
+    { project: target },
+    -1,
+    true,
     (scope, scopeKey, projectId, type) =>
       (request.only === undefined || request.only.some((allowed) => allowed === type)) &&
       (lookup === null || projectId === target?.id) &&
-      (scope !== "area" || (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))));
-  const candidates = [...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values()]
+      (scope !== "area" ||
+        (target !== null && areaKeyApplies(scopeKey, target, frame.area, request.cwd))),
+  );
+  const candidates = [
+    ...new Map([...ordinaryCandidates, ...criticalCandidates].map((e) => [e.id, e])).values(),
+  ]
     .filter((e) => !e.sensitive)
     .filter((e) => request.only === undefined || request.only.includes(e.type))
     .filter((e) => lookup === null || e.projectId === target?.id)
-    .filter((e) => e.scope !== "area" || (target !== null && areaApplies(e, target, frame.area, request.cwd)));
+    .filter(
+      (e) =>
+        e.scope !== "area" || (target !== null && areaApplies(e, target, frame.area, request.cwd)),
+    );
   // Feedback is read once per pack and never written here. An entry whose harmful marks are
   // still waiting for review is left out of the pack; it stays readable through get_entry.
   const standing = standingFor(db, candidates, now);
@@ -770,12 +792,19 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     let neighbors = 0;
     for (const e of relatedEntries(db, match.entry.id, variants, eligible)) {
       hasRelationship = true;
-      if (++neighbors > 128) { variantTraversalIncomplete = true; break; }
-      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type)) continue;
+      if (++neighbors > 128) {
+        variantTraversalIncomplete = true;
+        break;
+      }
+      if (seen.has(e.id) || e.sensitive || !eligible(e.scope, e.scopeKey, e.projectId, e.type))
+        continue;
       const states = standingFor(db, [e], now);
       const state = states.get(e.id) ?? null;
       if (state?.suppressed === true) continue;
-      if (relatedCount >= 128) { variantTraversalIncomplete = true; break; }
+      if (relatedCount >= 128) {
+        variantTraversalIncomplete = true;
+        break;
+      }
       seen.add(e.id);
       relatedCount += 1;
       const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
@@ -787,7 +816,6 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     }
     if (variantTraversalIncomplete) break;
   }
-
 
   // Of each family of variants, the ones that fit this task are offered and the rest named.
   const found = [...scored];
@@ -956,8 +984,10 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   );
 
   // Only in the project the session is in: another project's queue is not this task's business.
+  const hosted =
+    request.hostCwd === undefined || projectForPath(db, request.hostCwd)?.id === current?.id;
   const handoffs =
-    current !== null && lookup === null && request.only === undefined
+    hosted && current !== null && lookup === null && request.only === undefined
       ? handoffsToShow(db, current.id, request.limits.maxHandoffs)
       : [];
 
@@ -1012,7 +1042,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const shownUnresolved = unresolved
     .slice(0, TUNING.maxUnresolved)
     .map((t) => t.slice(0, TUNING.maxWordLength));
-  const build =(estimatedTokens: number): ContextPack => {
+  const build = (estimatedTokens: number): ContextPack => {
     const overflow = overflowCritical.length > 0;
     const hasAnything =
       instanceCard.length +
@@ -1030,10 +1060,17 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     return {
       kind: "context-pack",
       version: 1,
-      notice: [
-        variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
-        overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : "",
-      ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
+      notice:
+        [
+          variantTraversalIncomplete
+            ? "Variant relationship scan incomplete; inspect related entries before acting."
+            : "",
+          overflow
+            ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || (hasAnything ? null : NOTHING_KNOWN),
       ...(missing.size === 0 ? {} : { missing: [...missing] }),
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
