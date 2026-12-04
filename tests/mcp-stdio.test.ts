@@ -22,6 +22,7 @@ const baseEnv = {
 
 const ORDINARY_TOOLS = [
   "brain_status",
+  "check_action",
   "continue_context",
   "find_project",
   "get_artifact",

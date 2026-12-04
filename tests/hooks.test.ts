@@ -246,6 +246,7 @@ describe("Claude Code hook adapter", () => {
     expect(adapter.hookNames).toEqual({
       "session-start": "SessionStart",
       "task-start": "UserPromptSubmit",
+      "tool-check": "PreToolUse",
       "context-refresh": "SessionStart",
       "artifact-written": "PostToolUse",
       "approval-prompt": "PreToolUse",

@@ -25,7 +25,10 @@ describe("OpenCode advertisement", () => {
   it("claims no approval prompt and no session close", () => {
     expect(OPENCODE_ADVERTISEMENT.events["approval-prompt"]).toBe("none");
     expect(OPENCODE_ADVERTISEMENT.events["session-close"]).toBe("none");
-    expect(missingCapabilities(OPENCODE_ADVERTISEMENT)).toEqual(["session-tracking"]);
+    expect(missingCapabilities(OPENCODE_ADVERTISEMENT)).toEqual([
+      "session-tracking",
+      "action-check",
+    ]);
   });
 
   it("names the real hooks, one per event delivered by hook", () => {

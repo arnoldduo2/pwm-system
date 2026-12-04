@@ -11,6 +11,10 @@
  * - `approval-prompt` (PreToolUse on the approval tools): the host shows a decision to a person.
  * - `task-end` (Stop): the agent has finished replying; it may be asked once to submit knowledge.
  * - `session-close` (SessionEnd): the session ends.
+ * - `tool-check` (PreToolUse on shell commands and risky tools): rules are shown and the user
+ *   is asked before an action that is hard to take back. Elsewhere: the check_action tool.
+ * - `tool-result` (PostToolUse): a tool has run.
+ * - `subagent-start` (SubagentStart): the host starts a subagent.
  * - `command` (plugin commands): prompt files that call tools.
  *
  * Each adapter advertises, per event, how it is delivered: `hook` (the host runs our code),
@@ -28,6 +32,9 @@ export const LIFECYCLE_EVENTS = [
   "checkpoint",
   "artifact-written",
   "approval-prompt",
+  "tool-check",
+  "tool-result",
+  "subagent-start",
   "task-end",
   "session-close",
   "command",
@@ -43,7 +50,11 @@ export interface CapabilityAdvertisement {
 }
 
 export type MissingCapability =
-  "automatic-context" | "artifact-capture" | "session-tracking" | "compaction-notice";
+  | "automatic-context"
+  | "artifact-capture"
+  | "session-tracking"
+  | "compaction-notice"
+  | "action-check";
 
 export interface HostCapabilities {
   /** Can run code when a session starts. */
@@ -78,6 +89,7 @@ export function missingCapabilities(ad: CapabilityAdvertisement): readonly Missi
     missing.push("session-tracking");
   }
   if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
+  if (ad.events["tool-check"] !== "hook") missing.push("action-check");
   return missing;
 }
 
@@ -87,10 +99,13 @@ export const MISSING_WORDS: Readonly<Record<MissingCapability, string>> = {
   "artifact-capture": "no plan capture",
   "session-tracking": "no session tracking",
   "compaction-notice": "no compaction notice",
+  "action-check": "no pre-tool check",
 };
 
 /** The longest a host name may be inside the notice, so the line stays short. */
 const NAME_MAX = 28;
+/** The notice stays shorter than this. */
+const NOTICE_MAX = 200;
 
 /**
  * The one line a reduced pack carries: which host, what it misses and what the agent should do
@@ -109,7 +124,11 @@ export function reducedNotice(
     missing.length === 0 || missing.includes("automatic-context")
       ? "Call register_session once, then get_context at each task start."
       : "Context is still added at each task start.";
-  return `Reduced capability on ${name}: ${gaps}. ${todo}`;
+  const notice = `Reduced capability on ${name}: ${gaps}. ${todo}`;
+  // A long host name with everything missing: the shorter wording keeps the line under 200.
+  return notice.length < NOTICE_MAX
+    ? notice
+    : `Reduced capability on ${name}: ${gaps}. Call register_session; get_context per task.`;
 }
 
 /** Which channel a request came through, so the service can say whether the pack is reduced. */

@@ -41,6 +41,7 @@ import {
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { createOpenCodeAdapter } from "../plugins/opencode/adapter.js";
+import { adviceOf } from "../render/action-text.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
 import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
@@ -96,6 +97,7 @@ export const CLI_COMMANDS = [
   "benchmark",
   "context",
   "constraints",
+  "check",
   "search",
   "entry",
   "history",
@@ -246,6 +248,7 @@ const HELP = [
   "                                  the context pack an agent would get for a task",
   '  brain constraints "<task>" [--project <name>] [--area <folder>] [--role <role>]',
   "                                  the same pack, narrowed to constraints",
+  '  brain check "<command>"         what a command risks and which constraints touch it',
   '  brain search "<topic>" [--project <name>]',
   "  brain index [--project <name>] [--page <n>]",
   "                                  task phrases and the entries they point at, best first",
@@ -1023,6 +1026,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             command === "context" ? service.getContext(request) : service.getConstraints(request),
           ),
         );
+        return 0;
+      }
+      case "check": {
+        const line = need(words, 'brain check "<command>"');
+        if (line === null) return 2;
+        const check = service.checkAction({ ...reader, tool: "Bash", input: { command: line } });
+        io.out(json({ ...adviceOf(check), ...check }));
         return 0;
       }
       case "search": {

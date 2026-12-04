@@ -32,6 +32,32 @@ export const CommandRule = z.object({
 });
 export type CommandRule = z.output<typeof CommandRule>;
 
+/** A command rule that a command line touches. */
+export interface RuleMatch {
+  /** The entry id, or "p<n>" for a rule still waiting for approval. */
+  readonly ref: string;
+  readonly action: RuleAction;
+  readonly text: string;
+  readonly instead: string | null;
+  /** False: nobody has approved it. It is only ever mentioned. */
+  readonly confirmed: boolean;
+}
+
+/** A rule that makes the owner be asked, as long as someone approved it. */
+export const asks = (rule: Pick<RuleMatch, "action" | "confirmed">): boolean =>
+  rule.confirmed && rule.action !== "hand-off";
+
+/** What is known about a command or tool call that is about to run. */
+export interface ActionCheck {
+  readonly tier: Tier;
+  readonly dangers: readonly Danger[];
+  readonly rules: readonly RuleMatch[];
+  /** False: the store was not read, so rules may exist that are not listed. */
+  readonly storeRead: boolean;
+  /** The part of the command that matters, safe to show: one line, never a credential. */
+  readonly subject: string;
+}
+
 export const ACTION_WORDS: Readonly<Record<RuleAction, string>> = {
   "hand-off": "hand off",
   "ask-first": "ask first",

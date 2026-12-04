@@ -1,6 +1,7 @@
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
+import { verdictOf } from "../render/action-text.js";
 import { renderIndex, renderPack, renderSessionStart } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
 import type { BrainService } from "../service/brain-service.js";
@@ -209,6 +210,20 @@ export function handleLifecycle(
     });
     if (verdict === null) return { kind: "none" };
     return { kind: "permission", decision: verdict.decision, reason: verdict.reason };
+  }
+
+  if (event === "tool-check") {
+    // The tier is decided before the store is read: a locked store cannot drop an ask.
+    if (tool === undefined) return { kind: "none" };
+    const check = service.checkAction({ tool, input: toolInput, cwd, hostSession, channel });
+    const { decision, reason, context } = verdictOf(check, permissionMode ?? undefined);
+    if (decision === null && context === null) return { kind: "none" };
+    return {
+      kind: "tool",
+      event: "PreToolUse",
+      ...(decision === null ? {} : { decision, reason: reason ?? "" }),
+      ...(context === null ? {} : { context }),
+    };
   }
 
   if (event === "context-refresh") {

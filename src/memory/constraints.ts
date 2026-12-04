@@ -4,7 +4,7 @@
  */
 import { startsWithCommand, type Segment } from "../actions/command.js";
 import { TUNING } from "../config/tuning.js";
-import type { RuleAction } from "../domain/action.js";
+import { asks, type RuleMatch } from "../domain/action.js";
 import type { EntryRecord, ProjectRecord } from "../domain/entry.js";
 import { standingFor } from "../learning/standing.js";
 import { eligibleFor } from "../retrieval/resolve.js";
@@ -12,15 +12,7 @@ import { hasTable, text, withTransaction, type BrainDb } from "../storage/db.js"
 import { audit, getEntry } from "../storage/store.js";
 import { effectiveFor } from "./effective.js";
 
-export interface RuleMatch {
-  /** The entry id, or "p<n>" for a rule still waiting for approval. */
-  readonly ref: string;
-  readonly action: RuleAction;
-  readonly text: string;
-  readonly instead: string | null;
-  /** False: nobody has approved it. It is only ever mentioned. */
-  readonly confirmed: boolean;
-}
+export type { RuleMatch };
 
 /** The most rules one command is shown. */
 export const MAX_RULES = 5;
@@ -28,9 +20,7 @@ export const MAX_RULES = 5;
 const touches = (segments: readonly Segment[], commands: readonly string[]): boolean =>
   segments.some((segment) => commands.some((command) => startsWithCommand(segment, command)));
 
-/** A rule that makes the owner be asked, as long as someone approved it. */
-export const asks = (rule: Pick<RuleMatch, "action" | "confirmed">): boolean =>
-  rule.confirmed && rule.action !== "hand-off";
+export { asks };
 
 /** The approved constraints with a rule that this project may read. */
 function ruledEntries(

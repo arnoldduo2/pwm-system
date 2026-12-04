@@ -20,6 +20,7 @@ import {
   RECORD_TRIGGERS,
   TASK_OUTCOMES,
 } from "../sessions/validate.js";
+import { adviceOf } from "../render/action-text.js";
 import { NotSetUpError, StoreMissingError, type BrainService } from "../service/brain-service.js";
 import { WORKING_NOTE } from "../service/session-ops.js";
 
@@ -162,7 +163,7 @@ const ProposalShape = z.object({
     .nullable()
     .optional()
     .describe(
-      "For a constraint only: what to do when a command it names is about to run. `hand-off` (the user runs it), `ask-first`, or `never` (never automatically). `commands` are plain words such as \"netsh\" or \"git push\". Null in a revision removes the rule.",
+      'For a constraint only: what to do when a command it names is about to run. `hand-off` (the user runs it), `ask-first`, or `never` (never automatically). `commands` are plain words such as "netsh" or "git push". Null in a revision removes the rule.',
     ),
   entryId: Line.optional().describe("For revision, supersede, pitfall and promotion: the entry."),
   expectedRevision: z.number().int().positive().optional().describe("The revision you read."),
@@ -204,6 +205,13 @@ const SUBMIT_DESCRIPTION = [
   "Say where it comes from in `sourceClass`: only what the user stated or what you observed",
   "yourself can be a source. One line of text, short trigger phrases, no secrets and no pasted",
   "conversation. A restatement of something already known is counted as a confirmation of it.",
+].join(" ");
+
+const CHECK_DESCRIPTION = [
+  "Ask Project Brain about a command or tool before running it: what it risks and which known",
+  "constraints touch it. Call it before deleting, publishing, sending, paying, installing, or",
+  "running a command that has failed on rights before, unless your host checks for you. Nothing",
+  "is run and the answer never grants permission: where it says to ask, ask the user.",
 ].join(" ");
 
 export interface McpOptions {
@@ -654,6 +662,35 @@ export function createMcpServer(
       guarded(() =>
         bounded(service.getConstraints({ ...where(cwd, session), task, role, area, project })),
       ),
+  );
+
+  server.registerTool(
+    "check_action",
+    {
+      description: CHECK_DESCRIPTION,
+      inputSchema: z.object({
+        command: z
+          .string()
+          .max(100_000)
+          .optional()
+          .describe("The shell command, as you would run it."),
+        shell: z.enum(["bash", "powershell"]).optional().describe("Default bash."),
+        tool: Line.optional().describe("For a tool call instead of a command: its full name."),
+        cwd: Cwd,
+        session: Session,
+      }),
+    },
+    ({ command, shell, tool, cwd, session }) =>
+      guarded(() => {
+        const name = command === undefined ? tool : shell === "powershell" ? "PowerShell" : "Bash";
+        if (name === undefined || name.trim() === "") throw new Error("Give `command` or `tool`.");
+        const check = service.checkAction({
+          ...where(cwd, session),
+          tool: name.trim(),
+          input: { command },
+        });
+        return { ...adviceOf(check), ...check };
+      }),
   );
 
   server.registerTool(

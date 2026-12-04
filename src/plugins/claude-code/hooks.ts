@@ -13,6 +13,7 @@ export const CLAUDE_CODE_EVENTS = [
   "user-prompt-submit",
   "post-tool-use",
   "pre-tool-use",
+  "pre-tool-check",
   "pre-compact",
   "stop",
   "session-end",
@@ -30,6 +31,9 @@ export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
     checkpoint: "tool",
     "artifact-written": "hook",
     "approval-prompt": "hook",
+    "tool-check": "hook",
+    "tool-result": "none",
+    "subagent-start": "none",
     "task-end": "hook",
     "session-close": "hook",
     command: "tool",
@@ -43,6 +47,7 @@ export const CLAUDE_CODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, str
   "context-refresh": "SessionStart",
   "artifact-written": "PostToolUse",
   "approval-prompt": "PreToolUse",
+  "tool-check": "PreToolUse",
   "task-end": "Stop",
   "session-close": "SessionEnd",
 };
@@ -58,6 +63,8 @@ function claudeEvent(event: string): LifecycleEvent | null {
       return "artifact-written";
     case "pre-tool-use":
       return "approval-prompt";
+    case "pre-tool-check":
+      return "tool-check";
     case "pre-compact":
       return "context-refresh";
     case "stop":
@@ -80,6 +87,23 @@ function str(record: Json, key: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
+/** A result around one tool call. Never an "allow": the host's own prompts stay in charge. */
+function renderToolResult(result: Extract<HookResult, { kind: "tool" }>): string {
+  const { event, decision, reason, context, notice } = result;
+  const specific = {
+    hookEventName: event,
+    ...(decision === undefined
+      ? {}
+      : { permissionDecision: decision, permissionDecisionReason: reason ?? "" }),
+    ...(context === undefined ? {} : { additionalContext: context }),
+  };
+  const body = {
+    ...(decision === undefined && context === undefined ? {} : { hookSpecificOutput: specific }),
+    ...(notice === undefined ? {} : { systemMessage: notice }),
+  };
+  return Object.keys(body).length === 0 ? "" : JSON.stringify(body);
+}
+
 /** Claude's rendering of a host-neutral `HookResult`. */
 function renderHookResult(result: HookResult): string {
   switch (result.kind) {
@@ -97,6 +121,8 @@ function renderHookResult(result: HookResult): string {
           permissionDecisionReason: result.reason,
         },
       });
+    case "tool":
+      return renderToolResult(result);
   }
 }
 

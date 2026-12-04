@@ -92,6 +92,7 @@ import {
   type SessionRecordInfo,
 } from "../sessions/ledger.js";
 import { capabilityFor } from "../install/hosts.js";
+import { createActionOps, type ActionOps } from "./action-ops.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { EMPTY_CAPTURE_REPORT, captureReport, type CaptureReport } from "./capture-report.js";
 import { pilotReport, type PilotReport } from "./pilot-report.js";
@@ -292,7 +293,7 @@ export class AccessDeniedError extends Error {
 }
 
 /** The one application boundary. MCP, CLI and hooks all call this and hold no rules of their own. */
-export interface BrainService extends SessionOps, LearningOps {
+export interface BrainService extends SessionOps, LearningOps, ActionOps {
   /** After how many prompts without a saved record the agent is reminded. Zero means never. */
   nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
@@ -708,6 +709,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   const ctx = {
     home,
     requireEnabled,
+    storeFile,
     read,
     write,
     readIfCurrent,
@@ -718,6 +720,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
   return {
     ...createSessionOps(ctx),
+    ...createActionOps(ctx),
     ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
 
     nudgeEvery(): number {

@@ -65,6 +65,11 @@ function claudeCodeInput(event: string, c: EventContext) {
           tool_input: { id: 1 },
         }),
       };
+    case "tool-check":
+      return {
+        hostEvent: "pre-tool-check",
+        raw: JSON.stringify({ ...base, tool_name: "Bash", tool_input: { command: "rm -rf x" } }),
+      };
     case "task-end":
       return { hostEvent: "stop", raw: JSON.stringify({ ...base, stop_hook_active: false }) };
     case "session-close":
@@ -104,7 +109,15 @@ const openCode: ContractFixture = {
   rows: "all",
 };
 /** What OpenCode has no hook for (the harness never delivers these by hook). */
-const NO_HOOK = new Set(["checkpoint", "command", "approval-prompt", "session-close"]);
+const NO_HOOK = new Set([
+  "checkpoint",
+  "command",
+  "approval-prompt",
+  "tool-check",
+  "tool-result",
+  "subagent-start",
+  "session-close",
+]);
 
 const mcpOnly: ContractFixture = {
   name: "MCP-only (Codex CLI)",
@@ -170,7 +183,7 @@ describe("the advertisement (4.1.1)", () => {
     }
   });
 
-  it("an MCP-only host has no hooks, handles nothing and misses all four capabilities", () => {
+  it("an MCP-only host has no hooks, handles nothing and misses all five capabilities", () => {
     const adapter = createMcpOnlyAdapter("cursor");
     expect(adapter.hookNames).toEqual({});
     expect(adapter.handle("session-start", "{}")).toBe("");
@@ -182,6 +195,7 @@ describe("the advertisement (4.1.1)", () => {
       "artifact-capture",
       "session-tracking",
       "compaction-notice",
+      "action-check",
     ]);
   });
 });
@@ -266,7 +280,7 @@ describe("reduced packs (4.5.1)", () => {
     const pack = brain.service.getContext({ task, cwd, channel: { host: "codex", via: "tool" } });
     expect(pack.capability).toBe("reduced");
     expect(pack.capabilityNotice).toBe(
-      "Reduced capability on Codex CLI: no automatic context, no plan capture, no session tracking, no compaction notice. Call register_session once, then get_context at each task start.",
+      "Reduced capability on Codex CLI: no automatic context, no plan capture, no session tracking, no compaction notice, no pre-tool check. Call register_session once, then get_context at each task start.",
     );
     const text = renderPack(pack);
     expect(text.split("\n")[2]).toBe(pack.capabilityNotice);

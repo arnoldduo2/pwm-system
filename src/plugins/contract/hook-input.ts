@@ -34,6 +34,15 @@ export type HookResult =
       kind: "permission";
       decision: "ask" | "deny";
       reason: string;
+    }
+  /** Around one tool call: what to ask, what to add for the agent, what to show the user. */
+  | {
+      kind: "tool";
+      event: "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "SubagentStart";
+      decision?: "ask" | "deny";
+      reason?: string;
+      context?: string;
+      notice?: string;
     };
 
 function isString(value: unknown): value is string {

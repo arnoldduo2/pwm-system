@@ -364,6 +364,7 @@ const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
   submit_finding: { text: "A fact.", reason: "Seen." },
   propose_decision: { text: "A decision.", reason: "Said." },
   get_constraints: { task: "add a migration" },
+  check_action: { command: "ls" },
   mark_entry: { entryId: "e1", kind: "helpful" },
   report_signal: { entryId: "e1", signal: "unhelpful" },
   get_index: {},
@@ -421,6 +422,11 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
         stdin: hookInput,
         expects: ["isSetUp", "getContext"],
       },
+      {
+        argv: ["hook", "pre-tool-check"],
+        stdin: JSON.stringify({ cwd: dir, tool_name: "Bash", tool_input: { command: "ls" } }),
+        expects: ["isSetUp", "checkAction"],
+      },
     ],
     mcp: [{ argv: ["mcp"], expects: ["currentGrant"] }],
     setup: [
@@ -440,6 +446,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     ],
     context: [{ argv: ["context", "add a migration"], expects: ["getContext"] }],
     constraints: [{ argv: ["constraints", "add a migration"], expects: ["getConstraints"] }],
+    check: [{ argv: ["check", "ls"], expects: ["checkAction"] }],
     search: [{ argv: ["search", "migration"], expects: ["searchMemory"] }],
     entry: [{ argv: ["entry", "e1"], expects: ["getEntry"] }],
     history: [{ argv: ["history", "e1"], expects: ["getRevisionHistory"] }],

@@ -206,6 +206,8 @@ export function driver(
           return text(
             await tool("report_checkpoint", { kind: "progress", summary: "Half way through." }),
           );
+        case "tool-check":
+          return text(await tool("check_action", { command: "rm -rf build" }));
         case "session-close":
           // The host closing the connection is how an MCP-only session ends.
           server.server.onclose?.();

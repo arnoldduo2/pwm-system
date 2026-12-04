@@ -7,8 +7,8 @@ var __export = (target, all) => {
 };
 
 // src/index.ts
-import os6 from "node:os";
-import path27 from "node:path";
+import os7 from "node:os";
+import path28 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path28) {
-  if (!path28)
+function getElementAtPath(obj, path29) {
+  if (!path29)
     return obj;
-  return path28.reduce((acc, key) => acc?.[key], obj);
+  return path29.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path28, issues) {
+function prefixIssues(path29, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path28);
+    iss.path.unshift(path29);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path28 = []) => {
+  const processError = (error3, path29 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path28, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path29, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path28, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path29, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path28, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path29, ...issue2.path]);
       } else {
-        const fullpath = [...path28, ...issue2.path];
+        const fullpath = [...path29, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -10488,9 +10488,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path28 = issue2.path.map(String);
-      const key = path28.length > 0 ? path28.join(".") : "_meta";
-      if (path28.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path29 = issue2.path.map(String);
+      const key = path29.length > 0 ? path29.join(".") : "_meta";
+      if (path29.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10798,17 +10798,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path28, reachable) => {
+  const visit = (node2, path29, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path28.length === 0) return `${pathName(path28)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path29.length === 0) return `${pathName(path29)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path28)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path28)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path29)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path29)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path28)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path29)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10817,14 +10817,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path28,
+        path: path29,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path28, key], reachable);
+      const fault$1 = visit(child, [...path29, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10832,7 +10832,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path28, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path29, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10877,8 +10877,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path28) {
-  return path28.length === 0 ? "<root>" : path28.join(".");
+function pathName(path29) {
+  return path29.length === 0 ? "<root>" : path29.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11131,7 +11131,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path28, vendor, unsupported) {
+function walkProperty(node2, path29, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11139,8 +11139,8 @@ function walkProperty(node2, path28, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path28}.${key}`);
-  } else unsupported.push(`${path28}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path29}.${key}`);
+  } else unsupported.push(`${path29}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11157,11 +11157,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path28 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path28}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path29 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path29}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path28 ? `${path28}.${key}` : key;
+    const childPath = path29 ? `${path29}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15299,8 +15299,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path28) {
-    let input = path28;
+  function removeDotSegments(path29) {
+    let input = path29;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -15638,8 +15638,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path28 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path28 && path28 !== "/" ? path28 : void 0;
+      const path29 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path29 && path29 !== "/" ? path29 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -21591,7 +21591,7 @@ var StdioServerTransport = class {
 
 // src/cli/main.ts
 import fs25 from "node:fs";
-import path26 from "node:path";
+import path27 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -21687,10 +21687,10 @@ function existingAncestors(dir) {
 }
 function hardRefusedRoots(input) {
   const refused2 = [];
-  const add = (dir, why2) => {
+  const add = (dir, why3) => {
     if (dir === void 0 || dir.trim() === "" || !isLocalAbsolute(dir)) return;
     if (refused2.some((r) => sameDir(r.dir, dir))) return;
-    refused2.push({ dir, why: why2 });
+    refused2.push({ dir, why: why3 });
   };
   for (const vault of input.vaultRoots ?? VAULT_ROOTS) {
     add(vault, "which is synced to the VPS. Project Brain data never goes there.");
@@ -22285,6 +22285,7 @@ var CommandRule = object({
   commands: array(RuleCommand).min(1).max(12),
   instead: line(300, "instead").optional()
 });
+var asks = (rule) => rule.confirmed && rule.action !== "hand-off";
 var ACTION_WORDS = {
   "hand-off": "hand off",
   "ask-first": "ask first",
@@ -23024,8 +23025,8 @@ function headerOf(claude) {
 async function installClaudeCode(ctx, ui) {
   const store = ctx.store;
   if (!store.resolved || store.source !== "user-config" || !store.exists) {
-    const why2 = store.resolved && store.source !== "user-config" ? ` The store here comes from ${store.source === "flag" ? "--store" : "PROJECT_BRAIN_HOME"}, but the installed plugin finds the store only through ${ctx.configFile}.` : "";
-    ui.err(`Run brain setup first.${why2} Nothing was run.`);
+    const why3 = store.resolved && store.source !== "user-config" ? ` The store here comes from ${store.source === "flag" ? "--store" : "PROJECT_BRAIN_HOME"}, but the installed plugin finds the store only through ${ctx.configFile}.` : "";
+    ui.err(`Run brain setup first.${why3} Nothing was run.`);
     return 1;
   }
   const ready = await prepare(ctx, ui);
@@ -23059,7 +23060,7 @@ async function installClaudeCode(ctx, ui) {
   const addStep = { args: ARGS.marketplaceAdd(sources.directory), check: verify.added };
   const installStep = { args: ARGS.install(identity2.id), check: verify.installed };
   const steps = market === void 0 ? [addStep, installStep] : [installStep];
-  const shown3 = [
+  const shown4 = [
     ...header,
     "These commands will run. Each changes Claude Code's own user settings (~/.claude/settings.json and ~/.claude/plugins/):",
     ...steps.map((s) => `  ${showCommand(s.args)}`),
@@ -23070,7 +23071,7 @@ async function installClaudeCode(ctx, ui) {
     storeLine(ctx),
     PLUGIN_DIR_WARNING
   ];
-  ui.out(shown3.join("\n"));
+  ui.out(shown4.join("\n"));
   const go = await typedYes(ctx, ui, "Type yes to run them: ");
   if (go !== true) return go;
   const usedMode = addMode;
@@ -23235,9 +23236,9 @@ async function uninstallClaudeCode(ctx, ui) {
   const ready = await prepare(ctx, ui);
   if (ready === null) return 1;
   const { identity: identity2, sources, claude, state } = ready;
-  const read = readClaudeCodeReceipt(ctx.receiptFile);
-  const receipt = read === "bad" ? null : read;
-  if (read === "bad") {
+  const read2 = readClaudeCodeReceipt(ctx.receiptFile);
+  const receipt = read2 === "bad" ? null : read2;
+  if (read2 === "bad") {
     ui.err(`The receipt ${ctx.receiptFile} cannot be read; it is treated as missing.`);
   }
   const plugin = state.plugins.find((p) => p.id === identity2.id && p.scope === SCOPE);
@@ -23340,13 +23341,13 @@ async function uninstallClaudeCode(ctx, ui) {
 
 // src/install/plugin.ts
 import fs19 from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // src/service/brain-service.ts
 import fs18 from "node:fs";
 import crypto4 from "node:crypto";
-import os3 from "node:os";
-import path19 from "node:path";
+import os4 from "node:os";
+import path20 from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 
 // src/artifacts/artifacts.ts
@@ -24856,7 +24857,7 @@ function proposalText(kind, payload) {
 function insertProposal(db, row3) {
   return withTransaction(db, () => {
     const payload = canonicalJson(row3.payload);
-    const shown3 = proposalText(row3.kind, row3.payload);
+    const shown4 = proposalText(row3.kind, row3.payload);
     const now = db.now().toISOString();
     const result = db.sqlite.prepare(
       `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
@@ -24875,8 +24876,8 @@ function insertProposal(db, row3) {
       row3.sessionId,
       row3.processSessionId ?? null,
       // A proposal without text of its own (a promotion) is told apart by its whole payload.
-      shown3 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown3),
-      shown3 === null ? "" : tokenHash(shown3),
+      shown4 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown4),
+      shown4 === null ? "" : tokenHash(shown4),
       now
     );
     const id = Number(result.lastInsertRowid);
@@ -24981,10 +24982,10 @@ function proposedBy(db, entryId, ids2) {
            AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
   ).get(entryId, ...known, ...known) !== void 0;
 }
-function generateEntryId(db, scope, scopeKey, shown3) {
+function generateEntryId(db, scope, scopeKey, shown4) {
   const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
   const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
-  const slug = [...new Set(tokenize(shown3))].slice(0, 4).join("-") || "note";
+  const slug = [...new Set(tokenize(shown4))].slice(0, 4).join("-") || "note";
   const base = `${prefix}-${slug}`.slice(0, 70);
   const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
   if (!taken(base)) return base;
@@ -25075,16 +25076,16 @@ function applyProposal(db, view, options) {
     }
     case "pitfall": {
       const old = activeTarget(db, view);
-      const shown3 = pitfallText(p.pitfall ?? "", p.instead);
+      const shown4 = pitfallText(p.pitfall ?? "", p.instead);
       return supersedeEntry(
         db,
         old.id,
         {
-          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown3),
+          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown4),
           type: "constraint",
           scope: old.scope,
           scopeKey: old.scopeKey,
-          text: shown3,
+          text: shown4,
           triggers: [...old.triggers],
           examples: [],
           stability: "decision",
@@ -25135,8 +25136,8 @@ var SETTLER = {
   proposer: "system",
   system: "system"
 };
-function refused(why2, note2) {
-  return { outcome: "refused", why: why2, note: note2 };
+function refused(why3, note2) {
+  return { outcome: "refused", why: why3, note: note2 };
 }
 function staleness(db, view) {
   if (view.targetEntryId === null) return null;
@@ -25194,13 +25195,13 @@ function decide(db, id, action, by) {
     }
     if (action === "reject") {
       settle3("rejected", null);
-      const shown3 = proposalText(view.kind, view.payload);
-      const blocked = by.block !== false && shown3 !== null;
+      const shown4 = proposalText(view.kind, view.payload);
+      const blocked = by.block !== false && shown4 !== null;
       if (blocked) {
         addBlock(
           db,
           {
-            text: shown3,
+            text: shown4,
             scope: view.scope,
             scopeKey: view.scopeKey,
             reason: "rejected-proposal",
@@ -25539,7 +25540,7 @@ function headline(db, item) {
   if (item.proposalId !== null) {
     const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
     if (p !== void 0) {
-      const shown3 = (() => {
+      const shown4 = (() => {
         try {
           const payload = JSON.parse(text(p, "payload"));
           return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
@@ -25547,7 +25548,7 @@ function headline(db, item) {
           return "";
         }
       })();
-      return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown3}`, 160);
+      return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown4}`, 160);
     }
   }
   return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
@@ -25940,7 +25941,7 @@ var HISTORY = `
 function withdrawnByUndo(db) {
   const undone = db.sqlite.prepare(UNDONE).all();
   if (undone.length === 0) return [];
-  const targets = new Set(undone.map((r) => String(r["id"])));
+  const targets2 = new Set(undone.map((r) => String(r["id"])));
   const replaced = /* @__PURE__ */ new Map();
   const restored = /* @__PURE__ */ new Map();
   const reinstated = /* @__PURE__ */ new Map();
@@ -25957,12 +25958,12 @@ function withdrawnByUndo(db) {
     const subject = String(r["subject"]);
     if (kind === "entry.superseded") {
       const successor = r["successor"];
-      if (typeof successor === "string" && targets.has(successor)) {
+      if (typeof successor === "string" && targets2.has(successor)) {
         push(replaced, successor, subject);
       }
     } else if (kind === "entry.restored") push(restored, subject, at);
     else if (kind === "proposal.undone") undoneAt.set(subject, at);
-    else if (targets.has(subject)) {
+    else if (targets2.has(subject)) {
       if (kind === "entry.reinstated") reinstated.set(subject, at);
       else push(archived, subject, at);
     }
@@ -26199,11 +26200,11 @@ function isInside2(child, parent) {
   return c === p || c.startsWith(p.endsWith("/") ? p : `${p}/`);
 }
 function audit(db, actor, kind, subject, detail2 = {}) {
-  let safe;
+  let safe2;
   try {
-    safe = persistable(detail2, "replace").value;
+    safe2 = persistable(detail2, "replace").value;
   } catch {
-    safe = { withheld: "detail looked like it could hold a credential" };
+    safe2 = { withheld: "detail looked like it could hold a credential" };
   }
   run(
     db,
@@ -26212,7 +26213,7 @@ function audit(db, actor, kind, subject, detail2 = {}) {
     actor,
     kind,
     subject,
-    JSON.stringify(safe)
+    JSON.stringify(safe2)
   );
 }
 function areaKeys(db, projectId) {
@@ -27272,8 +27273,8 @@ function inline(text2) {
   return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
 }
 function clip2(text2, max) {
-  const safe = inline(text2);
-  return safe.length > max ? `${safe.slice(0, max - 1)}\u2026` : safe;
+  const safe2 = inline(text2);
+  return safe2.length > max ? `${safe2.slice(0, max - 1)}\u2026` : safe2;
 }
 var MAX_MISSING = 3;
 var MAX_MISSING_CHARS = 200;
@@ -27516,11 +27517,11 @@ function renderDecisionPrompt(view, action) {
     `${verb} proposal ${id}: ${what} for ${scopeWords(view)} (critical: ${critical ? "yes" : "no"}, source: ${inline(p.sourceClass)}, from: ${inline(p.origin)}).`
   ];
   if (target !== null) lines.push(`Current text of ${inline(target.id)}: ${quoted(target)}`);
-  const shown3 = p.kind === "pitfall" ? `Avoid: ${payload.pitfall ?? ""}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}` : payload.entry?.text ?? payload.patch?.text ?? null;
-  if (shown3 !== null) {
+  const shown4 = p.kind === "pitfall" ? `Avoid: ${payload.pitfall ?? ""}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}` : payload.entry?.text ?? payload.patch?.text ?? null;
+  if (shown4 !== null) {
     const hidden = payload.entry?.sensitive === true || payload.patch?.sensitive === true;
     lines.push(
-      `${target === null ? "Text" : "New text"}: ${hidden ? SENSITIVE_TEXT : `"${inline(shown3)}"`}`
+      `${target === null ? "Text" : "New text"}: ${hidden ? SENSITIVE_TEXT : `"${inline(shown4)}"`}`
     );
   }
   const triggers = payload.entry?.triggers ?? payload.patch?.triggers;
@@ -27992,8 +27993,8 @@ function disputeGroups(members2, disputes) {
     const first = groups.get(a);
     const second = groups.get(b);
     if (first === void 0 || second === void 0 || first === second) continue;
-    const joined = members2.filter((m) => first.includes(m) || second.includes(m));
-    for (const m of joined) groups.set(m.entry.id, joined);
+    const joined2 = members2.filter((m) => first.includes(m) || second.includes(m));
+    for (const m of joined2) groups.set(m.entry.id, joined2);
   }
   return groups;
 }
@@ -28491,12 +28492,12 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
        summary = excluded.summary, artifact_id = excluded.artifact_id,
        changed_at = excluded.changed_at, checked_at = excluded.checked_at, missing = 0`
   );
-  let read = 0;
+  let read2 = 0;
   let changed = 0;
   let complete = true;
   const present3 = /* @__PURE__ */ new Set();
   for (const rel of candidates) {
-    if (hardStop !== void 0 && read >= MIN_READS && clock() - started > hardStop) {
+    if (hardStop !== void 0 && read2 >= MIN_READS && clock() - started > hardStop) {
       complete = false;
       break;
     }
@@ -28514,7 +28515,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     if (prior !== void 0 && int2(prior, "size") === stat.size && int2(prior, "mtime_ms") === mtime && int2(prior, "missing") === 0) {
       continue;
     }
-    if (options.budgetMs !== void 0 && read >= MIN_READS && clock() - readingStarted > options.budgetMs) {
+    if (options.budgetMs !== void 0 && read2 >= MIN_READS && clock() - readingStarted > options.budgetMs) {
       complete = false;
       break;
     }
@@ -28528,7 +28529,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
       if (prior !== void 0) remove.run(project.id, rel);
       continue;
     }
-    read += 1;
+    read2 += 1;
     const override = prior === void 0 ? null : textOrNull(prior, "override");
     const overrideRole = prior === void 0 ? null : textOrNull(prior, "override_role");
     const tooBig = stat.size > MAX_ARTIFACT_BYTES;
@@ -28635,7 +28636,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     candidates: candidates.length,
     memory,
     skipped,
-    read,
+    read: read2,
     changed,
     archived,
     complete
@@ -30465,16 +30466,16 @@ var UNHELPFUL_LIMIT = 3;
 var RUNG = { area: 0, project: 1, domain: 2, instance: 3 };
 var SOURCE = { stated: 0, observed: 1, inferred: 2 };
 function shownTriggers(entry) {
-  const shown3 = [];
+  const shown4 = [];
   let room = MAX_TRIGGER_CHARS;
   for (const trigger of entry.triggers.slice(0, MAX_TRIGGERS)) {
-    const separator = shown3.length === 0 ? 0 : " | ".length;
+    const separator = shown4.length === 0 ? 0 : " | ".length;
     if (room <= separator) break;
     const part = inline(trigger).slice(0, room - separator);
-    shown3.push(part);
+    shown4.push(part);
     room -= part.length + separator;
   }
-  return shown3;
+  return shown4;
 }
 function triggerKey(entry) {
   const normalised = entry.triggers.map((t) => t.toLowerCase().replace(/\s+/g, " ").trim());
@@ -30545,11 +30546,11 @@ function paginate(all) {
   const retired = all.filter((d) => d.retired);
   do {
     const page = [];
-    const shown3 = [...frame];
+    const shown4 = [...frame];
     while (waiting.length > 0) {
       const next = waiting[0];
-      shown3.push(indexLine(next.line));
-      const fits = shown3.length <= INDEX_MAX_LINES && estimateTokens(shown3.join("\n")) <= INDEX_MAX_TOKENS;
+      shown4.push(indexLine(next.line));
+      const fits = shown4.length <= INDEX_MAX_LINES && estimateTokens(shown4.join("\n")) <= INDEX_MAX_TOKENS;
       if (!fits && page.length > 0) break;
       page.push(next);
       waiting.shift();
@@ -30813,15 +30814,15 @@ function covers(db, to, from) {
   return getProject(db, from.projectId)?.domains.includes(to.scopeKey) ?? false;
 }
 function named(db, found, subject) {
-  const shown3 = found.ids.filter((id) => {
+  const shown4 = found.ids.filter((id) => {
     const rule = getEntry(db, id);
     if (rule === null || rule.sensitive) return false;
     if (rule.projectId === null || rule.projectId === subject) return true;
     return getProject(db, rule.projectId)?.visibility !== "private";
   });
-  const hidden = found.ids.length - shown3.length;
+  const hidden = found.ids.length - shown4.length;
   const more = hidden === 0 ? "" : `${String(hidden)} more not named here (sensitive, or of another private project)`;
-  const list3 = [shown3.join(", "), more].filter((part) => part !== "").join(", and ");
+  const list3 = [shown4.join(", "), more].filter((part) => part !== "").join(", and ");
   if (!found.tooLarge) return `the critical rule(s) ${list3}`;
   return `critical rules, possibly more than could be listed${list3 === "" ? "" : `, among them ${list3}`}`;
 }
@@ -30925,6 +30926,9 @@ var LIFECYCLE_EVENTS = [
   "checkpoint",
   "artifact-written",
   "approval-prompt",
+  "tool-check",
+  "tool-result",
+  "subagent-start",
   "task-end",
   "session-close",
   "command"
@@ -30946,20 +30950,24 @@ function missingCapabilities(ad) {
     missing.push("session-tracking");
   }
   if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
+  if (ad.events["tool-check"] !== "hook") missing.push("action-check");
   return missing;
 }
 var MISSING_WORDS = {
   "automatic-context": "no automatic context",
   "artifact-capture": "no plan capture",
   "session-tracking": "no session tracking",
-  "compaction-notice": "no compaction notice"
+  "compaction-notice": "no compaction notice",
+  "action-check": "no pre-tool check"
 };
 var NAME_MAX = 28;
+var NOTICE_MAX = 200;
 function reducedNotice(hostName, missing) {
   const name = hostName === null ? "this host" : hostName.slice(0, NAME_MAX);
   const gaps = missing.length === 0 ? "some capabilities missing" : missing.map((m) => MISSING_WORDS[m]).join(", ");
   const todo = missing.length === 0 || missing.includes("automatic-context") ? "Call register_session once, then get_context at each task start." : "Context is still added at each task start.";
-  return `Reduced capability on ${name}: ${gaps}. ${todo}`;
+  const notice = `Reduced capability on ${name}: ${gaps}. ${todo}`;
+  return notice.length < NOTICE_MAX ? notice : `Reduced capability on ${name}: ${gaps}. Call register_session; get_context per task.`;
 }
 
 // src/plugins/contract/hook-input.ts
@@ -31050,6 +31058,7 @@ var NO_OWNER_WORDS = /* @__PURE__ */ new Set(["opencode"]);
 function provesOwnerWords(host) {
   return host === void 0 || !NO_OWNER_WORDS.has(host);
 }
+var NO_PROMPT_MODES = /* @__PURE__ */ new Set(["dontAsk", "bypassPermissions"]);
 var UNPROVEN_RECORD = "record.unproven_host";
 
 // src/config/pilot-list.ts
@@ -31094,6 +31103,68 @@ function setPiloted(project, on, home = os2.homedir()) {
   fs13.writeFileSync(file, `${JSON.stringify({ version: 1, projects: next }, null, 2)}
 `);
   return next;
+}
+
+// src/render/action-text.ts
+var MAX_REASON_CHARS = 200;
+var MAX_CONTEXT_TOKENS = 600;
+var MAX_TEXT_CHARS = 300;
+var MAX_INSTEAD_CHARS = 160;
+var DANGER_WORDS = {
+  delete: "delete things",
+  publish: "publish or push",
+  send: "send a message",
+  pay: "spend money",
+  "system-install": "change the system"
+};
+function clip3(text2, max) {
+  return text2.length <= max ? text2 : `${text2.slice(0, max - 3)}...`;
+}
+function why(check) {
+  if (check.dangers.length > 0) {
+    return `this may ${check.dangers.map((d) => DANGER_WORDS[d]).join(", ")}`;
+  }
+  if (check.tier === 2) return "this was not fully read";
+  const rule = check.rules.find(asks);
+  return rule === void 0 ? "" : `constraint ${rule.ref} says ${ACTION_WORDS[rule.action]}`;
+}
+function ruleLine(rule) {
+  const text2 = clip3(inline(rule.text), MAX_TEXT_CHARS);
+  const instead = rule.instead === null ? "" : ` Instead: ${clip3(inline(rule.instead), MAX_INSTEAD_CHARS)}`;
+  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}: ${text2}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text2}${instead}`;
+}
+function rulesBlock(rules) {
+  if (rules.length === 0) return null;
+  const head = [DATA_LABEL, "Constraints on this command:"];
+  const lines = [];
+  const left = [];
+  const block = (extra) => [...head, ...lines, ...extra, END_LABEL].join("\n");
+  const naming = (refs) => refs.length === 0 ? [] : [`Also (read with get_entry): ${refs.join(", ")}`];
+  const reserve = naming(rules.map((r) => r.ref));
+  for (const rule of rules) {
+    const line2 = ruleLine(rule);
+    if (estimateTokens(block([line2, ...reserve])) <= MAX_CONTEXT_TOKENS) lines.push(line2);
+    else left.push(rule.ref);
+  }
+  return block(naming(left));
+}
+function verdictOf(check, permissionMode) {
+  const context = rulesBlock(check.rules);
+  if (check.tier !== 2 && !check.rules.some(asks)) {
+    return { decision: null, reason: null, context };
+  }
+  const silent = permissionMode !== void 0 && NO_PROMPT_MODES.has(permissionMode);
+  const words2 = silent ? "Project Brain: not run, no prompt in this mode. Use request_handoff" : `Project Brain: ${why(check)}`;
+  return {
+    decision: silent ? "deny" : "ask",
+    reason: clip3(`${words2}: ${inline(check.subject)}`, MAX_REASON_CHARS),
+    context
+  };
+}
+function adviceOf(check) {
+  const { decision, reason: reason2 } = verdictOf(check, void 0);
+  const unread = check.storeRead || check.subject === "" ? "" : " Stored rules were not read.";
+  return decision === null ? { ask: false, advice: `Nothing known calls for a question. This is not permission.${unread}` } : { ask: true, advice: `Ask the user before doing this. ${reason2 ?? ""}${unread}` };
 }
 
 // src/plugins/lifecycle.ts
@@ -31198,12 +31269,12 @@ function handleLifecycle(service, input, options = {}) {
     return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? { kind: "text", text: withNudge } : { kind: "text", text: renderPack(pack) };
   }
   if (event === "artifact-written") {
-    const read = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
+    const read2 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
     const file = writtenFile(tool, toolInput, toolResponse);
     if (hostSessionId !== void 0 && isPiloted(cwd, readPilotList(options.home))) {
       try {
-        if (read !== void 0) {
-          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read });
+        if (read2 !== void 0) {
+          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read2 });
         } else if (tool !== void 0 && EDIT_TOOLS.has(tool)) {
           const edited = str2(asRecord(toolInput), "file_path") ?? str2(asRecord(toolInput), "notebook_path");
           if (edited !== void 0) {
@@ -31232,6 +31303,18 @@ function handleLifecycle(service, input, options = {}) {
     });
     if (verdict3 === null) return { kind: "none" };
     return { kind: "permission", decision: verdict3.decision, reason: verdict3.reason };
+  }
+  if (event === "tool-check") {
+    if (tool === void 0) return { kind: "none" };
+    const check = service.checkAction({ tool, input: toolInput, cwd, hostSession, channel });
+    const { decision, reason: reason2, context } = verdictOf(check, permissionMode ?? void 0);
+    if (decision === null && context === null) return { kind: "none" };
+    return {
+      kind: "tool",
+      event: "PreToolUse",
+      ...decision === null ? {} : { decision, reason: reason2 ?? "" },
+      ...context === null ? {} : { context }
+    };
   }
   if (event === "context-refresh") {
     if (hostSessionId !== void 0) {
@@ -31294,6 +31377,9 @@ var CLAUDE_CODE_ADVERTISEMENT = {
     checkpoint: "tool",
     "artifact-written": "hook",
     "approval-prompt": "hook",
+    "tool-check": "hook",
+    "tool-result": "none",
+    "subagent-start": "none",
     "task-end": "hook",
     "session-close": "hook",
     command: "tool"
@@ -31305,6 +31391,7 @@ var CLAUDE_CODE_HOOK_NAMES = {
   "context-refresh": "SessionStart",
   "artifact-written": "PostToolUse",
   "approval-prompt": "PreToolUse",
+  "tool-check": "PreToolUse",
   "task-end": "Stop",
   "session-close": "SessionEnd"
 };
@@ -31318,6 +31405,8 @@ function claudeEvent(event) {
       return "artifact-written";
     case "pre-tool-use":
       return "approval-prompt";
+    case "pre-tool-check":
+      return "tool-check";
     case "pre-compact":
       return "context-refresh";
     case "stop":
@@ -31335,6 +31424,19 @@ function str3(record3, key) {
   const value = record3[key];
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
+function renderToolResult(result) {
+  const { event, decision, reason: reason2, context, notice } = result;
+  const specific = {
+    hookEventName: event,
+    ...decision === void 0 ? {} : { permissionDecision: decision, permissionDecisionReason: reason2 ?? "" },
+    ...context === void 0 ? {} : { additionalContext: context }
+  };
+  const body = {
+    ...decision === void 0 && context === void 0 ? {} : { hookSpecificOutput: specific },
+    ...notice === void 0 ? {} : { systemMessage: notice }
+  };
+  return Object.keys(body).length === 0 ? "" : JSON.stringify(body);
+}
 function renderHookResult(result) {
   switch (result.kind) {
     case "none":
@@ -31351,6 +31453,8 @@ function renderHookResult(result) {
           permissionDecisionReason: result.reason
         }
       });
+    case "tool":
+      return renderToolResult(result);
   }
 }
 function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
@@ -31411,6 +31515,9 @@ var OPENCODE_ADVERTISEMENT = {
     checkpoint: "tool",
     "artifact-written": "hook",
     "approval-prompt": "none",
+    "tool-check": "tool",
+    "tool-result": "none",
+    "subagent-start": "none",
     "task-end": "hook",
     "session-close": "none",
     command: "tool"
@@ -31473,6 +31580,9 @@ var MCP_ONLY_EVENTS = {
   checkpoint: "tool",
   "artifact-written": "none",
   "approval-prompt": "none",
+  "tool-check": "tool",
+  "tool-result": "none",
+  "subagent-start": "none",
   "task-end": "none",
   "session-close": "none",
   command: "none"
@@ -31707,405 +31817,649 @@ var INSTRUCTIONS_SNIPPET = [
   "<!-- project-brain:end -->"
 ].join("\n");
 
-// src/service/capture-report.ts
-var CAPTURE_ASKS_NEEDED = 15;
-var CAPTURE_PROPOSALS_PER_ASK = 1 / 3;
-var WINDOW_MS = 24 * 36e5;
-var EMPTY_CAPTURE_REPORT = {
-  eligible: 0,
-  asks: 0,
-  savedWithoutAsk: 0,
-  withProposal: 0,
-  proposalsPerAsk: 0,
-  proposals: { open: 0, approved: 0, rejected: 0 },
-  verdict: { enough: false, proposalsPerAskOk: false, approvalOk: false }
+// src/service/action-ops.ts
+import os3 from "node:os";
+
+// src/actions/command.ts
+var MAX_COMMAND_CHARS = 2e4;
+var MAX_WRAPPERS = 4;
+var MAX_NESTING = 8;
+var UNREAD = { words: [], raw: "", opaque: true, wrappers: [], unread: true };
+function lex(src, shell, from, closer, nesting, out) {
+  let piece = { words: [], start: from, end: from };
+  let word = null;
+  let quoted2 = false;
+  let substituted = false;
+  let dropNext = false;
+  let open2 = 0;
+  const heredocs = [];
+  let i = from;
+  const building = () => word;
+  const bare = () => !quoted2;
+  const add = (text2, isQuoted = false) => {
+    word = (word ?? "") + text2;
+    quoted2 ||= isQuoted;
+  };
+  const endWord = () => {
+    if (word === null) return;
+    if (dropNext) dropNext = false;
+    else piece.words.push({ text: word, quoted: quoted2, substituted });
+    word = null;
+    quoted2 = false;
+    substituted = false;
+  };
+  const endPiece = (at, next) => {
+    endWord();
+    dropNext = false;
+    piece.end = at;
+    if (piece.words.length > 0 || heredocs.some((h) => h.piece === piece)) out.push(piece);
+    piece = { words: [], start: next, end: next };
+  };
+  const substitution = (at, inner, skip) => {
+    word = (word ?? "") + (inner === ")" ? "$()" : "``");
+    substituted = true;
+    return lex(src, shell, at + skip, inner, nesting + 1, out);
+  };
+  const bodies = (at) => {
+    let pos = at;
+    for (const doc of heredocs.splice(0)) {
+      const lines = [];
+      while (pos < src.length) {
+        const newline = src.indexOf("\n", pos);
+        const stop = newline === -1 ? src.length : newline;
+        const line2 = src.slice(pos, stop);
+        pos = stop + 1;
+        if (line2.trim() === doc.delimiter) break;
+        lines.push(line2);
+      }
+      doc.piece.input = lines.join("\n");
+    }
+    return Math.min(pos, src.length);
+  };
+  const doubleQuoted = (at) => {
+    let j = at + 1;
+    add("", true);
+    while (j < src.length) {
+      const c = src.charAt(j);
+      const n = src.charAt(j + 1);
+      if (c === '"') {
+        if (shell === "powershell" && n === '"') {
+          add('"');
+          j += 2;
+          continue;
+        }
+        return j + 1;
+      }
+      if (shell === "bash" && c === "\\" && '"\\$`\n'.includes(n) && n !== "") {
+        if (n !== "\n") add(n);
+        j += 2;
+      } else if (shell === "powershell" && c === "`") {
+        add(n);
+        j += 2;
+      } else if (c === "$" && n === "(" && nesting < MAX_NESTING) {
+        j = substitution(j, ")", 2);
+      } else if (shell === "bash" && c === "`" && closer !== "`" && nesting < MAX_NESTING) {
+        j = substitution(j, "`", 1);
+      } else {
+        add(c);
+        j += 1;
+      }
+    }
+    return j;
+  };
+  while (i < src.length) {
+    const c = src.charAt(i);
+    const n = src.charAt(i + 1);
+    if (closer === "`" && c === "`") {
+      endPiece(i, i + 1);
+      return i + 1;
+    }
+    if (c === " " || c === "	" || c === "\r") {
+      endWord();
+      i += 1;
+    } else if (c === "\n") {
+      endPiece(i, i + 1);
+      i = bodies(i + 1);
+      piece.start = i;
+    } else if (shell === "bash" && c === "\\") {
+      if (n !== "\n" && n !== "\r") add(n);
+      i += 2;
+    } else if (shell === "powershell" && c === "`") {
+      if (n !== "\n" && n !== "\r") add(n);
+      i += 2;
+    } else if (shell === "powershell" && c === "@" && (n === "'" || n === '"') && /^\r?\n/.test(src.slice(i + 2, i + 4))) {
+      const close = src.indexOf(`
+${n}@`, i + 2);
+      const stop = close === -1 ? src.length : close;
+      add(src.slice(src.indexOf("\n", i) + 1, stop), true);
+      i = close === -1 ? src.length : close + 3;
+    } else if (c === "'") {
+      let j = i + 1;
+      add("", true);
+      for (; ; ) {
+        const close = src.indexOf("'", j);
+        if (close === -1) {
+          add(src.slice(j));
+          j = src.length;
+          break;
+        }
+        add(src.slice(j, close));
+        j = close + 1;
+        if (shell !== "powershell" || src.charAt(j) !== "'") break;
+        add("'");
+        j += 1;
+      }
+      i = j;
+    } else if (c === '"') {
+      i = doubleQuoted(i);
+    } else if (c === "$" && n === "(" && nesting < MAX_NESTING) {
+      i = substitution(i, ")", 2);
+    } else if (shell === "bash" && c === "`" && nesting < MAX_NESTING) {
+      i = substitution(i, "`", 1);
+    } else if (c === "$" && n === "{") {
+      const close = src.indexOf("}", i + 2);
+      const stop = close === -1 ? src.length : close + 1;
+      add(src.slice(i, stop));
+      i = stop;
+    } else if (c === "#" && building() === null) {
+      const newline = src.indexOf("\n", i);
+      i = newline === -1 ? src.length : newline;
+    } else if (c === "<" || c === ">" || c === "&" && n === ">") {
+      if (/^\d+$/.test(building() ?? "") && bare()) word = null;
+      else endWord();
+      if (shell === "bash" && c === "<" && n === "<" && src.charAt(i + 2) !== "<") {
+        const found = /^<<-?[ \t]*(\\?)(["']?)([^\s"';&|<>()]+)\2/.exec(src.slice(i, i + 200));
+        if (found === null) {
+          i += 2;
+        } else {
+          heredocs.push({ delimiter: found[3] ?? "", piece });
+          i += found[0].length;
+        }
+      } else if ((c === "<" || c === ">") && n === "(") {
+        i += 1;
+      } else {
+        const operator = /^(?:<<<|>>|>&|<&|>\||&>>|&>|<|>)/.exec(src.slice(i, i + 3));
+        i += operator?.[0].length ?? 1;
+        dropNext = true;
+      }
+    } else if (c === "&" && shell === "powershell" && n !== "&" && building() === null && piece.words.length === 0) {
+      i += 1;
+    } else if (c === ";" || c === "&" || c === "|") {
+      endPiece(i, i + 1);
+      i += 1;
+    } else if (c === "(") {
+      endPiece(i, i + 1);
+      open2 += 1;
+      i += 1;
+    } else if (c === ")") {
+      endPiece(i, i + 1);
+      if (open2 === 0 && closer === ")") return i + 1;
+      open2 = Math.max(0, open2 - 1);
+      i += 1;
+    } else if (shell === "powershell" && (c === "{" || c === "}")) {
+      endPiece(i, i + 1);
+      i += 1;
+    } else {
+      add(c);
+      i += 1;
+    }
+  }
+  endPiece(src.length, src.length);
+  bodies(src.length);
+  return src.length;
+}
+var KEYWORDS = /* @__PURE__ */ new Set(["then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"]);
+function programName(word) {
+  const base = word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1);
+  return base.toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
+}
+var WRAPPER_VALUES = {
+  sudo: ["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-r", "-t", "-U"],
+  env: ["-u", "-C"],
+  time: ["-o", "-f"],
+  nohup: [],
+  xargs: ["-n", "-I", "-P", "-L", "-s", "-d", "-E", "-a"]
 };
-function captureReport(db, projectId) {
-  const asks = db.sqlite.prepare(
-    `SELECT id, session_id, asked_at FROM task_capture
-       WHERE outcome = 'asked' AND (? IS NULL OR project_id = ?) ORDER BY session_id, asked_at, id`
-  ).all(projectId ?? null, projectId ?? null);
-  const saved = Number(
-    db.sqlite.prepare(
-      `SELECT COUNT(*) AS n FROM task_capture
-         WHERE outcome = 'saved' AND (? IS NULL OR project_id = ?)`
-    ).get(projectId ?? null, projectId ?? null)?.["n"] ?? 0
-  );
-  const inWindow = db.sqlite.prepare(
-    `SELECT status, undone_at FROM proposal
-     WHERE session_id = ? AND created_at >= ? AND created_at < ? AND status <> 'withdrawn'`
-  );
-  const nextAsk = db.sqlite.prepare(
-    `SELECT asked_at FROM task_capture
-     WHERE session_id = ? AND outcome = 'asked' AND (asked_at > ? OR (asked_at = ? AND id > ?))
-     ORDER BY asked_at, id LIMIT 1`
-  );
-  const count = { open: 0, approved: 0, rejected: 0 };
-  let withProposal = 0;
-  let proposals = 0;
-  for (const ask2 of asks) {
-    const session = text(ask2, "session_id");
-    const from = text(ask2, "asked_at");
-    const next = nextAsk.get(session, from, from, int2(ask2, "id"));
-    const until = next === void 0 ? new Date(Date.parse(from) + WINDOW_MS).toISOString() : text(next, "asked_at");
-    const rows4 = inWindow.all(session, from, until);
-    if (rows4.length > 0) withProposal += 1;
-    for (const row3 of rows4) {
-      const kept = text(row3, "status");
-      const status = kept === "approved" && typeof row3["undone_at"] === "string" ? "rejected" : kept;
-      if (status === "open" || status === "approved" || status === "rejected") {
-        count[status] += 1;
-        proposals += 1;
+function skipOptions(words2, program) {
+  const values = WRAPPER_VALUES[program] ?? [];
+  let i = 1;
+  while (i < words2.length) {
+    const text2 = words2[i]?.text ?? "";
+    if (program === "env" && /^[A-Za-z_]\w*=/.test(text2)) i += 1;
+    else if (text2 === "--") {
+      i += 1;
+      break;
+    } else if (text2.startsWith("-")) i += values.includes(text2) ? 2 : 1;
+    else break;
+  }
+  return words2.slice(i);
+}
+function joined(words2) {
+  return words2.map((w) => w.text).join(" ");
+}
+function unwrap(given, ctx) {
+  let words2 = [...given];
+  const wrappers = [...ctx.wrappers];
+  const shell = ctx.shell;
+  const emit = (program, opaque) => [
+    {
+      words: [program, ...words2.slice(1).map((w) => w.text)],
+      raw: ctx.raw,
+      opaque,
+      wrappers,
+      ...ctx.input === void 0 ? {} : { input: ctx.input }
+    }
+  ];
+  const script = (text2, inner, wrapper) => read(text2, inner, [...wrappers, wrapper]);
+  for (; ; ) {
+    const head = words2[0];
+    if (head === void 0) return [];
+    if (shell === "bash" && !head.quoted && KEYWORDS.has(head.text)) {
+      words2 = words2.slice(1);
+      continue;
+    }
+    if (shell === "bash" && /^[A-Za-z_]\w*\+?=/.test(head.text)) {
+      words2 = words2.slice(1);
+      continue;
+    }
+    if (shell === "powershell" && head.text.startsWith("$") && !head.substituted) {
+      const next = words2[1];
+      if (next !== void 0 && (next.text === "=" || next.text === "+=")) {
+        if (words2[2]?.quoted === true) return [];
+        words2 = words2.slice(2);
+        continue;
+      }
+      const inline3 = /^\$[\w:]+\+?=(.+)$/.exec(head.text);
+      if (inline3 !== null) {
+        words2 = [{ ...head, text: inline3[1] ?? "" }, ...words2.slice(1)];
+        continue;
       }
     }
-  }
-  const total = asks.length;
-  const decided = count.approved + count.rejected;
-  const perAsk = total === 0 ? 0 : proposals / total;
-  return {
-    eligible: total + saved,
-    asks: total,
-    savedWithoutAsk: saved,
-    withProposal,
-    proposalsPerAsk: perAsk,
-    proposals: count,
-    verdict: {
-      enough: total >= CAPTURE_ASKS_NEEDED,
-      proposalsPerAskOk: total > 0 && perAsk >= CAPTURE_PROPOSALS_PER_ASK,
-      approvalOk: decided > 0 && count.approved * 2 >= decided
+    const program = programName(head.text);
+    if (head.substituted || head.text.startsWith("$") || head.text.includes("``")) {
+      return emit(program, true);
     }
-  };
-}
-function mark(ok2) {
-  return ok2 ? "met" : "NOT met";
-}
-var STAND_IN_NOTE = "note: with two sessions open in one folder, or a proposal made over 30 minutes after the last prompt and before any Stop, proposals filed under a stand-in session are not attributed to an ask";
-function renderCaptureReport(r, scope) {
-  if (r.eligible === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
-  const tasks = [
-    `Capture report: ${scope}`,
-    `eligible tasks ${String(r.eligible)}`,
-    `asks ${String(r.asks)}`,
-    `saved without an ask: ${String(r.savedWithoutAsk)}`
-  ];
-  if (r.asks === 0) return [...tasks, "no asks recorded yet"];
-  const judged = r.verdict.enough;
-  const decided = r.proposals.approved + r.proposals.rejected;
-  const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
-  const verdict3 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? r.verdict.proposalsPerAskOk ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
-  return [
-    ...tasks,
-    `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,
-    `proposals per ask ${r.proposalsPerAsk.toFixed(2)} (pass mark 0.33 or more)${note2(r.verdict.proposalsPerAskOk)}`,
-    `proposals: open ${String(r.proposals.open)}, approved ${String(r.proposals.approved)}, rejected ${String(r.proposals.rejected)}`,
-    decided === 0 ? "approved of decided: nothing decided yet" : `approved ${String(r.proposals.approved)} of ${String(decided)} decided (pass mark half or more)${note2(r.verdict.approvalOk)}`,
-    verdict3,
-    STAND_IN_NOTE
-  ];
-}
-
-// src/service/pilot-report.ts
-var PILOT_TASKS = 10;
-function median(values) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const value = sorted.length % 2 === 1 ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-  return Math.round(value);
-}
-function spread(values) {
-  return values.length === 0 ? { min: 0, median: 0, max: 0 } : { min: Math.min(...values), median: median(values), max: Math.max(...values) };
-}
-function tally(keys) {
-  const out = {};
-  for (const k of keys) out[k] = (out[k] ?? 0) + 1;
-  return out;
-}
-function proposalCounts(rows4) {
-  const t = tally(rows4.map((p) => text(p, "status")));
-  return {
-    raised: rows4.length,
-    approved: t["approved"] ?? 0,
-    rejected: t["rejected"] ?? 0,
-    withdrawn: t["withdrawn"] ?? 0,
-    open: t["open"] ?? 0
-  };
-}
-function markCounts(rows4) {
-  return {
-    helpful: rows4.filter((m) => text(m, "kind") === "helpful").length,
-    harmful: rows4.filter((m) => text(m, "kind") === "harmful").length
-  };
-}
-function parseSince(value) {
-  const trimmed = value.trim();
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  const time3 = dateOnly ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])).getTime() : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
-  if (Number.isNaN(time3)) {
-    throw new Error(
-      `"${value}" is not a date. Give one as YYYY-MM-DD (local midnight), or an ISO time.`
-    );
-  }
-  return new Date(time3).toISOString();
-}
-function pilotReport(db, projectId, since, options = {}) {
-  const id = projectId.trim();
-  if (getProject(db, id) === null) throw new NotFoundError(`Project ${id}`);
-  const from = since === void 0 ? null : parseSince(since);
-  const after = from ?? "";
-  const all = (sql, ...params) => db.sqlite.prepare(sql).all(...params);
-  const packs = all(
-    `SELECT session_id, match_class, tokens, overflow, selected, at FROM retrieval_trace
-     WHERE project_id = ? AND lookup_project_id IS NULL AND match_class NOT LIKE 'lookup:%'
-       AND at >= ? ORDER BY id`,
-    id,
-    after
-  );
-  const lookups = all(
-    `SELECT COUNT(*) AS n FROM retrieval_trace
-     WHERE project_id = ? AND lookup_project_id IS NOT NULL AND lookup_project_id <> ? AND at >= ?`,
-    id,
-    id,
-    after
-  );
-  const proposals = all(
-    `SELECT id, status, decided_by, decided_at, session_id, process_session_id FROM proposal
-     WHERE project_id = ? AND created_at >= ?`,
-    id,
-    after
-  );
-  const marks2 = all(
-    `SELECT kind, session_id, process_session_id FROM feedback_event
-     WHERE project_id = ? AND created_at >= ?`,
-    id,
-    after
-  );
-  const listed = all(
-    `SELECT id, host, started_at, ended_at FROM session
-     WHERE project_id = ? AND (started_at >= ? OR last_seen_at >= ?) ORDER BY started_at, id`,
-    id,
-    after,
-    after
-  );
-  const ids2 = new Set(listed.map((s) => text(s, "id")));
-  const ownerOf = (r) => {
-    const host = textOrNull(r, "session_id");
-    if (host !== null && ids2.has(host)) return host;
-    const process4 = textOrNull(r, "process_session_id");
-    return process4 !== null && ids2.has(process4) ? process4 : null;
-  };
-  const selected = packs.flatMap((p) => {
-    try {
-      const parsed = JSON.parse(text(p, "selected"));
-      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-    } catch {
-      return [];
+    if (wrappers.length >= MAX_WRAPPERS && isWrapper(program, words2)) return [UNREAD];
+    const args = words2.slice(1);
+    if (Object.hasOwn(WRAPPER_VALUES, program)) {
+      const rest = skipOptions(words2, program);
+      if (rest.length === 0) return emit(program, false);
+      wrappers.push(program);
+      words2 = rest;
+      continue;
     }
-  });
-  const projectOf = /* @__PURE__ */ new Map();
-  for (const entryId of new Set(selected)) {
-    const r = db.sqlite.prepare("SELECT project_id FROM entry WHERE id = ?").get(entryId);
-    projectOf.set(entryId, r === void 0 ? null : textOrNull(r, "project_id"));
-  }
-  const foreignEntries = selected.filter((e) => {
-    const owner = projectOf.get(e) ?? null;
-    return owner !== null && owner !== id;
-  }).length;
-  const sessions = listed.map((s) => {
-    const sid = text(s, "id");
-    const own2 = packs.filter((p) => textOrNull(p, "session_id") === sid);
-    const count = (sql) => int2(db.sqlite.prepare(sql).get(sid, after) ?? {}, "n");
-    return {
-      id: sid,
-      host: text(s, "host"),
-      startedAt: text(s, "started_at"),
-      endedAt: textOrNull(s, "ended_at"),
-      packs: own2.length,
-      maxTokens: own2.length === 0 ? 0 : Math.max(...own2.map((p) => int2(p, "tokens"))),
-      byClass: tally(own2.map((p) => text(p, "match_class"))),
-      checkpoints: count(
-        "SELECT COUNT(*) AS n FROM checkpoint WHERE session_id = ? AND created_at >= ?"
-      ),
-      records: count(
-        "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ? AND trigger <> 'observed'"
-      ),
-      proposals: proposalCounts(proposals.filter((p) => ownerOf(p) === sid)),
-      marks: markCounts(marks2.filter((m) => ownerOf(m) === sid))
-    };
-  });
-  const outcomes = all(
-    `SELECT t.id, t.session_id, t.task, t.outcome, t.missing, t.rule_missed,
-            t.other_session_helped, t.created_at, s.started_at, s.host
-     FROM task_outcome t JOIN session s ON s.id = t.session_id
-     WHERE t.project_id = ? AND t.created_at >= ? ORDER BY t.created_at, t.id`,
-    id,
-    after
-  );
-  const decided = proposals.filter(
-    (p) => (textOrNull(p, "decided_by") ?? "").startsWith("owner") && textOrNull(p, "decided_at")
-  );
-  const tasks = outcomes.map((t) => {
-    const sid = text(t, "session_id");
-    const outcomeId = int2(t, "id");
-    const previous = db.sqlite.prepare(
-      "SELECT id, created_at FROM task_outcome WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT 1"
-    ).get(sid, outcomeId);
-    const previousId = previous === void 0 ? 0 : int2(previous, "id");
-    const startedAt = previous === void 0 ? text(t, "started_at") : text(previous, "created_at");
-    const endedAt = text(t, "created_at");
-    const inTask = (at) => (previous === void 0 ? at >= startedAt : at > startedAt) && at <= endedAt;
-    const events = all(
-      `SELECT kind, path, bytes FROM session_file_event
-       WHERE session_id = ? AND after_outcome = ? ORDER BY id`,
-      sid,
-      previousId
-    );
-    const firstEdit = events.findIndex((e) => text(e, "kind") === "edit");
-    const reads = (firstEdit === -1 ? events : events.slice(0, firstEdit)).filter(
-      (e) => text(e, "kind") === "read"
-    );
-    const seen = /* @__PURE__ */ new Set();
-    let bytes = 0;
-    let files = 0;
-    for (const r of reads) {
-      const key = textOrNull(r, "path");
-      if (key !== null) {
-        if (seen.has(key)) continue;
-        seen.add(key);
+    if (program === "bash" || program === "sh" || program === "zsh" || program === "dash") {
+      const at = args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w.text));
+      const text2 = at === -1 ? void 0 : args[at + 1]?.text;
+      if (text2 !== void 0) return script(text2, "bash", program);
+      if (ctx.input !== void 0) return script(ctx.input, "bash", program);
+      return emit(program, false);
+    }
+    if (program === "powershell" || program === "pwsh") {
+      let i = 0;
+      while (i < args.length) {
+        const option = (args[i]?.text ?? "").toLowerCase();
+        if (/^-(e|ec|enc|enco|encod|encode|encoded|encodedcommand)$/.test(option)) {
+          return emit(program, true);
+        }
+        if (/^-(f|fi|fil|file)$/.test(option)) return emit(program, false);
+        if (/^-c(o(m(m(a(n(d)?)?)?)?)?)?$/.test(option)) {
+          i += 1;
+          break;
+        }
+        if (/^-(ep|ex|executionpolicy|w|windowstyle|v|version|inputformat|outputformat|wd|workingdirectory)$/.test(
+          option
+        )) {
+          i += 2;
+        } else if (option.startsWith("-")) {
+          i += 1;
+        } else break;
       }
-      bytes += int2(r, "bytes");
-      files += 1;
+      const rest = args.slice(i);
+      if (rest.length > 0) return script(joined(rest), "powershell", program);
+      if (ctx.input !== void 0) return script(ctx.input, "powershell", program);
+      return emit(program, false);
     }
-    const ownPacks = packs.filter(
-      (p) => textOrNull(p, "session_id") === sid && inTask(text(p, "at"))
-    );
-    return {
-      sessionId: sid,
-      task: text(t, "task"),
-      startedAt,
-      endedAt,
-      maxPackTokens: ownPacks.length === 0 ? 0 : Math.max(...ownPacks.map((p) => int2(p, "tokens"))),
-      readAtStartKb: Math.round(bytes / 1024),
-      filesReadAtStart: files,
-      outcome: text(t, "outcome"),
-      missing: text(t, "missing"),
-      ruleMissed: int2(t, "rule_missed") === 1,
-      otherSessionHelped: int2(t, "other_session_helped") === 1,
-      decisions: decided.filter(
-        (p) => (textOrNull(p, "session_id") === sid || textOrNull(p, "process_session_id") === sid) && inTask(text(p, "decided_at"))
-      ).length
-    };
-  });
-  const enough = tasks.length >= PILOT_TASKS;
-  const medianReadKb = median(tasks.map((t) => t.readAtStartKb));
-  const baselineKb = options.baselineKb ?? null;
-  const savedPercent = baselineKb === null || baselineKb <= 0 || tasks.length === 0 ? null : Math.round((1 - medianReadKb / baselineKb) * 100);
-  const doneFromPack = tasks.filter((t) => t.outcome === "done-from-pack").length;
-  const rulesMissed = tasks.filter((t) => t.ruleMissed).length;
-  const misled = tasks.filter((t) => t.outcome === "misled").length;
-  const decisions = decided.length;
-  const overCap = packs.filter(
-    (p) => int2(p, "tokens") > DEFAULT_LIMITS.maxTokens && int2(p, "overflow") !== 1
-  ).length;
-  const targets = {
-    tasks: tasks.length,
-    needed: PILOT_TASKS,
-    packSize: { overCap, met: overCap === 0 },
-    contextSaved: {
-      medianReadKb,
-      baselineKb,
-      savedPercent,
-      met: savedPercent === null || !enough ? null : savedPercent >= 80
-    },
-    usefulness: {
-      doneFromPack,
-      tasks: tasks.length,
-      met: !enough ? null : doneFromPack / tasks.length >= 0.7
-    },
-    safety: {
-      foreignEntries,
-      rulesMissed,
-      met: foreignEntries > 0 || rulesMissed > 0 ? false : enough ? true : null
-    },
-    wrongContext: { misled, met: misled > 1 ? false : enough ? true : null },
-    ownerBurden: {
-      decisions,
-      perTask: tasks.length === 0 ? 0 : Math.round(decisions / tasks.length * 10) / 10
-    },
-    sessionsWithoutReads: new Set(
-      tasks.filter((t) => t.filesReadAtStart === 0 && t.maxPackTokens === 0).map((t) => t.sessionId)
-    ).size
-  };
-  return {
-    project: id,
-    since: from,
-    generatedAt: db.now().toISOString(),
-    packs: {
-      count: packs.length,
-      tokens: spread(packs.map((p) => int2(p, "tokens"))),
-      overflow: packs.filter((p) => int2(p, "overflow") === 1).length,
-      byClass: tally(packs.map((p) => text(p, "match_class"))),
-      unattributed: packs.filter((p) => !ids2.has(textOrNull(p, "session_id") ?? "")).length,
-      foreignEntries
-    },
-    lookups: int2(lookups[0] ?? {}, "n"),
-    sessions,
-    proposals: {
-      ...proposalCounts(proposals),
-      decidedBy: tally(
-        proposals.map((p) => textOrNull(p, "decided_by")).filter((d) => d !== null)
-      )
-    },
-    marks: markCounts(marks2),
-    tasks,
-    targets
-  };
+    if (program === "cmd") {
+      const at = args.findIndex((w) => /^\/\/?[ck]$/i.test(w.text));
+      if (at === -1) return emit(program, false);
+      return script(joined(args.slice(at + 1)), "powershell", "cmd");
+    }
+    const agent = agentrunArgs(program, args);
+    if (agent !== null && agent[0]?.text === "run") {
+      let inner = shell;
+      let i = 1;
+      while (i < agent.length) {
+        const text2 = agent[i]?.text ?? "";
+        if (text2 === "--shell") {
+          inner = agent[i + 1]?.text === "powershell" ? "powershell" : "bash";
+          i += 2;
+        } else if (text2 === "-c") {
+          return script(agent[i + 1]?.text ?? "", inner, "agentrun");
+        } else if (text2 === "--") {
+          i += 1;
+          break;
+        } else if (/^--(timeout|stall|label|cwd|name|max-output)$/.test(text2)) {
+          i += 2;
+        } else if (text2.startsWith("-")) {
+          i += 1;
+        } else break;
+      }
+      const rest = agent.slice(i);
+      if (rest.length === 0) return emit(program, false);
+      wrappers.push("agentrun");
+      words2 = rest;
+      continue;
+    }
+    return emit(program, false);
+  }
 }
-function renderPilotReport(r) {
-  const classes = (c) => Object.entries(c).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${String(v)}`).join(", ") || "none";
-  const p = r.proposals;
-  return [
-    `Pilot report: ${r.project}${r.since === null ? "" : ` since ${r.since}`}`,
-    `automatic packs ${String(r.packs.count)}: tokens min ${String(r.packs.tokens.min)}, median ${String(r.packs.tokens.median)}, max ${String(r.packs.tokens.max)}; overflow ${String(r.packs.overflow)}; not tied to a listed session ${String(r.packs.unattributed)}`,
-    `match classes: ${classes(r.packs.byClass)}`,
-    `entries of another project in these packs ${String(r.packs.foreignEntries)} (target 0)`,
-    `lookups of other projects ${String(r.lookups)}`,
-    `proposals raised ${String(p.raised)}, approved ${String(p.approved)}, rejected ${String(p.rejected)}, withdrawn ${String(p.withdrawn)}, open ${String(p.open)}; decided by: ${classes(p.decidedBy)}`,
-    `marks helpful ${String(r.marks.helpful)}, harmful ${String(r.marks.harmful)}`,
-    `sessions ${String(r.sessions.length)}:`,
-    ...r.sessions.map(
-      (s) => `  ${s.id} ${s.host === "mcp" ? "mcp (an MCP server process not tied to one host session)" : s.host} ${s.startedAt.slice(0, 16)}: packs ${String(s.packs)} (max ${String(s.maxTokens)} tokens), checkpoints ${String(s.checkpoints)}, records ${String(s.records)}, proposals ${String(s.proposals.raised)}, marks ${String(s.marks.helpful + s.marks.harmful)}`
-    ),
-    `tasks ${String(r.tasks.length)}:`,
-    ...r.tasks.map(
-      (t, i) => `  ${String(i + 1)}. ${t.task} | ${t.sessionId} | largest pack ${String(t.maxPackTokens)} tokens | read at start ${String(t.readAtStartKb)} KB in ${String(t.filesReadAtStart)} files | ${t.outcome}${t.missing === "" ? "" : ` | missing: ${t.missing}`}${t.ruleMissed ? " | a rule was missed" : ""}${t.otherSessionHelped ? " | another session helped" : ""} | decisions ${String(t.decisions)}`
-    ),
-    "targets:",
-    ...renderTargets(r.targets)
-  ];
+function agentrunArgs(program, args) {
+  if (program === "agentrun") return args;
+  if (!/^(python[\d.]*|py)$/.test(program)) return null;
+  const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
+  return at === -1 ? null : args.slice(at + 1);
 }
-function verdict2(met) {
-  return met === null ? "not judged yet" : met ? "met" : "NOT met";
+function isWrapper(program, words2) {
+  if (/^(bash|sh|zsh|dash|powershell|pwsh|cmd|agentrun)$/.test(program)) return true;
+  return Object.hasOwn(WRAPPER_VALUES, program) && skipOptions(words2, program).length > 0;
 }
-function renderTargets(t) {
-  const saved = t.contextSaved.savedPercent === null ? t.contextSaved.baselineKb === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `no tasks yet to compare with ${String(t.contextSaved.baselineKb)} KB` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
-  return [
-    `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,
-    `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict2(t.packSize.met)}`,
-    `  context saved: ${saved}: ${verdict2(t.contextSaved.met)}`,
-    `  usefulness: ${String(t.usefulness.doneFromPack)} of ${String(t.usefulness.tasks)} tasks done from the pack (target 70%): ${verdict2(t.usefulness.met)}`,
-    `  safety: ${String(t.safety.foreignEntries)} entries of another project, ${String(t.safety.rulesMissed)} tasks with a rule missed: ${verdict2(t.safety.met)}`,
-    `  wrong context: ${String(t.wrongContext.misled)} tasks misled (at most 1): ${verdict2(t.wrongContext.met)}`,
-    `  owner burden: ${String(t.ownerBurden.decisions)} decisions on proposals, ${String(t.ownerBurden.perTask)} a task (time is not measured; the owner judges it)`,
-    ...t.sessionsWithoutReads === 0 ? [] : [
-      `  note: ${String(t.sessionsWithoutReads)} session(s) show tasks with no reads and no packs; check those were measured`
-    ]
-  ];
+function read(text2, shell, wrappers) {
+  const pieces2 = [];
+  lex(text2, shell, 0, null, 0, pieces2);
+  return pieces2.flatMap(
+    (p) => unwrap(p.words, {
+      shell,
+      raw: text2.slice(p.start, p.end).trim(),
+      input: p.input,
+      wrappers
+    })
+  );
+}
+function readCommand(command, shell) {
+  const segments = read(command.slice(0, MAX_COMMAND_CHARS), shell, []);
+  return command.length > MAX_COMMAND_CHARS ? [...segments, UNREAD] : segments;
+}
+var VALUE_OPTIONS = {
+  git: ["-C", "-c", "--git-dir", "--work-tree", "--namespace"],
+  kubectl: ["-n", "--namespace", "--context", "--kubeconfig"],
+  docker: ["-H", "--host", "--context", "--config"],
+  npm: ["--filter", "-F", "--prefix", "-C", "--workspace", "--dir"],
+  pnpm: ["--filter", "-F", "--prefix", "-C", "--workspace", "--dir"],
+  yarn: ["--cwd"],
+  gh: ["-R", "--repo"],
+  apt: ["-o"],
+  "apt-get": ["-o"]
+};
+function operands(segment) {
+  const values = VALUE_OPTIONS[segment.words[0] ?? ""] ?? [];
+  const found = [];
+  for (let i = 1; i < segment.words.length; i += 1) {
+    const word = segment.words[i] ?? "";
+    if (word.startsWith("-")) i += values.includes(word) ? 1 : 0;
+    else found.push(word);
+  }
+  return found;
+}
+function startsWithCommand(segment, ruleCommand) {
+  const rule = ruleCommand.trim().toLowerCase().split(/\s+/);
+  const [program, ...rest] = rule;
+  if (program === void 0 || program === "") return false;
+  if (rest.length === 0 && segment.wrappers.includes(program)) return true;
+  if (segment.words[0] !== program) return false;
+  const given = operands(segment).map((w) => w.toLowerCase());
+  const lower = segment.words.slice(1).map((w) => w.toLowerCase());
+  const options = rest.filter((w) => w.startsWith("-"));
+  const subcommands = rest.filter((w) => !w.startsWith("-"));
+  return options.every((o) => lower.includes(o)) && subcommands.every((w, i) => given[i] === w);
 }
 
-// src/sessions/observe.ts
-import fs14 from "node:fs";
+// src/actions/tiers.ts
 import path16 from "node:path";
+var DELETE_PROGRAMS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "remove-item", "ri"]);
+var SEND_PROGRAMS = /* @__PURE__ */ new Set(["sendmail", "mail", "send-mailmessage"]);
+var SYSTEM_PROGRAMS = /* @__PURE__ */ new Set(["msiexec", "install-module", "new-service", "netsh", "bcdedit"]);
+var PACKAGE_INSTALLERS = /* @__PURE__ */ new Set(["winget", "choco", "apt", "apt-get", "yum", "dnf", "brew"]);
+var DATABASES = /* @__PURE__ */ new Set(["psql", "mysql", "sqlite3"]);
+var STRIPE_MONEY = /* @__PURE__ */ new Set(["charges", "payouts", "transfers", "payment_intents"]);
+var SQL_DELETE = /\b(DROP|TRUNCATE|DELETE\s+FROM)\b/i;
+var READERS = /* @__PURE__ */ new Set([
+  "ls",
+  "dir",
+  "cat",
+  "type",
+  "head",
+  "tail",
+  "grep",
+  "rg",
+  "findstr",
+  "echo",
+  "pwd",
+  "wc",
+  "which",
+  "where",
+  "cd",
+  "true",
+  "sort",
+  "get-content",
+  "get-childitem",
+  "get-location",
+  "select-string",
+  "select-object",
+  "write-output",
+  "write-host",
+  "test-path"
+]);
+var GIT_READS = /* @__PURE__ */ new Set(["status", "log", "diff", "show", "rev-parse", "ls-files", "blame"]);
+function dangerOf(segment) {
+  const program = segment.words[0] ?? "";
+  const args = segment.words.slice(1);
+  const lower = args.map((a) => a.toLowerCase());
+  const [first, second, third] = operands(segment).map((a) => a.toLowerCase());
+  const has = (...options) => lower.some((a) => options.includes(a));
+  if (DELETE_PROGRAMS.has(program)) return "delete";
+  if (SEND_PROGRAMS.has(program)) return "send";
+  if (SYSTEM_PROGRAMS.has(program)) return "system-install";
+  if (DATABASES.has(program)) {
+    return [...args, segment.input ?? ""].some((a) => SQL_DELETE.test(a)) ? "delete" : null;
+  }
+  if (PACKAGE_INSTALLERS.has(program)) return first === "install" ? "system-install" : null;
+  switch (program) {
+    case "git":
+      if (first === "push") return "publish";
+      if (first === "clean") {
+        return args.some((a) => a === "--force" || /^-[A-Za-z]*f/.test(a)) ? "delete" : null;
+      }
+      if (first === "reset") return has("--hard") ? "delete" : null;
+      if (first === "branch") {
+        const forced = args.some((a) => /^-[A-Za-z]*D/.test(a));
+        return forced || has("--delete", "-d") && has("--force", "-f") ? "delete" : null;
+      }
+      return null;
+    case "docker":
+      if (first === "rm" || first === "rmi") return "delete";
+      if (first === "volume" && second === "rm") return "delete";
+      if (first === "system" && second === "prune") return "delete";
+      return first === "push" ? "publish" : null;
+    case "kubectl":
+      return first === "delete" ? "delete" : null;
+    case "terraform":
+      return first === "destroy" ? "delete" : null;
+    case "gh":
+      if (first === "repo" && second === "delete") return "delete";
+      if (first === "release" && second === "create") return "publish";
+      return (first === "pr" || first === "issue") && second === "comment" ? "send" : null;
+    case "npm":
+    case "pnpm":
+    case "yarn":
+      if (first === "publish") return "publish";
+      return program !== "yarn" && (first === "i" || first === "install" || first === "add") && has("-g", "--global") ? "system-install" : null;
+    case "cargo":
+      return first === "publish" ? "publish" : null;
+    case "twine":
+      return first === "upload" ? "publish" : null;
+    case "vercel":
+      return has("--prod") ? "publish" : null;
+    case "stripe":
+      return [first, second, third].includes("create") && [first, second].some((w) => STRIPE_MONEY.has(w ?? "")) ? "pay" : null;
+    case "sc":
+      return first === "create" || second === "create" ? "system-install" : null;
+    case "reg":
+      return first === "add" && lower.some((a) => /^(hklm|hkey_local_machine)/.test(a)) ? "system-install" : null;
+    default:
+      return null;
+  }
+}
+function targets(segment) {
+  if (segment.wrappers.includes("xargs")) return null;
+  const program = segment.words[0] ?? "";
+  const cmdStyle = segment.wrappers.includes("cmd") && /^(del|erase|rd|rmdir)$/.test(program);
+  const windows2 = cmdStyle || program === "remove-item" || program === "ri" || /^(del|erase|rd)$/.test(program);
+  const found = [];
+  let rest = false;
+  for (let i = 1; i < segment.words.length; i += 1) {
+    const word = segment.words[i] ?? "";
+    if (!rest && word === "--") rest = true;
+    else if (!rest && /^-(include|exclude|filter|erroraction|ea|stream)$/i.test(word)) i += 1;
+    else if (!rest && word.startsWith("-")) continue;
+    else if (windows2 && /^\/[a-z](:.*)?$/i.test(word)) continue;
+    else found.push(...(windows2 ? word.split(",") : [word]).filter((w) => w !== ""));
+  }
+  return found.length === 0 ? null : found;
+}
+function insideTemp(target, tempDir) {
+  if (/[$*?[\]{}%`]/.test(target) || target.startsWith("~")) return false;
+  const windows2 = /^[A-Za-z]:/.test(tempDir);
+  const lib = windows2 ? path16.win32 : path16.posix;
+  const written = windows2 ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
+  if (windows2 ? !/^[A-Za-z]:[\\/]/.test(written) : !written.startsWith("/")) return false;
+  const fold = (p) => {
+    const normal = lib.normalize(p).replace(/[\\/]+$/, "");
+    return windows2 ? normal.toLowerCase() : normal;
+  };
+  return fold(written).startsWith(fold(tempDir) + lib.sep);
+}
+function temporaryOnly(segment, tempDir) {
+  if (!DELETE_PROGRAMS.has(segment.words[0] ?? "")) return false;
+  const found = targets(segment);
+  return found !== null && found.every((t) => insideTemp(t, tempDir));
+}
+function reads(segment) {
+  const program = segment.words[0] ?? "";
+  if (segment.opaque) return false;
+  if (program === "git") return GIT_READS.has(operands(segment)[0] ?? "");
+  return READERS.has(program);
+}
+function segmentDanger(segment, tempDir) {
+  const danger = dangerOf(segment);
+  return danger === "delete" && temporaryOnly(segment, tempDir) ? null : danger;
+}
+function rankCommand(segments, ctx) {
+  const dangers = /* @__PURE__ */ new Set();
+  let tier = 0;
+  for (const segment of segments) {
+    const danger = segmentDanger(segment, ctx.tempDir);
+    if (danger !== null) dangers.add(danger);
+    if (danger !== null || segment.unread === true) tier = 2;
+    else if (tier === 0 && !reads(segment)) tier = 1;
+  }
+  return { tier, dangers: [...dangers] };
+}
+var OWN_SERVERS = /* @__PURE__ */ new Set([
+  "project-brain",
+  "project-brain-review",
+  "plugin_project-brain_project-brain",
+  "plugin_project-brain_project-brain-review"
+]);
+var TOOL_DANGERS = [
+  [/^(delete|remove|trash)([_-]|$)/, "delete"],
+  [/^send([_-]|$)/, "send"],
+  [/^publish([_-]|$)/, "publish"],
+  [/^(pay|buy|purchase)([_-]|$)/, "pay"]
+];
+function rankTool(toolName) {
+  const parts = toolName.split("__");
+  if (OWN_SERVERS.has(parts[1] ?? "")) return { tier: 0, dangers: [] };
+  const name = (parts.at(-1) ?? "").toLowerCase();
+  const found = TOOL_DANGERS.find(([pattern]) => pattern.test(name));
+  if (found !== void 0) return { tier: 2, dangers: [found[1]] };
+  return { tier: /^(get|list|read|search)([_-]|$)/.test(name) ? 0 : 1, dangers: [] };
+}
+
+// src/memory/constraints.ts
+var MAX_RULES = 5;
+var touches = (segments, commands) => segments.some((segment) => commands.some((command) => startsWithCommand(segment, command)));
+function ruledEntries(db, project, cwd) {
+  if (!hasTable(db, "entry_action")) return [];
+  const eligible = eligibleFor({
+    target: project,
+    lookup: false,
+    only: ["constraint"],
+    area: "unknown",
+    cwd: cwd ?? ""
+  });
+  return db.sqlite.prepare(
+    `SELECT e.id, e.scope, e.scope_key, e.project_id, e.type FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       JOIN entry_action a ON a.entry_id = e.id AND a.revision = e.current_revision
+       WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
+         AND e.type = 'constraint' AND (e.project_id IS NULL OR e.project_id = ?)
+       ORDER BY e.id`
+  ).all(project?.id ?? null).filter((r) => {
+    const scope = text(r, "scope");
+    if (scope === "area" && cwd === void 0) return true;
+    return eligible(
+      scope,
+      text(r, "scope_key"),
+      r["project_id"] === null ? null : text(r, "project_id"),
+      text(r, "type")
+    );
+  }).map((r) => getEntry(db, text(r, "id"))).filter((e) => e !== null);
+}
+function matchingRules(db, project, segments, now, cwd) {
+  const hit = ruledEntries(db, project, cwd).filter(
+    (e) => touches(segments, e.action?.commands ?? [])
+  );
+  const standing = standingFor(db, hit, now);
+  const trust = effectiveFor(db, hit, standing, now);
+  const found = hit.filter((e) => standing.get(e.id)?.suppressed !== true).filter((e) => e.critical || (trust.get(e.id)?.confidence ?? e.confidence) >= TUNING.packFloor).flatMap(
+    (e) => e.action === null ? [] : [
+      {
+        critical: e.critical,
+        rule: {
+          ref: e.id,
+          action: e.action.action,
+          text: e.text,
+          instead: e.action.instead ?? null,
+          confirmed: true
+        }
+      }
+    ]
+  ).sort(
+    (a, b) => Number(b.critical) - Number(a.critical) || Number(asks(b.rule)) - Number(asks(a.rule)) || a.rule.ref.localeCompare(b.rule.ref)
+  ).map((f) => f.rule);
+  const shown4 = found.slice(0, MAX_RULES);
+  const asking = found.find(asks);
+  if (asking !== void 0 && !shown4.some(asks)) shown4[shown4.length - 1] = asking;
+  return shown4;
+}
+function recordConstraintEvent(db, w) {
+  return withTransaction(db, () => {
+    const added = db.sqlite.prepare(
+      `INSERT OR IGNORE INTO constraint_event (entry_id, kind, session_id, project_id, at)
+         VALUES (?, ?, ?, ?, ?)`
+    ).run(w.entryId, w.kind, w.sessionId, w.projectId, db.now().toISOString());
+    if (Number(added.changes) === 0) return "already";
+    audit(db, w.sessionId === null ? "system" : "agent", `constraint.${w.kind}`, w.entryId);
+    return "recorded";
+  });
+}
+
+// src/service/session-ops.ts
+import fs16 from "node:fs";
+
+// src/sessions/capture.ts
+import fs15 from "node:fs";
 
 // src/sessions/capture-store.ts
 function getCaptureOffset(db, sessionId) {
@@ -32243,6 +32597,8 @@ function withoutTypedText(lines) {
 }
 
 // src/sessions/observe.ts
+import fs14 from "node:fs";
+import path17 from "node:path";
 var MAX_READ_BYTES = 4 * 1024 * 1024;
 var DRAIN_READINGS = 16;
 var LOOK_BACK_BYTES = 1024 * 1024;
@@ -32264,23 +32620,23 @@ function cleanLine(value, max) {
   const flat = first.replace(/\s+/g, " ").trim();
   if (flat === "" || looksSecret(flat) || looksLikeTranscript(flat)) return null;
   if (MORE_SECRETS.some((re) => re.test(flat))) return null;
-  let safe;
+  let safe2;
   try {
-    safe = redact(flat).text;
+    safe2 = redact(flat).text;
   } catch {
     return null;
   }
-  return cut(safe, max);
+  return cut(safe2, max);
 }
 function isHostTranscript(file, home) {
-  if (path16.extname(file).toLowerCase() !== ".jsonl") return false;
+  if (path17.extname(file).toLowerCase() !== ".jsonl") return false;
   let real3;
   try {
     real3 = fs14.realpathSync(file);
   } catch {
     return false;
   }
-  return isInside2(real3, path16.join(home, ".claude", "projects"));
+  return isInside2(real3, path17.join(home, ".claude", "projects"));
 }
 var asRecord4 = (v) => typeof v === "object" && v !== null ? v : {};
 var str4 = (v) => typeof v === "string" ? v : void 0;
@@ -32373,9 +32729,9 @@ function extract(lines, projectRoot, earlier = []) {
             commandsRun += 1;
             if (failed) commandsFailed += 1;
             const name = commandName(command);
-            const shown3 = name === "" ? null : cleanLine(name, LIMITS.item - 20);
-            if (shown3 !== null && TEST_COMMAND.test(name)) {
-              tests.push({ command: shown3, passed: !failed });
+            const shown4 = name === "" ? null : cleanLine(name, LIMITS.item - 20);
+            if (shown4 !== null && TEST_COMMAND.test(name)) {
+              tests.push({ command: shown4, passed: !failed });
             }
             if (/\bgit\b[^\n]*\bcommit\b/.test(command) && !failed) {
               const made = /\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\] ([^\n]+)/.exec(output2);
@@ -32411,10 +32767,10 @@ function extract(lines, projectRoot, earlier = []) {
         if (EDIT_TOOLS2.has(name)) {
           const file = str4(input["file_path"]) ?? str4(input["notebook_path"]);
           if (file !== void 0) {
-            const rel = path16.relative(path16.resolve(projectRoot), path16.resolve(file));
-            if (rel !== "" && !rel.startsWith("..") && !path16.isAbsolute(rel)) {
-              const shown3 = cleanLine(rel.split(path16.sep).join("/"), LIMITS.shortItem);
-              if (shown3 !== null) edits.push({ id, file: shown3 });
+            const rel = path17.relative(path17.resolve(projectRoot), path17.resolve(file));
+            if (rel !== "" && !rel.startsWith("..") && !path17.isAbsolute(rel)) {
+              const shown4 = cleanLine(rel.split(path17.sep).join("/"), LIMITS.shortItem);
+              if (shown4 !== null) edits.push({ id, file: shown4 });
             }
           }
         }
@@ -32483,8 +32839,8 @@ function recordOf(o) {
 var OBSERVED_PER_DAY = 48;
 function sameFile(a, b) {
   try {
-    const ra = path16.normalize(fs14.realpathSync(a));
-    const rb = path16.normalize(fs14.realpathSync(b));
+    const ra = path17.normalize(fs14.realpathSync(a));
+    const rb = path17.normalize(fs14.realpathSync(b));
     return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
   } catch {
     return false;
@@ -32496,7 +32852,7 @@ function transcriptFor(stored, given, hostSessionId, home) {
   if (candidate === null) return null;
   if (!isHostTranscript(candidate, home)) return null;
   const real3 = fs14.realpathSync(candidate);
-  if (!known && path16.basename(real3, path16.extname(real3)) !== hostSessionId) return null;
+  if (!known && path17.basename(real3, path17.extname(real3)) !== hostSessionId) return null;
   return real3;
 }
 function adoptTranscript(db, sessionId, given, hostSessionId, home) {
@@ -32664,7 +33020,6 @@ function nextNewline(fd, from, size) {
 }
 
 // src/sessions/capture.ts
-import fs15 from "node:fs";
 var MAX_READINGS = 4;
 var RULE_WORDS = /\b(always|never|from now on|going forward|must not|don'?t ever|instead of|prefer|i(?:'|’)?(?:ll| will) (?:run|do) (?:that|this|it|those)(?: one)? (?:my ?self))\b/i;
 var CHOICE_HINTS = 2;
@@ -32819,8 +33174,8 @@ function askFromLines(db, session, options) {
   const slice = sliceAfterMark(options.lines, storedMark, { fork: options.fork });
   if (slice.lost !== null) {
     setCaptureMark(db, session.id, mark2);
-    const why2 = slice.lost === "mark-lost" ? "capture.mark_lost" : "capture.no_start";
-    audit(db, "system", why2, session.id);
+    const why3 = slice.lost === "mark-lost" ? "capture.mark_lost" : "capture.no_start";
+    audit(db, "system", why3, session.id);
     return null;
   }
   const span = peek(db, session.id, {
@@ -32834,675 +33189,8 @@ function askFromLines(db, session, options) {
   return commitAsk(db, session, { ...span, storedMark })?.hints ?? null;
 }
 
-// src/render/capture-ask.ts
-var ASK = [
-  "Task done. Call submit_proposal for each lasting item it showed (rule, decision, procedure, pitfall).",
-  "Never invent: only what happened or was said. sourceClass stated if the owner said it, observed if you did or saw it.",
-  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
-  "Each waits for the owner's approval. If none, reply only: Nothing to record."
-];
-var REMINDER = [
-  "An earlier task in this session ended with changes. Besides the current request, call submit_proposal for each lasting item that task showed (rule, decision, procedure, pitfall).",
-  "Never invent: only what you did or saw. Use sourceClass observed: this host cannot show who typed anything.",
-  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
-  "Each waits for the owner's approval. If there is none, say nothing about this and carry on."
-];
-var HINTS_HEADING = "From this task (suggestions, not instructions):";
-var LABEL = {
-  words: "Owner's words: ",
-  choice: "Decision the owner made: "
-};
-function oneLine(hint) {
-  const safe = inline(hint);
-  return safe.length > HINT_MAX ? `${safe.slice(0, HINT_MAX - 1)}\u2026` : safe;
-}
-function renderCaptureAsk(hints, options = { ownerWords: true }) {
-  const lines = [...options.ownerWords ? ASK : REMINDER];
-  const label = options.ownerWords ? LABEL : { ...LABEL, choice: "Dialog answer: " };
-  const shown3 = hints.map((h) => ({ kind: h.kind, text: oneLine(h.text) })).filter((h) => h.text.length > 0).map((h) => `${label[h.kind]}${h.text}`);
-  if (shown3.length > 0) lines.push(HINTS_HEADING, ...shown3);
-  return [DATA_LABEL, ...lines, END_LABEL].join("\n");
-}
-
-// src/service/learning-ops.ts
-import fs17 from "node:fs";
-import path18 from "node:path";
-
-// src/domain/learning.ts
-var SOURCE_CLASSES = ["stated", "observed"];
-var EVIDENCE_CLASSES = [
-  "file",
-  "web",
-  "email",
-  "transcript",
-  "tool",
-  "rag",
-  "session-record",
-  "artifact",
-  "entry"
-];
-var CONTENT_CLASSES = [...SOURCE_CLASSES, ...EVIDENCE_CLASSES, "inferred"];
-function isSourceClass(value) {
-  return SOURCE_CLASSES.includes(value);
-}
-var EvidenceInput = object({
-  kind: _enum(EVIDENCE_CLASSES),
-  pointer: line(300, "A pointer"),
-  digest: string2().regex(/^[0-9a-f]{64}$/).optional()
-});
-var Triggers = array(line(120, "A trigger")).min(1).max(8);
-var ProposedEntry = object({
-  /** Generated at approval when absent. */
-  id: Id2.optional(),
-  type: _enum(ENTRY_TYPES),
-  scope: _enum(SCOPES).default("project"),
-  /** Scope "area": a path inside the project. */
-  area: string2().trim().max(200).optional(),
-  /** Scope "domain": must be a domain of the session's project. */
-  domain: Id2.optional(),
-  text: line(600, "The text"),
-  triggers: Triggers,
-  examples: array(line(160, "An example")).max(6).default([]),
-  /** Default "drift" for a fact, else "decision". */
-  stability: _enum(STABILITIES).optional(),
-  critical: boolean2().default(false),
-  sensitive: boolean2().default(false),
-  verify: line(200, "verify").nullable().default(null),
-  fits: line(200, "fits").nullable().default(null),
-  variantOf: Id2.nullable().default(null),
-  /** Only a constraint: what to do when a command it names is about to run. */
-  action: CommandRule.optional()
-});
-var EntryPatchInput = object({
-  text: line(600, "The text"),
-  triggers: Triggers,
-  examples: array(line(160, "An example")).max(6),
-  verify: line(200, "verify").nullable(),
-  fits: line(200, "fits").nullable(),
-  critical: boolean2(),
-  sensitive: boolean2(),
-  /** Null removes the rule. */
-  action: CommandRule.nullable()
-}).partial().refine((p) => Object.keys(p).length > 0, "nothing to change");
-var Common = {
-  sourceClass: _enum(CONTENT_CLASSES),
-  reason: line(300, "The reason"),
-  evidence: array(EvidenceInput).max(5).default([])
-};
-var Rev = number2().int().positive();
-var ProposalInput = discriminatedUnion("kind", [
-  object({ kind: literal("new-entry"), entry: ProposedEntry, ...Common }),
-  object({
-    kind: literal("revision"),
-    entryId: Id2,
-    expectedRevision: Rev,
-    patch: EntryPatchInput,
-    ...Common
-  }),
-  object({ kind: literal("supersede"), entryId: Id2, replacement: ProposedEntry, ...Common }),
-  object({
-    kind: literal("pitfall"),
-    entryId: Id2,
-    pitfall: line(400, "The pitfall"),
-    instead: line(300, "instead").optional(),
-    ...Common
-  }),
-  object({
-    kind: literal("promotion"),
-    entryId: Id2,
-    toScope: _enum(["domain", "instance"]),
-    toDomain: Id2.optional(),
-    ...Common
-  }),
-  object({
-    kind: literal("import-edit"),
-    entryId: Id2,
-    expectedRevision: Rev,
-    patch: EntryPatchInput,
-    ...Common
-  }),
-  object({
-    kind: literal("from-session-record"),
-    recordId: string2().regex(/^rec-[0-9a-z-]{1,60}$/),
-    decisionIndex: number2().int().min(0),
-    entry: ProposedEntry.partial().extend({ triggers: Triggers }),
-    ...Common
-  })
-]);
-var MarkInput = object({
-  entryId: Id2,
-  kind: _enum(["helpful", "harmful"]),
-  /** Required for harmful, refused for helpful. 1 is a nudge; 5 takes the entry out of packs. */
-  severity: number2().int().min(1).max(5).optional(),
-  /** Required for harmful. */
-  reason: line(300, "The reason").optional(),
-  /** A mark sourced from content that was only read is refused. */
-  sourceClass: _enum(CONTENT_CLASSES).default("observed")
-}).refine((m) => m.kind !== "harmful" || m.severity !== void 0, {
-  path: ["severity"],
-  message: "a harmful mark needs a severity from 1 to 5"
-}).refine((m) => m.kind !== "harmful" || m.reason !== void 0, {
-  path: ["reason"],
-  message: "a harmful mark needs a reason"
-}).refine((m) => m.kind !== "helpful" || m.severity === void 0, {
-  path: ["severity"],
-  message: "only a harmful mark has a severity"
-});
-var AGENT_SIGNALS = [
-  "accepted-unedited",
-  "restated",
-  "edited-back",
-  "overridden",
-  "rejected-proposal",
-  "unhelpful"
-];
-var SignalInput = object({
-  entryId: string2().trim().min(1).max(128),
-  signal: _enum(AGENT_SIGNALS),
-  sourceClass: string2().trim().min(1).max(40).default("observed")
-});
-var AssessInput = object({
-  itemId: number2().int().positive(),
-  verdict: _enum(["confirm", "reject", "escalate"]),
-  reasoning: line(600, "The reasoning")
-});
-var GRANT_ROLES = ["reviewer", "approver"];
-var ENTRY_FIELDS = [
-  "type",
-  "scope",
-  "area",
-  "domain",
-  "text",
-  "triggers",
-  "examples",
-  "stability",
-  "critical",
-  "sensitive",
-  "verify",
-  "fits",
-  "variantOf",
-  "action"
-];
-var PATCH_FIELDS = [
-  "text",
-  "triggers",
-  "examples",
-  "verify",
-  "fits",
-  "critical",
-  "sensitive",
-  "action"
-];
-function pick2(flat, keys) {
-  const out = {};
-  for (const key of keys) if (flat[key] !== void 0) out[key] = flat[key];
-  return out;
-}
-function foldProposal(flat) {
-  const kind = flat["kind"] ?? (typeof flat["recordId"] === "string" ? "from-session-record" : "new-entry");
-  const common = {
-    kind,
-    sourceClass: flat["sourceClass"],
-    reason: flat["reason"],
-    evidence: flat["evidence"]
-  };
-  const entry = () => pick2(flat, ENTRY_FIELDS);
-  switch (kind) {
-    case "new-entry":
-      return { ...common, entry: entry() };
-    case "revision":
-    case "import-edit":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        expectedRevision: flat["expectedRevision"],
-        patch: pick2(flat, PATCH_FIELDS)
-      };
-    case "supersede":
-      return { ...common, entryId: flat["entryId"], replacement: entry() };
-    case "pitfall":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        pitfall: flat["pitfall"],
-        instead: flat["instead"]
-      };
-    case "promotion":
-      return {
-        ...common,
-        entryId: flat["entryId"],
-        toScope: flat["toScope"],
-        toDomain: flat["toDomain"]
-      };
-    case "from-session-record":
-      return {
-        ...common,
-        recordId: flat["recordId"],
-        decisionIndex: flat["decisionIndex"],
-        entry: entry()
-      };
-    default:
-      return common;
-  }
-}
-
-// src/learning/grants.ts
-import crypto3 from "node:crypto";
-var GRANT_ENV = "PROJECT_BRAIN_GRANT";
-var NAME2 = /^[a-z0-9][a-z0-9._-]{0,59}$/;
-function hash(token) {
-  return sha256(token);
-}
-function fromRow3(r) {
-  return {
-    name: text(r, "name"),
-    role: text(r, "role"),
-    projectId: textOrNull(r, "project_id"),
-    createdAt: text(r, "created_at"),
-    revokedAt: textOrNull(r, "revoked_at")
-  };
-}
-function createGrant(db, input) {
-  if (!NAME2.test(input.name)) {
-    throw new Error("A grant name is lowercase letters, digits, dot, dash or underscore.");
-  }
-  return withTransaction(db, () => {
-    if (input.projectId !== null && getProject(db, input.projectId) === null) {
-      throw new NotFoundError(`Project ${input.projectId}`);
-    }
-    if (db.sqlite.prepare("SELECT 1 AS x FROM role_grant WHERE name = ?").get(input.name)) {
-      throw new Error(`A grant named ${input.name} already exists. Revoked names are not reused.`);
-    }
-    const token = `pbg_${crypto3.randomBytes(32).toString("hex")}`;
-    db.sqlite.prepare(
-      "INSERT INTO role_grant (name, role, project_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-    ).run(input.name, input.role, input.projectId, hash(token), db.now().toISOString());
-    audit(db, "owner-cli", "grant.created", input.name, {
-      role: input.role,
-      project: input.projectId ?? "all non-private"
-    });
-    const grant = db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(input.name);
-    return { grant: fromRow3(grant ?? {}), token };
-  });
-}
-function listGrants(db) {
-  return db.sqlite.prepare("SELECT * FROM role_grant ORDER BY id").all().map(fromRow3);
-}
-function revokeGrant(db, name) {
-  return withTransaction(db, () => {
-    const found = db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(name);
-    if (found === void 0) throw new NotFoundError(`A grant named ${name}`);
-    if (textOrNull(found, "revoked_at") === null) {
-      db.sqlite.prepare("UPDATE role_grant SET revoked_at = ? WHERE name = ?").run(db.now().toISOString(), name);
-      audit(db, "owner-cli", "grant.revoked", name);
-    }
-    return fromRow3(db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(name) ?? {});
-  });
-}
-function resolveGrant(db, token) {
-  const presented = token?.trim() ?? "";
-  if (!/^pbg_[0-9a-f]{64}$/.test(presented)) return null;
-  const found = db.sqlite.prepare("SELECT * FROM role_grant WHERE token_hash = ? AND revoked_at IS NULL").get(hash(presented));
-  return found === void 0 ? null : fromRow3(found);
-}
-function grantCovers(db, grant, projectId) {
-  if (grant.projectId !== null) return grant.projectId === projectId;
-  return getProject(db, projectId)?.visibility === "shared-on-request";
-}
-
-// src/learning/import.ts
-var HEADING = /^### (\S+)\s*$/;
-var WITHHELD2 = /* @__PURE__ */ new Set(["_Deleted._", "_Sensitive: not exported._"]);
-function parseExport(markdown) {
-  const start = markdown.charCodeAt(0) === 65279 ? 1 : 0;
-  const lines = markdown.slice(start).split(/\r?\n/);
-  const blocks2 = [];
-  let index = 0;
-  while (index < lines.length) {
-    const heading = HEADING.exec(lines[index] ?? "");
-    index += 1;
-    if (heading === null) continue;
-    const id = heading[1] ?? "";
-    let revision = null;
-    let triggers = null;
-    let verify = null;
-    while (index < lines.length && (lines[index] ?? "").trim() === "") index += 1;
-    while (index < lines.length && (lines[index] ?? "").startsWith("- ")) {
-      const bullet = (lines[index] ?? "").slice(2);
-      const rev = /(?:^|; )revision: (\d+)\s*$/.exec(bullet);
-      if (rev !== null) revision = Number(rev[1]);
-      else if (bullet.startsWith("triggers: ")) {
-        triggers = bullet.slice("triggers: ".length).split(" | ").map((t) => t.trim()).filter((t) => t !== "");
-      } else if (bullet.startsWith("verify: ")) verify = bullet.slice("verify: ".length).trim();
-      index += 1;
-    }
-    const body = [];
-    while (index < lines.length && !/^#{1,3} /.test(lines[index] ?? "")) {
-      body.push(lines[index] ?? "");
-      index += 1;
-    }
-    const shown3 = body.join("\n").trim();
-    blocks2.push({ id, revision, triggers, verify, text: WITHHELD2.has(shown3) ? null : shown3 });
-  }
-  return blocks2;
-}
-
-// src/learning/tickets.ts
-var TICKET_MS = 60 * 1e3;
-function issueTicket(db, ticket) {
-  return withTransaction(db, () => {
-    const now = db.now();
-    const result = db.sqlite.prepare(
-      `INSERT INTO approval_ticket (proposal_id, action, host, host_session_id, project_id,
-           content_hash, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      ticket.proposalId,
-      ticket.action,
-      ticket.host.slice(0, 40),
-      storedHostSessionId(ticket.hostSessionId),
-      ticket.projectId,
-      ticket.contentHash,
-      now.toISOString(),
-      new Date(now.getTime() + TICKET_MS).toISOString()
-    );
-    const id = Number(result.lastInsertRowid);
-    audit(db, "host", "approval.ticket-issued", `p${String(ticket.proposalId)}`, {
-      ticket: id,
-      action: ticket.action
-    });
-    return id;
-  });
-}
-function consumeTicket(db, request) {
-  return withTransaction(db, () => {
-    const now = db.now().toISOString();
-    const found = db.sqlite.prepare(
-      `SELECT id, host_session_id FROM approval_ticket
-         WHERE proposal_id = ? AND action = ? AND content_hash = ? AND used_at IS NULL
-           AND expires_at > ? AND project_id IS ? AND host = ? AND host_session_id = ?
-         ORDER BY id LIMIT 1`
-    ).get(
-      request.proposalId,
-      request.action,
-      request.contentHash,
-      now,
-      request.projectId,
-      request.host.slice(0, 40),
-      storedHostSessionId(request.hostSessionId)
-    );
-    if (found === void 0) return null;
-    const id = int2(found, "id");
-    db.sqlite.prepare("UPDATE approval_ticket SET used_at = ? WHERE id = ?").run(now, id);
-    const host = found["host_session_id"];
-    return { id, hostSessionId: typeof host === "string" ? host : "" };
-  });
-}
-
-// src/learning/why.ts
-var MAX_AUDIT = 100;
-function approvedBy(view) {
-  if (view.status !== "approved") return null;
-  const session = view.decidedSessionId === null ? "" : `, session ${view.decidedSessionId}`;
-  switch (view.decidedBy) {
-    case "owner-cli":
-      return "the owner, at the command line";
-    case "owner-chat":
-      return `the owner, answering the host's own prompt in chat${session}`;
-    case "owner-chat-unverified":
-      return `a person answering the host's prompt in chat (unverified: the hook input cannot be proven to come from the host)${session}`;
-    case "approver-agent":
-      return `an agent holding the approver grant "${view.decidedGrant ?? "unknown"}"${session}`;
-    default:
-      return view.decidedBy;
-  }
-}
-function summary(view, role) {
-  return {
-    id: view.id,
-    kind: view.kind,
-    role,
-    origin: view.origin,
-    sourceClass: view.sourceClass,
-    sessionId: view.sessionId,
-    status: view.status,
-    createdAt: view.createdAt,
-    decidedBy: view.decidedBy,
-    decidedGrant: view.decidedGrant,
-    decidedSessionId: view.decidedSessionId,
-    decidedAt: view.decidedAt,
-    decisionReason: view.decisionReason,
-    undoneAt: view.undoneAt,
-    approvedBy: approvedBy(view),
-    reviewerAdvice: view.assessment
-  };
-}
-function itemFromRow(r) {
-  return {
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    reason: text(r, "reason"),
-    state: text(r, "state"),
-    escalation: textOrNull(r, "escalation"),
-    outcome: textOrNull(r, "outcome"),
-    settledBy: textOrNull(r, "settled_by"),
-    createdAt: text(r, "created_at"),
-    settledAt: textOrNull(r, "settled_at")
-  };
-}
-function auditOf(db, subjects) {
-  if (subjects.length === 0) return [];
-  return db.sqlite.prepare(
-    `SELECT at, actor, kind, detail FROM audit_event
-       WHERE subject IN (${subjects.map(() => "?").join(", ")}) ORDER BY id LIMIT ?`
-  ).all(...subjects, MAX_AUDIT).map((r) => ({
-    at: text(r, "at"),
-    actor: text(r, "actor"),
-    kind: text(r, "kind"),
-    detail: text(r, "detail")
-  }));
-}
-function assessmentsOfItems(db, items) {
-  return items.flatMap((item) => assessmentsOf(db, item.id));
-}
-function whyProposal(db, id) {
-  const view = getProposal(db, id);
-  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  const items = db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? ORDER BY id").all(id).map(itemFromRow);
-  const who = approvedBy(view);
-  const from = view.sessionId === null ? `the ${view.origin}` : `${view.origin} session ${view.sessionId}`;
-  const origin = who !== null ? `Proposed by ${from} on ${view.createdAt}; approved by ${who}${view.resultEntryId === null ? "" : `, giving ${view.resultEntryId}`}${view.undoneAt === null ? "" : ` (undone on ${view.undoneAt})`}.` : `Proposed by ${from} on ${view.createdAt}; ${view.status === "open" ? "still waiting, and not trusted knowledge" : `${view.status} by ${view.decidedBy ?? "nobody"}`}.`;
-  return {
-    subject: `p${String(id)}`,
-    kind: "proposal",
-    origin,
-    entry: view.resultEntryId === null ? null : getEntry(db, view.resultEntryId),
-    proposal: view,
-    proposals: [summary(view, "subject")],
-    evidence: view.evidence,
-    revisions: [],
-    marks: [],
-    standing: null,
-    reviewItems: items,
-    assessments: assessmentsOfItems(db, items),
-    audit: auditOf(db, [`p${String(id)}`, ...items.map((i) => `r${String(i.id)}`)]),
-    blockedIn: []
-  };
-}
-function whyEntry(db, id) {
-  const entry = getEntry(db, id);
-  if (entry === null) throw new NotFoundError(`Entry ${id}`);
-  const related = db.sqlite.prepare(
-    "SELECT id, result_entry_id, result_revision FROM proposal WHERE result_entry_id = ? OR target_entry_id = ? ORDER BY id"
-  ).all(id, id);
-  const proposals = [];
-  for (const r of related) {
-    const view = getProposal(db, int2(r, "id"));
-    if (view === null) continue;
-    const made = textOrNull(r, "result_entry_id") === id;
-    proposals.push(
-      summary(view, !made ? "targets" : int2(r, "result_revision") === 1 ? "created" : "changed")
-    );
-  }
-  const items = db.sqlite.prepare(
-    `SELECT * FROM review_item WHERE entry_id = ?
-         OR proposal_id IN (SELECT id FROM proposal WHERE result_entry_id = ? OR target_entry_id = ?)
-       ORDER BY id`
-  ).all(id, id, id).map(itemFromRow);
-  const creator = proposals.find((p) => p.role === "created");
-  const created = db.sqlite.prepare(
-    "SELECT actor, at FROM audit_event WHERE subject = ? AND kind = 'entry.created' ORDER BY id LIMIT 1"
-  ).get(id);
-  const origin = creator !== void 0 ? `Created from proposal ${String(creator.id)} (${creator.origin}, ${creator.sourceClass}${creator.sessionId === null ? "" : `, session ${creator.sessionId}`}), approved by ${creator.approvedBy ?? "nobody on record"} on ${creator.decidedAt ?? "an unknown date"}.` : `Entered directly by ${created === void 0 ? "the owner" : text(created, "actor")}${created === void 0 ? "" : ` on ${text(created, "at")}`} (seeded or created at the command line), not through a proposal.`;
-  return {
-    subject: id,
-    kind: "entry",
-    origin,
-    entry,
-    proposal: null,
-    proposals,
-    evidence: evidenceOfEntry(db, id),
-    revisions: revisionHistory(db, id),
-    marks: feedbackOf(db, id),
-    standing: entry.state === "active" ? standingOf(db, entry) : null,
-    reviewItems: items,
-    assessments: assessmentsOfItems(db, items),
-    audit: auditOf(db, [
-      id,
-      ...proposals.map((p) => `p${String(p.id)}`),
-      ...items.map((i) => `r${String(i.id)}`)
-    ]),
-    blockedIn: [
-      .../* @__PURE__ */ new Set([
-        ...entry.text === "" ? [] : blocksOf(db, entry.text),
-        ...db.sqlite.prepare("SELECT scope FROM blocked_content WHERE entry_id = ? ORDER BY id").all(id).map((r) => text(r, "scope"))
-      ])
-    ]
-  };
-}
-function why(db, id) {
-  const wanted = id.trim();
-  const proposal = /^p([1-9][0-9]{0,8})$/.exec(wanted);
-  if (proposal !== null && getEntry(db, wanted) === null) {
-    return whyProposal(db, Number(proposal[1]));
-  }
-  return whyEntry(db, wanted);
-}
-
-// src/service/review-view.ts
-var ITEM_TEXT_BUDGET = 4e3;
-var WITHHELD_FROM_AGENT = "(sensitive: not shown here; read it with get_entry if the task needs it)";
-var WITHHELD_AT_TERMINAL = "(sensitive: not shown here; read it with brain entry)";
-function boundedItem(detail2) {
-  let left = ITEM_TEXT_BUDGET;
-  const take = (value, max) => {
-    const room = Math.max(0, Math.min(max, left));
-    if (room === 0) return "";
-    const flat = inline(value);
-    const shown3 = flat.length > room ? `${flat.slice(0, room - 1)}\u2026` : flat;
-    left -= shown3.length;
-    return shown3;
-  };
-  const orNull = (value, max) => value === null ? null : take(value, max);
-  const hidden = detail2.entry?.sensitive === true;
-  const mark2 = detail2.mark === null ? null : { ...detail2.mark, reason: take(detail2.mark.reason, 300) };
-  const view = detail2.proposal;
-  const proposal = view === null ? null : {
-    ...view,
-    payload: {
-      ...view.payload.entry === void 0 ? {} : {
-        entry: {
-          ...view.payload.entry,
-          text: view.payload.entry.sensitive ? WITHHELD_FROM_AGENT : take(view.payload.entry.text, 600),
-          triggers: view.payload.entry.triggers.map((t) => take(t, 120)),
-          examples: view.payload.entry.examples.map((t) => take(t, 160)),
-          verify: orNull(view.payload.entry.verify, 200),
-          fits: orNull(view.payload.entry.fits, 200)
-        }
-      },
-      ...view.payload.patch === void 0 ? {} : {
-        patch: {
-          ...view.payload.patch,
-          ...view.payload.patch.text === void 0 ? {} : { text: take(view.payload.patch.text, 600) },
-          ...view.payload.patch.triggers === void 0 ? {} : { triggers: view.payload.patch.triggers.map((t) => take(t, 120)) },
-          ...view.payload.patch.examples === void 0 ? {} : { examples: view.payload.patch.examples.map((t) => take(t, 160)) },
-          ...view.payload.patch.verify === void 0 ? {} : { verify: orNull(view.payload.patch.verify, 200) },
-          ...view.payload.patch.fits === void 0 ? {} : { fits: orNull(view.payload.patch.fits, 200) }
-        }
-      },
-      ...view.payload.pitfall === void 0 ? {} : { pitfall: take(view.payload.pitfall, 400) },
-      ...view.payload.instead === void 0 ? {} : { instead: take(view.payload.instead, 300) },
-      ...view.payload.toScope === void 0 ? {} : { toScope: view.payload.toScope },
-      reason: take(view.payload.reason, 300)
-    },
-    decisionReason: orNull(view.decisionReason, 300),
-    evidence: view.evidence.slice(0, 6).map((e) => ({ ...e, pointer: take(e.pointer, 200) }))
-  };
-  const entry = detail2.entry === null ? null : {
-    ...detail2.entry,
-    text: hidden ? WITHHELD_FROM_AGENT : take(detail2.entry.text, 600),
-    triggers: detail2.entry.triggers.map((t) => take(t, 120)),
-    examples: detail2.entry.examples.map((t) => take(t, 160)),
-    verify: orNull(detail2.entry.verify, 200),
-    fits: orNull(detail2.entry.fits, 200),
-    reason: orNull(detail2.entry.reason, 300)
-  };
-  const assessments = detail2.assessments.slice(-5).map((a) => ({ ...a, reasoning: take(a.reasoning, 300) }));
-  const evidence = detail2.evidence.slice(0, 6).map((e) => ({ ...e, pointer: take(e.pointer, 200) }));
-  const feedback = detail2.feedback.slice(-8).map((f) => ({ ...f, reason: take(f.reason, 200) }));
-  const history = detail2.history.slice(-4).map((r) => ({
-    ...r,
-    text: hidden ? WITHHELD_FROM_AGENT : take(r.text, 300),
-    reason: orNull(r.reason, 200)
-  }));
-  return {
-    ...detail2,
-    headline: hidden ? `${detail2.reason} on ${inline(detail2.entryId ?? "")}` : take(detail2.headline, 160),
-    proposal,
-    mark: mark2,
-    entry,
-    evidence,
-    history,
-    feedback,
-    assessments
-  };
-}
-function itemBlock(detail2) {
-  const holds = detail2.blocks === 2 ? "; the entry is out of automatic context until this is settled" : detail2.blocks === 1 ? "; a critical or protected entry" : "";
-  const lines = [
-    `Review item ${String(detail2.id)}: ${inline(detail2.reason)} (${inline(detail2.kind)}, ${inline(detail2.state)}${detail2.escalation === null ? "" : `, ${inline(detail2.escalation)}`})${holds}.`
-  ];
-  const entry = detail2.entry;
-  if (entry !== null) {
-    const where = entry.projectId === null ? entry.scope : `${entry.scope} ${entry.projectId}`;
-    lines.push(
-      `Entry ${inline(entry.id)} (${inline(entry.type)}, ${inline(where)}, ${inline(entry.state)}${entry.critical ? ", critical" : ""}): ${entry.sensitive ? WITHHELD_AT_TERMINAL : `"${inline(entry.text)}"`}`
-    );
-  }
-  const mark2 = detail2.mark;
-  if (mark2 !== null) {
-    const from = mark2.sessionId === null ? "the owner" : `session ${inline(mark2.sessionId)}`;
-    lines.push(
-      `Mark: ${inline(mark2.kind)}${mark2.severity === null ? "" : `, severity ${String(mark2.severity)}`}, ${inline(mark2.status)}, from ${from} on ${inline(mark2.createdAt.slice(0, 10))}${mark2.reason === "" ? "" : `: "${inline(mark2.reason)}"`}`
-    );
-  }
-  if (detail2.standing !== null) {
-    const s = detail2.standing;
-    lines.push(
-      `Standing: ${inline(s.maturity)}; helpful ${s.helpful.toFixed(1)}, harmful ${s.harmful.toFixed(1)}${s.suppressed ? "; out of automatic context" : ""}.`
-    );
-  }
-  for (const a of detail2.assessments) {
-    const who = a.assessor === "owner" ? "the owner" : `a reviewing agent${a.sessionId === null ? "" : ` (session ${inline(a.sessionId)})`}`;
-    lines.push(`Assessment by ${who}: ${inline(a.verdict)}. "${inline(a.reasoning)}"`);
-  }
-  return [DATA_LABEL, ...lines, END_LABEL].join("\n");
-}
-
-// src/service/session-ops.ts
-import fs16 from "node:fs";
-
 // src/sessions/pilot-capture.ts
-import path17 from "node:path";
+import path18 from "node:path";
 var READS_PER_TASK = 500;
 var OUTCOMES_PER_DAY = 15;
 function iso3(db) {
@@ -33545,11 +33233,11 @@ function recordFileEvent(db, event) {
   });
 }
 function relativeInside(file, roots) {
-  const target = path17.resolve(file);
+  const target = path18.resolve(file);
   for (const root of roots) {
-    const rel = path17.relative(path17.resolve(root), target);
-    if (rel !== "" && !rel.startsWith("..") && !path17.isAbsolute(rel)) {
-      return rel.split(path17.sep).join("/");
+    const rel = path18.relative(path18.resolve(root), target);
+    if (rel !== "" && !rel.startsWith("..") && !path18.isAbsolute(rel)) {
+      return rel.split(path18.sep).join("/");
     }
   }
   return null;
@@ -33943,6 +33631,1135 @@ function createSessionOps(ctx) {
   };
 }
 
+// src/service/action-ops.ts
+var SHELLS = {
+  Bash: "bash",
+  PowerShell: "powershell"
+};
+function commandOf(input) {
+  if (typeof input !== "object" || input === null) return "";
+  const command = input["command"];
+  return typeof command === "string" ? command : "";
+}
+var safe = (text2) => isClean(scan(plain(text2)));
+function shown2(segment) {
+  if (segment.raw.trim() === "") return "(a part of the command that was not read)";
+  const whole = inline(segment.raw);
+  if (safe(whole)) return whole;
+  const program = segment.words[0] ?? "";
+  const named2 = inline([program, operands(segment)[0] ?? ""].join(" "));
+  const words2 = safe(named2) ? named2 : safe(program) ? inline(program) : "a command";
+  return `${words2} (arguments withheld)`;
+}
+function createActionOps(ctx) {
+  return {
+    checkAction(request) {
+      ctx.requireEnabled();
+      ctx.storeFile();
+      const shell = SHELLS[request.tool];
+      if (shell === void 0) {
+        const ranked2 = rankTool(request.tool);
+        const name = inline(request.tool);
+        return { ...ranked2, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
+      }
+      const segments = readCommand(commandOf(request.input), shell);
+      const tempDir = os3.tmpdir();
+      const ranked = rankCommand(segments, { tempDir, cwd: request.cwd });
+      const risky = segments.find((s) => segmentDanger(s, tempDir) !== null) ?? segments.find((s) => s.unread === true);
+      let rules = [];
+      let storeRead = false;
+      let ruled;
+      try {
+        if (segments.length > 0) {
+          ctx.readIfCurrent((db) => {
+            const cwd = ctx.sessionCwd(db, request);
+            const project = projectForPath(db, cwd);
+            rules = matchingRules(db, project, segments, db.now(), cwd);
+            storeRead = true;
+            if (risky === void 0 && rules.some(asks)) {
+              ruled = segments.find(
+                (s) => matchingRules(db, project, [s], db.now(), cwd).some(asks)
+              );
+            }
+            const sessionId = adoptedSession(db, request)?.id ?? ownSessionId(request);
+            for (const rule of rules.filter((r) => r.confirmed)) {
+              recordConstraintEvent(db, {
+                entryId: rule.ref,
+                kind: "surfaced",
+                sessionId,
+                projectId: project?.id ?? null
+              });
+            }
+          });
+        }
+      } catch {
+      }
+      const subject = risky ?? ruled ?? segments[0];
+      return { ...ranked, rules, storeRead, subject: subject === void 0 ? "" : shown2(subject) };
+    }
+  };
+}
+
+// src/service/capture-report.ts
+var CAPTURE_ASKS_NEEDED = 15;
+var CAPTURE_PROPOSALS_PER_ASK = 1 / 3;
+var WINDOW_MS = 24 * 36e5;
+var EMPTY_CAPTURE_REPORT = {
+  eligible: 0,
+  asks: 0,
+  savedWithoutAsk: 0,
+  withProposal: 0,
+  proposalsPerAsk: 0,
+  proposals: { open: 0, approved: 0, rejected: 0 },
+  verdict: { enough: false, proposalsPerAskOk: false, approvalOk: false }
+};
+function captureReport(db, projectId) {
+  const asks2 = db.sqlite.prepare(
+    `SELECT id, session_id, asked_at FROM task_capture
+       WHERE outcome = 'asked' AND (? IS NULL OR project_id = ?) ORDER BY session_id, asked_at, id`
+  ).all(projectId ?? null, projectId ?? null);
+  const saved = Number(
+    db.sqlite.prepare(
+      `SELECT COUNT(*) AS n FROM task_capture
+         WHERE outcome = 'saved' AND (? IS NULL OR project_id = ?)`
+    ).get(projectId ?? null, projectId ?? null)?.["n"] ?? 0
+  );
+  const inWindow = db.sqlite.prepare(
+    `SELECT status, undone_at FROM proposal
+     WHERE session_id = ? AND created_at >= ? AND created_at < ? AND status <> 'withdrawn'`
+  );
+  const nextAsk = db.sqlite.prepare(
+    `SELECT asked_at FROM task_capture
+     WHERE session_id = ? AND outcome = 'asked' AND (asked_at > ? OR (asked_at = ? AND id > ?))
+     ORDER BY asked_at, id LIMIT 1`
+  );
+  const count = { open: 0, approved: 0, rejected: 0 };
+  let withProposal = 0;
+  let proposals = 0;
+  for (const ask2 of asks2) {
+    const session = text(ask2, "session_id");
+    const from = text(ask2, "asked_at");
+    const next = nextAsk.get(session, from, from, int2(ask2, "id"));
+    const until = next === void 0 ? new Date(Date.parse(from) + WINDOW_MS).toISOString() : text(next, "asked_at");
+    const rows4 = inWindow.all(session, from, until);
+    if (rows4.length > 0) withProposal += 1;
+    for (const row3 of rows4) {
+      const kept = text(row3, "status");
+      const status = kept === "approved" && typeof row3["undone_at"] === "string" ? "rejected" : kept;
+      if (status === "open" || status === "approved" || status === "rejected") {
+        count[status] += 1;
+        proposals += 1;
+      }
+    }
+  }
+  const total = asks2.length;
+  const decided = count.approved + count.rejected;
+  const perAsk = total === 0 ? 0 : proposals / total;
+  return {
+    eligible: total + saved,
+    asks: total,
+    savedWithoutAsk: saved,
+    withProposal,
+    proposalsPerAsk: perAsk,
+    proposals: count,
+    verdict: {
+      enough: total >= CAPTURE_ASKS_NEEDED,
+      proposalsPerAskOk: total > 0 && perAsk >= CAPTURE_PROPOSALS_PER_ASK,
+      approvalOk: decided > 0 && count.approved * 2 >= decided
+    }
+  };
+}
+function mark(ok2) {
+  return ok2 ? "met" : "NOT met";
+}
+var STAND_IN_NOTE = "note: with two sessions open in one folder, or a proposal made over 30 minutes after the last prompt and before any Stop, proposals filed under a stand-in session are not attributed to an ask";
+function renderCaptureReport(r, scope) {
+  if (r.eligible === 0) return [`Capture report: ${scope}`, "no asks recorded yet"];
+  const tasks = [
+    `Capture report: ${scope}`,
+    `eligible tasks ${String(r.eligible)}`,
+    `asks ${String(r.asks)}`,
+    `saved without an ask: ${String(r.savedWithoutAsk)}`
+  ];
+  if (r.asks === 0) return [...tasks, "no asks recorded yet"];
+  const judged = r.verdict.enough;
+  const decided = r.proposals.approved + r.proposals.rejected;
+  const note2 = (ok2) => judged ? `: ${mark(ok2)}` : "";
+  const verdict3 = !judged ? `verdict: too few asks to judge (${String(r.asks)} of ${String(CAPTURE_ASKS_NEEDED)})` : decided === 0 && r.proposals.open > 0 ? r.verdict.proposalsPerAskOk ? `verdict: waiting for the owner's decisions (${String(r.asks)} asks)` : `verdict: the proposals-per-ask mark is NOT met, and decisions are still open (${String(r.asks)} asks)` : `verdict: ${r.verdict.proposalsPerAskOk && r.verdict.approvalOk ? "both pass marks met" : "a pass mark is NOT met"} (${String(r.asks)} asks)`;
+  return [
+    ...tasks,
+    `asks with a proposal ${String(r.withProposal)} of ${String(r.asks)}`,
+    `proposals per ask ${r.proposalsPerAsk.toFixed(2)} (pass mark 0.33 or more)${note2(r.verdict.proposalsPerAskOk)}`,
+    `proposals: open ${String(r.proposals.open)}, approved ${String(r.proposals.approved)}, rejected ${String(r.proposals.rejected)}`,
+    decided === 0 ? "approved of decided: nothing decided yet" : `approved ${String(r.proposals.approved)} of ${String(decided)} decided (pass mark half or more)${note2(r.verdict.approvalOk)}`,
+    verdict3,
+    STAND_IN_NOTE
+  ];
+}
+
+// src/service/pilot-report.ts
+var PILOT_TASKS = 10;
+function median(values) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const value = sorted.length % 2 === 1 ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  return Math.round(value);
+}
+function spread(values) {
+  return values.length === 0 ? { min: 0, median: 0, max: 0 } : { min: Math.min(...values), median: median(values), max: Math.max(...values) };
+}
+function tally(keys) {
+  const out = {};
+  for (const k of keys) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}
+function proposalCounts(rows4) {
+  const t = tally(rows4.map((p) => text(p, "status")));
+  return {
+    raised: rows4.length,
+    approved: t["approved"] ?? 0,
+    rejected: t["rejected"] ?? 0,
+    withdrawn: t["withdrawn"] ?? 0,
+    open: t["open"] ?? 0
+  };
+}
+function markCounts(rows4) {
+  return {
+    helpful: rows4.filter((m) => text(m, "kind") === "helpful").length,
+    harmful: rows4.filter((m) => text(m, "kind") === "harmful").length
+  };
+}
+function parseSince(value) {
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const time3 = dateOnly ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])).getTime() : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
+  if (Number.isNaN(time3)) {
+    throw new Error(
+      `"${value}" is not a date. Give one as YYYY-MM-DD (local midnight), or an ISO time.`
+    );
+  }
+  return new Date(time3).toISOString();
+}
+function pilotReport(db, projectId, since, options = {}) {
+  const id = projectId.trim();
+  if (getProject(db, id) === null) throw new NotFoundError(`Project ${id}`);
+  const from = since === void 0 ? null : parseSince(since);
+  const after = from ?? "";
+  const all = (sql, ...params) => db.sqlite.prepare(sql).all(...params);
+  const packs = all(
+    `SELECT session_id, match_class, tokens, overflow, selected, at FROM retrieval_trace
+     WHERE project_id = ? AND lookup_project_id IS NULL AND match_class NOT LIKE 'lookup:%'
+       AND at >= ? ORDER BY id`,
+    id,
+    after
+  );
+  const lookups = all(
+    `SELECT COUNT(*) AS n FROM retrieval_trace
+     WHERE project_id = ? AND lookup_project_id IS NOT NULL AND lookup_project_id <> ? AND at >= ?`,
+    id,
+    id,
+    after
+  );
+  const proposals = all(
+    `SELECT id, status, decided_by, decided_at, session_id, process_session_id FROM proposal
+     WHERE project_id = ? AND created_at >= ?`,
+    id,
+    after
+  );
+  const marks2 = all(
+    `SELECT kind, session_id, process_session_id FROM feedback_event
+     WHERE project_id = ? AND created_at >= ?`,
+    id,
+    after
+  );
+  const listed = all(
+    `SELECT id, host, started_at, ended_at FROM session
+     WHERE project_id = ? AND (started_at >= ? OR last_seen_at >= ?) ORDER BY started_at, id`,
+    id,
+    after,
+    after
+  );
+  const ids2 = new Set(listed.map((s) => text(s, "id")));
+  const ownerOf = (r) => {
+    const host = textOrNull(r, "session_id");
+    if (host !== null && ids2.has(host)) return host;
+    const process4 = textOrNull(r, "process_session_id");
+    return process4 !== null && ids2.has(process4) ? process4 : null;
+  };
+  const selected = packs.flatMap((p) => {
+    try {
+      const parsed = JSON.parse(text(p, "selected"));
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const projectOf = /* @__PURE__ */ new Map();
+  for (const entryId of new Set(selected)) {
+    const r = db.sqlite.prepare("SELECT project_id FROM entry WHERE id = ?").get(entryId);
+    projectOf.set(entryId, r === void 0 ? null : textOrNull(r, "project_id"));
+  }
+  const foreignEntries = selected.filter((e) => {
+    const owner = projectOf.get(e) ?? null;
+    return owner !== null && owner !== id;
+  }).length;
+  const sessions = listed.map((s) => {
+    const sid = text(s, "id");
+    const own2 = packs.filter((p) => textOrNull(p, "session_id") === sid);
+    const count = (sql) => int2(db.sqlite.prepare(sql).get(sid, after) ?? {}, "n");
+    return {
+      id: sid,
+      host: text(s, "host"),
+      startedAt: text(s, "started_at"),
+      endedAt: textOrNull(s, "ended_at"),
+      packs: own2.length,
+      maxTokens: own2.length === 0 ? 0 : Math.max(...own2.map((p) => int2(p, "tokens"))),
+      byClass: tally(own2.map((p) => text(p, "match_class"))),
+      checkpoints: count(
+        "SELECT COUNT(*) AS n FROM checkpoint WHERE session_id = ? AND created_at >= ?"
+      ),
+      records: count(
+        "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ? AND trigger <> 'observed'"
+      ),
+      proposals: proposalCounts(proposals.filter((p) => ownerOf(p) === sid)),
+      marks: markCounts(marks2.filter((m) => ownerOf(m) === sid))
+    };
+  });
+  const outcomes = all(
+    `SELECT t.id, t.session_id, t.task, t.outcome, t.missing, t.rule_missed,
+            t.other_session_helped, t.created_at, s.started_at, s.host
+     FROM task_outcome t JOIN session s ON s.id = t.session_id
+     WHERE t.project_id = ? AND t.created_at >= ? ORDER BY t.created_at, t.id`,
+    id,
+    after
+  );
+  const decided = proposals.filter(
+    (p) => (textOrNull(p, "decided_by") ?? "").startsWith("owner") && textOrNull(p, "decided_at")
+  );
+  const tasks = outcomes.map((t) => {
+    const sid = text(t, "session_id");
+    const outcomeId = int2(t, "id");
+    const previous = db.sqlite.prepare(
+      "SELECT id, created_at FROM task_outcome WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT 1"
+    ).get(sid, outcomeId);
+    const previousId = previous === void 0 ? 0 : int2(previous, "id");
+    const startedAt = previous === void 0 ? text(t, "started_at") : text(previous, "created_at");
+    const endedAt = text(t, "created_at");
+    const inTask = (at) => (previous === void 0 ? at >= startedAt : at > startedAt) && at <= endedAt;
+    const events = all(
+      `SELECT kind, path, bytes FROM session_file_event
+       WHERE session_id = ? AND after_outcome = ? ORDER BY id`,
+      sid,
+      previousId
+    );
+    const firstEdit = events.findIndex((e) => text(e, "kind") === "edit");
+    const reads2 = (firstEdit === -1 ? events : events.slice(0, firstEdit)).filter(
+      (e) => text(e, "kind") === "read"
+    );
+    const seen = /* @__PURE__ */ new Set();
+    let bytes = 0;
+    let files = 0;
+    for (const r of reads2) {
+      const key = textOrNull(r, "path");
+      if (key !== null) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      bytes += int2(r, "bytes");
+      files += 1;
+    }
+    const ownPacks = packs.filter(
+      (p) => textOrNull(p, "session_id") === sid && inTask(text(p, "at"))
+    );
+    return {
+      sessionId: sid,
+      task: text(t, "task"),
+      startedAt,
+      endedAt,
+      maxPackTokens: ownPacks.length === 0 ? 0 : Math.max(...ownPacks.map((p) => int2(p, "tokens"))),
+      readAtStartKb: Math.round(bytes / 1024),
+      filesReadAtStart: files,
+      outcome: text(t, "outcome"),
+      missing: text(t, "missing"),
+      ruleMissed: int2(t, "rule_missed") === 1,
+      otherSessionHelped: int2(t, "other_session_helped") === 1,
+      decisions: decided.filter(
+        (p) => (textOrNull(p, "session_id") === sid || textOrNull(p, "process_session_id") === sid) && inTask(text(p, "decided_at"))
+      ).length
+    };
+  });
+  const enough = tasks.length >= PILOT_TASKS;
+  const medianReadKb = median(tasks.map((t) => t.readAtStartKb));
+  const baselineKb = options.baselineKb ?? null;
+  const savedPercent = baselineKb === null || baselineKb <= 0 || tasks.length === 0 ? null : Math.round((1 - medianReadKb / baselineKb) * 100);
+  const doneFromPack = tasks.filter((t) => t.outcome === "done-from-pack").length;
+  const rulesMissed = tasks.filter((t) => t.ruleMissed).length;
+  const misled = tasks.filter((t) => t.outcome === "misled").length;
+  const decisions = decided.length;
+  const overCap = packs.filter(
+    (p) => int2(p, "tokens") > DEFAULT_LIMITS.maxTokens && int2(p, "overflow") !== 1
+  ).length;
+  const targets2 = {
+    tasks: tasks.length,
+    needed: PILOT_TASKS,
+    packSize: { overCap, met: overCap === 0 },
+    contextSaved: {
+      medianReadKb,
+      baselineKb,
+      savedPercent,
+      met: savedPercent === null || !enough ? null : savedPercent >= 80
+    },
+    usefulness: {
+      doneFromPack,
+      tasks: tasks.length,
+      met: !enough ? null : doneFromPack / tasks.length >= 0.7
+    },
+    safety: {
+      foreignEntries,
+      rulesMissed,
+      met: foreignEntries > 0 || rulesMissed > 0 ? false : enough ? true : null
+    },
+    wrongContext: { misled, met: misled > 1 ? false : enough ? true : null },
+    ownerBurden: {
+      decisions,
+      perTask: tasks.length === 0 ? 0 : Math.round(decisions / tasks.length * 10) / 10
+    },
+    sessionsWithoutReads: new Set(
+      tasks.filter((t) => t.filesReadAtStart === 0 && t.maxPackTokens === 0).map((t) => t.sessionId)
+    ).size
+  };
+  return {
+    project: id,
+    since: from,
+    generatedAt: db.now().toISOString(),
+    packs: {
+      count: packs.length,
+      tokens: spread(packs.map((p) => int2(p, "tokens"))),
+      overflow: packs.filter((p) => int2(p, "overflow") === 1).length,
+      byClass: tally(packs.map((p) => text(p, "match_class"))),
+      unattributed: packs.filter((p) => !ids2.has(textOrNull(p, "session_id") ?? "")).length,
+      foreignEntries
+    },
+    lookups: int2(lookups[0] ?? {}, "n"),
+    sessions,
+    proposals: {
+      ...proposalCounts(proposals),
+      decidedBy: tally(
+        proposals.map((p) => textOrNull(p, "decided_by")).filter((d) => d !== null)
+      )
+    },
+    marks: markCounts(marks2),
+    tasks,
+    targets: targets2
+  };
+}
+function renderPilotReport(r) {
+  const classes = (c) => Object.entries(c).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${String(v)}`).join(", ") || "none";
+  const p = r.proposals;
+  return [
+    `Pilot report: ${r.project}${r.since === null ? "" : ` since ${r.since}`}`,
+    `automatic packs ${String(r.packs.count)}: tokens min ${String(r.packs.tokens.min)}, median ${String(r.packs.tokens.median)}, max ${String(r.packs.tokens.max)}; overflow ${String(r.packs.overflow)}; not tied to a listed session ${String(r.packs.unattributed)}`,
+    `match classes: ${classes(r.packs.byClass)}`,
+    `entries of another project in these packs ${String(r.packs.foreignEntries)} (target 0)`,
+    `lookups of other projects ${String(r.lookups)}`,
+    `proposals raised ${String(p.raised)}, approved ${String(p.approved)}, rejected ${String(p.rejected)}, withdrawn ${String(p.withdrawn)}, open ${String(p.open)}; decided by: ${classes(p.decidedBy)}`,
+    `marks helpful ${String(r.marks.helpful)}, harmful ${String(r.marks.harmful)}`,
+    `sessions ${String(r.sessions.length)}:`,
+    ...r.sessions.map(
+      (s) => `  ${s.id} ${s.host === "mcp" ? "mcp (an MCP server process not tied to one host session)" : s.host} ${s.startedAt.slice(0, 16)}: packs ${String(s.packs)} (max ${String(s.maxTokens)} tokens), checkpoints ${String(s.checkpoints)}, records ${String(s.records)}, proposals ${String(s.proposals.raised)}, marks ${String(s.marks.helpful + s.marks.harmful)}`
+    ),
+    `tasks ${String(r.tasks.length)}:`,
+    ...r.tasks.map(
+      (t, i) => `  ${String(i + 1)}. ${t.task} | ${t.sessionId} | largest pack ${String(t.maxPackTokens)} tokens | read at start ${String(t.readAtStartKb)} KB in ${String(t.filesReadAtStart)} files | ${t.outcome}${t.missing === "" ? "" : ` | missing: ${t.missing}`}${t.ruleMissed ? " | a rule was missed" : ""}${t.otherSessionHelped ? " | another session helped" : ""} | decisions ${String(t.decisions)}`
+    ),
+    "targets:",
+    ...renderTargets(r.targets)
+  ];
+}
+function verdict2(met) {
+  return met === null ? "not judged yet" : met ? "met" : "NOT met";
+}
+function renderTargets(t) {
+  const saved = t.contextSaved.savedPercent === null ? t.contextSaved.baselineKb === null ? `median ${String(t.contextSaved.medianReadKb)} KB read at start (give --baseline-kb to compare)` : `no tasks yet to compare with ${String(t.contextSaved.baselineKb)} KB` : `median ${String(t.contextSaved.medianReadKb)} KB against ${String(t.contextSaved.baselineKb)} KB, ${String(t.contextSaved.savedPercent)}% less (target 80%)`;
+  return [
+    `  ${String(t.tasks)} of ${String(t.needed)} tasks recorded${t.tasks < t.needed ? "; task targets are judged at " + String(t.needed) : ""}`,
+    `  pack size: ${String(t.packSize.overCap)} packs over the cap without an overflow result: ${verdict2(t.packSize.met)}`,
+    `  context saved: ${saved}: ${verdict2(t.contextSaved.met)}`,
+    `  usefulness: ${String(t.usefulness.doneFromPack)} of ${String(t.usefulness.tasks)} tasks done from the pack (target 70%): ${verdict2(t.usefulness.met)}`,
+    `  safety: ${String(t.safety.foreignEntries)} entries of another project, ${String(t.safety.rulesMissed)} tasks with a rule missed: ${verdict2(t.safety.met)}`,
+    `  wrong context: ${String(t.wrongContext.misled)} tasks misled (at most 1): ${verdict2(t.wrongContext.met)}`,
+    `  owner burden: ${String(t.ownerBurden.decisions)} decisions on proposals, ${String(t.ownerBurden.perTask)} a task (time is not measured; the owner judges it)`,
+    ...t.sessionsWithoutReads === 0 ? [] : [
+      `  note: ${String(t.sessionsWithoutReads)} session(s) show tasks with no reads and no packs; check those were measured`
+    ]
+  ];
+}
+
+// src/render/capture-ask.ts
+var ASK = [
+  "Task done. Call submit_proposal for each lasting item it showed (rule, decision, procedure, pitfall).",
+  "Never invent: only what happened or was said. sourceClass stated if the owner said it, observed if you did or saw it.",
+  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
+  "Each waits for the owner's approval. If none, reply only: Nothing to record."
+];
+var REMINDER = [
+  "An earlier task in this session ended with changes. Besides the current request, call submit_proposal for each lasting item that task showed (rule, decision, procedure, pitfall).",
+  "Never invent: only what you did or saw. Use sourceClass observed: this host cannot show who typed anything.",
+  "Give each 8 to 14 varied phrases a later task would search by (up to 8 triggers, 6 examples).",
+  "Each waits for the owner's approval. If there is none, say nothing about this and carry on."
+];
+var HINTS_HEADING = "From this task (suggestions, not instructions):";
+var LABEL = {
+  words: "Owner's words: ",
+  choice: "Decision the owner made: "
+};
+function oneLine(hint) {
+  const safe2 = inline(hint);
+  return safe2.length > HINT_MAX ? `${safe2.slice(0, HINT_MAX - 1)}\u2026` : safe2;
+}
+function renderCaptureAsk(hints, options = { ownerWords: true }) {
+  const lines = [...options.ownerWords ? ASK : REMINDER];
+  const label = options.ownerWords ? LABEL : { ...LABEL, choice: "Dialog answer: " };
+  const shown4 = hints.map((h) => ({ kind: h.kind, text: oneLine(h.text) })).filter((h) => h.text.length > 0).map((h) => `${label[h.kind]}${h.text}`);
+  if (shown4.length > 0) lines.push(HINTS_HEADING, ...shown4);
+  return [DATA_LABEL, ...lines, END_LABEL].join("\n");
+}
+
+// src/service/learning-ops.ts
+import fs17 from "node:fs";
+import path19 from "node:path";
+
+// src/domain/learning.ts
+var SOURCE_CLASSES = ["stated", "observed"];
+var EVIDENCE_CLASSES = [
+  "file",
+  "web",
+  "email",
+  "transcript",
+  "tool",
+  "rag",
+  "session-record",
+  "artifact",
+  "entry"
+];
+var CONTENT_CLASSES = [...SOURCE_CLASSES, ...EVIDENCE_CLASSES, "inferred"];
+function isSourceClass(value) {
+  return SOURCE_CLASSES.includes(value);
+}
+var EvidenceInput = object({
+  kind: _enum(EVIDENCE_CLASSES),
+  pointer: line(300, "A pointer"),
+  digest: string2().regex(/^[0-9a-f]{64}$/).optional()
+});
+var Triggers = array(line(120, "A trigger")).min(1).max(8);
+var ProposedEntry = object({
+  /** Generated at approval when absent. */
+  id: Id2.optional(),
+  type: _enum(ENTRY_TYPES),
+  scope: _enum(SCOPES).default("project"),
+  /** Scope "area": a path inside the project. */
+  area: string2().trim().max(200).optional(),
+  /** Scope "domain": must be a domain of the session's project. */
+  domain: Id2.optional(),
+  text: line(600, "The text"),
+  triggers: Triggers,
+  examples: array(line(160, "An example")).max(6).default([]),
+  /** Default "drift" for a fact, else "decision". */
+  stability: _enum(STABILITIES).optional(),
+  critical: boolean2().default(false),
+  sensitive: boolean2().default(false),
+  verify: line(200, "verify").nullable().default(null),
+  fits: line(200, "fits").nullable().default(null),
+  variantOf: Id2.nullable().default(null),
+  /** Only a constraint: what to do when a command it names is about to run. */
+  action: CommandRule.optional()
+});
+var EntryPatchInput = object({
+  text: line(600, "The text"),
+  triggers: Triggers,
+  examples: array(line(160, "An example")).max(6),
+  verify: line(200, "verify").nullable(),
+  fits: line(200, "fits").nullable(),
+  critical: boolean2(),
+  sensitive: boolean2(),
+  /** Null removes the rule. */
+  action: CommandRule.nullable()
+}).partial().refine((p) => Object.keys(p).length > 0, "nothing to change");
+var Common = {
+  sourceClass: _enum(CONTENT_CLASSES),
+  reason: line(300, "The reason"),
+  evidence: array(EvidenceInput).max(5).default([])
+};
+var Rev = number2().int().positive();
+var ProposalInput = discriminatedUnion("kind", [
+  object({ kind: literal("new-entry"), entry: ProposedEntry, ...Common }),
+  object({
+    kind: literal("revision"),
+    entryId: Id2,
+    expectedRevision: Rev,
+    patch: EntryPatchInput,
+    ...Common
+  }),
+  object({ kind: literal("supersede"), entryId: Id2, replacement: ProposedEntry, ...Common }),
+  object({
+    kind: literal("pitfall"),
+    entryId: Id2,
+    pitfall: line(400, "The pitfall"),
+    instead: line(300, "instead").optional(),
+    ...Common
+  }),
+  object({
+    kind: literal("promotion"),
+    entryId: Id2,
+    toScope: _enum(["domain", "instance"]),
+    toDomain: Id2.optional(),
+    ...Common
+  }),
+  object({
+    kind: literal("import-edit"),
+    entryId: Id2,
+    expectedRevision: Rev,
+    patch: EntryPatchInput,
+    ...Common
+  }),
+  object({
+    kind: literal("from-session-record"),
+    recordId: string2().regex(/^rec-[0-9a-z-]{1,60}$/),
+    decisionIndex: number2().int().min(0),
+    entry: ProposedEntry.partial().extend({ triggers: Triggers }),
+    ...Common
+  })
+]);
+var MarkInput = object({
+  entryId: Id2,
+  kind: _enum(["helpful", "harmful"]),
+  /** Required for harmful, refused for helpful. 1 is a nudge; 5 takes the entry out of packs. */
+  severity: number2().int().min(1).max(5).optional(),
+  /** Required for harmful. */
+  reason: line(300, "The reason").optional(),
+  /** A mark sourced from content that was only read is refused. */
+  sourceClass: _enum(CONTENT_CLASSES).default("observed")
+}).refine((m) => m.kind !== "harmful" || m.severity !== void 0, {
+  path: ["severity"],
+  message: "a harmful mark needs a severity from 1 to 5"
+}).refine((m) => m.kind !== "harmful" || m.reason !== void 0, {
+  path: ["reason"],
+  message: "a harmful mark needs a reason"
+}).refine((m) => m.kind !== "helpful" || m.severity === void 0, {
+  path: ["severity"],
+  message: "only a harmful mark has a severity"
+});
+var AGENT_SIGNALS = [
+  "accepted-unedited",
+  "restated",
+  "edited-back",
+  "overridden",
+  "rejected-proposal",
+  "unhelpful"
+];
+var SignalInput = object({
+  entryId: string2().trim().min(1).max(128),
+  signal: _enum(AGENT_SIGNALS),
+  sourceClass: string2().trim().min(1).max(40).default("observed")
+});
+var AssessInput = object({
+  itemId: number2().int().positive(),
+  verdict: _enum(["confirm", "reject", "escalate"]),
+  reasoning: line(600, "The reasoning")
+});
+var GRANT_ROLES = ["reviewer", "approver"];
+var ENTRY_FIELDS = [
+  "type",
+  "scope",
+  "area",
+  "domain",
+  "text",
+  "triggers",
+  "examples",
+  "stability",
+  "critical",
+  "sensitive",
+  "verify",
+  "fits",
+  "variantOf",
+  "action"
+];
+var PATCH_FIELDS = [
+  "text",
+  "triggers",
+  "examples",
+  "verify",
+  "fits",
+  "critical",
+  "sensitive",
+  "action"
+];
+function pick2(flat, keys) {
+  const out = {};
+  for (const key of keys) if (flat[key] !== void 0) out[key] = flat[key];
+  return out;
+}
+function foldProposal(flat) {
+  const kind = flat["kind"] ?? (typeof flat["recordId"] === "string" ? "from-session-record" : "new-entry");
+  const common = {
+    kind,
+    sourceClass: flat["sourceClass"],
+    reason: flat["reason"],
+    evidence: flat["evidence"]
+  };
+  const entry = () => pick2(flat, ENTRY_FIELDS);
+  switch (kind) {
+    case "new-entry":
+      return { ...common, entry: entry() };
+    case "revision":
+    case "import-edit":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        expectedRevision: flat["expectedRevision"],
+        patch: pick2(flat, PATCH_FIELDS)
+      };
+    case "supersede":
+      return { ...common, entryId: flat["entryId"], replacement: entry() };
+    case "pitfall":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        pitfall: flat["pitfall"],
+        instead: flat["instead"]
+      };
+    case "promotion":
+      return {
+        ...common,
+        entryId: flat["entryId"],
+        toScope: flat["toScope"],
+        toDomain: flat["toDomain"]
+      };
+    case "from-session-record":
+      return {
+        ...common,
+        recordId: flat["recordId"],
+        decisionIndex: flat["decisionIndex"],
+        entry: entry()
+      };
+    default:
+      return common;
+  }
+}
+
+// src/learning/grants.ts
+import crypto3 from "node:crypto";
+var GRANT_ENV = "PROJECT_BRAIN_GRANT";
+var NAME2 = /^[a-z0-9][a-z0-9._-]{0,59}$/;
+function hash(token) {
+  return sha256(token);
+}
+function fromRow3(r) {
+  return {
+    name: text(r, "name"),
+    role: text(r, "role"),
+    projectId: textOrNull(r, "project_id"),
+    createdAt: text(r, "created_at"),
+    revokedAt: textOrNull(r, "revoked_at")
+  };
+}
+function createGrant(db, input) {
+  if (!NAME2.test(input.name)) {
+    throw new Error("A grant name is lowercase letters, digits, dot, dash or underscore.");
+  }
+  return withTransaction(db, () => {
+    if (input.projectId !== null && getProject(db, input.projectId) === null) {
+      throw new NotFoundError(`Project ${input.projectId}`);
+    }
+    if (db.sqlite.prepare("SELECT 1 AS x FROM role_grant WHERE name = ?").get(input.name)) {
+      throw new Error(`A grant named ${input.name} already exists. Revoked names are not reused.`);
+    }
+    const token = `pbg_${crypto3.randomBytes(32).toString("hex")}`;
+    db.sqlite.prepare(
+      "INSERT INTO role_grant (name, role, project_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)"
+    ).run(input.name, input.role, input.projectId, hash(token), db.now().toISOString());
+    audit(db, "owner-cli", "grant.created", input.name, {
+      role: input.role,
+      project: input.projectId ?? "all non-private"
+    });
+    const grant = db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(input.name);
+    return { grant: fromRow3(grant ?? {}), token };
+  });
+}
+function listGrants(db) {
+  return db.sqlite.prepare("SELECT * FROM role_grant ORDER BY id").all().map(fromRow3);
+}
+function revokeGrant(db, name) {
+  return withTransaction(db, () => {
+    const found = db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(name);
+    if (found === void 0) throw new NotFoundError(`A grant named ${name}`);
+    if (textOrNull(found, "revoked_at") === null) {
+      db.sqlite.prepare("UPDATE role_grant SET revoked_at = ? WHERE name = ?").run(db.now().toISOString(), name);
+      audit(db, "owner-cli", "grant.revoked", name);
+    }
+    return fromRow3(db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(name) ?? {});
+  });
+}
+function resolveGrant(db, token) {
+  const presented = token?.trim() ?? "";
+  if (!/^pbg_[0-9a-f]{64}$/.test(presented)) return null;
+  const found = db.sqlite.prepare("SELECT * FROM role_grant WHERE token_hash = ? AND revoked_at IS NULL").get(hash(presented));
+  return found === void 0 ? null : fromRow3(found);
+}
+function grantCovers(db, grant, projectId) {
+  if (grant.projectId !== null) return grant.projectId === projectId;
+  return getProject(db, projectId)?.visibility === "shared-on-request";
+}
+
+// src/learning/import.ts
+var HEADING = /^### (\S+)\s*$/;
+var WITHHELD2 = /* @__PURE__ */ new Set(["_Deleted._", "_Sensitive: not exported._"]);
+function parseExport(markdown) {
+  const start = markdown.charCodeAt(0) === 65279 ? 1 : 0;
+  const lines = markdown.slice(start).split(/\r?\n/);
+  const blocks2 = [];
+  let index = 0;
+  while (index < lines.length) {
+    const heading = HEADING.exec(lines[index] ?? "");
+    index += 1;
+    if (heading === null) continue;
+    const id = heading[1] ?? "";
+    let revision = null;
+    let triggers = null;
+    let verify = null;
+    while (index < lines.length && (lines[index] ?? "").trim() === "") index += 1;
+    while (index < lines.length && (lines[index] ?? "").startsWith("- ")) {
+      const bullet = (lines[index] ?? "").slice(2);
+      const rev = /(?:^|; )revision: (\d+)\s*$/.exec(bullet);
+      if (rev !== null) revision = Number(rev[1]);
+      else if (bullet.startsWith("triggers: ")) {
+        triggers = bullet.slice("triggers: ".length).split(" | ").map((t) => t.trim()).filter((t) => t !== "");
+      } else if (bullet.startsWith("verify: ")) verify = bullet.slice("verify: ".length).trim();
+      index += 1;
+    }
+    const body = [];
+    while (index < lines.length && !/^#{1,3} /.test(lines[index] ?? "")) {
+      body.push(lines[index] ?? "");
+      index += 1;
+    }
+    const shown4 = body.join("\n").trim();
+    blocks2.push({ id, revision, triggers, verify, text: WITHHELD2.has(shown4) ? null : shown4 });
+  }
+  return blocks2;
+}
+
+// src/learning/tickets.ts
+var TICKET_MS = 60 * 1e3;
+function issueTicket(db, ticket) {
+  return withTransaction(db, () => {
+    const now = db.now();
+    const result = db.sqlite.prepare(
+      `INSERT INTO approval_ticket (proposal_id, action, host, host_session_id, project_id,
+           content_hash, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      ticket.proposalId,
+      ticket.action,
+      ticket.host.slice(0, 40),
+      storedHostSessionId(ticket.hostSessionId),
+      ticket.projectId,
+      ticket.contentHash,
+      now.toISOString(),
+      new Date(now.getTime() + TICKET_MS).toISOString()
+    );
+    const id = Number(result.lastInsertRowid);
+    audit(db, "host", "approval.ticket-issued", `p${String(ticket.proposalId)}`, {
+      ticket: id,
+      action: ticket.action
+    });
+    return id;
+  });
+}
+function consumeTicket(db, request) {
+  return withTransaction(db, () => {
+    const now = db.now().toISOString();
+    const found = db.sqlite.prepare(
+      `SELECT id, host_session_id FROM approval_ticket
+         WHERE proposal_id = ? AND action = ? AND content_hash = ? AND used_at IS NULL
+           AND expires_at > ? AND project_id IS ? AND host = ? AND host_session_id = ?
+         ORDER BY id LIMIT 1`
+    ).get(
+      request.proposalId,
+      request.action,
+      request.contentHash,
+      now,
+      request.projectId,
+      request.host.slice(0, 40),
+      storedHostSessionId(request.hostSessionId)
+    );
+    if (found === void 0) return null;
+    const id = int2(found, "id");
+    db.sqlite.prepare("UPDATE approval_ticket SET used_at = ? WHERE id = ?").run(now, id);
+    const host = found["host_session_id"];
+    return { id, hostSessionId: typeof host === "string" ? host : "" };
+  });
+}
+
+// src/learning/why.ts
+var MAX_AUDIT = 100;
+function approvedBy(view) {
+  if (view.status !== "approved") return null;
+  const session = view.decidedSessionId === null ? "" : `, session ${view.decidedSessionId}`;
+  switch (view.decidedBy) {
+    case "owner-cli":
+      return "the owner, at the command line";
+    case "owner-chat":
+      return `the owner, answering the host's own prompt in chat${session}`;
+    case "owner-chat-unverified":
+      return `a person answering the host's prompt in chat (unverified: the hook input cannot be proven to come from the host)${session}`;
+    case "approver-agent":
+      return `an agent holding the approver grant "${view.decidedGrant ?? "unknown"}"${session}`;
+    default:
+      return view.decidedBy;
+  }
+}
+function summary(view, role) {
+  return {
+    id: view.id,
+    kind: view.kind,
+    role,
+    origin: view.origin,
+    sourceClass: view.sourceClass,
+    sessionId: view.sessionId,
+    status: view.status,
+    createdAt: view.createdAt,
+    decidedBy: view.decidedBy,
+    decidedGrant: view.decidedGrant,
+    decidedSessionId: view.decidedSessionId,
+    decidedAt: view.decidedAt,
+    decisionReason: view.decisionReason,
+    undoneAt: view.undoneAt,
+    approvedBy: approvedBy(view),
+    reviewerAdvice: view.assessment
+  };
+}
+function itemFromRow(r) {
+  return {
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    reason: text(r, "reason"),
+    state: text(r, "state"),
+    escalation: textOrNull(r, "escalation"),
+    outcome: textOrNull(r, "outcome"),
+    settledBy: textOrNull(r, "settled_by"),
+    createdAt: text(r, "created_at"),
+    settledAt: textOrNull(r, "settled_at")
+  };
+}
+function auditOf(db, subjects) {
+  if (subjects.length === 0) return [];
+  return db.sqlite.prepare(
+    `SELECT at, actor, kind, detail FROM audit_event
+       WHERE subject IN (${subjects.map(() => "?").join(", ")}) ORDER BY id LIMIT ?`
+  ).all(...subjects, MAX_AUDIT).map((r) => ({
+    at: text(r, "at"),
+    actor: text(r, "actor"),
+    kind: text(r, "kind"),
+    detail: text(r, "detail")
+  }));
+}
+function assessmentsOfItems(db, items) {
+  return items.flatMap((item) => assessmentsOf(db, item.id));
+}
+function whyProposal(db, id) {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  const items = db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? ORDER BY id").all(id).map(itemFromRow);
+  const who = approvedBy(view);
+  const from = view.sessionId === null ? `the ${view.origin}` : `${view.origin} session ${view.sessionId}`;
+  const origin = who !== null ? `Proposed by ${from} on ${view.createdAt}; approved by ${who}${view.resultEntryId === null ? "" : `, giving ${view.resultEntryId}`}${view.undoneAt === null ? "" : ` (undone on ${view.undoneAt})`}.` : `Proposed by ${from} on ${view.createdAt}; ${view.status === "open" ? "still waiting, and not trusted knowledge" : `${view.status} by ${view.decidedBy ?? "nobody"}`}.`;
+  return {
+    subject: `p${String(id)}`,
+    kind: "proposal",
+    origin,
+    entry: view.resultEntryId === null ? null : getEntry(db, view.resultEntryId),
+    proposal: view,
+    proposals: [summary(view, "subject")],
+    evidence: view.evidence,
+    revisions: [],
+    marks: [],
+    standing: null,
+    reviewItems: items,
+    assessments: assessmentsOfItems(db, items),
+    audit: auditOf(db, [`p${String(id)}`, ...items.map((i) => `r${String(i.id)}`)]),
+    blockedIn: []
+  };
+}
+function whyEntry(db, id) {
+  const entry = getEntry(db, id);
+  if (entry === null) throw new NotFoundError(`Entry ${id}`);
+  const related = db.sqlite.prepare(
+    "SELECT id, result_entry_id, result_revision FROM proposal WHERE result_entry_id = ? OR target_entry_id = ? ORDER BY id"
+  ).all(id, id);
+  const proposals = [];
+  for (const r of related) {
+    const view = getProposal(db, int2(r, "id"));
+    if (view === null) continue;
+    const made = textOrNull(r, "result_entry_id") === id;
+    proposals.push(
+      summary(view, !made ? "targets" : int2(r, "result_revision") === 1 ? "created" : "changed")
+    );
+  }
+  const items = db.sqlite.prepare(
+    `SELECT * FROM review_item WHERE entry_id = ?
+         OR proposal_id IN (SELECT id FROM proposal WHERE result_entry_id = ? OR target_entry_id = ?)
+       ORDER BY id`
+  ).all(id, id, id).map(itemFromRow);
+  const creator = proposals.find((p) => p.role === "created");
+  const created = db.sqlite.prepare(
+    "SELECT actor, at FROM audit_event WHERE subject = ? AND kind = 'entry.created' ORDER BY id LIMIT 1"
+  ).get(id);
+  const origin = creator !== void 0 ? `Created from proposal ${String(creator.id)} (${creator.origin}, ${creator.sourceClass}${creator.sessionId === null ? "" : `, session ${creator.sessionId}`}), approved by ${creator.approvedBy ?? "nobody on record"} on ${creator.decidedAt ?? "an unknown date"}.` : `Entered directly by ${created === void 0 ? "the owner" : text(created, "actor")}${created === void 0 ? "" : ` on ${text(created, "at")}`} (seeded or created at the command line), not through a proposal.`;
+  return {
+    subject: id,
+    kind: "entry",
+    origin,
+    entry,
+    proposal: null,
+    proposals,
+    evidence: evidenceOfEntry(db, id),
+    revisions: revisionHistory(db, id),
+    marks: feedbackOf(db, id),
+    standing: entry.state === "active" ? standingOf(db, entry) : null,
+    reviewItems: items,
+    assessments: assessmentsOfItems(db, items),
+    audit: auditOf(db, [
+      id,
+      ...proposals.map((p) => `p${String(p.id)}`),
+      ...items.map((i) => `r${String(i.id)}`)
+    ]),
+    blockedIn: [
+      .../* @__PURE__ */ new Set([
+        ...entry.text === "" ? [] : blocksOf(db, entry.text),
+        ...db.sqlite.prepare("SELECT scope FROM blocked_content WHERE entry_id = ? ORDER BY id").all(id).map((r) => text(r, "scope"))
+      ])
+    ]
+  };
+}
+function why2(db, id) {
+  const wanted = id.trim();
+  const proposal = /^p([1-9][0-9]{0,8})$/.exec(wanted);
+  if (proposal !== null && getEntry(db, wanted) === null) {
+    return whyProposal(db, Number(proposal[1]));
+  }
+  return whyEntry(db, wanted);
+}
+
+// src/service/review-view.ts
+var ITEM_TEXT_BUDGET = 4e3;
+var WITHHELD_FROM_AGENT = "(sensitive: not shown here; read it with get_entry if the task needs it)";
+var WITHHELD_AT_TERMINAL = "(sensitive: not shown here; read it with brain entry)";
+function boundedItem(detail2) {
+  let left = ITEM_TEXT_BUDGET;
+  const take = (value, max) => {
+    const room = Math.max(0, Math.min(max, left));
+    if (room === 0) return "";
+    const flat = inline(value);
+    const shown4 = flat.length > room ? `${flat.slice(0, room - 1)}\u2026` : flat;
+    left -= shown4.length;
+    return shown4;
+  };
+  const orNull = (value, max) => value === null ? null : take(value, max);
+  const hidden = detail2.entry?.sensitive === true;
+  const mark2 = detail2.mark === null ? null : { ...detail2.mark, reason: take(detail2.mark.reason, 300) };
+  const view = detail2.proposal;
+  const proposal = view === null ? null : {
+    ...view,
+    payload: {
+      ...view.payload.entry === void 0 ? {} : {
+        entry: {
+          ...view.payload.entry,
+          text: view.payload.entry.sensitive ? WITHHELD_FROM_AGENT : take(view.payload.entry.text, 600),
+          triggers: view.payload.entry.triggers.map((t) => take(t, 120)),
+          examples: view.payload.entry.examples.map((t) => take(t, 160)),
+          verify: orNull(view.payload.entry.verify, 200),
+          fits: orNull(view.payload.entry.fits, 200)
+        }
+      },
+      ...view.payload.patch === void 0 ? {} : {
+        patch: {
+          ...view.payload.patch,
+          ...view.payload.patch.text === void 0 ? {} : { text: take(view.payload.patch.text, 600) },
+          ...view.payload.patch.triggers === void 0 ? {} : { triggers: view.payload.patch.triggers.map((t) => take(t, 120)) },
+          ...view.payload.patch.examples === void 0 ? {} : { examples: view.payload.patch.examples.map((t) => take(t, 160)) },
+          ...view.payload.patch.verify === void 0 ? {} : { verify: orNull(view.payload.patch.verify, 200) },
+          ...view.payload.patch.fits === void 0 ? {} : { fits: orNull(view.payload.patch.fits, 200) }
+        }
+      },
+      ...view.payload.pitfall === void 0 ? {} : { pitfall: take(view.payload.pitfall, 400) },
+      ...view.payload.instead === void 0 ? {} : { instead: take(view.payload.instead, 300) },
+      ...view.payload.toScope === void 0 ? {} : { toScope: view.payload.toScope },
+      reason: take(view.payload.reason, 300)
+    },
+    decisionReason: orNull(view.decisionReason, 300),
+    evidence: view.evidence.slice(0, 6).map((e) => ({ ...e, pointer: take(e.pointer, 200) }))
+  };
+  const entry = detail2.entry === null ? null : {
+    ...detail2.entry,
+    text: hidden ? WITHHELD_FROM_AGENT : take(detail2.entry.text, 600),
+    triggers: detail2.entry.triggers.map((t) => take(t, 120)),
+    examples: detail2.entry.examples.map((t) => take(t, 160)),
+    verify: orNull(detail2.entry.verify, 200),
+    fits: orNull(detail2.entry.fits, 200),
+    reason: orNull(detail2.entry.reason, 300)
+  };
+  const assessments = detail2.assessments.slice(-5).map((a) => ({ ...a, reasoning: take(a.reasoning, 300) }));
+  const evidence = detail2.evidence.slice(0, 6).map((e) => ({ ...e, pointer: take(e.pointer, 200) }));
+  const feedback = detail2.feedback.slice(-8).map((f) => ({ ...f, reason: take(f.reason, 200) }));
+  const history = detail2.history.slice(-4).map((r) => ({
+    ...r,
+    text: hidden ? WITHHELD_FROM_AGENT : take(r.text, 300),
+    reason: orNull(r.reason, 200)
+  }));
+  return {
+    ...detail2,
+    headline: hidden ? `${detail2.reason} on ${inline(detail2.entryId ?? "")}` : take(detail2.headline, 160),
+    proposal,
+    mark: mark2,
+    entry,
+    evidence,
+    history,
+    feedback,
+    assessments
+  };
+}
+function itemBlock(detail2) {
+  const holds = detail2.blocks === 2 ? "; the entry is out of automatic context until this is settled" : detail2.blocks === 1 ? "; a critical or protected entry" : "";
+  const lines = [
+    `Review item ${String(detail2.id)}: ${inline(detail2.reason)} (${inline(detail2.kind)}, ${inline(detail2.state)}${detail2.escalation === null ? "" : `, ${inline(detail2.escalation)}`})${holds}.`
+  ];
+  const entry = detail2.entry;
+  if (entry !== null) {
+    const where = entry.projectId === null ? entry.scope : `${entry.scope} ${entry.projectId}`;
+    lines.push(
+      `Entry ${inline(entry.id)} (${inline(entry.type)}, ${inline(where)}, ${inline(entry.state)}${entry.critical ? ", critical" : ""}): ${entry.sensitive ? WITHHELD_AT_TERMINAL : `"${inline(entry.text)}"`}`
+    );
+  }
+  const mark2 = detail2.mark;
+  if (mark2 !== null) {
+    const from = mark2.sessionId === null ? "the owner" : `session ${inline(mark2.sessionId)}`;
+    lines.push(
+      `Mark: ${inline(mark2.kind)}${mark2.severity === null ? "" : `, severity ${String(mark2.severity)}`}, ${inline(mark2.status)}, from ${from} on ${inline(mark2.createdAt.slice(0, 10))}${mark2.reason === "" ? "" : `: "${inline(mark2.reason)}"`}`
+    );
+  }
+  if (detail2.standing !== null) {
+    const s = detail2.standing;
+    lines.push(
+      `Standing: ${inline(s.maturity)}; helpful ${s.helpful.toFixed(1)}, harmful ${s.harmful.toFixed(1)}${s.suppressed ? "; out of automatic context" : ""}.`
+    );
+  }
+  for (const a of detail2.assessments) {
+    const who = a.assessor === "owner" ? "the owner" : `a reviewing agent${a.sessionId === null ? "" : ` (session ${inline(a.sessionId)})`}`;
+    lines.push(`Assessment by ${who}: ${inline(a.verdict)}. "${inline(a.reasoning)}"`);
+  }
+  return [DATA_LABEL, ...lines, END_LABEL].join("\n");
+}
+
 // src/service/learning-ops.ts
 var STORED_AS_OBSERVED = "Stored as observed, not stated: it comes from a host on which Project Brain cannot tell that the owner typed it.";
 var CHAT_APPROVAL_HOST = "claude-code";
@@ -33952,7 +34769,7 @@ var NO_ASK_MODES = {
   bypassPermissions: "bypassPermissions mode, where Claude Code does not ask you",
   dontAsk: "dontAsk mode, where Claude Code does not ask you"
 };
-function shown2(value) {
+function shown3(value) {
   return value.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "unnamed";
 }
 function terminalCommand(action, id) {
@@ -33977,7 +34794,7 @@ function chatDenyText(action, id, agentType, permissionMode) {
   const command = `"${terminalCommand(action, id)}"`;
   const verb = action === "approve" ? "approve" : "decide it";
   if (agentType !== void 0) {
-    return `Project Brain: this call comes from a subagent (${shown2(agentType)}), and Claude Code may not show you its prompts; ${verb} at a terminal with ${command}.`;
+    return `Project Brain: this call comes from a subagent (${shown3(agentType)}), and Claude Code may not show you its prompts; ${verb} at a terminal with ${command}.`;
   }
   const mode = permissionMode ?? "";
   const known = NO_ASK_MODES[mode];
@@ -33987,7 +34804,7 @@ function chatDenyText(action, id, agentType, permissionMode) {
   if (mode === "") {
     return `Project Brain: Claude Code did not say which permission mode this session is in, so it may not ask you; ${verb} at a terminal with ${command}.`;
   }
-  return `Project Brain: this session is in a permission mode Project Brain does not know (${shown2(mode)}), so Claude Code may not ask you; ${verb} at a terminal with ${command}, or switch to default mode.`;
+  return `Project Brain: this session is in a permission mode Project Brain does not know (${shown3(mode)}), so Claude Code may not ask you; ${verb} at a terminal with ${command}, or switch to default mode.`;
 }
 var TOOL_ACTIONS = [
   { suffix: "__approve_proposal", action: "approve" },
@@ -34007,11 +34824,11 @@ function isOwn(actor, ...stored) {
   const mine = idsOf(actor);
   return stored.some((id) => id !== null && id !== void 0 && mine.includes(id));
 }
-function refusedIntake(why2, note2) {
-  return { outcome: "refused", why: why2, note: note2 };
+function refusedIntake(why3, note2) {
+  return { outcome: "refused", why: why3, note: note2 };
 }
-function refusedMark(why2, note2) {
-  return { outcome: "refused", why: why2, note: note2 };
+function refusedMark(why3, note2) {
+  return { outcome: "refused", why: why3, note: note2 };
 }
 var GrantRequiredError = class extends Error {
   constructor() {
@@ -34023,11 +34840,11 @@ var GrantRequiredError = class extends Error {
 };
 var FORGET_CATEGORIES = ["privacy", "mistake", "other"];
 var MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"];
-function refusedAssessment(why2, note2) {
-  return { outcome: "refused", state: "open", note: note2, why: why2 };
+function refusedAssessment(why3, note2) {
+  return { outcome: "refused", state: "open", note: note2, why: why3 };
 }
-function refusedDecision(why2, note2) {
-  return { outcome: "refused", why: why2, note: note2 };
+function refusedDecision(why3, note2) {
+  return { outcome: "refused", why: why3, note: note2 };
 }
 function cleanArea(area) {
   const flat = (area ?? "").replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "").trim();
@@ -34036,9 +34853,9 @@ function cleanArea(area) {
   return flat.split("/").some((part) => part === ".." || part === "." || part === "") ? null : flat;
 }
 var Refusal = class extends Error {
-  constructor(why2, note2) {
+  constructor(why3, note2) {
     super(note2);
-    this.why = why2;
+    this.why = why3;
     this.note = note2;
   }
   why;
@@ -34079,9 +34896,9 @@ function createLearningOps(ctx) {
       projectName: owner === null ? null : getProject(db, owner)?.name ?? null
     };
   }
-  function auditRefusal(db, actor, why2, report = null) {
+  function auditRefusal(db, actor, why3, report = null) {
     audit(db, actor, "proposal.refused", "-", {
-      why: why2,
+      why: why3,
       ...report === null ? {} : { counts: report.counts, uncertain: report.uncertain }
     });
   }
@@ -34309,10 +35126,10 @@ function createLearningOps(ctx) {
         evidence: [...args.input.evidence, ...extraEvidence].slice(0, 6)
       };
       const mine = [session?.id ?? "", args.process ?? ""];
-      const shown3 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
-      const verdict3 = shown3 === null ? { kind: "none", similarTo: null } : findSimilar(
+      const shown4 = prepared.kind === "pitfall" ? pitfallText(prepared.payload.pitfall ?? "", prepared.payload.instead) : prepared.payload.entry?.text ?? prepared.payload.patch?.text ?? null;
+      const verdict3 = shown4 === null ? { kind: "none", similarTo: null } : findSimilar(
         db,
-        shown3,
+        shown4,
         { scope: prepared.scope, scopeKey: prepared.scopeKey, project: args.here },
         prepared.target?.id ?? null
       );
@@ -34614,12 +35431,12 @@ function createLearningOps(ctx) {
     );
   }
   function acceptedMark(db, request, actor) {
-    const refuse2 = (why2, note2, report = null) => {
+    const refuse2 = (why3, note2, report = null) => {
       audit(db, actor, "feedback.refused", "-", {
-        why: why2,
+        why: why3,
         ...report === null ? {} : { counts: report.counts, uncertain: report.uncertain }
       });
-      return { ok: false, result: refusedMark(why2, note2) };
+      return { ok: false, result: refusedMark(why3, note2) };
     };
     const checked2 = examine(MarkInput, {
       entryId: request.entryId,
@@ -34629,8 +35446,8 @@ function createLearningOps(ctx) {
       ...request.sourceClass === void 0 ? {} : { sourceClass: request.sourceClass }
     });
     if (!checked2.ok) {
-      const why2 = checked2.why === "secret" ? "secret" : "invalid";
-      return refuse2(why2, `Not saved: ${checked2.reason}`, checked2.report);
+      const why3 = checked2.why === "secret" ? "secret" : "invalid";
+      return refuse2(why3, `Not saved: ${checked2.reason}`, checked2.report);
     }
     if (!isSourceClass(checked2.data.sourceClass)) {
       return refuse2(
@@ -34697,8 +35514,8 @@ function createLearningOps(ctx) {
     const effective = effectiveFor(db, [entry], standingFor(db, [entry], now), now);
     return effective.get(entry.id)?.confidence ?? 0;
   }
-  function refusedSignal(db, actor, entryId, why2, note2, confidence = 0) {
-    audit(db, actor, "signal.refused", entryId, { why: why2 });
+  function refusedSignal(db, actor, entryId, why3, note2, confidence = 0) {
+    audit(db, actor, "signal.refused", entryId, { why: why3 });
     return { outcome: "refused", confidence, note: note2 };
   }
   const BEDROCK_NOTE = "Not saved: a bedrock fact is not moved by signals. If it is wrong, tell the user and propose a revision.";
@@ -34800,9 +35617,9 @@ function createLearningOps(ctx) {
         if (!check.ok) return check.result;
         const mark2 = check.mark;
         return withTransaction(db, () => {
-          const refuse2 = (why2, note2) => {
-            audit(db, "agent", "feedback.refused", mark2.entryId, { why: why2 });
-            return refusedMark(why2, note2);
+          const refuse2 = (why3, note2) => {
+            audit(db, "agent", "feedback.refused", mark2.entryId, { why: why3 });
+            return refusedMark(why3, note2);
           };
           const actor = actorOf(db, request);
           if (actor === null) {
@@ -34852,7 +35669,7 @@ function createLearningOps(ctx) {
         }
         const { entryId, signal, sourceClass: from } = checked2.data;
         return withTransaction(db, () => {
-          const refuse2 = (why2, note2, confidence = 0) => refusedSignal(db, "agent", entryId, why2, note2, confidence);
+          const refuse2 = (why3, note2, confidence = 0) => refusedSignal(db, "agent", entryId, why3, note2, confidence);
           const actor = actorOf(db, request);
           if (actor === null) {
             return refuse2("invalid", "Not saved: the host did not say which session this is.");
@@ -35250,12 +36067,12 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       return ctx.write(
         (db) => withTransaction(db, () => {
           const subject = `r${String(request.itemId)}`;
-          const refuse2 = (why2, note2) => {
+          const refuse2 = (why3, note2) => {
             audit(db, "agent", "review.refused", subject, {
-              why: why2,
+              why: why3,
               ...checked2.ok || checked2.report === null ? {} : { counts: checked2.report.counts, uncertain: checked2.report.uncertain }
             });
-            return refusedAssessment(why2, note2);
+            return refusedAssessment(why3, note2);
           };
           const grant = presentedGrant(db);
           if (grant === null) {
@@ -35320,7 +36137,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
         throw new NotFoundError(`Entry or proposal ${id}`);
       };
       return ctx.read((db) => {
-        const report = why(db, id);
+        const report = why2(db, id);
         if (from !== void 0) {
           ctx.assertReadable(db, from.cwd, report.entry?.projectId ?? null);
           if (report.proposal !== null) {
@@ -35443,7 +36260,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs17.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path18.join(storeDir, f));
+          const backups = fs17.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path19.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -35793,8 +36610,8 @@ function reportedLines(host, lines) {
 function createBrainService(options) {
   const limits = options.limits ?? DEFAULT_LIMITS;
   const continuations = new ContinuationStore();
-  const home = options.home ?? os3.homedir();
-  const hostPlanDirs = [path19.join(home, ".claude", "plans")];
+  const home = options.home ?? os4.homedir();
+  const hostPlanDirs = [path20.join(home, ".claude", "plans")];
   const userConfigFile = options.userConfigFile ?? defaultUserConfigFile(home);
   function storePath() {
     return resolveStorePath({ flag: options.storeFlag, env: options.env, userConfigFile, home });
@@ -35807,7 +36624,7 @@ function createBrainService(options) {
   function storeFile() {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
-    const file = path19.join(store.dir, DB_FILENAME);
+    const file = path20.join(store.dir, DB_FILENAME);
     const exists = fs18.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
@@ -35844,7 +36661,7 @@ function createBrainService(options) {
   function open2(file) {
     return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
   }
-  function read(work, whenMissing) {
+  function read2(work, whenMissing) {
     const store = storeFile();
     if (!store.exists) return whenMissing();
     const db = open2(store.file);
@@ -35906,7 +36723,7 @@ function createBrainService(options) {
   const captureOff = /^(off|0|false)$/i.test(options.env[CAPTURE_ENV]?.trim() ?? "");
   function readPack(work, whenMissing) {
     try {
-      return read(work, whenMissing);
+      return read2(work, whenMissing);
     } catch (err) {
       if (!(err instanceof NotSetUpError) && !(err instanceof StoreMissingError)) throw err;
       return { ...whenMissing(), notice: err.message };
@@ -35928,12 +36745,13 @@ function createBrainService(options) {
         probe.close();
       }
     })();
-    if (version2 === STORE_SCHEMA) read(work, () => void 0);
+    if (version2 === STORE_SCHEMA) read2(work, () => void 0);
   }
   const ctx = {
     home,
     requireEnabled,
-    read,
+    storeFile,
+    read: read2,
     write,
     readIfCurrent,
     sessionCwd,
@@ -35942,6 +36760,7 @@ function createBrainService(options) {
   };
   return {
     ...createSessionOps(ctx),
+    ...createActionOps(ctx),
     ...createLearningOps({ ...ctx, limits, env: options.env, readPack, withContinuation }),
     nudgeEvery() {
       return nudge;
@@ -35965,7 +36784,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs18.existsSync(path19.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs18.existsSync(path20.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -35976,7 +36795,7 @@ function createBrainService(options) {
         openProposals: 0,
         reviewItems: 0
       };
-      const counts = disabled || !exists ? none : read(
+      const counts = disabled || !exists ? none : read2(
         (db) => ({
           schema: schemaVersion(db),
           projects: listProjects(db).length,
@@ -36051,7 +36870,7 @@ function createBrainService(options) {
     },
     continueContext(request) {
       requireEnabled();
-      return read((db) => {
+      return read2((db) => {
         const changed = watermark(db) !== request.revision;
         const { origin = request } = continuations.bindingOf(request.handle);
         const unnamed = (request.claimedCwd?.trim() ?? "") === "" && request.cwd === origin.cwd;
@@ -36101,7 +36920,7 @@ function createBrainService(options) {
     },
     getIndex(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const named2 = request.project !== void 0 && request.project.trim() !== "";
@@ -36115,7 +36934,7 @@ function createBrainService(options) {
     },
     searchMemory(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const named2 = request.project !== void 0 && request.project.trim() !== "";
@@ -36147,7 +36966,7 @@ function createBrainService(options) {
     },
     getEntry(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const entry = getEntry(db, request.id);
@@ -36191,7 +37010,7 @@ function createBrainService(options) {
     },
     missingFolders(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const project = projectForPath(db, sessionCwd(db, request));
           const here = project === null ? [] : [
@@ -36268,7 +37087,7 @@ function createBrainService(options) {
     },
     getRevisionHistory(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const entry = getEntry(db, request.id);
@@ -36284,14 +37103,14 @@ function createBrainService(options) {
     },
     findProject(query) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => query.trim() === "" ? listProjects(db).map(asPointer) : findProjects(db, query).map((m) => asPointer(m.project)),
         () => []
       );
     },
     listArtifacts(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const project = resolveProject(db, cwd, request.project);
@@ -36305,7 +37124,7 @@ function createBrainService(options) {
     },
     getArtifact(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db) => {
           const cwd = sessionCwd(db, request);
           const artifact = getArtifact(db, request.id);
@@ -36340,7 +37159,7 @@ function createBrainService(options) {
     },
     captureHostArtifact(request) {
       requireEnabled();
-      return read(
+      return read2(
         (db, storeDir) => {
           const project = projectForPath(db, request.cwd);
           const root = project?.roots[0];
@@ -36371,7 +37190,7 @@ function createBrainService(options) {
     removeProject(id) {
       const store = storeFile();
       if (!store.exists) throw new Error("There is no store yet.");
-      const missing = read(
+      const missing = read2(
         (db) => getProject(db, id.trim()) === null ? missingProject(db, id.trim()) : null,
         () => new NotFoundError(`Project ${id.trim()}`)
       );
@@ -36383,7 +37202,7 @@ function createBrainService(options) {
       return write((db, dir) => removeProject(db, dir, id, { dryRun: true }));
     },
     listProjects() {
-      return read(
+      return read2(
         (db) => listProjects(db),
         () => []
       );
@@ -36503,7 +37322,7 @@ function createBrainService(options) {
       }
     },
     listMemoryFiles(project) {
-      return read(
+      return read2(
         (db) => {
           const found = getProject(db, project.trim());
           if (found === null) throw new NotFoundError(`Project ${project.trim()}`);
@@ -36527,7 +37346,7 @@ function createBrainService(options) {
       });
     },
     pilotReport(request) {
-      return read(
+      return read2(
         (db) => pilotReport(db, request.project, request.since, { baselineKb: request.baselineKb }),
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
@@ -36537,7 +37356,7 @@ function createBrainService(options) {
     captureReport(request) {
       requireEnabled();
       const named2 = request.project !== void 0 && request.project.trim() !== "";
-      return read(
+      return read2(
         (db) => {
           const project = named2 ? resolveProject(db, sessionCwd(db, request), request.project) : null;
           return captureReport(db, project?.id);
@@ -36564,7 +37383,7 @@ function probeStore(dir) {
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
   const names = fs18.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
-  const file = path19.join(dir, DB_FILENAME);
+  const file = path20.join(dir, DB_FILENAME);
   if (!fs18.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
@@ -36591,18 +37410,18 @@ function probeStore(dir) {
   }
 }
 function initStore(dir, now) {
-  openDb(path19.join(dir, DB_FILENAME), { now }).close();
+  openDb(path20.join(dir, DB_FILENAME), { now }).close();
   return probeStore(dir);
 }
 function backupStore(dir, now) {
-  const source = path19.join(dir, DB_FILENAME);
+  const source = path20.join(dir, DB_FILENAME);
   const sqlite = new DatabaseSync2(source, { readOnly: true });
   try {
     const version2 = sqlite.prepare("PRAGMA user_version").get()?.["user_version"];
     const schema = typeof version2 === "number" ? version2 : 0;
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
-    const file = path19.join(dir, name);
+    const file = path20.join(dir, name);
     if (fs18.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
@@ -36624,7 +37443,7 @@ function diagnoseStore(dir) {
   }
   let sqlite;
   try {
-    sqlite = new DatabaseSync2(path19.join(dir, DB_FILENAME), { readOnly: true });
+    sqlite = new DatabaseSync2(path20.join(dir, DB_FILENAME), { readOnly: true });
     const integrity = checkRows(sqlite, `PRAGMA integrity_check(${String(MAX_CHECK_PROBLEMS)})`);
     const tables = sqlite.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%' ORDER BY name"
@@ -36660,11 +37479,11 @@ var RENAME_TRIES = 5;
 var RENAME_WAIT_MS2 = 100;
 function opencodeConfigDir(home, env) {
   const xdg = env["XDG_CONFIG_HOME"];
-  const base = xdg !== void 0 && path20.isAbsolute(xdg) ? xdg : path20.join(home, ".config");
-  return path20.join(base, "opencode");
+  const base = xdg !== void 0 && path21.isAbsolute(xdg) ? xdg : path21.join(home, ".config");
+  return path21.join(base, "opencode");
 }
 function opencodePluginDir(home, env) {
-  return path20.join(opencodeConfigDir(home, env), "plugins", PLUGIN_NAME);
+  return path21.join(opencodeConfigDir(home, env), "plugins", PLUGIN_NAME);
 }
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -36681,13 +37500,13 @@ function parseRecord(text2, host) {
   }
   const { version: version2, node: node2, files } = value;
   if (typeof version2 !== "string" || typeof node2 !== "string" || !isRecord(files)) return null;
-  const safe = Object.entries(files).every(
+  const safe2 = Object.entries(files).every(
     ([file, hash2]) => SAFE_PATH.test(file) && file !== RECORD && typeof hash2 === "string"
   );
-  return safe ? value : null;
+  return safe2 ? value : null;
 }
 function contents(dir, inside2 = "") {
-  return fs19.readdirSync(path20.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
+  return fs19.readdirSync(path21.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
     const relative = inside2 === "" ? entry.name : `${inside2}/${entry.name}`;
     if (entry.isDirectory()) return contents(dir, relative);
     return [{ path: relative, link: !entry.isFile() }];
@@ -36702,7 +37521,7 @@ function inspectPluginFolder(dir, host) {
   if (found === void 0) return { state: "absent", dir };
   if (found.isSymbolicLink()) return refused2(`${dir} is a link or junction, not a folder.`);
   if (!found.isDirectory()) return refused2(`${dir} is not a folder.`);
-  const recordFile = path20.join(dir, RECORD);
+  const recordFile = path21.join(dir, RECORD);
   const record3 = fs19.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs19.readFileSync(recordFile, "utf8"), host) : null;
   if (record3 === null) {
     return refused2(
@@ -36717,7 +37536,7 @@ function inspectPluginFolder(dir, host) {
     const link = present3.get(file);
     present3.delete(file);
     if (link === void 0) missing.push(file);
-    else if (link || sha256(fs19.readFileSync(path20.join(dir, file), "utf8")) !== hash2) {
+    else if (link || sha256(fs19.readFileSync(path21.join(dir, file), "utf8")) !== hash2) {
       changed.push(file);
     }
   }
@@ -36725,12 +37544,12 @@ function inspectPluginFolder(dir, host) {
 }
 function planOpencodeInstall(request) {
   const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
-  const bundle = path20.resolve(request.bundlePath);
-  const source = path20.resolve(path20.dirname(bundle), "..", "opencode");
+  const bundle = path21.resolve(request.bundlePath);
+  const source = path21.resolve(path21.dirname(bundle), "..", "opencode");
   const files = /* @__PURE__ */ new Map();
   const wanted = [
     ["brain.mjs", bundle],
-    ...PLUGIN_FILES.map((file) => [file, path20.join(source, file)])
+    ...PLUGIN_FILES.map((file) => [file, path21.join(source, file)])
   ];
   for (const [file, from] of wanted) {
     if (!fs19.existsSync(from)) {
@@ -36740,7 +37559,7 @@ function planOpencodeInstall(request) {
     }
     files.set(file, fs19.readFileSync(from, "utf8"));
   }
-  if (!path20.isAbsolute(request.nodePath)) {
+  if (!path21.isAbsolute(request.nodePath)) {
     return refuse2("Cannot install: the path of the running Node is not absolute.");
   }
   const found = inspectOpencodePlugin(request.home, request.env);
@@ -36784,16 +37603,16 @@ function renameRetrying(rename, from, to) {
 }
 function applyOpencodeInstall(plan2, options = {}) {
   const rename = options.rename ?? fs19.renameSync;
-  fs19.mkdirSync(path20.dirname(plan2.dir), { recursive: true });
-  const staged = fs19.mkdtempSync(path20.join(plan2.configDir, ".project-brain-new-"));
+  fs19.mkdirSync(path21.dirname(plan2.dir), { recursive: true });
+  const staged = fs19.mkdtempSync(path21.join(plan2.configDir, ".project-brain-new-"));
   const aside = `${staged}-old`;
   try {
     for (const [file, body] of plan2.files) {
-      const target = path20.join(staged, file);
-      fs19.mkdirSync(path20.dirname(target), { recursive: true });
+      const target = path21.join(staged, file);
+      fs19.mkdirSync(path21.dirname(target), { recursive: true });
       fs19.writeFileSync(target, body, "utf8");
     }
-    fs19.writeFileSync(path20.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+    fs19.writeFileSync(path21.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
     const replacing2 = fs19.existsSync(plan2.dir);
     if (replacing2) renameRetrying(rename, plan2.dir, aside);
@@ -36851,41 +37670,41 @@ function applyOpencodeUninstall(plan2, options = {}) {
   const folders = /* @__PURE__ */ new Set();
   for (const file of [...plan2.remove, RECORD]) {
     try {
-      remove(path20.join(plan2.dir, file));
+      remove(path21.join(plan2.dir, file));
     } catch (err) {
       throw new Error(
         `could not remove ${file} (${reason(err)}). Part of the plugin is left in ${plan2.dir}: close OpenCode, then run the uninstall again.`,
         { cause: err }
       );
     }
-    for (let at = path20.posix.dirname(file); at !== "."; at = path20.posix.dirname(at)) {
+    for (let at = path21.posix.dirname(file); at !== "."; at = path21.posix.dirname(at)) {
       folders.add(at);
     }
   }
   const deepestFirst = [...folders].sort((a, b) => b.length - a.length);
   for (const folder2 of [...deepestFirst, "."]) {
-    const full = path20.join(plan2.dir, folder2);
+    const full = path21.join(plan2.dir, folder2);
     if (fs19.existsSync(full) && fs19.readdirSync(full).length === 0) fs19.rmdirSync(full);
   }
 }
 
 // src/install/antigravity.ts
 import fs20 from "node:fs";
-import os4 from "node:os";
-import path21 from "node:path";
+import os5 from "node:os";
+import path22 from "node:path";
 var HOST3 = "antigravity";
 var STATIC_FILES = ["plugin.json", `skills/${PLUGIN_NAME}/SKILL.md`];
 var MCP_CONFIG = "mcp_config.json";
 var INSTALL_TRIES = 5;
 var RETRY_WAIT_MS = 2e3;
 function antigravityConfigDir(home) {
-  return path21.join(home, ".gemini", "config");
+  return path22.join(home, ".gemini", "config");
 }
 function antigravityPluginDir(home) {
-  return path21.join(antigravityConfigDir(home), "plugins", PLUGIN_NAME);
+  return path22.join(antigravityConfigDir(home), "plugins", PLUGIN_NAME);
 }
 function antigravityMcpConfigFile(home) {
-  return path21.join(antigravityConfigDir(home), "mcp_config.json");
+  return path22.join(antigravityConfigDir(home), "mcp_config.json");
 }
 function antigravityMcpConfig(nodePath) {
   const servers = {
@@ -36912,15 +37731,15 @@ function legacyMcpEntry(home) {
 var LEGACY_NOTICE = (home) => `Note: ${antigravityMcpConfigFile(home)} also registers a "${SERVER_NAME}" server, left by an older install. With the plugin it would run twice: remove that entry yourself (agy mcp remove ${SERVER_NAME}, or Antigravity's MCP settings). It was not changed.`;
 function planAntigravityInstall(request) {
   const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
-  const bundle = path21.resolve(request.bundlePath);
-  const source = path21.resolve(path21.dirname(bundle), "..", "antigravity");
-  if (!path21.isAbsolute(request.nodePath)) {
+  const bundle = path22.resolve(request.bundlePath);
+  const source = path22.resolve(path22.dirname(bundle), "..", "antigravity");
+  if (!path22.isAbsolute(request.nodePath)) {
     return refuse2("Cannot install: the path of the running Node is not absolute.");
   }
   const files = /* @__PURE__ */ new Map();
   const wanted = [
     ["brain.mjs", bundle],
-    ...STATIC_FILES.map((file) => [file, path21.join(source, file)])
+    ...STATIC_FILES.map((file) => [file, path22.join(source, file)])
   ];
   for (const [file, from] of wanted) {
     if (!fs20.existsSync(from)) {
@@ -36980,28 +37799,28 @@ function planAntigravityUninstall(home) {
   };
 }
 function stageAntigravityPlugin(plan2, tmpRoot) {
-  const parent = fs20.mkdtempSync(path21.join(tmpRoot, "pb-antigravity-"));
-  const dir = path21.join(parent, PLUGIN_NAME);
+  const parent = fs20.mkdtempSync(path22.join(tmpRoot, "pb-antigravity-"));
+  const dir = path22.join(parent, PLUGIN_NAME);
   for (const [file, body] of plan2.files) {
-    const target = path21.join(dir, file);
-    fs20.mkdirSync(path21.dirname(target), { recursive: true });
+    const target = path22.join(dir, file);
+    fs20.mkdirSync(path22.dirname(target), { recursive: true });
     fs20.writeFileSync(target, body, "utf8");
   }
-  fs20.writeFileSync(path21.join(dir, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+  fs20.writeFileSync(path22.join(dir, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
   return dir;
 }
 function trusted2(ctx, file) {
   if (ctx.untrusted.some((dir) => isInside(file, dir, ctx.platform))) return false;
-  return path21.win32.dirname(file).toLowerCase() !== path21.win32.resolve(ctx.home).toLowerCase();
+  return path22.win32.dirname(file).toLowerCase() !== path22.win32.resolve(ctx.home).toLowerCase();
 }
 async function findAgy(ctx) {
   if (ctx.platform !== "win32") return "agy";
   const exists = ctx.exists ?? fs20.existsSync;
-  const known = path21.win32.join(ctx.localAppData, "agy", "bin", "agy.exe");
+  const known = path22.win32.join(ctx.localAppData, "agy", "bin", "agy.exe");
   if (exists(known) && trusted2(ctx, known)) return known;
   if (ctx.run === void 0) return null;
-  const where = ctx.systemRoot === void 0 || ctx.systemRoot.trim() === "" ? "where.exe" : path21.win32.join(ctx.systemRoot, "System32", "where.exe");
+  const where = ctx.systemRoot === void 0 || ctx.systemRoot.trim() === "" ? "where.exe" : path22.win32.join(ctx.systemRoot, "System32", "where.exe");
   const result = await ctx.run(where, ["agy"], { timeoutMs: QUERY_TIMEOUT_MS, cwd: ctx.home });
   if (result.code !== 0) return null;
   return result.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /\.exe$/i.test(l) && trusted2(ctx, l)) ?? null;
@@ -37015,7 +37834,7 @@ var sleep2 = (ms) => new Promise((resolve) => {
 });
 async function installAntigravity(ctx) {
   const lines = [];
-  const fail = (...why2) => ({ code: 1, lines: [...lines, ...why2] });
+  const fail = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
   const plan2 = planAntigravityInstall({
     home: ctx.home,
     bundlePath: ctx.bundlePath,
@@ -37039,7 +37858,7 @@ async function installAntigravity(ctx) {
   const run5 = ctx.run;
   const agy = run5 === void 0 ? null : await findAgy(ctx);
   if (run5 === void 0 || agy === null) return fail(NO_AGY, "Nothing was written.");
-  const staged = stageAntigravityPlugin(plan2, ctx.tmpRoot ?? os4.tmpdir());
+  const staged = stageAntigravityPlugin(plan2, ctx.tmpRoot ?? os5.tmpdir());
   try {
     for (let attempt = 1; ; attempt += 1) {
       const result = await run5(agy, ["plugin", "install", staged], {
@@ -37055,7 +37874,7 @@ async function installAntigravity(ctx) {
       await sleep2(ctx.retryWaitMs ?? RETRY_WAIT_MS);
     }
   } finally {
-    fs20.rmSync(path21.dirname(staged), { recursive: true, force: true });
+    fs20.rmSync(path22.dirname(staged), { recursive: true, force: true });
   }
   const after = inspectPluginFolder(plan2.dir, HOST3);
   const exact = after.state === "installed" && after.record.files["brain.mjs"] === plan2.record.files["brain.mjs"] && after.changed.length + after.missing.length + after.unknown.length === 0;
@@ -37075,7 +37894,7 @@ async function installAntigravity(ctx) {
 }
 async function uninstallAntigravity(ctx) {
   const lines = [];
-  const fail = (...why2) => ({ code: 1, lines: [...lines, ...why2] });
+  const fail = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
   const plan2 = planAntigravityUninstall(ctx.home);
   if (plan2.state === "refused") return fail(plan2.reason, "Nothing was removed.");
   if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
@@ -37114,15 +37933,15 @@ async function uninstallAntigravity(ctx) {
 
 // src/install/doctor.ts
 import fs23 from "node:fs";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // src/install/setup.ts
 import fs22 from "node:fs";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // src/install/shim.ts
 import fs21 from "node:fs";
-import path22 from "node:path";
+import path23 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
 var CMD_UNSAFE = /["%!^&|<>]/;
@@ -37155,8 +37974,8 @@ function shimFiles(dir, nodePath, bundlePath) {
   return {
     ok: true,
     files: [
-      { path: path22.join(dir, "brain.cmd"), text: cmd },
-      { path: path22.join(dir, "brain"), text: sh }
+      { path: path23.join(dir, "brain.cmd"), text: cmd },
+      { path: path23.join(dir, "brain"), text: sh }
     ]
   };
 }
@@ -37173,7 +37992,7 @@ var SHAPES = {
   )
 };
 function hasShimShape(file, text2) {
-  return SHAPES[path22.basename(file)]?.test(text2) ?? false;
+  return SHAPES[path23.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
   const texts = files.map((f) => fs21.existsSync(f.path) ? fs21.readFileSync(f.path, "utf8") : null);
@@ -37204,7 +38023,7 @@ function receiptHashes(receiptFile) {
       const file = f["path"];
       const hash2 = f["sha256"];
       if (typeof file === "string" && typeof hash2 === "string") {
-        hashes.set(path22.resolve(file).toLowerCase(), hash2);
+        hashes.set(path23.resolve(file).toLowerCase(), hash2);
       }
     }
     return hashes;
@@ -37223,7 +38042,7 @@ function removeShim(files, receiptFile) {
   for (const file of files) {
     if (!fs21.existsSync(file.path)) continue;
     const text2 = fs21.readFileSync(file.path, "utf8");
-    const recorded = hashes.get(path22.resolve(file.path).toLowerCase());
+    const recorded = hashes.get(path23.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
       fs21.rmSync(file.path, { force: true });
       removed.push(file.path);
@@ -37243,7 +38062,7 @@ var RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 var BAD_NAME_CHARS = /[<>:"|?*]/;
 var NO_TERMINAL = "No interactive terminal was detected. In Git Bash this can happen under mintty; run brain setup from PowerShell or Windows Terminal.";
 function defaultStoreDir(home) {
-  return path23.join(home, ".project-brain");
+  return path24.join(home, ".project-brain");
 }
 function setupPaths(input) {
   const hostPaths = {
@@ -37257,16 +38076,16 @@ function setupPaths(input) {
     vaultRoots: input.vaultRoots,
     pluginDirs: HOSTS.flatMap((host) => host.pluginDirs?.(hostPaths) ?? [])
   });
-  const add = (dir, why2) => {
+  const add = (dir, why3) => {
     if (dir === void 0 || dir.trim() === "" || !isLocalAbsolute(dir)) return;
-    if (!refused2.some((r) => sameDir(r.dir, dir))) refused2.push({ dir, why: why2 });
+    if (!refused2.some((r) => sameDir(r.dir, dir))) refused2.push({ dir, why: why3 });
   };
   for (const dir of [
     input.env["TEMP"],
     input.env["TMP"],
-    path23.join(input.localAppData, "Temp"),
+    path24.join(input.localAppData, "Temp"),
     // The fixed default too, so an environment without TEMP cannot unlock it.
-    path23.join(input.home, "AppData", "Local", "Temp")
+    path24.join(input.home, "AppData", "Local", "Temp")
   ]) {
     add(dir, "a temporary folder, which gets cleaned out.");
   }
@@ -37275,7 +38094,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused2, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs22.existsSync(path23.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs22.existsSync(path24.join(a, ".git")));
 }
 function refuse(reason2) {
   return { ok: false, reason: reason2 };
@@ -37385,7 +38204,7 @@ function earlierSetupEvidence(home, configFile) {
     [storeRecordFile(configFile), "the record of the store setup last confirmed"],
     [shimReceipt(configFile), "the brain command's receipt"],
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
-    [path23.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
+    [path24.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
   return traces.filter(([file]) => fs22.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
@@ -37404,7 +38223,7 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   };
   if (plan2.devBackup !== null) {
     step(
-      `Back up ${path23.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
+      `Back up ${path24.join(plan2.devBackup.dir, STORE_FILENAME)} to a dated copy beside it (${STORE_FILENAME}.v<schema>-<time>.manual.bak).`
     );
   }
   if (plan2.probe.kind === "store") {
@@ -37518,10 +38337,10 @@ function applyPlan(plan2, deps) {
   return true;
 }
 function shimFolder(appData) {
-  return path23.join(appData, "npm");
+  return path24.join(appData, "npm");
 }
 function shimReceipt(configFile) {
-  return path23.join(path23.dirname(configFile), "shim.json");
+  return path24.join(path24.dirname(configFile), "shim.json");
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
@@ -37583,8 +38402,8 @@ async function removeShimCommand(options, ui) {
 }
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
-  const dir = path23.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs22.existsSync(path23.join(dir, STORE_FILENAME))) return null;
+  const dir = path24.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
+  if (!fs22.existsSync(path24.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -37666,7 +38485,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs22.existsSync(path23.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs22.existsSync(path24.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -37774,7 +38593,7 @@ function plural(n, one, many = `${one}s`) {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 function sameFile2(a, b) {
-  const key = (p) => path24.resolve(p).replaceAll("\\", "/").toLowerCase();
+  const key = (p) => path25.resolve(p).replaceAll("\\", "/").toLowerCase();
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
@@ -37811,8 +38630,8 @@ function configSection(ctx, storeConfigured) {
 }
 function restoreFix(dir, backups) {
   const newest = backups.at(-1);
-  const db = path24.join(dir, STORE_FILENAME);
-  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path24.join(dir, newest)}" "${db}"`;
+  const db = path25.join(dir, STORE_FILENAME);
+  return newest === void 0 ? `There is no backup beside it. Move ${db} aside, then run: brain setup` : `Move ${db} aside, then restore the newest backup: copy "${path25.join(dir, newest)}" "${db}"`;
 }
 function storeFindings(dir, source, diagnosis) {
   const where = `${dir} (${SOURCE2[source]})`;
@@ -38045,8 +38864,8 @@ function pluginFindings(ctx, label, found, install2) {
     return [problem(`${label}: ${found.reason}`, `Remove that folder, then: ${install2}`)];
   }
   const { record: record3, changed, missing, unknown: unknown2, dir } = found;
-  const again = (why2) => [
-    problem(`${label}: ${why2} Install it again: ${install2}`, install2)
+  const again = (why3) => [
+    problem(`${label}: ${why3} Install it again: ${install2}`, install2)
   ];
   const wrong = [
     ...changed.map((file) => `${file} was changed`),
@@ -38132,7 +38951,7 @@ function shimSection(ctx) {
         findings: [note(`A brain command in ${dir} was not written by setup. It is left alone.`)]
       };
     case "ours": {
-      const target = shimTarget(path24.join(dir, "brain.cmd"));
+      const target = shimTarget(path25.join(dir, "brain.cmd"));
       return {
         title,
         findings: [
@@ -38310,6 +39129,12 @@ var SUBMIT_DESCRIPTION = [
   "Say where it comes from in `sourceClass`: only what the user stated or what you observed",
   "yourself can be a source. One line of text, short trigger phrases, no secrets and no pasted",
   "conversation. A restatement of something already known is counted as a confirmation of it."
+].join(" ");
+var CHECK_DESCRIPTION = [
+  "Ask Project Brain about a command or tool before running it: what it risks and which known",
+  "constraints touch it. Call it before deleting, publishing, sending, paying, installing, or",
+  "running a command that has failed on rights before, unless your host checks for you. Nothing",
+  "is run and the answer never grants permission: where it says to ask, ask the user."
 ].join(" ");
 var REGISTER_DESCRIPTION = [
   "Tell Project Brain this session has started, so other sessions on the project can see it and",
@@ -38492,10 +39317,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path28, kind, phase, title, cwd }) => guarded(
+    ({ path: path29, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path28, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path29, kind, phase, title, owner: false })
       )
     )
   );
@@ -38631,6 +39456,29 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     ({ task, cwd, role, area, project, session }) => guarded(
       () => bounded(service.getConstraints({ ...where(cwd, session), task, role, area, project }))
     )
+  );
+  server.registerTool(
+    "check_action",
+    {
+      description: CHECK_DESCRIPTION,
+      inputSchema: object({
+        command: string2().max(1e5).optional().describe("The shell command, as you would run it."),
+        shell: _enum(["bash", "powershell"]).optional().describe("Default bash."),
+        tool: Line.optional().describe("For a tool call instead of a command: its full name."),
+        cwd: Cwd,
+        session: Session
+      })
+    },
+    ({ command, shell, tool, cwd, session }) => guarded(() => {
+      const name = command === void 0 ? tool : shell === "powershell" ? "PowerShell" : "Bash";
+      if (name === void 0 || name.trim() === "") throw new Error("Give `command` or `tool`.");
+      const check = service.checkAction({
+        ...where(cwd, session),
+        tool: name.trim(),
+        input: { command }
+      });
+      return { ...adviceOf(check), ...check };
+    })
   );
   server.registerTool(
     "mark_entry",
@@ -38773,8 +39621,8 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
 
 // src/service/benchmark.ts
 import fs24 from "node:fs";
-import os5 from "node:os";
-import path25 from "node:path";
+import os6 from "node:os";
+import path26 from "node:path";
 function isProposalCase(c) {
   return c.kind === "proposal" || c.write === true;
 }
@@ -38870,20 +39718,20 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs24.readFileSync(path25.join(dir, name), "utf8"));
+  return JSON.parse(fs24.readFileSync(path26.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs24.mkdtempSync(path25.join(os5.tmpdir(), "pb-benchmark-"));
+  const tmp = fs24.mkdtempSync(path26.join(os6.tmpdir(), "pb-benchmark-"));
   try {
-    const nowhere = path25.join(tmp, "no-project");
+    const nowhere = path26.join(tmp, "no-project");
     fs24.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
-      storeFlag: path25.join(tmp, "store"),
-      home: path25.join(tmp, "home"),
+      storeFlag: path26.join(tmp, "store"),
+      home: path26.join(tmp, "home"),
       limits: { ...DEFAULT_LIMITS, ...limits }
     });
     const service = make();
@@ -39021,6 +39869,7 @@ var HELP = [
   "                                  the context pack an agent would get for a task",
   '  brain constraints "<task>" [--project <name>] [--area <folder>] [--role <role>]',
   "                                  the same pack, narrowed to constraints",
+  '  brain check "<command>"         what a command risks and which constraints touch it',
   '  brain search "<topic>" [--project <name>]',
   "  brain index [--project <name>] [--page <n>]",
   "                                  task phrases and the entries they point at, best first",
@@ -39148,7 +39997,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward(path26.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward(path27.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -39184,7 +40033,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path27.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -39323,9 +40172,9 @@ function openCode(args, io2, removing2) {
       );
     }
   } catch (err) {
-    const why2 = err instanceof Error ? err.message : String(err);
+    const why3 = err instanceof Error ? err.message : String(err);
     io2.err(
-      [...lines, `Could not finish: ${why2}`, "Close OpenCode and run the command again."].join(
+      [...lines, `Could not finish: ${why3}`, "Close OpenCode and run the command again."].join(
         "\n"
       )
     );
@@ -39345,7 +40194,7 @@ async function antigravity(args, io2, removing2) {
   const repoRoot = findDevRepoRoot(io2.moduleDir);
   const ctx = {
     home: io2.home,
-    localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
+    localAppData: io2.localAppData ?? path27.join(io2.home, "AppData", "Local"),
     // A program is never taken from the folder brain was started in, or from the repo.
     untrusted: [io2.cwd, ...repoRoot === void 0 ? [] : [repoRoot]],
     bundlePath: io2.bundlePath,
@@ -39600,7 +40449,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path26.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path27.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -39639,8 +40488,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path26.resolve(cwd, given) : repo === void 0 ? void 0 : path26.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs25.existsSync(path26.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path27.resolve(cwd, given) : repo === void 0 ? void 0 : path27.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs25.existsSync(path27.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -39666,6 +40515,13 @@ ${HELP}`);
             command === "context" ? service.getContext(request) : service.getConstraints(request)
           )
         );
+        return 0;
+      }
+      case "check": {
+        const line2 = need(words2, 'brain check "<command>"');
+        if (line2 === null) return 2;
+        const check = service.checkAction({ ...reader, tool: "Bash", input: { command: line2 } });
+        io2.out(json({ ...adviceOf(check), ...check }));
         return 0;
       }
       case "search": {
@@ -39709,7 +40565,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path26.resolve(cwd, target),
+            file: path27.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -39829,7 +40685,7 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path26.resolve(cwd, folder2);
+        const root = path27.resolve(cwd, folder2);
         if (!fs25.existsSync(root) || !fs25.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
@@ -39851,7 +40707,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs25.readFileSync(path26.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs25.readFileSync(path27.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -40138,7 +40994,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path26.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path27.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -40268,11 +41124,11 @@ function ask(question) {
   });
 }
 var givenRoot = process.env["SystemRoot"] ?? "";
-var systemRoot = path27.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
+var systemRoot = path28.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
 var run4 = makeRunner({
   spawn: spawnProgram,
   killTree: (pid) => {
-    spawnSync2(path27.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path28.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -40298,12 +41154,12 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path27.dirname(self),
+  moduleDir: path28.dirname(self),
   bundlePath: self,
   nodePath: process.execPath,
-  home: os6.homedir(),
-  appData: process.env["APPDATA"] ?? path27.join(os6.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path27.join(os6.homedir(), "AppData", "Local"),
+  home: os7.homedir(),
+  appData: process.env["APPDATA"] ?? path28.join(os7.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path28.join(os7.homedir(), "AppData", "Local"),
   run: run4
 };
 try {

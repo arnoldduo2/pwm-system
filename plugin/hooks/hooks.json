@@ -35,6 +35,17 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell|mcp__.*__(delete|remove|trash|send|publish|pay|buy|purchase)([_-].*)?",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/brain.mjs", "hook", "pre-tool-check"],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

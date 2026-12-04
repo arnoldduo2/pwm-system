@@ -148,6 +148,7 @@ const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
     triggers: ["migration"],
   },
   get_constraints: { task: "add a migration" },
+  check_action: { command: "rm -rf build" },
   mark_entry: { entryId: "e1", kind: "helpful" },
   report_signal: { entryId: "e1", signal: "unhelpful" },
   get_index: {},

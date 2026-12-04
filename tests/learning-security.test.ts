@@ -786,7 +786,12 @@ describe("the plugin's wiring", () => {
       hooks: { PreToolUse: { matcher: string; hooks: { args: string[] }[] }[] };
     };
     const pre = hooks.hooks.PreToolUse;
-    expect(pre).toHaveLength(1);
+    // Wave 3 adds a second group, the pre-tool check; the approval group stays first, as it was.
+    expect(pre).toHaveLength(2);
+    expect(pre[1]?.matcher).toBe(
+      "Bash|PowerShell|mcp__.*__(delete|remove|trash|send|publish|pay|buy|purchase)([_-].*)?",
+    );
+    expect(pre[1]?.hooks[0]?.args.slice(1)).toEqual(["hook", "pre-tool-check"]);
     expect(pre[0]?.matcher.split("|")).toEqual([
       `${TOOL}approve_proposal`,
       `${TOOL}reject_proposal`,
