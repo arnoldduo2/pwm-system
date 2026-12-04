@@ -763,6 +763,12 @@ export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryR
     const head = chainHead(db, entry);
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
     reindex(db, id);
+    // Bringing a reversed decision back takes the reversal back with it.
+    run(
+      db,
+      "UPDATE decision_record SET reversed_at = NULL, reversal_reason = NULL WHERE entry_id = ?",
+      id,
+    );
     audit(db, actor, "entry.reinstated", id, { was: entry.state });
     if (entry.state === "superseded" && head.id !== id && head.state === "active") {
       const reason = "an earlier version was reinstated";

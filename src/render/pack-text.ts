@@ -121,6 +121,13 @@ function skillWords(r: SkillSummary): string {
     : `${times}, ${worked} worked`;
 }
 
+function dated(entry: PackEntry): string {
+  const from = entry.takesEffect;
+  if (from === undefined) return "";
+  const until = from.until === null ? "" : `; until then follow ${inline(from.until)}`;
+  return ` — takes effect ${inline(from.date)}${until}`;
+}
+
 function entryLine(entry: PackEntry): string {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -141,7 +148,7 @@ function entryLine(entry: PackEntry): string {
       : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
   const rule = entry.action === undefined ? "" : ` — action: ${ruleWords(entry.action)}`;
   const runs = entry.record === undefined ? "" : ` — ${skillWords(entry.record)}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${runs}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {
@@ -482,6 +489,8 @@ export function renderDecisionPrompt(view: DecisionPromptView, action: DecisionA
     .map(([key]) => key);
   if (also.length > 0) lines.push(`Also changes: ${also.map(inline).join(", ")}.`);
   lines.push(...ruleLines(view));
+  const from = payload.entry?.effectiveFrom;
+  if (from !== undefined) lines.push(`Takes effect on ${inline(from)}.`);
   if (p.kind === "promotion") lines.push("The entry would then apply beyond its own project.");
   lines.push(`Reason given: ${inline(payload.reason)}`);
   const kinds = new Map<string, number>();

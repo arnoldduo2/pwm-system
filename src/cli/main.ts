@@ -103,6 +103,8 @@ export const CLI_COMMANDS = [
   "skill",
   "board",
   "verify",
+  "decisions",
+  "reverse",
   "search",
   "entry",
   "history",
@@ -260,6 +262,8 @@ const HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain decisions [--project id]  decisions and where each is in its life",
+  '  brain reverse <id> --reason "..."     take a decision back',
   "  brain board                     findings of other sessions still waiting here",
   "  brain verify <p> --evidence file|tool:<pointer>    you checked a finding",
   "  brain skill <id>                a skill and how its uses went",
@@ -1126,6 +1130,23 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           return 1;
         }
         io.out(json(view));
+        return 0;
+      }
+      case "decisions": {
+        io.out(json(service.decisions({ ...reader, project: flag("project") })));
+        return 0;
+      }
+      case "reverse": {
+        const usage = 'brain reverse <decision id> --reason "..."';
+        const id = need(rest[0] ?? "", usage);
+        if (id === null) return 2;
+        const reason = flag("reason") ?? "";
+        if (reason.trim() === "") {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain reverse")) return 1;
+        io.out(json(service.reverseDecision({ entryId: id, reason })));
         return 0;
       }
       case "board": {

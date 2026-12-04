@@ -42,6 +42,7 @@ import {
 } from "../storage/store.js";
 import { skillRank, skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { noticesFor } from "../learning/board.js";
+import { pendingFrom } from "../memory/decisions.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
@@ -818,6 +819,18 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const subjectKit: PackEntry[] = [];
   const overflowCritical: string[] = [];
   const rejected: string[] = [];
+  /** A decision still waiting for its date is offered with the one in force until then. */
+  const datedFrom = (entry: EntryRecord): Pick<PackEntry, "takesEffect"> => {
+    if (entry.type !== "decision") return {};
+    const date = pendingFrom(db, entry.id, now);
+    if (date === null) return {};
+    const earlier = predecessorsOf(db, entry.id).find(({ id }) => {
+      const found = getEntry(db, id);
+      if (found === null || found.sensitive) return false;
+      return eligible(found.scope, found.scopeKey, found.projectId, found.type);
+    });
+    return { takesEffect: { date: date.slice(0, 10), until: earlier?.id ?? null } };
+  };
   // An entry in doubt comes with the version it replaced, if that one may be read here.
   const offer = (s: Scored): PackEntry => {
     const others = otherVariants.get(s.entry.id);
@@ -827,6 +840,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     const packed: PackEntry = {
       ...toPackEntry(s),
       ...summaryOf(trackOf(s.entry)),
+      ...datedFrom(s.entry),
       ...(others === undefined ? {} : { otherVariants: others }),
       ...(sides.length === 0 ? {} : { disputedWith: sides }),
       ...(unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}),

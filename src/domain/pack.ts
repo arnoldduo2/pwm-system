@@ -54,6 +54,8 @@ export interface PackEntry {
   readonly projectId?: string | null;
   /** Set when the fact should be checked before it is relied on. */
   readonly verify?: string | null;
+  /** A decision accepted for a later date, and the one to follow until then. */
+  readonly takesEffect?: { readonly date: string; readonly until: string | null };
   /** How a skill's recent uses went, once it has been used. */
   readonly record?: SkillSummary;
   /** The command rule of a constraint that has one. */

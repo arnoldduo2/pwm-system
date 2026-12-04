@@ -23353,85 +23353,6 @@ import crypto4 from "node:crypto";
 import os4 from "node:os";
 import path20 from "node:path";
 
-// src/config/tuning.ts
-var TUNING = {
-  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
-  partialCoverage: 0.5,
-  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
-  deltaShare: 0.5,
-  /** ...and at least this many topic words are uncovered. */
-  deltaMinWords: 3,
-  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
-  driftDays: 45,
-  /** A non-critical entry below this effective confidence is left out of packs and the index. */
-  packFloor: 2,
-  /** An agent's report step lowers confidence no further than this. Age is subtracted afterwards. */
-  contradictFloor: 2,
-  /** How many `verify` paths one retrieval checks at most. */
-  maxChecks: 16,
-  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
-  checkBudgetMs: 1e3,
-  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
-  sweepBudgetMs: 3e3,
-  /** Fixed allowance for the pack's own framing lines. */
-  baseTokens: 40,
-  /** An artifact is offered when at least this many topic words of the task name it. */
-  artifactMinWords: 2,
-  /** How many weak matches to offer as anchors when nothing matches properly. */
-  maxAnchors: 3,
-  /** How many uncovered words of the task are listed, and how long each may be. */
-  maxUnresolved: 12,
-  maxWordLength: 40,
-  /** How much of the task text and of a project purpose is echoed back. */
-  maxEchoChars: 240,
-  maxPurposeChars: 160,
-  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
-  maxOverflowIds: 20,
-  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
-  /** The weight of a feedback event halves every this many days. */
-  feedbackHalfLifeDays: 90,
-  /** Base weight of one mark, by who made it. */
-  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
-  /** Multiplier of a harmful mark, by severity 1 to 5. */
-  harmSeverityWeight: [1, 2, 4, 6, 10],
-  establishedHelpful: 2,
-  provenHelpful: 6,
-  provenMaxHarmShare: 0.1,
-  flaggedMinHarm: 4,
-  flaggedHarmShare: 0.4,
-  harmSessionsToSuppress: 3,
-  suppressSeverity: 5,
-  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
-  dedupSure: 0.95,
-  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
-  dedupOverlap: 0.85,
-  /** Opposite direction and at least this overlap: a conflict for the owner. */
-  conflictOverlap: 0.75,
-  /** At least this overlap: named to the owner as similar, nothing more. */
-  similarHint: 0.6,
-  /** Overlap is only considered when at least this many words are shared. */
-  dedupMinShared: 3,
-  /**
-   * A sure restatement also needs at least this share of its ordered word pairs in common, so
-   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
-   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
-   */
-  dedupOrder: 0.5,
-  // --- Skill records (wave 3). Provisional. ---
-  /** Fewer runs than this say nothing about a skill. */
-  skillMinRuns: 3,
-  /** At least this share of successes: proven. */
-  skillProven: 0.8,
-  /** Under this share of successes: poor. */
-  skillPoor: 0.5,
-  /** Only this many of the latest runs are judged. */
-  skillWindow: 20
-};
-
-// src/domain/skill.ts
-var SKILL_OUTCOMES = ["success", "failed"];
-var MAX_SKILL_NOTE = 200;
-
 // src/storage/db.ts
 import fs5 from "node:fs";
 import path5 from "node:path";
@@ -24561,114 +24482,6 @@ function forgetMemoryRecords(db, entryIds) {
   });
 }
 
-// src/learning/feedback.ts
-var AlreadyMarkedError = class extends Error {
-  constructor(entryId, feedbackId) {
-    super(`This session has already marked ${entryId}.`);
-    this.entryId = entryId;
-    this.feedbackId = feedbackId;
-    this.name = "AlreadyMarkedError";
-  }
-  entryId;
-  feedbackId;
-};
-function fromRow(r) {
-  const severity = r["severity"];
-  const weight = r["weight"];
-  return {
-    id: int2(r, "id"),
-    entryId: text(r, "entry_id"),
-    kind: text(r, "kind"),
-    severity: typeof severity === "number" ? severity : null,
-    weight: typeof weight === "number" ? weight : 0,
-    reason: text(r, "reason"),
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    projectId: textOrNull(r, "project_id"),
-    source: text(r, "source"),
-    origin: text(r, "origin"),
-    status: text(r, "status"),
-    createdAt: text(r, "created_at")
-  };
-}
-function getFeedback(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM feedback_event WHERE id = ?").get(id);
-  return r === void 0 ? null : fromRow(r);
-}
-function recordFeedback(db, write) {
-  return withTransaction(db, () => {
-    if (write.sessionId !== null) {
-      const ids2 = [write.sessionId, write.processSessionId ?? write.sessionId];
-      const existing = db.sqlite.prepare(
-        `SELECT id FROM feedback_event WHERE entry_id = ?
-             AND (session_id IN (?, ?) OR process_session_id IN (?, ?)) ORDER BY id LIMIT 1`
-      ).get(write.entryId, ...ids2, ...ids2);
-      if (existing !== void 0) throw new AlreadyMarkedError(write.entryId, int2(existing, "id"));
-    }
-    const weight = write.counted ? TUNING.markWeight[write.source] : 0;
-    const result = db.sqlite.prepare(
-      `INSERT INTO feedback_event (entry_id, kind, severity, weight, reason, session_id,
-           process_session_id, project_id, source, origin, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      write.entryId,
-      write.kind,
-      write.severity,
-      weight,
-      write.reason,
-      write.sessionId,
-      write.processSessionId ?? null,
-      write.projectId,
-      write.source,
-      write.origin,
-      write.status,
-      db.now().toISOString()
-    );
-    const id = Number(result.lastInsertRowid);
-    audit(db, write.source, "feedback.recorded", write.entryId, {
-      feedback: id,
-      kind: write.kind,
-      origin: write.origin,
-      status: write.status,
-      counted: write.counted
-    });
-    return getFeedback(db, id);
-  });
-}
-function setFeedbackStatus(db, id, status, actor) {
-  withTransaction(db, () => {
-    const current = getFeedback(db, id);
-    if (current === null || current.status === status) return;
-    const allowed = current.status === "pending-review" && status !== "pending-review" || current.status === "applied" && status === "rejected";
-    if (!allowed)
-      throw new Error(`Feedback ${String(id)} cannot go from ${current.status} to ${status}.`);
-    db.sqlite.prepare("UPDATE feedback_event SET status = ? WHERE id = ?").run(status, id);
-    audit(db, actor, "feedback.status", current.entryId, { feedback: id, status });
-  });
-}
-function reinstateFeedback(db, id, actor) {
-  withTransaction(db, () => {
-    const current = getFeedback(db, id);
-    if (current?.status !== "rejected") return;
-    db.sqlite.prepare("UPDATE feedback_event SET status = 'applied' WHERE id = ?").run(id);
-    audit(db, actor, "feedback.status", current.entryId, {
-      feedback: id,
-      status: "applied",
-      why: "disagreement"
-    });
-  });
-}
-function feedbackOf(db, entryId) {
-  return db.sqlite.prepare("SELECT * FROM feedback_event WHERE entry_id = ? ORDER BY id").all(entryId).map(fromRow);
-}
-function marksToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM feedback_event WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
-    "n"
-  );
-}
-
 // src/text/tokens.ts
 var STOPWORDS = new Set(
   "a an the this that these those it its is are was were be been being am do does did done have has had of to in on at by for from with without into onto over under about as and or but if then than so not no yes i me my mine we us our you your he she they them their what which who whom whose where when why how can could should would will shall may might must just also only very please there here any some all each every both either neither up down out off again further once during before after above below between through while let lets want need like get got go going still already instead against task tasks".split(" ")
@@ -24702,1272 +24515,6 @@ function isActionWord(token) {
 function topicTokens(tokens) {
   const topical = tokens.filter((t) => !isActionWord(t));
   return topical.length > 0 ? topical : [...tokens];
-}
-
-// src/learning/dedup.ts
-var CUES = /* @__PURE__ */ new Set([
-  "never",
-  "not",
-  "no",
-  "avoid",
-  "stop",
-  "without",
-  "forbid",
-  "forbidden",
-  "prohibit",
-  "prohibited",
-  "ban",
-  "banned",
-  "disallow",
-  "refuse",
-  "neither",
-  "nor"
-]);
-var MODALS = /* @__PURE__ */ new Set(["always", "must", "should", "shall", "ensure", "require"]);
-function expanded(input) {
-  return words(
-    plain(input).toLowerCase().replace(/n['’]t\b/g, " not").replace(/\bcannot\b/g, "can not")
-  );
-}
-function contentHash(input) {
-  return sha256(words(plain(input)).join(" "));
-}
-function polarity(input) {
-  const list3 = expanded(input);
-  let cues = 0;
-  list3.forEach((word, index) => {
-    if (!CUES.has(word)) return;
-    if (word === "not" && list3[index + 1] === "only") return;
-    cues += 1;
-  });
-  return cues % 2 === 1 ? "do-not" : "do";
-}
-function coreTokens(input) {
-  return tokenize(
-    expanded(input).filter((w) => !CUES.has(w) && !MODALS.has(w)).join(" ")
-  );
-}
-function bigrams(input) {
-  const tokens = coreTokens(input);
-  const pairs = /* @__PURE__ */ new Set();
-  for (let i = 1; i < tokens.length; i += 1) pairs.add(`${tokens[i - 1] ?? ""} ${tokens[i] ?? ""}`);
-  return [...pairs];
-}
-function tokenHash(input) {
-  if (new Set(coreTokens(input)).size < 2) return "";
-  return sha256(`${polarity(input)}:${bigrams(input).sort().join("|")}`);
-}
-function sameOrder(a, b) {
-  const left = bigrams(a);
-  const right = bigrams(b);
-  if (left.length === 0 && right.length === 0) return true;
-  return overlap(left, right) >= TUNING.dedupOrder;
-}
-function overlap(a, b) {
-  const left = new Set(a);
-  const right = new Set(b);
-  if (left.size === 0 || right.size === 0) return 0;
-  const shared2 = [...left].filter((t) => right.has(t)).length;
-  return shared2 / (left.size + right.size - shared2);
-}
-function classifyAgainst(input, candidates) {
-  const hash2 = contentHash(input);
-  const tokens = [...new Set(coreTokens(input))];
-  const direction = polarity(input);
-  let sure = null;
-  let conflict = null;
-  let unsure = null;
-  let similar = null;
-  const better = (now, id, j) => now === null || j > now.j ? { id, j } : now;
-  for (const candidate of candidates) {
-    if (contentHash(candidate.text) === hash2)
-      return { kind: "duplicate", entryId: candidate.id, sure: true };
-    const other = [...new Set(coreTokens(candidate.text))];
-    const shared2 = tokens.filter((t) => other.includes(t)).length;
-    const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
-    if (shared2 === 0 || shared2 < needed) continue;
-    const j = overlap(tokens, other);
-    const same = polarity(candidate.text) === direction;
-    if (same && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
-      sure = better(sure, candidate.id, j);
-    } else if (same && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
-    else if (same && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
-    else if (!same && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
-    if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
-  }
-  if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
-  if (conflict !== null) return { kind: "conflict", entryId: conflict.id };
-  if (unsure !== null) return { kind: "duplicate", entryId: unsure.id, sure: false };
-  return { kind: "none", similarTo: similar?.id ?? null };
-}
-function isBlocked(db, input, scope) {
-  const tokens = tokenHash(input);
-  const found = db.sqlite.prepare(
-    `SELECT 1 AS x FROM blocked_content
-       WHERE (content_hash = ? OR (? <> '' AND token_hash = ?))
-         AND (scope = 'everywhere' OR (scope = ? AND scope_key = ?)) LIMIT 1`
-  ).get(contentHash(input), tokens, tokens, scope.scope, scope.scopeKey);
-  return found !== void 0;
-}
-function findSimilar(db, input, scope, skipEntryId = null) {
-  if (isBlocked(db, input, scope)) return { kind: "blocked" };
-  const open2 = db.sqlite.prepare(
-    `SELECT id FROM proposal WHERE status = 'open' AND content_hash = ? AND scope = ?
-         AND scope_key = ? ORDER BY id LIMIT 1`
-  ).get(contentHash(input), scope.scope, scope.scopeKey);
-  if (open2 !== void 0) return { kind: "open-duplicate", proposalId: int2(open2, "id") };
-  const candidates = searchEntries(db, input, { project: scope.project }).filter((e) => e.id !== skipEntryId).map((e) => ({ id: e.id, text: e.text }));
-  return classifyAgainst(input, candidates);
-}
-function addBlock(db, block, actor) {
-  db.sqlite.prepare(
-    `INSERT OR IGNORE INTO blocked_content (content_hash, token_hash, scope, scope_key, reason,
-         proposal_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    contentHash(block.text),
-    tokenHash(block.text),
-    block.scope,
-    block.scopeKey,
-    block.reason,
-    block.proposalId ?? null,
-    block.entryId ?? null,
-    db.now().toISOString()
-  );
-  audit(db, actor, "block.added", block.entryId ?? `p${String(block.proposalId ?? 0)}`, {
-    reason: block.reason,
-    scope: block.scope
-  });
-}
-function liftBlock(db, proposalId, actor) {
-  const rows4 = db.sqlite.prepare(
-    "SELECT id FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
-  ).all(proposalId);
-  if (rows4.length === 0) return 0;
-  db.sqlite.prepare("DELETE FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'").run(proposalId);
-  audit(db, actor, "block.lifted", `p${String(proposalId)}`, { rows: rows4.length });
-  return rows4.length;
-}
-function blocksOf(db, input) {
-  return db.sqlite.prepare("SELECT scope FROM blocked_content WHERE content_hash = ? ORDER BY id").all(contentHash(input)).map((r) => text(r, "scope"));
-}
-
-// src/learning/proposals.ts
-function intOrNull(r, key) {
-  const value = r[key];
-  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
-}
-function pitfallText(pitfall, instead) {
-  const avoid = `Avoid: ${pitfall.replace(/[.\s]+$/, "")}.`;
-  return instead === void 0 ? avoid : `${avoid} Instead: ${instead.replace(/[.\s]+$/, "")}.`;
-}
-function proposalText(kind, payload) {
-  if (kind === "pitfall" && payload.pitfall !== void 0) {
-    return pitfallText(payload.pitfall, payload.instead);
-  }
-  return payload.entry?.text ?? payload.patch?.text ?? null;
-}
-function insertProposal(db, row3) {
-  return withTransaction(db, () => {
-    const payload = canonicalJson(row3.payload);
-    const shown4 = proposalText(row3.kind, row3.payload);
-    const now = db.now().toISOString();
-    const result = db.sqlite.prepare(
-      `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
-           target_revision, source_class, origin, session_id, process_session_id, content_hash,
-           token_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
-    ).run(
-      row3.projectId,
-      row3.kind,
-      payload,
-      row3.scope,
-      row3.scopeKey,
-      row3.targetEntryId,
-      row3.targetRevision,
-      row3.sourceClass,
-      row3.origin,
-      row3.sessionId,
-      row3.processSessionId ?? null,
-      // A proposal without text of its own (a promotion) is told apart by its whole payload.
-      shown4 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown4),
-      shown4 === null ? "" : tokenHash(shown4),
-      now
-    );
-    const id = Number(result.lastInsertRowid);
-    const add = db.sqlite.prepare(
-      "INSERT INTO evidence_reference (proposal_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
-    );
-    for (const e of row3.evidence) add.run(id, e.kind, e.pointer, e.digest ?? null, now);
-    audit(
-      db,
-      row3.origin === "agent" ? "agent" : row3.origin,
-      "proposal.submitted",
-      `p${String(id)}`,
-      {
-        kind: row3.kind,
-        scope: row3.scope,
-        evidence: row3.evidence.length
-      }
-    );
-    return id;
-  });
-}
-function evidenceOf(db, proposalId) {
-  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE proposal_id = ? ORDER BY id").all(proposalId).map((r) => ({
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    pointer: text(r, "pointer"),
-    digest: textOrNull(r, "digest"),
-    createdAt: text(r, "created_at")
-  }));
-}
-function parsePayload(raw) {
-  try {
-    const value = JSON.parse(raw);
-    if (typeof value === "object" && value !== null) {
-      const { instead, ...record3 } = value;
-      return {
-        ...record3,
-        // Stored as null when the proposal left it out; readers expect it to be absent.
-        ...typeof instead === "string" ? { instead } : {},
-        reason: typeof record3.reason === "string" ? record3.reason : ""
-      };
-    }
-  } catch {
-  }
-  return { reason: "" };
-}
-function getProposal(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM proposal WHERE id = ?").get(id);
-  if (r === void 0) return null;
-  return {
-    id: int2(r, "id"),
-    projectId: textOrNull(r, "project_id"),
-    kind: text(r, "kind"),
-    payload: parsePayload(text(r, "payload")),
-    scope: text(r, "scope"),
-    scopeKey: text(r, "scope_key"),
-    targetEntryId: textOrNull(r, "target_entry_id"),
-    targetRevision: intOrNull(r, "target_revision"),
-    sourceClass: text(r, "source_class"),
-    origin: text(r, "origin"),
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    contentHash: text(r, "content_hash"),
-    status: text(r, "status"),
-    assessment: textOrNull(r, "assessment"),
-    decidedBy: textOrNull(r, "decided_by"),
-    decidedGrant: textOrNull(r, "decided_grant"),
-    decidedSessionId: textOrNull(r, "decided_session_id"),
-    decidedAt: textOrNull(r, "decided_at"),
-    decisionReason: textOrNull(r, "decision_reason"),
-    resultEntryId: textOrNull(r, "result_entry_id"),
-    resultRevision: intOrNull(r, "result_revision"),
-    undoneAt: textOrNull(r, "undone_at"),
-    createdAt: text(r, "created_at"),
-    evidence: evidenceOf(db, id)
-  };
-}
-function mustProposal(db, id) {
-  const view = getProposal(db, id);
-  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return view;
-}
-function proposalsToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
-    "n"
-  );
-}
-function countOpenProposals(db) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE status = 'open'").get() ?? {},
-    "n"
-  );
-}
-function proposedBy(db, entryId, ids2) {
-  const known = ids2.filter((id) => id !== "");
-  if (known.length === 0) return false;
-  const list3 = known.map(() => "?").join(", ");
-  return db.sqlite.prepare(
-    `SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND status = 'approved'
-           AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
-  ).get(entryId, ...known, ...known) !== void 0;
-}
-function generateEntryId(db, scope, scopeKey, shown4) {
-  const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
-  const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
-  const slug = [...new Set(tokenize(shown4))].slice(0, 4).join("-") || "note";
-  const base = `${prefix}-${slug}`.slice(0, 70);
-  const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
-  if (!taken(base)) return base;
-  for (let n = 2; ; n += 1) {
-    const candidate = `${base}-${String(n)}`;
-    if (!taken(candidate)) return candidate;
-  }
-}
-function entryInput(db, view, entry, options) {
-  return {
-    id: options.entryId ?? entry.id ?? generateEntryId(db, view.scope, view.scopeKey, entry.text),
-    type: entry.type,
-    scope: view.scope,
-    scopeKey: view.scopeKey,
-    text: entry.text,
-    triggers: [...entry.triggers],
-    examples: [...entry.examples],
-    stability: entry.stability ?? (entry.type === "fact" ? "drift" : "decision"),
-    source: view.sourceClass,
-    confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
-    critical: entry.critical,
-    sensitive: entry.sensitive,
-    verify: entry.verify,
-    fits: entry.fits,
-    variantOf: entry.variantOf,
-    ...entry.action === void 0 ? {} : { action: entry.action }
-  };
-}
-function definedPatch(patch) {
-  return { ...patch };
-}
-function activeTarget(db, view) {
-  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
-  if (target === null) throw new NotFoundError(`Entry ${view.targetEntryId ?? ""}`);
-  return target;
-}
-function applyProposal(db, view, options) {
-  const entry = applyChange(db, view, options);
-  if (entry.type === "skill" && (view.kind === "new-entry" || view.kind === "supersede")) {
-    const given = view.payload.entry?.origin;
-    const where = view.projectId === null ? null : getProject(db, view.projectId)?.name ?? null;
-    const built = `built ${where === null ? "outside any project" : `in ${where}`}, ${view.createdAt.slice(0, 7)}`;
-    noteSkillOrigin(db, entry.id, given ?? built);
-  }
-  return entry;
-}
-function applyChange(db, view, options) {
-  const p = view.payload;
-  const actor = options.actor;
-  switch (view.kind) {
-    case "new-entry": {
-      if (p.entry === void 0) throw new Error("This proposal has no entry to create.");
-      const input = entryInput(db, view, p.entry, options);
-      if (options.conflict?.mode === "supersede") {
-        return supersedeEntry(db, options.conflict.entryId, input, p.reason, actor);
-      }
-      if (options.conflict?.mode === "keep-both") {
-        return createEntry(
-          db,
-          {
-            ...input,
-            variantOf: options.conflict.entryId,
-            fits: input.fits ?? `Kept beside ${options.conflict.entryId}: ${p.reason}`.slice(0, 200)
-          },
-          { actor }
-        );
-      }
-      if (options.conflict?.mode === "dispute") {
-        const added = createEntry(db, input, { actor });
-        openDispute(db, added.id, options.conflict.entryId, actor);
-        return added;
-      }
-      return createEntry(db, input, { actor });
-    }
-    case "revision":
-    case "import-edit": {
-      if (p.patch === void 0 || view.targetRevision === null) {
-        throw new Error("This proposal has no change to apply.");
-      }
-      return reviseEntry(
-        db,
-        activeTarget(db, view).id,
-        view.targetRevision,
-        definedPatch(p.patch),
-        p.reason,
-        actor
-      );
-    }
-    case "supersede": {
-      if (p.entry === void 0) throw new Error("This proposal has no replacement.");
-      return supersedeEntry(
-        db,
-        activeTarget(db, view).id,
-        entryInput(db, view, p.entry, options),
-        p.reason,
-        actor
-      );
-    }
-    case "pitfall": {
-      const old = activeTarget(db, view);
-      const shown4 = pitfallText(p.pitfall ?? "", p.instead);
-      return supersedeEntry(
-        db,
-        old.id,
-        {
-          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown4),
-          type: "constraint",
-          scope: old.scope,
-          scopeKey: old.scopeKey,
-          text: shown4,
-          triggers: [...old.triggers],
-          examples: [],
-          stability: "decision",
-          source: view.sourceClass,
-          confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
-          critical: old.critical,
-          sensitive: old.sensitive,
-          // A pitfall says nothing about the command rule: it stays.
-          ...old.action === null ? {} : { action: old.action }
-        },
-        p.reason,
-        actor
-      );
-    }
-    case "promotion": {
-      const old = activeTarget(db, view);
-      return supersedeEntry(
-        db,
-        old.id,
-        {
-          id: options.entryId ?? generateEntryId(db, view.scope, view.scopeKey, old.text),
-          type: old.type,
-          scope: view.scope,
-          scopeKey: view.scopeKey,
-          text: old.text,
-          triggers: [...old.triggers],
-          examples: [...old.examples],
-          stability: old.stability,
-          source: old.source,
-          confidence: old.confidence,
-          critical: old.critical,
-          sensitive: old.sensitive,
-          verify: old.verify,
-          fits: old.fits,
-          ...old.action === null ? {} : { action: old.action }
-        },
-        p.reason,
-        actor
-      );
-    }
-  }
-}
-var SETTLER = {
-  "owner-cli": "owner-cli",
-  "owner-chat": "owner-chat",
-  "owner-chat-unverified": "owner-chat",
-  "approver-agent": "approver-agent",
-  proposer: "system",
-  system: "system"
-};
-function refused(why3, note2) {
-  return { outcome: "refused", why: why3, note: note2 };
-}
-function staleness(db, view) {
-  if (view.targetEntryId === null) return null;
-  const target = getEntry(db, view.targetEntryId);
-  if (target === null) return `Entry ${view.targetEntryId} no longer exists.`;
-  if (target.state !== "active") {
-    return `Entry ${target.id} is ${target.state} now. The proposal stays open; reject it or propose again.`;
-  }
-  if ((view.kind === "revision" || view.kind === "import-edit") && target.revision !== view.targetRevision) {
-    return `Entry ${target.id} is at revision ${String(target.revision)}, not ${String(view.targetRevision ?? 0)}. The proposal stays open; it was written against an older revision.`;
-  }
-  return null;
-}
-function decide(db, id, action, by) {
-  return withTransaction(db, () => {
-    const view = mustProposal(db, id);
-    if (view.status !== "open") {
-      return refused("not-open", `Proposal ${String(id)} is already ${view.status}.`);
-    }
-    const items = openItemsOfProposal(db, id);
-    const now = db.now().toISOString();
-    const settle3 = (status, entry2) => {
-      db.sqlite.prepare(
-        `UPDATE proposal SET status = ?, decided_by = ?, decided_grant = ?, decided_session_id = ?,
-             decided_at = ?, decision_reason = ?, result_entry_id = ?, result_revision = ?
-           WHERE id = ?`
-      ).run(
-        status,
-        by.decidedBy,
-        by.decidedBy === "approver-agent" ? by.grant ?? null : null,
-        by.sessionId,
-        now,
-        by.reason ?? null,
-        entry2?.id ?? null,
-        entry2?.revision ?? null,
-        id
-      );
-      const outcome = status === "approved" ? "approved" : status === "rejected" ? "rejected" : "withdrawn";
-      for (const item of items) {
-        if (item.feedbackId !== null && getFeedback(db, item.feedbackId)?.status === "pending-review") {
-          setFeedbackStatus(db, item.feedbackId, "rejected", by.decidedBy);
-        }
-        closeItem(db, item.id, outcome, SETTLER[by.decidedBy]);
-      }
-      audit(db, by.decidedBy, `proposal.${status}`, `p${String(id)}`, {
-        session: by.sessionId ?? "",
-        ...by.grant ? { grant: by.grant } : {},
-        ...by.ticketId === void 0 ? {} : { ticket: by.ticketId },
-        ...entry2 === null ? {} : { entry: entry2.id, revision: entry2.revision }
-      });
-    };
-    if (action === "withdraw") {
-      settle3("withdrawn", null);
-      return { outcome: "withdrawn", proposalId: id, note: "Withdrawn. Nothing was changed." };
-    }
-    if (action === "reject") {
-      settle3("rejected", null);
-      const shown4 = proposalText(view.kind, view.payload);
-      const blocked = by.block !== false && shown4 !== null;
-      if (blocked) {
-        addBlock(
-          db,
-          {
-            text: shown4,
-            scope: view.scope,
-            scopeKey: view.scopeKey,
-            reason: "rejected-proposal",
-            proposalId: id
-          },
-          by.decidedBy
-        );
-      }
-      return {
-        outcome: "rejected",
-        proposalId: id,
-        note: blocked ? "Rejected. The same text will not be proposed again in this scope." : "Rejected."
-      };
-    }
-    const stale = staleness(db, view);
-    if (stale !== null) return refused("stale", stale);
-    const conflict = items.find((item) => item.reason === "conflict" && item.entryId !== null);
-    if (conflict !== void 0 && by.onConflict === void 0) {
-      return refused(
-        "conflict-needs-resolution",
-        `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`
-      );
-    }
-    if (by.onConflict === "dispute" && (view.kind !== "new-entry" || conflict === void 0)) {
-      return refused(
-        "invalid",
-        `Proposal ${String(id)} is not a new entry in conflict with another, so there is nothing to dispute.`
-      );
-    }
-    const entry = applyProposal(db, view, {
-      actor: by.decidedBy,
-      confidence: by.confidence,
-      entryId: by.entryId,
-      conflict: conflict?.entryId == null || by.onConflict === void 0 ? void 0 : { mode: by.onConflict, entryId: conflict.entryId }
-    });
-    settle3("approved", entry);
-    for (const r of db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(entry.id)) {
-      retireItemsOfEntry(db, text(r, "id"), SETTLER[by.decidedBy]);
-    }
-    const copy = db.sqlite.prepare(
-      "INSERT INTO evidence_reference (entry_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
-    );
-    for (const e of view.evidence) copy.run(entry.id, e.kind, e.pointer, e.digest, now);
-    return { outcome: "approved", proposalId: id, entry };
-  });
-}
-function undoApproval(db, id, actor) {
-  return withTransaction(db, () => {
-    const view = mustProposal(db, id);
-    if (view.status === "rejected") {
-      if (liftBlock(db, id, actor) === 0) {
-        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
-      }
-      return {
-        outcome: "undone",
-        proposalId: id,
-        note: "The block is lifted. The proposal stays rejected."
-      };
-    }
-    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
-      return refused(
-        "not-undoable",
-        view.undoneAt === null ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(id)} was already undone.`
-      );
-    }
-    const result = getEntry(db, view.resultEntryId);
-    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
-      return refused(
-        "not-undoable",
-        result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`
-      );
-    }
-    const reason2 = `Undo of proposal ${String(id)}`;
-    if (view.kind === "revision" || view.kind === "import-edit") {
-      const before = entryAtRevision(db, result.id, result.revision - 1);
-      if (before === null) return refused("not-undoable", "The earlier revision is gone.");
-      reviseEntry(db, result.id, result.revision, before, reason2, actor);
-    } else {
-      archiveEntry(db, result.id, actor);
-      retireItemsOfEntry(db, result.id, actor === "owner-cli" ? "owner-cli" : "system");
-      const replaced = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(result.id);
-      for (const r of replaced) {
-        const restored = text(r, "id");
-        restoreSuperseded(db, restored, actor);
-        reopenRetiredItems(db, restored, view.decidedAt ?? view.createdAt, actor);
-      }
-    }
-    db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = ?").run(db.now().toISOString(), id);
-    audit(db, actor, "proposal.undone", `p${String(id)}`, { entry: result.id });
-    return {
-      outcome: "undone",
-      proposalId: id,
-      note: `Undone. ${reason2} is recorded in the entry's history.`
-    };
-  });
-}
-
-// src/memory/held.ts
-var CHUNK2 = 400;
-function disputeSpans(db, ids2) {
-  const spans = /* @__PURE__ */ new Map();
-  const stored = ids2.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
-  for (let start = 0; stored && start < ids2.length; start += CHUNK2) {
-    const chunk = ids2.slice(start, start + CHUNK2);
-    const list3 = chunk.map(() => "?").join(", ");
-    const wanted = new Set(chunk);
-    for (const r of db.sqlite.prepare(
-      `SELECT a_id, b_id, opened_at, closed_at FROM dispute
-         WHERE a_id IN (${list3}) OR b_id IN (${list3})`
-    ).all(...chunk, ...chunk)) {
-      const closed = textOrNull(r, "closed_at");
-      const span = {
-        from: Date.parse(text(r, "opened_at")),
-        to: closed === null ? Number.POSITIVE_INFINITY : Date.parse(closed)
-      };
-      for (const side of [text(r, "a_id"), text(r, "b_id")]) {
-        if (!wanted.has(side)) continue;
-        const found = spans.get(side);
-        if (found === void 0) spans.set(side, [span]);
-        else found.push(span);
-      }
-    }
-  }
-  return spans;
-}
-function heldReports(db, ids2) {
-  let spans = null;
-  return (entryId, at) => {
-    spans ??= disputeSpans(db, ids2);
-    const time3 = Date.parse(at);
-    return (spans.get(entryId) ?? []).some((s) => time3 >= s.from && time3 <= s.to);
-  };
-}
-
-// src/learning/standing.ts
-function neverDecays(entry) {
-  return entry.type === "decision" || entry.stability === "bedrock";
-}
-function decayFactor(ageDays) {
-  if (!Number.isFinite(ageDays) || ageDays <= 0) return 1;
-  return Math.pow(0.5, ageDays / TUNING.feedbackHalfLifeDays);
-}
-function severityWeight(severity) {
-  const index = Math.min(5, Math.max(1, Math.trunc(severity ?? 1))) - 1;
-  return TUNING.harmSeverityWeight[index] ?? 1;
-}
-function deriveMaturity(helpful, harmful, flagged) {
-  if (flagged) return "flagged";
-  const total = helpful + harmful;
-  const harmShare = total > 0 ? harmful / total : 0;
-  if (helpful >= TUNING.provenHelpful && harmShare < TUNING.provenMaxHarmShare) return "proven";
-  if (helpful >= TUNING.establishedHelpful) return "established";
-  return "candidate";
-}
-var TIER = {
-  flagged: -1,
-  candidate: 0,
-  established: 1,
-  proven: 2
-};
-function computeStanding(input) {
-  const { entry, now } = input;
-  const fixed = neverDecays(entry);
-  const fades = entry.stability === "drift" && entry.type !== "decision";
-  let helpful = 0;
-  let harmful = 0;
-  let events = 0;
-  let lastConfirmed = entry.lastConfirmed;
-  let liveHarm = false;
-  let liveSevere = false;
-  const liveSessions = /* @__PURE__ */ new Set();
-  for (const event of input.events) {
-    if (!(event.weight > 0)) continue;
-    events += 1;
-    const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
-    const factor = fades ? decayFactor(age) : 1;
-    if (event.kind === "helpful") {
-      helpful += event.weight * factor;
-      if (event.held !== true && Date.parse(event.at) > Date.parse(lastConfirmed)) {
-        lastConfirmed = event.at;
-      }
-      continue;
-    }
-    harmful += event.weight * severityWeight(event.severity) * factor;
-    if (!event.underReview) continue;
-    liveHarm = true;
-    if ((event.severity ?? 0) >= TUNING.suppressSeverity) liveSevere = true;
-    if (event.sessionId !== null) liveSessions.add(event.sessionId);
-  }
-  const total = helpful + harmful;
-  const flagged = liveHarm || harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare;
-  const suppressed = !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
-  const maturity = deriveMaturity(helpful, harmful, flagged);
-  return {
-    helpful,
-    harmful,
-    score: helpful - harmful,
-    events,
-    maturity,
-    tier: TIER[maturity],
-    suppressed,
-    flagged,
-    lastConfirmed
-  };
-}
-function isStale(entry, standing, now) {
-  if (entry.stability !== "drift") return false;
-  const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
-  return Number.isFinite(days) && days > TUNING.driftDays;
-}
-var CHUNK3 = 400;
-function standingFor(db, entries, now, without2 = null) {
-  const facts = /* @__PURE__ */ new Map();
-  const ids2 = [...new Set(entries.map((e) => e.id))];
-  const held = heldReports(db, ids2);
-  for (let start = 0; start < ids2.length; start += CHUNK3) {
-    const chunk = ids2.slice(start, start + CHUNK3);
-    const found = db.sqlite.prepare(
-      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id, f.source,
-                EXISTS (SELECT 1 FROM review_item r
-                        WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
-         FROM feedback_event f
-         WHERE f.status = 'applied' AND f.id IS NOT ?
-           AND f.entry_id IN (${chunk.map(() => "?").join(", ")})
-         ORDER BY f.id`
-    ).all(without2, ...chunk);
-    for (const r of found) {
-      const severity = r["severity"];
-      const weight = r["weight"];
-      const id = text(r, "entry_id");
-      const list3 = facts.get(id) ?? [];
-      list3.push({
-        kind: text(r, "kind") === "harmful" ? "harmful" : "helpful",
-        severity: typeof severity === "number" ? severity : null,
-        weight: typeof weight === "number" ? weight : 0,
-        at: text(r, "created_at"),
-        sessionId: textOrNull(r, "session_id"),
-        underReview: int2(r, "under_review") === 1,
-        // Asked of praise only: a harmful mark counts whenever it was made.
-        held: text(r, "kind") === "helpful" && text(r, "source") !== "owner" && held(id, text(r, "created_at"))
-      });
-      facts.set(id, list3);
-    }
-  }
-  const out = /* @__PURE__ */ new Map();
-  for (const entry of entries) {
-    out.set(entry.id, computeStanding({ entry, events: facts.get(entry.id) ?? [], now }));
-  }
-  return out;
-}
-function standingOf(db, entry, now = db.now(), without2 = null) {
-  return standingFor(db, [entry], now, without2).get(entry.id) ?? computeStanding({ entry, events: [], now });
-}
-
-// src/learning/review.ts
-function intOrNull2(r, key) {
-  const value = r[key];
-  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
-}
-function fromRow2(r) {
-  return {
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    reason: text(r, "reason"),
-    state: text(r, "state"),
-    escalation: textOrNull(r, "escalation"),
-    projectId: textOrNull(r, "project_id"),
-    entryId: textOrNull(r, "entry_id"),
-    proposalId: intOrNull2(r, "proposal_id"),
-    feedbackId: intOrNull2(r, "feedback_id"),
-    raisedSessionId: textOrNull(r, "raised_session_id"),
-    raisedProcessId: textOrNull(r, "raised_process_id"),
-    outcome: textOrNull(r, "outcome"),
-    settledBy: textOrNull(r, "settled_by"),
-    createdAt: text(r, "created_at"),
-    settledAt: textOrNull(r, "settled_at")
-  };
-}
-function openItem(db, item) {
-  return withTransaction(db, () => {
-    const escalation = item.escalation ?? (item.kind === "flag" ? "born-flag" : null);
-    const result = db.sqlite.prepare(
-      `INSERT INTO review_item (kind, reason, project_id, proposal_id, feedback_id, entry_id,
-           raised_session_id, raised_process_id, state, escalation, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      item.kind,
-      item.reason,
-      item.projectId,
-      item.proposalId ?? null,
-      item.feedbackId ?? null,
-      item.entryId ?? null,
-      item.raisedSessionId ?? null,
-      item.raisedProcessId ?? null,
-      escalation === null ? "open" : "escalated",
-      escalation,
-      db.now().toISOString()
-    );
-    const id = Number(result.lastInsertRowid);
-    audit(
-      db,
-      "system",
-      escalation === null ? "review.opened" : "review.escalated",
-      `r${String(id)}`,
-      {
-        kind: item.kind,
-        reason: item.reason,
-        ...escalation === null ? {} : { escalation }
-      }
-    );
-    return id;
-  });
-}
-function getItemRow(db, id) {
-  const r = db.sqlite.prepare("SELECT * FROM review_item WHERE id = ?").get(id);
-  return r === void 0 ? null : fromRow2(r);
-}
-function closeItem(db, id, outcome, by) {
-  withTransaction(db, () => {
-    const item = getItemRow(db, id);
-    if (item === null || item.state === "closed") return;
-    db.sqlite.prepare(
-      "UPDATE review_item SET state = 'closed', outcome = ?, settled_by = ?, settled_at = ? WHERE id = ?"
-    ).run(outcome, by, db.now().toISOString(), id);
-    audit(db, by, "review.settled", `r${String(id)}`, { outcome });
-  });
-}
-function openItemsOfProposal(db, proposalId) {
-  return db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? AND state <> 'closed' ORDER BY id").all(proposalId).map(fromRow2);
-}
-function clip(value, max) {
-  const flat = value.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
-}
-var FLAG_HEADLINES = {
-  "constraint-passed": "let its command through: the environment may have changed",
-  "poor-skill": "has a poor record: check, revise or archive the skill"
-};
-function headline(db, item) {
-  if (item.proposalId !== null) {
-    const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
-    if (p !== void 0) {
-      const shown4 = (() => {
-        try {
-          const payload = JSON.parse(text(p, "payload"));
-          return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
-        } catch {
-          return "";
-        }
-      })();
-      return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown4}`, 160);
-    }
-  }
-  const flagged = item.entryId === null ? void 0 : FLAG_HEADLINES[item.reason];
-  if (flagged !== void 0) return clip(`${item.entryId ?? ""} ${flagged}`, 160);
-  return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
-}
-function blocks(db, item, known) {
-  if (item.entryId === null) return 0;
-  const entry = known === void 0 ? getEntry(db, item.entryId) : known.entry(item.entryId);
-  if (entry === null) return 0;
-  const suppressed = known === void 0 ? standingOf(db, entry).suppressed : known.suppressed(entry.id);
-  if (entry.state === "active" && suppressed) return 2;
-  const reported = item.feedbackId !== null && item.reason !== "contested-helpful";
-  return entry.critical || reported && neverDecays(entry) ? 1 : 0;
-}
-function countAssessments(db, itemId) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_assessment WHERE item_id = ?").get(itemId) ?? {},
-    "n"
-  );
-}
-function entryFacts(db, items) {
-  const entries = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    if (item.entryId !== null && !entries.has(item.entryId)) {
-      entries.set(item.entryId, getEntry(db, item.entryId));
-    }
-  }
-  const active2 = [...entries.values()].filter(
-    (e) => e !== null && e.state === "active"
-  );
-  const standing = standingFor(db, active2, db.now());
-  return {
-    entry: (id) => entries.get(id) ?? null,
-    suppressed: (id) => standing.get(id)?.suppressed === true
-  };
-}
-function checkedHeadline(db, item) {
-  const shown4 = headline(db, item);
-  if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown4 };
-  const checks2 = db.sqlite.prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id").all(item.proposalId);
-  if (checks2.length === 0) return { headline: shown4 };
-  const verification = checks2.map((c) => `${text(c, "source")}, ${text(c, "kind")}: ${text(c, "pointer")}`).join("; ");
-  return { headline: `${shown4} [checked with evidence]`, verification };
-}
-function summarise(db, item, known) {
-  return {
-    id: item.id,
-    kind: item.kind,
-    reason: item.reason,
-    state: item.state,
-    escalation: item.escalation,
-    projectId: item.projectId,
-    entryId: item.entryId,
-    proposalId: item.proposalId,
-    feedbackId: item.feedbackId,
-    ...checkedHeadline(db, item),
-    blocks: blocks(db, item, known),
-    assessments: countAssessments(db, item.id),
-    createdAt: item.createdAt
-  };
-}
-function severityOf(db, feedbackId) {
-  if (feedbackId === null) return 0;
-  const event = getFeedback(db, feedbackId);
-  return event?.kind === "harmful" ? event.severity ?? 0 : 0;
-}
-function listQueue(db, filter) {
-  const states = filter.for === "owner" ? "state <> 'closed'" : "state = 'open'";
-  const items = db.sqlite.prepare(`SELECT * FROM review_item WHERE ${states} ORDER BY id`).all().map(fromRow2).filter((item) => filter.projectId === void 0 || item.projectId === filter.projectId).filter((item) => filter.kind === void 0 || item.kind === filter.kind).filter((item) => filter.only === void 0 || filter.only(item));
-  const known = entryFacts(db, items);
-  const found = items.map((item) => ({
-    summary: summarise(db, item, known),
-    severity: severityOf(db, item.feedbackId)
-  }));
-  const group = (s) => s.state === "escalated" ? 0 : 1;
-  return found.sort(
-    (a, b) => b.summary.blocks - a.summary.blocks || group(a.summary) - group(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
-  ).slice(0, filter.limit ?? 50).map((x) => x.summary);
-}
-function countOpenItems(db) {
-  return int2(
-    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_item WHERE state <> 'closed'").get() ?? {},
-    "n"
-  );
-}
-function assessmentFromRow(r) {
-  return {
-    id: int2(r, "id"),
-    itemId: int2(r, "item_id"),
-    verdict: text(r, "verdict"),
-    reasoning: text(r, "reasoning"),
-    assessor: text(r, "assessor") === "owner" ? "owner" : "review-agent",
-    sessionId: textOrNull(r, "session_id"),
-    processSessionId: textOrNull(r, "process_session_id"),
-    createdAt: text(r, "created_at")
-  };
-}
-function assessmentsOf(db, itemId) {
-  return db.sqlite.prepare("SELECT * FROM review_assessment WHERE item_id = ? ORDER BY id").all(itemId).map(assessmentFromRow);
-}
-function assessmentsToday(db, sessionId) {
-  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
-  return int2(
-    db.sqlite.prepare(
-      "SELECT COUNT(*) AS n FROM review_assessment WHERE session_id = ? AND created_at >= ?"
-    ).get(sessionId, since) ?? {},
-    "n"
-  );
-}
-function evidenceOfEntry(db, entryId) {
-  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(entryId).map((r) => ({
-    id: int2(r, "id"),
-    kind: text(r, "kind"),
-    pointer: text(r, "pointer"),
-    digest: textOrNull(r, "digest"),
-    createdAt: text(r, "created_at")
-  }));
-}
-function keepsSuppressed(db, item) {
-  if (item.entryId === null || item.feedbackId === null) return false;
-  const event = getFeedback(db, item.feedbackId);
-  if (event?.kind !== "harmful" || event.status !== "applied" || !(event.weight > 0)) return false;
-  const entry = getEntry(db, item.entryId);
-  if (entry === null || entry.state !== "active" || !standingOf(db, entry).suppressed) return false;
-  return !standingOf(db, entry, db.now(), event.id).suppressed;
-}
-function noteFor(db, item) {
-  if (item.state === "closed") {
-    return `Settled as ${item.outcome ?? "closed"}. A reviewer from a different session who disagrees can say so; the item then goes to the owner.`;
-  }
-  if (item.kind === "flag" || item.state === "escalated") {
-    return "This waits for the owner. A reviewing agent cannot settle it.";
-  }
-  switch (item.reason) {
-    case "harmful-mark":
-      return keepsSuppressed(db, item) ? "A harm report that keeps the entry out of automatic context. reject: the report is struck out. confirm: it goes to the owner, who alone retires or restores an entry. escalate: when unsure." : "A harm report. confirm: the report stands and is counted. reject: it is struck out. escalate: when unsure.";
-    case "unsure-restatement":
-      return "A proposal that looks like a restatement of the entry. confirm: it is one, so it counts as a confirmation and the proposal is withdrawn. reject: it is something new, so it waits as a proposal. escalate: when unsure.";
-    case "contested-helpful":
-      return "Praise for an entry that is under a harm report. confirm: it counts. reject: it does not. escalate: when unsure.";
-    default:
-      return "A proposal. Your verdict is advice for whoever decides it; the proposal stays open and is not trusted knowledge.";
-  }
-}
-function getItem(db, id) {
-  const item = getItemRow(db, id);
-  if (item === null) return null;
-  const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
-  const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
-  const entry = entryId === null ? null : getEntry(db, entryId);
-  return {
-    ...summarise(db, item),
-    proposal,
-    mark: item.feedbackId === null ? null : getFeedback(db, item.feedbackId),
-    entry,
-    standing: entry !== null && entry.state === "active" ? standingOf(db, entry) : null,
-    evidence: [
-      ...proposal?.evidence ?? [],
-      ...entry === null ? [] : evidenceOfEntry(db, entry.id)
-    ],
-    history: entry === null ? [] : revisionHistory(db, entry.id),
-    feedback: entry === null ? [] : feedbackOf(db, entry.id),
-    assessments: assessmentsOf(db, id),
-    note: noteFor(db, item)
-  };
-}
-function proposalIsOpen(db, proposalId) {
-  if (proposalId === null) return false;
-  const r = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(proposalId);
-  return r !== void 0 && text(r, "status") === "open";
-}
-function requeueProposal(db, item) {
-  if (!proposalIsOpen(db, item.proposalId) || item.proposalId === null) return;
-  if (openItemsOfProposal(db, item.proposalId).length > 0) return;
-  const target = db.sqlite.prepare("SELECT target_entry_id FROM proposal WHERE id = ?").get(item.proposalId);
-  openItem(db, {
-    kind: "discovery",
-    reason: "proposal",
-    projectId: item.projectId,
-    proposalId: item.proposalId,
-    entryId: target === void 0 ? null : textOrNull(target, "target_entry_id"),
-    raisedSessionId: item.raisedSessionId
-  });
-}
-function settleMarkItem(db, id, outcome, by) {
-  withTransaction(db, () => {
-    const item = getItemRow(db, id);
-    if (item === null || item.state === "closed" || item.feedbackId === null) return;
-    const event = getFeedback(db, item.feedbackId);
-    if (event !== null) {
-      if (outcome === "rejected") {
-        if (event.status !== "rejected") setFeedbackStatus(db, event.id, "rejected", by);
-      } else if (event.status === "pending-review") {
-        setFeedbackStatus(db, event.id, outcome === "retired" ? "rejected" : "applied", by);
-      }
-    }
-    closeItem(db, id, outcome, by);
-    if (item.reason !== "unsure-restatement") return;
-    if (outcome === "rejected" && item.proposalId !== null) {
-      reopenWithdrawnRestatement(db, item.proposalId, by);
-    }
-    if (!proposalIsOpen(db, item.proposalId)) return;
-    if (item.proposalId !== null && (outcome === "confirmed" || outcome === "restored")) {
-      decide(db, item.proposalId, "withdraw", {
-        decidedBy: "system",
-        sessionId: null,
-        reason: `${RESTATEMENT_REASON}${item.entryId ?? "an existing entry"} instead.`
-      });
-    } else {
-      requeueProposal(db, item);
-    }
-  });
-}
-var RESTATEMENT_REASON = "Counted as a confirmation of ";
-function reopenWithdrawnRestatement(db, proposalId, by) {
-  const r = db.sqlite.prepare("SELECT status, decided_by, decision_reason FROM proposal WHERE id = ?").get(proposalId);
-  if (r === void 0 || text(r, "status") !== "withdrawn" || text(r, "decided_by") !== "system" || !text(r, "decision_reason").startsWith(RESTATEMENT_REASON)) {
-    return;
-  }
-  db.sqlite.prepare(
-    `UPDATE proposal SET status = 'open', decided_by = NULL, decided_at = NULL,
-         decided_session_id = NULL, decision_reason = NULL WHERE id = ?`
-  ).run(proposalId);
-  audit(db, by, "proposal.reopened", `p${String(proposalId)}`, {
-    why: "the restatement was found to be something new"
-  });
-}
-function reopenRetiredItems(db, entryId, since, actor) {
-  return withTransaction(db, () => {
-    const items = db.sqlite.prepare(
-      `SELECT r.* FROM review_item r JOIN feedback_event f ON f.id = r.feedback_id
-         WHERE r.entry_id = ? AND r.state = 'closed' AND r.outcome = 'retired'
-           AND r.settled_at >= ? AND f.kind = 'harmful' AND f.status = 'applied'
-         ORDER BY r.id`
-    ).all(entryId, since).map(fromRow2);
-    for (const item of items) {
-      db.sqlite.prepare(
-        `UPDATE review_item SET state = 'escalated', escalation = 'demotion', outcome = NULL,
-             settled_by = NULL, settled_at = NULL WHERE id = ?`
-      ).run(item.id);
-      audit(db, actor, "review.escalated", `r${String(item.id)}`, {
-        escalation: "demotion",
-        why: "the approval that retired the entry was undone"
-      });
-    }
-    return items.length;
-  });
-}
-var ENTRY_FLAGS = /* @__PURE__ */ new Set([
-  "needs-owner",
-  "constraint-passed",
-  "poor-skill"
-]);
-function isCheckFlag(item) {
-  return ENTRY_FLAGS.has(item.reason) && item.proposalId === null && item.feedbackId === null;
-}
-function hasOpenFlag(db, entryId, reason2) {
-  return db.sqlite.prepare(
-    "SELECT 1 AS x FROM review_item WHERE entry_id = ? AND reason = ? AND state <> 'closed'"
-  ).get(entryId, reason2) !== void 0;
-}
-function closeCheckFlags(db, entryId, by) {
-  return withTransaction(db, () => {
-    const flags = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2).filter(isCheckFlag);
-    for (const flag of flags) closeItem(db, flag.id, "retired", by);
-    return flags.length;
-  });
-}
-function retireItemsOfEntry(db, entryId, by) {
-  return withTransaction(db, () => {
-    const items = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2);
-    let closed = closeCheckFlags(db, entryId, by);
-    for (const item of items.filter((i) => !isCheckFlag(i))) {
-      if (item.feedbackId !== null) {
-        settleMarkItem(db, item.id, "retired", by);
-      } else if (item.reason === "conflict") {
-        closeItem(db, item.id, "retired", by);
-        requeueProposal(db, item);
-      } else {
-        continue;
-      }
-      closed += 1;
-    }
-    return closed;
-  });
-}
-function escalate(db, id, escalation, actor) {
-  db.sqlite.prepare(
-    "UPDATE review_item SET state = 'escalated', escalation = ? WHERE id = ? AND state = 'open'"
-  ).run(escalation, id);
-  audit(db, actor, "review.escalated", `r${String(id)}`, { escalation });
-}
-function record2(db, input, by) {
-  db.sqlite.prepare(
-    `INSERT INTO review_assessment (item_id, verdict, reasoning, assessor, session_id,
-         process_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    input.itemId,
-    input.verdict,
-    input.reasoning,
-    by.assessor,
-    by.sessionId,
-    by.processId ?? null,
-    db.now().toISOString()
-  );
-  audit(db, by.assessor, "review.assessed", `r${String(input.itemId)}`, {
-    verdict: input.verdict,
-    session: by.sessionId ?? ""
-  });
-}
-function recordOwnerAssessment(db, itemId, verdict3, reasoning) {
-  record2(db, { itemId, verdict: verdict3, reasoning }, { assessor: "owner", sessionId: null });
-}
-function reassess(db, item, input, by) {
-  const refused3 = (note2) => ({
-    outcome: "refused",
-    state: "closed",
-    note: note2,
-    why: "not-assessable"
-  });
-  if (item.settledBy !== "review-agent" || item.feedbackId === null) {
-    return refused3(`Item ${String(item.id)} is already settled.`);
-  }
-  const settling = assessmentsOf(db, item.id).filter((a) => a.assessor === "review-agent").at(-1);
-  const mine = new Set([by.sessionId, by.processId ?? null].filter((x) => x !== null));
-  if (settling === void 0 || settling.sessionId !== null && mine.has(settling.sessionId) || settling.processSessionId !== null && mine.has(settling.processSessionId)) {
-    return refused3(`Item ${String(item.id)} is already settled.`);
-  }
-  if (settling.verdict === input.verdict) {
-    return refused3(`Item ${String(item.id)} is already settled that way.`);
-  }
-  record2(db, input, by);
-  db.sqlite.prepare(
-    `UPDATE review_item SET state = 'escalated', escalation = 'disagreement', outcome = NULL,
-         settled_by = NULL, settled_at = NULL WHERE id = ?`
-  ).run(item.id);
-  audit(db, by.assessor, "review.escalated", `r${String(item.id)}`, {
-    escalation: "disagreement",
-    was: item.outcome ?? ""
-  });
-  const event = getFeedback(db, item.feedbackId);
-  if (event?.kind === "harmful") reinstateFeedback(db, event.id, by.assessor);
-  return {
-    outcome: "escalated",
-    state: "escalated",
-    note: "Two reviewers disagree, so this now waits for the owner. Nothing else was changed."
-  };
-}
-function assess(db, input, by) {
-  return withTransaction(db, () => {
-    const item = getItemRow(db, input.itemId);
-    if (item === null) throw new NotFoundError(`Review item ${String(input.itemId)}`);
-    if (item.state === "closed") return reassess(db, item, input, by);
-    if (item.kind === "flag" || item.state === "escalated") {
-      return {
-        outcome: "refused",
-        state: item.state,
-        note: `Item ${String(item.id)} waits for the owner. A reviewing agent cannot settle a flag or an escalated item.`,
-        why: "not-assessable"
-      };
-    }
-    record2(db, input, by);
-    const settler = by.assessor === "owner" ? "owner-cli" : "review-agent";
-    if (item.kind === "discovery" || item.feedbackId === null) {
-      if (item.proposalId !== null) {
-        db.sqlite.prepare("UPDATE proposal SET assessment = ? WHERE id = ? AND status = 'open'").run(input.verdict, item.proposalId);
-      }
-      return {
-        outcome: "recorded",
-        state: "open",
-        note: "Recorded as advice. The proposal stays open: only the owner, or an agent the owner gave an approver grant, makes it trusted."
-      };
-    }
-    if (input.verdict === "escalate") {
-      escalate(db, item.id, "reviewer", by.assessor);
-      return { outcome: "escalated", state: "escalated", note: "Sent to the owner." };
-    }
-    if (input.verdict === "confirm" && item.reason === "harmful-mark" && keepsSuppressed(db, item)) {
-      escalate(db, item.id, "demotion", by.assessor);
-      return {
-        outcome: "escalated",
-        state: "escalated",
-        note: "This report keeps the entry out of automatic context. Only the owner retires or restores an entry, so it now waits for them; the entry stays out meanwhile."
-      };
-    }
-    settleMarkItem(db, item.id, input.verdict === "confirm" ? "confirmed" : "rejected", settler);
-    return {
-      outcome: "settled",
-      state: "closed",
-      note: input.verdict === "confirm" ? "Settled: the mark stands." : "Settled: the mark was struck out and no longer counts."
-    };
-  });
 }
 
 // src/storage/links.ts
@@ -26733,6 +25280,11 @@ function reinstateEntry(db, id, actor = "owner") {
     const head = chainHead(db, entry);
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
     reindex(db, id);
+    run(
+      db,
+      "UPDATE decision_record SET reversed_at = NULL, reversal_reason = NULL WHERE entry_id = ?",
+      id
+    );
     audit(db, actor, "entry.reinstated", id, { was: entry.state });
     if (entry.state === "superseded" && head.id !== id && head.state === "active") {
       const reason2 = "an earlier version was reinstated";
@@ -27026,6 +25578,193 @@ function addTraceBestEffort(db, t) {
   }
 }
 
+// src/config/tuning.ts
+var TUNING = {
+  /** A phrase counts as partly matched when at least this share of its topic words is in the task. */
+  partialCoverage: 0.5,
+  /** With a full match, the task is "known with delta" when more than this share of it is uncovered. */
+  deltaShare: 0.5,
+  /** ...and at least this many topic words are uncovered. */
+  deltaMinWords: 3,
+  /** A drifting fact is stale when nothing has confirmed it for more than this many days. */
+  driftDays: 45,
+  /** A non-critical entry below this effective confidence is left out of packs and the index. */
+  packFloor: 2,
+  /** An agent's report step lowers confidence no further than this. Age is subtracted afterwards. */
+  contradictFloor: 2,
+  /** How many `verify` paths one retrieval checks at most. */
+  maxChecks: 16,
+  /** How long one run of checks spends looking at paths, well inside the 10 s prompt hook. */
+  checkBudgetMs: 1e3,
+  /** How long one sweep of faded entries goes on archiving; the rest waits for the next. */
+  sweepBudgetMs: 3e3,
+  /** Fixed allowance for the pack's own framing lines. */
+  baseTokens: 40,
+  /** An artifact is offered when at least this many topic words of the task name it. */
+  artifactMinWords: 2,
+  /** How many weak matches to offer as anchors when nothing matches properly. */
+  maxAnchors: 3,
+  /** How many uncovered words of the task are listed, and how long each may be. */
+  maxUnresolved: 12,
+  maxWordLength: 40,
+  /** How much of the task text and of a project purpose is echoed back. */
+  maxEchoChars: 240,
+  maxPurposeChars: 160,
+  /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
+  maxOverflowIds: 20,
+  // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
+  /** The weight of a feedback event halves every this many days. */
+  feedbackHalfLifeDays: 90,
+  /** Base weight of one mark, by who made it. */
+  markWeight: { agent: 1, owner: 2, "review-agent": 1 },
+  /** Multiplier of a harmful mark, by severity 1 to 5. */
+  harmSeverityWeight: [1, 2, 4, 6, 10],
+  establishedHelpful: 2,
+  provenHelpful: 6,
+  provenMaxHarmShare: 0.1,
+  flaggedMinHarm: 4,
+  flaggedHarmShare: 0.4,
+  harmSessionsToSuppress: 3,
+  suppressSeverity: 5,
+  /** Same direction and at least this word overlap: a restatement, counted as a helpful mark. */
+  dedupSure: 0.95,
+  /** Same direction and at least this overlap: probably a restatement; a reviewer decides. */
+  dedupOverlap: 0.85,
+  /** Opposite direction and at least this overlap: a conflict for the owner. */
+  conflictOverlap: 0.75,
+  /** At least this overlap: named to the owner as similar, nothing more. */
+  similarHint: 0.6,
+  /** Overlap is only considered when at least this many words are shared. */
+  dedupMinShared: 3,
+  /**
+   * A sure restatement also needs at least this share of its ordered word pairs in common, so
+   * "npm instead of pnpm" is never taken for "pnpm instead of npm". A clause moved to the front
+   * ("In this repository, use pnpm...") changes one or two pairs and still counts.
+   */
+  dedupOrder: 0.5,
+  // --- Skill records (wave 3). Provisional. ---
+  /** Fewer runs than this say nothing about a skill. */
+  skillMinRuns: 3,
+  /** At least this share of successes: proven. */
+  skillProven: 0.8,
+  /** Under this share of successes: poor. */
+  skillPoor: 0.5,
+  /** Only this many of the latest runs are judged. */
+  skillWindow: 20
+};
+
+// src/learning/feedback.ts
+var AlreadyMarkedError = class extends Error {
+  constructor(entryId, feedbackId) {
+    super(`This session has already marked ${entryId}.`);
+    this.entryId = entryId;
+    this.feedbackId = feedbackId;
+    this.name = "AlreadyMarkedError";
+  }
+  entryId;
+  feedbackId;
+};
+function fromRow(r) {
+  const severity = r["severity"];
+  const weight = r["weight"];
+  return {
+    id: int2(r, "id"),
+    entryId: text(r, "entry_id"),
+    kind: text(r, "kind"),
+    severity: typeof severity === "number" ? severity : null,
+    weight: typeof weight === "number" ? weight : 0,
+    reason: text(r, "reason"),
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    projectId: textOrNull(r, "project_id"),
+    source: text(r, "source"),
+    origin: text(r, "origin"),
+    status: text(r, "status"),
+    createdAt: text(r, "created_at")
+  };
+}
+function getFeedback(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM feedback_event WHERE id = ?").get(id);
+  return r === void 0 ? null : fromRow(r);
+}
+function recordFeedback(db, write) {
+  return withTransaction(db, () => {
+    if (write.sessionId !== null) {
+      const ids2 = [write.sessionId, write.processSessionId ?? write.sessionId];
+      const existing = db.sqlite.prepare(
+        `SELECT id FROM feedback_event WHERE entry_id = ?
+             AND (session_id IN (?, ?) OR process_session_id IN (?, ?)) ORDER BY id LIMIT 1`
+      ).get(write.entryId, ...ids2, ...ids2);
+      if (existing !== void 0) throw new AlreadyMarkedError(write.entryId, int2(existing, "id"));
+    }
+    const weight = write.counted ? TUNING.markWeight[write.source] : 0;
+    const result = db.sqlite.prepare(
+      `INSERT INTO feedback_event (entry_id, kind, severity, weight, reason, session_id,
+           process_session_id, project_id, source, origin, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      write.entryId,
+      write.kind,
+      write.severity,
+      weight,
+      write.reason,
+      write.sessionId,
+      write.processSessionId ?? null,
+      write.projectId,
+      write.source,
+      write.origin,
+      write.status,
+      db.now().toISOString()
+    );
+    const id = Number(result.lastInsertRowid);
+    audit(db, write.source, "feedback.recorded", write.entryId, {
+      feedback: id,
+      kind: write.kind,
+      origin: write.origin,
+      status: write.status,
+      counted: write.counted
+    });
+    return getFeedback(db, id);
+  });
+}
+function setFeedbackStatus(db, id, status, actor) {
+  withTransaction(db, () => {
+    const current = getFeedback(db, id);
+    if (current === null || current.status === status) return;
+    const allowed = current.status === "pending-review" && status !== "pending-review" || current.status === "applied" && status === "rejected";
+    if (!allowed)
+      throw new Error(`Feedback ${String(id)} cannot go from ${current.status} to ${status}.`);
+    db.sqlite.prepare("UPDATE feedback_event SET status = ? WHERE id = ?").run(status, id);
+    audit(db, actor, "feedback.status", current.entryId, { feedback: id, status });
+  });
+}
+function reinstateFeedback(db, id, actor) {
+  withTransaction(db, () => {
+    const current = getFeedback(db, id);
+    if (current?.status !== "rejected") return;
+    db.sqlite.prepare("UPDATE feedback_event SET status = 'applied' WHERE id = ?").run(id);
+    audit(db, actor, "feedback.status", current.entryId, {
+      feedback: id,
+      status: "applied",
+      why: "disagreement"
+    });
+  });
+}
+function feedbackOf(db, entryId) {
+  return db.sqlite.prepare("SELECT * FROM feedback_event WHERE entry_id = ? ORDER BY id").all(entryId).map(fromRow);
+}
+function marksToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM feedback_event WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
+    "n"
+  );
+}
+
+// src/domain/skill.ts
+var SKILL_OUTCOMES = ["success", "failed"];
+var MAX_SKILL_NOTE = 200;
+
 // src/memory/skills.ts
 var PER_SKILL = 5;
 var PER_DAY = 30;
@@ -27123,6 +25862,1376 @@ function setSkillNote(db, entryId, note2) {
          ON CONFLICT (entry_id) DO UPDATE SET notes = excluded.notes`
     ).run(entryId, BY_OWNER, kept);
     audit(db, "owner", "skill.note", entryId);
+  });
+}
+
+// src/learning/dedup.ts
+var CUES = /* @__PURE__ */ new Set([
+  "never",
+  "not",
+  "no",
+  "avoid",
+  "stop",
+  "without",
+  "forbid",
+  "forbidden",
+  "prohibit",
+  "prohibited",
+  "ban",
+  "banned",
+  "disallow",
+  "refuse",
+  "neither",
+  "nor"
+]);
+var MODALS = /* @__PURE__ */ new Set(["always", "must", "should", "shall", "ensure", "require"]);
+function expanded(input) {
+  return words(
+    plain(input).toLowerCase().replace(/n['’]t\b/g, " not").replace(/\bcannot\b/g, "can not")
+  );
+}
+function contentHash(input) {
+  return sha256(words(plain(input)).join(" "));
+}
+function polarity(input) {
+  const list3 = expanded(input);
+  let cues = 0;
+  list3.forEach((word, index) => {
+    if (!CUES.has(word)) return;
+    if (word === "not" && list3[index + 1] === "only") return;
+    cues += 1;
+  });
+  return cues % 2 === 1 ? "do-not" : "do";
+}
+function coreTokens(input) {
+  return tokenize(
+    expanded(input).filter((w) => !CUES.has(w) && !MODALS.has(w)).join(" ")
+  );
+}
+function bigrams(input) {
+  const tokens = coreTokens(input);
+  const pairs = /* @__PURE__ */ new Set();
+  for (let i = 1; i < tokens.length; i += 1) pairs.add(`${tokens[i - 1] ?? ""} ${tokens[i] ?? ""}`);
+  return [...pairs];
+}
+function tokenHash(input) {
+  if (new Set(coreTokens(input)).size < 2) return "";
+  return sha256(`${polarity(input)}:${bigrams(input).sort().join("|")}`);
+}
+function sameOrder(a, b) {
+  const left = bigrams(a);
+  const right = bigrams(b);
+  if (left.length === 0 && right.length === 0) return true;
+  return overlap(left, right) >= TUNING.dedupOrder;
+}
+function overlap(a, b) {
+  const left = new Set(a);
+  const right = new Set(b);
+  if (left.size === 0 || right.size === 0) return 0;
+  const shared2 = [...left].filter((t) => right.has(t)).length;
+  return shared2 / (left.size + right.size - shared2);
+}
+function classifyAgainst(input, candidates) {
+  const hash2 = contentHash(input);
+  const tokens = [...new Set(coreTokens(input))];
+  const direction = polarity(input);
+  let sure = null;
+  let conflict = null;
+  let unsure = null;
+  let similar = null;
+  const better = (now, id, j) => now === null || j > now.j ? { id, j } : now;
+  for (const candidate of candidates) {
+    if (contentHash(candidate.text) === hash2)
+      return { kind: "duplicate", entryId: candidate.id, sure: true };
+    const other = [...new Set(coreTokens(candidate.text))];
+    const shared2 = tokens.filter((t) => other.includes(t)).length;
+    const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
+    if (shared2 === 0 || shared2 < needed) continue;
+    const j = overlap(tokens, other);
+    const same = polarity(candidate.text) === direction;
+    if (same && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
+      sure = better(sure, candidate.id, j);
+    } else if (same && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
+    else if (same && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
+    else if (!same && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
+    if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
+  }
+  if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
+  if (conflict !== null) return { kind: "conflict", entryId: conflict.id };
+  if (unsure !== null) return { kind: "duplicate", entryId: unsure.id, sure: false };
+  return { kind: "none", similarTo: similar?.id ?? null };
+}
+function isBlocked(db, input, scope) {
+  const tokens = tokenHash(input);
+  const found = db.sqlite.prepare(
+    `SELECT 1 AS x FROM blocked_content
+       WHERE (content_hash = ? OR (? <> '' AND token_hash = ?))
+         AND (scope = 'everywhere' OR (scope = ? AND scope_key = ?)) LIMIT 1`
+  ).get(contentHash(input), tokens, tokens, scope.scope, scope.scopeKey);
+  return found !== void 0;
+}
+function findSimilar(db, input, scope, skipEntryId = null) {
+  if (isBlocked(db, input, scope)) return { kind: "blocked" };
+  const open2 = db.sqlite.prepare(
+    `SELECT id FROM proposal WHERE status = 'open' AND content_hash = ? AND scope = ?
+         AND scope_key = ? ORDER BY id LIMIT 1`
+  ).get(contentHash(input), scope.scope, scope.scopeKey);
+  if (open2 !== void 0) return { kind: "open-duplicate", proposalId: int2(open2, "id") };
+  const candidates = searchEntries(db, input, { project: scope.project }).filter((e) => e.id !== skipEntryId).map((e) => ({ id: e.id, text: e.text }));
+  return classifyAgainst(input, candidates);
+}
+function addBlock(db, block, actor) {
+  db.sqlite.prepare(
+    `INSERT OR IGNORE INTO blocked_content (content_hash, token_hash, scope, scope_key, reason,
+         proposal_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    contentHash(block.text),
+    tokenHash(block.text),
+    block.scope,
+    block.scopeKey,
+    block.reason,
+    block.proposalId ?? null,
+    block.entryId ?? null,
+    db.now().toISOString()
+  );
+  audit(db, actor, "block.added", block.entryId ?? `p${String(block.proposalId ?? 0)}`, {
+    reason: block.reason,
+    scope: block.scope
+  });
+}
+function liftBlock(db, proposalId, actor) {
+  const rows4 = db.sqlite.prepare(
+    "SELECT id FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
+  ).all(proposalId);
+  if (rows4.length === 0) return 0;
+  db.sqlite.prepare("DELETE FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'").run(proposalId);
+  audit(db, actor, "block.lifted", `p${String(proposalId)}`, { rows: rows4.length });
+  return rows4.length;
+}
+function blocksOf(db, input) {
+  return db.sqlite.prepare("SELECT scope FROM blocked_content WHERE content_hash = ? ORDER BY id").all(contentHash(input)).map((r) => text(r, "scope"));
+}
+
+// src/learning/proposals.ts
+function intOrNull(r, key) {
+  const value = r[key];
+  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
+}
+function pitfallText(pitfall, instead) {
+  const avoid = `Avoid: ${pitfall.replace(/[.\s]+$/, "")}.`;
+  return instead === void 0 ? avoid : `${avoid} Instead: ${instead.replace(/[.\s]+$/, "")}.`;
+}
+function proposalText(kind, payload) {
+  if (kind === "pitfall" && payload.pitfall !== void 0) {
+    return pitfallText(payload.pitfall, payload.instead);
+  }
+  return payload.entry?.text ?? payload.patch?.text ?? null;
+}
+function insertProposal(db, row3) {
+  return withTransaction(db, () => {
+    const payload = canonicalJson(row3.payload);
+    const shown4 = proposalText(row3.kind, row3.payload);
+    const now = db.now().toISOString();
+    const result = db.sqlite.prepare(
+      `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, target_entry_id,
+           target_revision, source_class, origin, session_id, process_session_id, content_hash,
+           token_hash, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+    ).run(
+      row3.projectId,
+      row3.kind,
+      payload,
+      row3.scope,
+      row3.scopeKey,
+      row3.targetEntryId,
+      row3.targetRevision,
+      row3.sourceClass,
+      row3.origin,
+      row3.sessionId,
+      row3.processSessionId ?? null,
+      // A proposal without text of its own (a promotion) is told apart by its whole payload.
+      shown4 === null ? contentHash(`${row3.kind} ${payload}`) : contentHash(shown4),
+      shown4 === null ? "" : tokenHash(shown4),
+      now
+    );
+    const id = Number(result.lastInsertRowid);
+    const add = db.sqlite.prepare(
+      "INSERT INTO evidence_reference (proposal_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const e of row3.evidence) add.run(id, e.kind, e.pointer, e.digest ?? null, now);
+    audit(
+      db,
+      row3.origin === "agent" ? "agent" : row3.origin,
+      "proposal.submitted",
+      `p${String(id)}`,
+      {
+        kind: row3.kind,
+        scope: row3.scope,
+        evidence: row3.evidence.length
+      }
+    );
+    return id;
+  });
+}
+function evidenceOf(db, proposalId) {
+  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE proposal_id = ? ORDER BY id").all(proposalId).map((r) => ({
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    pointer: text(r, "pointer"),
+    digest: textOrNull(r, "digest"),
+    createdAt: text(r, "created_at")
+  }));
+}
+function parsePayload(raw) {
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value === "object" && value !== null) {
+      const { instead, ...record3 } = value;
+      return {
+        ...record3,
+        // Stored as null when the proposal left it out; readers expect it to be absent.
+        ...typeof instead === "string" ? { instead } : {},
+        reason: typeof record3.reason === "string" ? record3.reason : ""
+      };
+    }
+  } catch {
+  }
+  return { reason: "" };
+}
+function getProposal(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM proposal WHERE id = ?").get(id);
+  if (r === void 0) return null;
+  return {
+    id: int2(r, "id"),
+    projectId: textOrNull(r, "project_id"),
+    kind: text(r, "kind"),
+    payload: parsePayload(text(r, "payload")),
+    scope: text(r, "scope"),
+    scopeKey: text(r, "scope_key"),
+    targetEntryId: textOrNull(r, "target_entry_id"),
+    targetRevision: intOrNull(r, "target_revision"),
+    sourceClass: text(r, "source_class"),
+    origin: text(r, "origin"),
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    contentHash: text(r, "content_hash"),
+    status: text(r, "status"),
+    assessment: textOrNull(r, "assessment"),
+    decidedBy: textOrNull(r, "decided_by"),
+    decidedGrant: textOrNull(r, "decided_grant"),
+    decidedSessionId: textOrNull(r, "decided_session_id"),
+    decidedAt: textOrNull(r, "decided_at"),
+    decisionReason: textOrNull(r, "decision_reason"),
+    resultEntryId: textOrNull(r, "result_entry_id"),
+    resultRevision: intOrNull(r, "result_revision"),
+    undoneAt: textOrNull(r, "undone_at"),
+    createdAt: text(r, "created_at"),
+    evidence: evidenceOf(db, id)
+  };
+}
+function mustProposal(db, id) {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  return view;
+}
+function proposalsToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND created_at >= ?").get(sessionId, since) ?? {},
+    "n"
+  );
+}
+function countOpenProposals(db) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM proposal WHERE status = 'open'").get() ?? {},
+    "n"
+  );
+}
+function proposedBy(db, entryId, ids2) {
+  const known = ids2.filter((id) => id !== "");
+  if (known.length === 0) return false;
+  const list3 = known.map(() => "?").join(", ");
+  return db.sqlite.prepare(
+    `SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND status = 'approved'
+           AND (session_id IN (${list3}) OR process_session_id IN (${list3})) LIMIT 1`
+  ).get(entryId, ...known, ...known) !== void 0;
+}
+function generateEntryId(db, scope, scopeKey, shown4) {
+  const owner = scope === "instance" ? "inst" : scope === "area" ? scopeKey.split(":")[0] ?? "area" : scopeKey;
+  const prefix = owner.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "entry";
+  const slug = [...new Set(tokenize(shown4))].slice(0, 4).join("-") || "note";
+  const base = `${prefix}-${slug}`.slice(0, 70);
+  const taken = (id) => db.sqlite.prepare("SELECT 1 AS x FROM entry WHERE id = ?").get(id) !== void 0 || db.sqlite.prepare("SELECT 1 AS x FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
+  if (!taken(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base}-${String(n)}`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+function entryInput(db, view, entry, options) {
+  return {
+    id: options.entryId ?? entry.id ?? generateEntryId(db, view.scope, view.scopeKey, entry.text),
+    type: entry.type,
+    scope: view.scope,
+    scopeKey: view.scopeKey,
+    text: entry.text,
+    triggers: [...entry.triggers],
+    examples: [...entry.examples],
+    stability: entry.stability ?? (entry.type === "fact" ? "drift" : "decision"),
+    source: view.sourceClass,
+    confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
+    critical: entry.critical,
+    sensitive: entry.sensitive,
+    verify: entry.verify,
+    fits: entry.fits,
+    variantOf: entry.variantOf,
+    ...entry.action === void 0 ? {} : { action: entry.action }
+  };
+}
+function definedPatch(patch) {
+  return { ...patch };
+}
+function activeTarget(db, view) {
+  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
+  if (target === null) throw new NotFoundError(`Entry ${view.targetEntryId ?? ""}`);
+  return target;
+}
+function applyProposal(db, view, options) {
+  const entry = applyChange(db, view, options);
+  const from = view.payload.entry?.effectiveFrom;
+  if (entry.type === "decision" && from !== void 0) {
+    if (view.kind === "new-entry" || view.kind === "supersede") recordEffective(db, entry.id, from);
+  }
+  if (entry.type === "skill" && (view.kind === "new-entry" || view.kind === "supersede")) {
+    const given = view.payload.entry?.origin;
+    const where = view.projectId === null ? null : getProject(db, view.projectId)?.name ?? null;
+    const built = `built ${where === null ? "outside any project" : `in ${where}`}, ${view.createdAt.slice(0, 7)}`;
+    noteSkillOrigin(db, entry.id, given ?? built);
+  }
+  return entry;
+}
+function applyChange(db, view, options) {
+  const p = view.payload;
+  const actor = options.actor;
+  switch (view.kind) {
+    case "new-entry": {
+      if (p.entry === void 0) throw new Error("This proposal has no entry to create.");
+      const input = entryInput(db, view, p.entry, options);
+      if (options.conflict?.mode === "supersede") {
+        return supersedeEntry(db, options.conflict.entryId, input, p.reason, actor);
+      }
+      if (options.conflict?.mode === "keep-both") {
+        return createEntry(
+          db,
+          {
+            ...input,
+            variantOf: options.conflict.entryId,
+            fits: input.fits ?? `Kept beside ${options.conflict.entryId}: ${p.reason}`.slice(0, 200)
+          },
+          { actor }
+        );
+      }
+      if (options.conflict?.mode === "dispute") {
+        const added = createEntry(db, input, { actor });
+        openDispute(db, added.id, options.conflict.entryId, actor);
+        return added;
+      }
+      return createEntry(db, input, { actor });
+    }
+    case "revision":
+    case "import-edit": {
+      if (p.patch === void 0 || view.targetRevision === null) {
+        throw new Error("This proposal has no change to apply.");
+      }
+      return reviseEntry(
+        db,
+        activeTarget(db, view).id,
+        view.targetRevision,
+        definedPatch(p.patch),
+        p.reason,
+        actor
+      );
+    }
+    case "supersede": {
+      if (p.entry === void 0) throw new Error("This proposal has no replacement.");
+      return supersedeEntry(
+        db,
+        activeTarget(db, view).id,
+        entryInput(db, view, p.entry, options),
+        p.reason,
+        actor
+      );
+    }
+    case "pitfall": {
+      const old = activeTarget(db, view);
+      const shown4 = pitfallText(p.pitfall ?? "", p.instead);
+      return supersedeEntry(
+        db,
+        old.id,
+        {
+          id: options.entryId ?? generateEntryId(db, old.scope, old.scopeKey, shown4),
+          type: "constraint",
+          scope: old.scope,
+          scopeKey: old.scopeKey,
+          text: shown4,
+          triggers: [...old.triggers],
+          examples: [],
+          stability: "decision",
+          source: view.sourceClass,
+          confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
+          critical: old.critical,
+          sensitive: old.sensitive,
+          // A pitfall says nothing about the command rule: it stays.
+          ...old.action === null ? {} : { action: old.action }
+        },
+        p.reason,
+        actor
+      );
+    }
+    case "promotion": {
+      const old = activeTarget(db, view);
+      return supersedeEntry(
+        db,
+        old.id,
+        {
+          id: options.entryId ?? generateEntryId(db, view.scope, view.scopeKey, old.text),
+          type: old.type,
+          scope: view.scope,
+          scopeKey: view.scopeKey,
+          text: old.text,
+          triggers: [...old.triggers],
+          examples: [...old.examples],
+          stability: old.stability,
+          source: old.source,
+          confidence: old.confidence,
+          critical: old.critical,
+          sensitive: old.sensitive,
+          verify: old.verify,
+          fits: old.fits,
+          ...old.action === null ? {} : { action: old.action }
+        },
+        p.reason,
+        actor
+      );
+    }
+  }
+}
+var SETTLER = {
+  "owner-cli": "owner-cli",
+  "owner-chat": "owner-chat",
+  "owner-chat-unverified": "owner-chat",
+  "approver-agent": "approver-agent",
+  proposer: "system",
+  system: "system"
+};
+function refused(why3, note2) {
+  return { outcome: "refused", why: why3, note: note2 };
+}
+function staleness(db, view) {
+  if (view.targetEntryId === null) return null;
+  const target = getEntry(db, view.targetEntryId);
+  if (target === null) return `Entry ${view.targetEntryId} no longer exists.`;
+  if (target.state !== "active") {
+    return `Entry ${target.id} is ${target.state} now. The proposal stays open; reject it or propose again.`;
+  }
+  if ((view.kind === "revision" || view.kind === "import-edit") && target.revision !== view.targetRevision) {
+    return `Entry ${target.id} is at revision ${String(target.revision)}, not ${String(view.targetRevision ?? 0)}. The proposal stays open; it was written against an older revision.`;
+  }
+  return null;
+}
+function decide(db, id, action, by) {
+  return withTransaction(db, () => {
+    const view = mustProposal(db, id);
+    if (view.status !== "open") {
+      return refused("not-open", `Proposal ${String(id)} is already ${view.status}.`);
+    }
+    const items = openItemsOfProposal(db, id);
+    const now = db.now().toISOString();
+    const settle3 = (status, entry2) => {
+      db.sqlite.prepare(
+        `UPDATE proposal SET status = ?, decided_by = ?, decided_grant = ?, decided_session_id = ?,
+             decided_at = ?, decision_reason = ?, result_entry_id = ?, result_revision = ?
+           WHERE id = ?`
+      ).run(
+        status,
+        by.decidedBy,
+        by.decidedBy === "approver-agent" ? by.grant ?? null : null,
+        by.sessionId,
+        now,
+        by.reason ?? null,
+        entry2?.id ?? null,
+        entry2?.revision ?? null,
+        id
+      );
+      const outcome = status === "approved" ? "approved" : status === "rejected" ? "rejected" : "withdrawn";
+      for (const item of items) {
+        if (item.feedbackId !== null && getFeedback(db, item.feedbackId)?.status === "pending-review") {
+          setFeedbackStatus(db, item.feedbackId, "rejected", by.decidedBy);
+        }
+        closeItem(db, item.id, outcome, SETTLER[by.decidedBy]);
+      }
+      audit(db, by.decidedBy, `proposal.${status}`, `p${String(id)}`, {
+        session: by.sessionId ?? "",
+        ...by.grant ? { grant: by.grant } : {},
+        ...by.ticketId === void 0 ? {} : { ticket: by.ticketId },
+        ...entry2 === null ? {} : { entry: entry2.id, revision: entry2.revision }
+      });
+    };
+    if (action === "withdraw") {
+      settle3("withdrawn", null);
+      return { outcome: "withdrawn", proposalId: id, note: "Withdrawn. Nothing was changed." };
+    }
+    if (action === "reject") {
+      settle3("rejected", null);
+      const shown4 = proposalText(view.kind, view.payload);
+      const blocked = by.block !== false && shown4 !== null;
+      if (blocked) {
+        addBlock(
+          db,
+          {
+            text: shown4,
+            scope: view.scope,
+            scopeKey: view.scopeKey,
+            reason: "rejected-proposal",
+            proposalId: id
+          },
+          by.decidedBy
+        );
+      }
+      return {
+        outcome: "rejected",
+        proposalId: id,
+        note: blocked ? "Rejected. The same text will not be proposed again in this scope." : "Rejected."
+      };
+    }
+    const stale = staleness(db, view);
+    if (stale !== null) return refused("stale", stale);
+    const conflict = items.find((item) => item.reason === "conflict" && item.entryId !== null);
+    if (conflict !== void 0 && by.onConflict === void 0) {
+      return refused(
+        "conflict-needs-resolution",
+        `Proposal ${String(id)} conflicts with entry ${conflict.entryId ?? ""}. Say whether the new one replaces it (supersede) or both are kept (keep-both).`
+      );
+    }
+    if (by.onConflict === "dispute" && (view.kind !== "new-entry" || conflict === void 0)) {
+      return refused(
+        "invalid",
+        `Proposal ${String(id)} is not a new entry in conflict with another, so there is nothing to dispute.`
+      );
+    }
+    const entry = applyProposal(db, view, {
+      actor: by.decidedBy,
+      confidence: by.confidence,
+      entryId: by.entryId,
+      conflict: conflict?.entryId == null || by.onConflict === void 0 ? void 0 : { mode: by.onConflict, entryId: conflict.entryId }
+    });
+    settle3("approved", entry);
+    for (const r of db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(entry.id)) {
+      retireItemsOfEntry(db, text(r, "id"), SETTLER[by.decidedBy]);
+    }
+    const copy = db.sqlite.prepare(
+      "INSERT INTO evidence_reference (entry_id, kind, pointer, digest, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const e of view.evidence) copy.run(entry.id, e.kind, e.pointer, e.digest, now);
+    return { outcome: "approved", proposalId: id, entry };
+  });
+}
+function undoApproval(db, id, actor) {
+  return withTransaction(db, () => {
+    const view = mustProposal(db, id);
+    if (view.status === "rejected") {
+      if (liftBlock(db, id, actor) === 0) {
+        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
+      }
+      return {
+        outcome: "undone",
+        proposalId: id,
+        note: "The block is lifted. The proposal stays rejected."
+      };
+    }
+    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
+      return refused(
+        "not-undoable",
+        view.undoneAt === null ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(id)} was already undone.`
+      );
+    }
+    const result = getEntry(db, view.resultEntryId);
+    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
+      return refused(
+        "not-undoable",
+        result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`
+      );
+    }
+    const reason2 = `Undo of proposal ${String(id)}`;
+    if (view.kind === "revision" || view.kind === "import-edit") {
+      const before = entryAtRevision(db, result.id, result.revision - 1);
+      if (before === null) return refused("not-undoable", "The earlier revision is gone.");
+      reviseEntry(db, result.id, result.revision, before, reason2, actor);
+    } else {
+      archiveEntry(db, result.id, actor);
+      forgetDecision(db, result.id);
+      retireItemsOfEntry(db, result.id, actor === "owner-cli" ? "owner-cli" : "system");
+      const replaced = db.sqlite.prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'").all(result.id);
+      for (const r of replaced) {
+        const restored = text(r, "id");
+        restoreSuperseded(db, restored, actor);
+        reopenRetiredItems(db, restored, view.decidedAt ?? view.createdAt, actor);
+      }
+    }
+    db.sqlite.prepare("UPDATE proposal SET undone_at = ? WHERE id = ?").run(db.now().toISOString(), id);
+    audit(db, actor, "proposal.undone", `p${String(id)}`, { entry: result.id });
+    return {
+      outcome: "undone",
+      proposalId: id,
+      note: `Undone. ${reason2} is recorded in the entry's history.`
+    };
+  });
+}
+
+// src/memory/held.ts
+var CHUNK2 = 400;
+function disputeSpans(db, ids2) {
+  const spans = /* @__PURE__ */ new Map();
+  const stored = ids2.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
+  for (let start = 0; stored && start < ids2.length; start += CHUNK2) {
+    const chunk = ids2.slice(start, start + CHUNK2);
+    const list3 = chunk.map(() => "?").join(", ");
+    const wanted = new Set(chunk);
+    for (const r of db.sqlite.prepare(
+      `SELECT a_id, b_id, opened_at, closed_at FROM dispute
+         WHERE a_id IN (${list3}) OR b_id IN (${list3})`
+    ).all(...chunk, ...chunk)) {
+      const closed = textOrNull(r, "closed_at");
+      const span = {
+        from: Date.parse(text(r, "opened_at")),
+        to: closed === null ? Number.POSITIVE_INFINITY : Date.parse(closed)
+      };
+      for (const side of [text(r, "a_id"), text(r, "b_id")]) {
+        if (!wanted.has(side)) continue;
+        const found = spans.get(side);
+        if (found === void 0) spans.set(side, [span]);
+        else found.push(span);
+      }
+    }
+  }
+  return spans;
+}
+function heldReports(db, ids2) {
+  let spans = null;
+  return (entryId, at) => {
+    spans ??= disputeSpans(db, ids2);
+    const time3 = Date.parse(at);
+    return (spans.get(entryId) ?? []).some((s) => time3 >= s.from && time3 <= s.to);
+  };
+}
+
+// src/learning/standing.ts
+function neverDecays(entry) {
+  return entry.type === "decision" || entry.stability === "bedrock";
+}
+function decayFactor(ageDays) {
+  if (!Number.isFinite(ageDays) || ageDays <= 0) return 1;
+  return Math.pow(0.5, ageDays / TUNING.feedbackHalfLifeDays);
+}
+function severityWeight(severity) {
+  const index = Math.min(5, Math.max(1, Math.trunc(severity ?? 1))) - 1;
+  return TUNING.harmSeverityWeight[index] ?? 1;
+}
+function deriveMaturity(helpful, harmful, flagged) {
+  if (flagged) return "flagged";
+  const total = helpful + harmful;
+  const harmShare = total > 0 ? harmful / total : 0;
+  if (helpful >= TUNING.provenHelpful && harmShare < TUNING.provenMaxHarmShare) return "proven";
+  if (helpful >= TUNING.establishedHelpful) return "established";
+  return "candidate";
+}
+var TIER = {
+  flagged: -1,
+  candidate: 0,
+  established: 1,
+  proven: 2
+};
+function computeStanding(input) {
+  const { entry, now } = input;
+  const fixed = neverDecays(entry);
+  const fades = entry.stability === "drift" && entry.type !== "decision";
+  let helpful = 0;
+  let harmful = 0;
+  let events = 0;
+  let lastConfirmed = entry.lastConfirmed;
+  let liveHarm = false;
+  let liveSevere = false;
+  const liveSessions = /* @__PURE__ */ new Set();
+  for (const event of input.events) {
+    if (!(event.weight > 0)) continue;
+    events += 1;
+    const age = (now.getTime() - Date.parse(event.at)) / DAY_MS;
+    const factor = fades ? decayFactor(age) : 1;
+    if (event.kind === "helpful") {
+      helpful += event.weight * factor;
+      if (event.held !== true && Date.parse(event.at) > Date.parse(lastConfirmed)) {
+        lastConfirmed = event.at;
+      }
+      continue;
+    }
+    harmful += event.weight * severityWeight(event.severity) * factor;
+    if (!event.underReview) continue;
+    liveHarm = true;
+    if ((event.severity ?? 0) >= TUNING.suppressSeverity) liveSevere = true;
+    if (event.sessionId !== null) liveSessions.add(event.sessionId);
+  }
+  const total = helpful + harmful;
+  const flagged = liveHarm || harmful >= TUNING.flaggedMinHarm && total > 0 && harmful / total >= TUNING.flaggedHarmShare;
+  const suppressed = !entry.critical && !fixed && (liveSevere || liveSessions.size >= TUNING.harmSessionsToSuppress);
+  const maturity = deriveMaturity(helpful, harmful, flagged);
+  return {
+    helpful,
+    harmful,
+    score: helpful - harmful,
+    events,
+    maturity,
+    tier: TIER[maturity],
+    suppressed,
+    flagged,
+    lastConfirmed
+  };
+}
+function isStale(entry, standing, now) {
+  if (entry.stability !== "drift") return false;
+  const days = (now.getTime() - Date.parse(standing.lastConfirmed)) / DAY_MS;
+  return Number.isFinite(days) && days > TUNING.driftDays;
+}
+var CHUNK3 = 400;
+function standingFor(db, entries, now, without2 = null) {
+  const facts = /* @__PURE__ */ new Map();
+  const ids2 = [...new Set(entries.map((e) => e.id))];
+  const held = heldReports(db, ids2);
+  for (let start = 0; start < ids2.length; start += CHUNK3) {
+    const chunk = ids2.slice(start, start + CHUNK3);
+    const found = db.sqlite.prepare(
+      `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id, f.source,
+                EXISTS (SELECT 1 FROM review_item r
+                        WHERE r.feedback_id = f.id AND r.state IN ('open', 'escalated')) AS under_review
+         FROM feedback_event f
+         WHERE f.status = 'applied' AND f.id IS NOT ?
+           AND f.entry_id IN (${chunk.map(() => "?").join(", ")})
+         ORDER BY f.id`
+    ).all(without2, ...chunk);
+    for (const r of found) {
+      const severity = r["severity"];
+      const weight = r["weight"];
+      const id = text(r, "entry_id");
+      const list3 = facts.get(id) ?? [];
+      list3.push({
+        kind: text(r, "kind") === "harmful" ? "harmful" : "helpful",
+        severity: typeof severity === "number" ? severity : null,
+        weight: typeof weight === "number" ? weight : 0,
+        at: text(r, "created_at"),
+        sessionId: textOrNull(r, "session_id"),
+        underReview: int2(r, "under_review") === 1,
+        // Asked of praise only: a harmful mark counts whenever it was made.
+        held: text(r, "kind") === "helpful" && text(r, "source") !== "owner" && held(id, text(r, "created_at"))
+      });
+      facts.set(id, list3);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    out.set(entry.id, computeStanding({ entry, events: facts.get(entry.id) ?? [], now }));
+  }
+  return out;
+}
+function standingOf(db, entry, now = db.now(), without2 = null) {
+  return standingFor(db, [entry], now, without2).get(entry.id) ?? computeStanding({ entry, events: [], now });
+}
+
+// src/learning/review.ts
+function intOrNull2(r, key) {
+  const value = r[key];
+  return typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null;
+}
+function fromRow2(r) {
+  return {
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    reason: text(r, "reason"),
+    state: text(r, "state"),
+    escalation: textOrNull(r, "escalation"),
+    projectId: textOrNull(r, "project_id"),
+    entryId: textOrNull(r, "entry_id"),
+    proposalId: intOrNull2(r, "proposal_id"),
+    feedbackId: intOrNull2(r, "feedback_id"),
+    raisedSessionId: textOrNull(r, "raised_session_id"),
+    raisedProcessId: textOrNull(r, "raised_process_id"),
+    outcome: textOrNull(r, "outcome"),
+    settledBy: textOrNull(r, "settled_by"),
+    createdAt: text(r, "created_at"),
+    settledAt: textOrNull(r, "settled_at")
+  };
+}
+function openItem(db, item) {
+  return withTransaction(db, () => {
+    const escalation = item.escalation ?? (item.kind === "flag" ? "born-flag" : null);
+    const result = db.sqlite.prepare(
+      `INSERT INTO review_item (kind, reason, project_id, proposal_id, feedback_id, entry_id,
+           raised_session_id, raised_process_id, state, escalation, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      item.kind,
+      item.reason,
+      item.projectId,
+      item.proposalId ?? null,
+      item.feedbackId ?? null,
+      item.entryId ?? null,
+      item.raisedSessionId ?? null,
+      item.raisedProcessId ?? null,
+      escalation === null ? "open" : "escalated",
+      escalation,
+      db.now().toISOString()
+    );
+    const id = Number(result.lastInsertRowid);
+    audit(
+      db,
+      "system",
+      escalation === null ? "review.opened" : "review.escalated",
+      `r${String(id)}`,
+      {
+        kind: item.kind,
+        reason: item.reason,
+        ...escalation === null ? {} : { escalation }
+      }
+    );
+    return id;
+  });
+}
+function getItemRow(db, id) {
+  const r = db.sqlite.prepare("SELECT * FROM review_item WHERE id = ?").get(id);
+  return r === void 0 ? null : fromRow2(r);
+}
+function closeItem(db, id, outcome, by) {
+  withTransaction(db, () => {
+    const item = getItemRow(db, id);
+    if (item === null || item.state === "closed") return;
+    db.sqlite.prepare(
+      "UPDATE review_item SET state = 'closed', outcome = ?, settled_by = ?, settled_at = ? WHERE id = ?"
+    ).run(outcome, by, db.now().toISOString(), id);
+    audit(db, by, "review.settled", `r${String(id)}`, { outcome });
+  });
+}
+function openItemsOfProposal(db, proposalId) {
+  return db.sqlite.prepare("SELECT * FROM review_item WHERE proposal_id = ? AND state <> 'closed' ORDER BY id").all(proposalId).map(fromRow2);
+}
+function clip(value, max) {
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+}
+var FLAG_HEADLINES = {
+  "constraint-passed": "let its command through: the environment may have changed",
+  "poor-skill": "has a poor record: check, revise or archive the skill"
+};
+function headline(db, item) {
+  if (item.proposalId !== null) {
+    const p = db.sqlite.prepare("SELECT kind, payload FROM proposal WHERE id = ?").get(item.proposalId);
+    if (p !== void 0) {
+      const shown4 = (() => {
+        try {
+          const payload = JSON.parse(text(p, "payload"));
+          return payload.entry?.text ?? payload.patch?.text ?? payload.pitfall ?? "";
+        } catch {
+          return "";
+        }
+      })();
+      return clip(`${text(p, "kind")} proposal ${String(item.proposalId)}: ${shown4}`, 160);
+    }
+  }
+  const flagged = item.entryId === null ? void 0 : FLAG_HEADLINES[item.reason];
+  if (flagged !== void 0) return clip(`${item.entryId ?? ""} ${flagged}`, 160);
+  return clip(`${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`, 160);
+}
+function blocks(db, item, known) {
+  if (item.entryId === null) return 0;
+  const entry = known === void 0 ? getEntry(db, item.entryId) : known.entry(item.entryId);
+  if (entry === null) return 0;
+  const suppressed = known === void 0 ? standingOf(db, entry).suppressed : known.suppressed(entry.id);
+  if (entry.state === "active" && suppressed) return 2;
+  const reported = item.feedbackId !== null && item.reason !== "contested-helpful";
+  return entry.critical || reported && neverDecays(entry) ? 1 : 0;
+}
+function countAssessments(db, itemId) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_assessment WHERE item_id = ?").get(itemId) ?? {},
+    "n"
+  );
+}
+function entryFacts(db, items) {
+  const entries = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (item.entryId !== null && !entries.has(item.entryId)) {
+      entries.set(item.entryId, getEntry(db, item.entryId));
+    }
+  }
+  const active2 = [...entries.values()].filter(
+    (e) => e !== null && e.state === "active"
+  );
+  const standing = standingFor(db, active2, db.now());
+  return {
+    entry: (id) => entries.get(id) ?? null,
+    suppressed: (id) => standing.get(id)?.suppressed === true
+  };
+}
+function checkedHeadline(db, item) {
+  const shown4 = headline(db, item);
+  if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown4 };
+  const checks2 = db.sqlite.prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id").all(item.proposalId);
+  if (checks2.length === 0) return { headline: shown4 };
+  const verification = checks2.map((c) => `${text(c, "source")}, ${text(c, "kind")}: ${text(c, "pointer")}`).join("; ");
+  return { headline: `${shown4} [checked with evidence]`, verification };
+}
+function summarise(db, item, known) {
+  return {
+    id: item.id,
+    kind: item.kind,
+    reason: item.reason,
+    state: item.state,
+    escalation: item.escalation,
+    projectId: item.projectId,
+    entryId: item.entryId,
+    proposalId: item.proposalId,
+    feedbackId: item.feedbackId,
+    ...checkedHeadline(db, item),
+    blocks: blocks(db, item, known),
+    assessments: countAssessments(db, item.id),
+    createdAt: item.createdAt
+  };
+}
+function severityOf(db, feedbackId) {
+  if (feedbackId === null) return 0;
+  const event = getFeedback(db, feedbackId);
+  return event?.kind === "harmful" ? event.severity ?? 0 : 0;
+}
+function listQueue(db, filter) {
+  const states = filter.for === "owner" ? "state <> 'closed'" : "state = 'open'";
+  const items = db.sqlite.prepare(`SELECT * FROM review_item WHERE ${states} ORDER BY id`).all().map(fromRow2).filter((item) => filter.projectId === void 0 || item.projectId === filter.projectId).filter((item) => filter.kind === void 0 || item.kind === filter.kind).filter((item) => filter.only === void 0 || filter.only(item));
+  const known = entryFacts(db, items);
+  const found = items.map((item) => ({
+    summary: summarise(db, item, known),
+    severity: severityOf(db, item.feedbackId)
+  }));
+  const group = (s) => s.state === "escalated" ? 0 : 1;
+  return found.sort(
+    (a, b) => b.summary.blocks - a.summary.blocks || group(a.summary) - group(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
+  ).slice(0, filter.limit ?? 50).map((x) => x.summary);
+}
+function countOpenItems(db) {
+  return int2(
+    db.sqlite.prepare("SELECT COUNT(*) AS n FROM review_item WHERE state <> 'closed'").get() ?? {},
+    "n"
+  );
+}
+function assessmentFromRow(r) {
+  return {
+    id: int2(r, "id"),
+    itemId: int2(r, "item_id"),
+    verdict: text(r, "verdict"),
+    reasoning: text(r, "reasoning"),
+    assessor: text(r, "assessor") === "owner" ? "owner" : "review-agent",
+    sessionId: textOrNull(r, "session_id"),
+    processSessionId: textOrNull(r, "process_session_id"),
+    createdAt: text(r, "created_at")
+  };
+}
+function assessmentsOf(db, itemId) {
+  return db.sqlite.prepare("SELECT * FROM review_assessment WHERE item_id = ? ORDER BY id").all(itemId).map(assessmentFromRow);
+}
+function assessmentsToday(db, sessionId) {
+  const since = new Date(db.now().getTime() - DAY_MS).toISOString();
+  return int2(
+    db.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM review_assessment WHERE session_id = ? AND created_at >= ?"
+    ).get(sessionId, since) ?? {},
+    "n"
+  );
+}
+function evidenceOfEntry(db, entryId) {
+  return db.sqlite.prepare("SELECT * FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(entryId).map((r) => ({
+    id: int2(r, "id"),
+    kind: text(r, "kind"),
+    pointer: text(r, "pointer"),
+    digest: textOrNull(r, "digest"),
+    createdAt: text(r, "created_at")
+  }));
+}
+function keepsSuppressed(db, item) {
+  if (item.entryId === null || item.feedbackId === null) return false;
+  const event = getFeedback(db, item.feedbackId);
+  if (event?.kind !== "harmful" || event.status !== "applied" || !(event.weight > 0)) return false;
+  const entry = getEntry(db, item.entryId);
+  if (entry === null || entry.state !== "active" || !standingOf(db, entry).suppressed) return false;
+  return !standingOf(db, entry, db.now(), event.id).suppressed;
+}
+function noteFor(db, item) {
+  if (item.state === "closed") {
+    return `Settled as ${item.outcome ?? "closed"}. A reviewer from a different session who disagrees can say so; the item then goes to the owner.`;
+  }
+  if (item.kind === "flag" || item.state === "escalated") {
+    return "This waits for the owner. A reviewing agent cannot settle it.";
+  }
+  switch (item.reason) {
+    case "harmful-mark":
+      return keepsSuppressed(db, item) ? "A harm report that keeps the entry out of automatic context. reject: the report is struck out. confirm: it goes to the owner, who alone retires or restores an entry. escalate: when unsure." : "A harm report. confirm: the report stands and is counted. reject: it is struck out. escalate: when unsure.";
+    case "unsure-restatement":
+      return "A proposal that looks like a restatement of the entry. confirm: it is one, so it counts as a confirmation and the proposal is withdrawn. reject: it is something new, so it waits as a proposal. escalate: when unsure.";
+    case "contested-helpful":
+      return "Praise for an entry that is under a harm report. confirm: it counts. reject: it does not. escalate: when unsure.";
+    default:
+      return "A proposal. Your verdict is advice for whoever decides it; the proposal stays open and is not trusted knowledge.";
+  }
+}
+function getItem(db, id) {
+  const item = getItemRow(db, id);
+  if (item === null) return null;
+  const proposal = item.proposalId === null ? null : getProposal(db, item.proposalId);
+  const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
+  const entry = entryId === null ? null : getEntry(db, entryId);
+  return {
+    ...summarise(db, item),
+    proposal,
+    mark: item.feedbackId === null ? null : getFeedback(db, item.feedbackId),
+    entry,
+    standing: entry !== null && entry.state === "active" ? standingOf(db, entry) : null,
+    evidence: [
+      ...proposal?.evidence ?? [],
+      ...entry === null ? [] : evidenceOfEntry(db, entry.id)
+    ],
+    history: entry === null ? [] : revisionHistory(db, entry.id),
+    feedback: entry === null ? [] : feedbackOf(db, entry.id),
+    assessments: assessmentsOf(db, id),
+    note: noteFor(db, item)
+  };
+}
+function proposalIsOpen(db, proposalId) {
+  if (proposalId === null) return false;
+  const r = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(proposalId);
+  return r !== void 0 && text(r, "status") === "open";
+}
+function requeueProposal(db, item) {
+  if (!proposalIsOpen(db, item.proposalId) || item.proposalId === null) return;
+  if (openItemsOfProposal(db, item.proposalId).length > 0) return;
+  const target = db.sqlite.prepare("SELECT target_entry_id FROM proposal WHERE id = ?").get(item.proposalId);
+  openItem(db, {
+    kind: "discovery",
+    reason: "proposal",
+    projectId: item.projectId,
+    proposalId: item.proposalId,
+    entryId: target === void 0 ? null : textOrNull(target, "target_entry_id"),
+    raisedSessionId: item.raisedSessionId
+  });
+}
+function settleMarkItem(db, id, outcome, by) {
+  withTransaction(db, () => {
+    const item = getItemRow(db, id);
+    if (item === null || item.state === "closed" || item.feedbackId === null) return;
+    const event = getFeedback(db, item.feedbackId);
+    if (event !== null) {
+      if (outcome === "rejected") {
+        if (event.status !== "rejected") setFeedbackStatus(db, event.id, "rejected", by);
+      } else if (event.status === "pending-review") {
+        setFeedbackStatus(db, event.id, outcome === "retired" ? "rejected" : "applied", by);
+      }
+    }
+    closeItem(db, id, outcome, by);
+    if (item.reason !== "unsure-restatement") return;
+    if (outcome === "rejected" && item.proposalId !== null) {
+      reopenWithdrawnRestatement(db, item.proposalId, by);
+    }
+    if (!proposalIsOpen(db, item.proposalId)) return;
+    if (item.proposalId !== null && (outcome === "confirmed" || outcome === "restored")) {
+      decide(db, item.proposalId, "withdraw", {
+        decidedBy: "system",
+        sessionId: null,
+        reason: `${RESTATEMENT_REASON}${item.entryId ?? "an existing entry"} instead.`
+      });
+    } else {
+      requeueProposal(db, item);
+    }
+  });
+}
+var RESTATEMENT_REASON = "Counted as a confirmation of ";
+function reopenWithdrawnRestatement(db, proposalId, by) {
+  const r = db.sqlite.prepare("SELECT status, decided_by, decision_reason FROM proposal WHERE id = ?").get(proposalId);
+  if (r === void 0 || text(r, "status") !== "withdrawn" || text(r, "decided_by") !== "system" || !text(r, "decision_reason").startsWith(RESTATEMENT_REASON)) {
+    return;
+  }
+  db.sqlite.prepare(
+    `UPDATE proposal SET status = 'open', decided_by = NULL, decided_at = NULL,
+         decided_session_id = NULL, decision_reason = NULL WHERE id = ?`
+  ).run(proposalId);
+  audit(db, by, "proposal.reopened", `p${String(proposalId)}`, {
+    why: "the restatement was found to be something new"
+  });
+}
+function reopenRetiredItems(db, entryId, since, actor) {
+  return withTransaction(db, () => {
+    const items = db.sqlite.prepare(
+      `SELECT r.* FROM review_item r JOIN feedback_event f ON f.id = r.feedback_id
+         WHERE r.entry_id = ? AND r.state = 'closed' AND r.outcome = 'retired'
+           AND r.settled_at >= ? AND f.kind = 'harmful' AND f.status = 'applied'
+         ORDER BY r.id`
+    ).all(entryId, since).map(fromRow2);
+    for (const item of items) {
+      db.sqlite.prepare(
+        `UPDATE review_item SET state = 'escalated', escalation = 'demotion', outcome = NULL,
+             settled_by = NULL, settled_at = NULL WHERE id = ?`
+      ).run(item.id);
+      audit(db, actor, "review.escalated", `r${String(item.id)}`, {
+        escalation: "demotion",
+        why: "the approval that retired the entry was undone"
+      });
+    }
+    return items.length;
+  });
+}
+var ENTRY_FLAGS = /* @__PURE__ */ new Set([
+  "needs-owner",
+  "constraint-passed",
+  "poor-skill"
+]);
+function isCheckFlag(item) {
+  return ENTRY_FLAGS.has(item.reason) && item.proposalId === null && item.feedbackId === null;
+}
+function hasOpenFlag(db, entryId, reason2) {
+  return db.sqlite.prepare(
+    "SELECT 1 AS x FROM review_item WHERE entry_id = ? AND reason = ? AND state <> 'closed'"
+  ).get(entryId, reason2) !== void 0;
+}
+function closeCheckFlags(db, entryId, by) {
+  return withTransaction(db, () => {
+    const flags = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2).filter(isCheckFlag);
+    for (const flag of flags) closeItem(db, flag.id, "retired", by);
+    return flags.length;
+  });
+}
+function retireItemsOfEntry(db, entryId, by) {
+  return withTransaction(db, () => {
+    const items = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow2);
+    let closed = closeCheckFlags(db, entryId, by);
+    for (const item of items.filter((i) => !isCheckFlag(i))) {
+      if (item.feedbackId !== null) {
+        settleMarkItem(db, item.id, "retired", by);
+      } else if (item.reason === "conflict") {
+        closeItem(db, item.id, "retired", by);
+        requeueProposal(db, item);
+      } else {
+        continue;
+      }
+      closed += 1;
+    }
+    return closed;
+  });
+}
+function escalate(db, id, escalation, actor) {
+  db.sqlite.prepare(
+    "UPDATE review_item SET state = 'escalated', escalation = ? WHERE id = ? AND state = 'open'"
+  ).run(escalation, id);
+  audit(db, actor, "review.escalated", `r${String(id)}`, { escalation });
+}
+function record2(db, input, by) {
+  db.sqlite.prepare(
+    `INSERT INTO review_assessment (item_id, verdict, reasoning, assessor, session_id,
+         process_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    input.itemId,
+    input.verdict,
+    input.reasoning,
+    by.assessor,
+    by.sessionId,
+    by.processId ?? null,
+    db.now().toISOString()
+  );
+  audit(db, by.assessor, "review.assessed", `r${String(input.itemId)}`, {
+    verdict: input.verdict,
+    session: by.sessionId ?? ""
+  });
+}
+function recordOwnerAssessment(db, itemId, verdict3, reasoning) {
+  record2(db, { itemId, verdict: verdict3, reasoning }, { assessor: "owner", sessionId: null });
+}
+function reassess(db, item, input, by) {
+  const refused3 = (note2) => ({
+    outcome: "refused",
+    state: "closed",
+    note: note2,
+    why: "not-assessable"
+  });
+  if (item.settledBy !== "review-agent" || item.feedbackId === null) {
+    return refused3(`Item ${String(item.id)} is already settled.`);
+  }
+  const settling = assessmentsOf(db, item.id).filter((a) => a.assessor === "review-agent").at(-1);
+  const mine = new Set([by.sessionId, by.processId ?? null].filter((x) => x !== null));
+  if (settling === void 0 || settling.sessionId !== null && mine.has(settling.sessionId) || settling.processSessionId !== null && mine.has(settling.processSessionId)) {
+    return refused3(`Item ${String(item.id)} is already settled.`);
+  }
+  if (settling.verdict === input.verdict) {
+    return refused3(`Item ${String(item.id)} is already settled that way.`);
+  }
+  record2(db, input, by);
+  db.sqlite.prepare(
+    `UPDATE review_item SET state = 'escalated', escalation = 'disagreement', outcome = NULL,
+         settled_by = NULL, settled_at = NULL WHERE id = ?`
+  ).run(item.id);
+  audit(db, by.assessor, "review.escalated", `r${String(item.id)}`, {
+    escalation: "disagreement",
+    was: item.outcome ?? ""
+  });
+  const event = getFeedback(db, item.feedbackId);
+  if (event?.kind === "harmful") reinstateFeedback(db, event.id, by.assessor);
+  return {
+    outcome: "escalated",
+    state: "escalated",
+    note: "Two reviewers disagree, so this now waits for the owner. Nothing else was changed."
+  };
+}
+function assess(db, input, by) {
+  return withTransaction(db, () => {
+    const item = getItemRow(db, input.itemId);
+    if (item === null) throw new NotFoundError(`Review item ${String(input.itemId)}`);
+    if (item.state === "closed") return reassess(db, item, input, by);
+    if (item.kind === "flag" || item.state === "escalated") {
+      return {
+        outcome: "refused",
+        state: item.state,
+        note: `Item ${String(item.id)} waits for the owner. A reviewing agent cannot settle a flag or an escalated item.`,
+        why: "not-assessable"
+      };
+    }
+    record2(db, input, by);
+    const settler = by.assessor === "owner" ? "owner-cli" : "review-agent";
+    if (item.kind === "discovery" || item.feedbackId === null) {
+      if (item.proposalId !== null) {
+        db.sqlite.prepare("UPDATE proposal SET assessment = ? WHERE id = ? AND status = 'open'").run(input.verdict, item.proposalId);
+      }
+      return {
+        outcome: "recorded",
+        state: "open",
+        note: "Recorded as advice. The proposal stays open: only the owner, or an agent the owner gave an approver grant, makes it trusted."
+      };
+    }
+    if (input.verdict === "escalate") {
+      escalate(db, item.id, "reviewer", by.assessor);
+      return { outcome: "escalated", state: "escalated", note: "Sent to the owner." };
+    }
+    if (input.verdict === "confirm" && item.reason === "harmful-mark" && keepsSuppressed(db, item)) {
+      escalate(db, item.id, "demotion", by.assessor);
+      return {
+        outcome: "escalated",
+        state: "escalated",
+        note: "This report keeps the entry out of automatic context. Only the owner retires or restores an entry, so it now waits for them; the entry stays out meanwhile."
+      };
+    }
+    settleMarkItem(db, item.id, input.verdict === "confirm" ? "confirmed" : "rejected", settler);
+    return {
+      outcome: "settled",
+      state: "closed",
+      note: input.verdict === "confirm" ? "Settled: the mark stands." : "Settled: the mark was struck out and no longer counts."
+    };
+  });
+}
+
+// src/memory/decisions.ts
+var MAX_REASON = 300;
+function storedOf(db, entryId) {
+  const row3 = hasTable(db, "decision_record") ? db.sqlite.prepare("SELECT effective_at, reversed_at FROM decision_record WHERE entry_id = ?").get(entryId) : void 0;
+  return row3 === void 0 ? { effectiveAt: null, reversedAt: null } : {
+    effectiveAt: textOrNull(row3, "effective_at"),
+    reversedAt: textOrNull(row3, "reversed_at")
+  };
+}
+function pendingFrom(db, entryId, now) {
+  const { effectiveAt } = storedOf(db, entryId);
+  return effectiveAt !== null && Date.parse(effectiveAt) > now.getTime() ? effectiveAt : null;
+}
+function reasonOf(db, entry) {
+  const revision = db.sqlite.prepare("SELECT reason FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
+  const own2 = revision === void 0 ? null : textOrNull(revision, "reason");
+  if (own2 !== null && own2 !== "") return own2;
+  const approved = db.sqlite.prepare(
+    `SELECT payload FROM proposal WHERE result_entry_id = ? AND status = 'approved'
+       ORDER BY id DESC LIMIT 1`
+  ).get(entry.id);
+  return approved === void 0 ? "" : payloadOf(text(approved, "payload")).reason ?? "";
+}
+function payloadOf(stored) {
+  try {
+    return JSON.parse(stored);
+  } catch {
+    return {};
+  }
+}
+var startOfDay = (date4) => (/* @__PURE__ */ new Date(`${date4}T00:00:00Z`)).toISOString();
+function decisionOf(db, entry, now) {
+  const stored = storedOf(db, entry.id);
+  const dated2 = db.sqlite.prepare("SELECT created_at FROM entry_revision WHERE entry_id = ? AND revision = ?").get(entry.id, entry.revision);
+  const effectiveAt = stored.effectiveAt ?? (dated2 === void 0 ? null : text(dated2, "created_at"));
+  const state = (() => {
+    if (stored.reversedAt !== null) return "reversed";
+    if (entry.state !== "active") return "superseded";
+    return pendingFrom(db, entry.id, now) === null ? "active" : "approved";
+  })();
+  return { ref: entry.id, state, rationale: reasonOf(db, entry), effectiveAt, text: entry.text };
+}
+function listDecisions(db, project, now) {
+  const entries = db.sqlite.prepare(
+    "SELECT id FROM entry WHERE type = 'decision' AND project_id = ? ORDER BY created_at DESC, id"
+  ).all(project.id).flatMap((row3) => {
+    const entry = getEntry(db, text(row3, "id"));
+    if (entry === null || entry.sensitive || entry.state === "deleted") return [];
+    return [decisionOf(db, entry, now)];
+  });
+  const proposals = db.sqlite.prepare(
+    `SELECT id, status, scope, scope_key, payload FROM proposal
+       WHERE kind IN ('new-entry', 'supersede') AND status IN ('open', 'rejected')
+         AND scope IN ('project', 'area') ORDER BY id DESC`
+  ).all().flatMap((row3) => {
+    const scope = text(row3, "scope") === "area" ? "area" : "project";
+    if (projectOfScope(scope, text(row3, "scope_key")) !== project.id) return [];
+    const { entry, reason: reason2 } = payloadOf(text(row3, "payload"));
+    if (entry?.type !== "decision" || entry.sensitive === true) return [];
+    return [
+      {
+        ref: `p${String(row3["id"])}`,
+        state: text(row3, "status") === "open" ? "proposed" : "rejected",
+        rationale: reason2 ?? "",
+        effectiveAt: entry.effectiveFrom === void 0 ? null : startOfDay(entry.effectiveFrom),
+        text: entry.text ?? ""
+      }
+    ];
+  });
+  return [...entries, ...proposals];
+}
+function recordEffective(db, entryId, date4) {
+  db.sqlite.prepare("INSERT OR REPLACE INTO decision_record (entry_id, effective_at) VALUES (?, ?)").run(entryId, startOfDay(date4));
+}
+function forgetDecision(db, entryId) {
+  db.sqlite.prepare("DELETE FROM decision_record WHERE entry_id = ?").run(entryId);
+}
+function reverseDecision(db, entryId, reason2, actor = "owner-cli") {
+  const why3 = persistable(plain(reason2).trim(), "refuse").value;
+  if (why3 === "" || why3.length > MAX_REASON) {
+    throw new Error("Not saved: say in one short line why the decision is reversed.");
+  }
+  withTransaction(db, () => {
+    const entry = getEntry(db, entryId);
+    if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+    if (entry.type !== "decision" || entry.state !== "active") {
+      throw new Error(`Only a decision in use can be reversed; ${entryId} is not one.`);
+    }
+    db.sqlite.prepare(
+      `INSERT INTO decision_record (entry_id, reversed_at, reversal_reason) VALUES (?, ?, ?)
+         ON CONFLICT (entry_id) DO UPDATE SET
+           reversed_at = excluded.reversed_at, reversal_reason = excluded.reversal_reason`
+    ).run(entryId, db.now().toISOString(), why3);
+    archiveEntry(db, entryId, actor);
+    retireItemsOfEntry(db, entryId, "owner-cli");
+    audit(db, actor, "decision.reversed", entryId);
   });
 }
 
@@ -27467,6 +27576,12 @@ function skillWords(r) {
   const times = `used ${String(r.uses)} ${r.uses === 1 ? "time" : "times"}`;
   return r.uses > judged ? `${times}, ${worked} of the last ${String(judged)} worked` : `${times}, ${worked} worked`;
 }
+function dated(entry) {
+  const from = entry.takesEffect;
+  if (from === void 0) return "";
+  const until = from.until === null ? "" : `; until then follow ${inline(from.until)}`;
+  return ` \u2014 takes effect ${inline(from.date)}${until}`;
+}
 function entryLine(entry) {
   const flag = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
@@ -27478,7 +27593,7 @@ function entryLine(entry) {
   const variants = others.length === 0 ? "" : ` \u2014 other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
   const rule = entry.action === void 0 ? "" : ` \u2014 action: ${ruleWords(entry.action)}`;
   const runs = entry.record === void 0 ? "" : ` \u2014 ${skillWords(entry.record)}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${rule}${runs}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  return `- ${entry.type}${flag} [${entry.scope}${record3}] ${inline(entry.text)}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -27714,6 +27829,8 @@ function renderDecisionPrompt(view, action) {
   const also = Object.entries(payload.patch ?? {}).filter(([key]) => key !== "text" && key !== "triggers" && key !== "action").map(([key]) => key);
   if (also.length > 0) lines.push(`Also changes: ${also.map(inline).join(", ")}.`);
   lines.push(...ruleLines(view));
+  const from = payload.entry?.effectiveFrom;
+  if (from !== void 0) lines.push(`Takes effect on ${inline(from)}.`);
   if (p.kind === "promotion") lines.push("The entry would then apply beyond its own project.");
   lines.push(`Reason given: ${inline(payload.reason)}`);
   const kinds = /* @__PURE__ */ new Map();
@@ -28566,11 +28683,11 @@ function summaryLine(role, rel, content) {
   const all = headings(content);
   const title = all[0] ?? "";
   if (role === "status" || role === "decisions") {
-    const dated = all.map((h, i) => {
+    const dated2 = all.map((h, i) => {
       const m = /\b(20\d\d-\d\d-\d\d)(?:[ T](\d\d:\d\d))?/.exec(h);
       return { h, i, d: m === null ? "" : `${m[1] ?? ""} ${m[2] ?? "00:00"}` };
     }).filter((x) => x.d !== "").sort((a, b) => b.d.localeCompare(a.d) || b.i - a.i);
-    const latest = dated[0]?.h ?? all.at(-1);
+    const latest = dated2[0]?.h ?? all.at(-1);
     return latest === void 0 ? "" : inline2(`latest entry: ${latest}`, 160);
   }
   if (role === "tasks" || role === "flags") {
@@ -29035,6 +29152,8 @@ var ProposedEntry = object({
   variantOf: Id2.nullable().default(null),
   /** Only a constraint: what to do when a command it names is about to run. */
   action: CommandRule.optional(),
+  /** Only a decision: the date it takes effect on, when that is not the day it is approved. */
+  effectiveFrom: iso_exports.date().optional(),
   /** Only a skill: where it was built. Left out, approval records the project and month. */
   origin: line(120, "origin").optional()
 });
@@ -29855,7 +29974,7 @@ function recordConstraintEvent(db, w) {
 }
 
 // src/sessions/handoff.ts
-var MAX_REASON = 300;
+var MAX_REASON2 = 300;
 var SECRET = "it looks like it holds a secret. Do not queue it: tell the user in chat instead.";
 var refused2 = (why3) => ({
   outcome: "refused",
@@ -29863,7 +29982,7 @@ var refused2 = (why3) => ({
 });
 function sentence2(value) {
   const flat = plain(value).replace(/\s+/g, " ").trim();
-  return flat.length <= MAX_REASON && isClean(scan(flat)) ? flat : null;
+  return flat.length <= MAX_REASON2 && isClean(scan(flat)) ? flat : null;
 }
 function plainCommand(command) {
   return plain(command.replace(/\r\n?/g, "\n")).trim();
@@ -31139,6 +31258,17 @@ function resolveContext(db, request) {
   const subjectKit = [];
   const overflowCritical = [];
   const rejected = [];
+  const datedFrom = (entry) => {
+    if (entry.type !== "decision") return {};
+    const date4 = pendingFrom(db, entry.id, now);
+    if (date4 === null) return {};
+    const earlier = predecessorsOf(db, entry.id).find(({ id }) => {
+      const found2 = getEntry(db, id);
+      if (found2 === null || found2.sensitive) return false;
+      return eligible(found2.scope, found2.scopeKey, found2.projectId, found2.type);
+    });
+    return { takesEffect: { date: date4.slice(0, 10), until: earlier?.id ?? null } };
+  };
   const offer = (s) => {
     const others = otherVariants.get(s.entry.id);
     const sides = links.flatMap(
@@ -31147,6 +31277,7 @@ function resolveContext(db, request) {
     const packed = {
       ...toPackEntry(s),
       ...summaryOf(trackOf(s.entry)),
+      ...datedFrom(s.entry),
       ...others === void 0 ? {} : { otherVariants: others },
       ...sides.length === 0 ? {} : { disputedWith: sides },
       ...unreadable.has(s.entry.id) ? { disputedUnreadable: true } : {}
@@ -36039,6 +36170,11 @@ function createLearningOps(ctx) {
         auditRefusal(db, actor, "invalid");
         return refusedIntake("invalid", "Only a constraint carries a command rule.");
       }
+      const dated2 = prepared.payload.entry;
+      if (dated2?.effectiveFrom !== void 0 && dated2.type !== "decision") {
+        auditRefusal(db, actor, "invalid");
+        return refusedIntake("invalid", "Only a decision takes effect on a date.");
+      }
       if (session !== null && proposalsToday(db, session.id) >= DAILY_CAP.proposal) {
         auditRefusal(db, actor, "cap");
         return refusedIntake(
@@ -38035,6 +38171,7 @@ function createBrainService(options) {
             ...standing === void 0 || standing.maturity === "candidate" ? {} : { maturity: standing.maturity },
             ...previous.length === 0 ? {} : { previous },
             ...disputedWith.length === 0 ? {} : { disputedWith },
+            ...entry.type !== "decision" || entry.state === "deleted" ? {} : { decision: decisionOf(db, entry, db.now()) },
             ...entry.type !== "skill" || entry.state === "deleted" ? {} : { record: skillRecordOf(db, entry) }
           };
         },
@@ -38042,6 +38179,32 @@ function createBrainService(options) {
           throw new NotFoundError(`Entry ${request.id}`);
         }
       );
+    },
+    decisions(request) {
+      requireEnabled();
+      return read2(
+        (db) => {
+          const cwd = sessionCwd(db, request);
+          const wanted = request.project?.trim() ?? "";
+          const project = wanted === "" ? projectForPath(db, cwd) : getProject(db, wanted) ?? findProjects(db, wanted).find((m) => m.strength >= 2)?.project ?? null;
+          if (project === null) {
+            if (wanted !== "") throw new NotFoundError(`Project ${wanted}`);
+            return [];
+          }
+          assertReadable(db, cwd, project.id);
+          return listDecisions(db, project, db.now());
+        },
+        () => []
+      );
+    },
+    reverseDecision(request) {
+      requireEnabled();
+      return write((db) => {
+        reverseDecision(db, request.entryId, request.reason);
+        const entry = getEntry(db, request.entryId);
+        if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+        return decisionOf(db, entry, db.now());
+      });
     },
     sweepAging() {
       requireEnabled();
@@ -40997,6 +41160,8 @@ var HELP = [
   "  brain handoff                   commands waiting for you to run (at a terminal: all projects)",
   '  brain handoff done <n> [--failed] [--note "..."]    you ran it',
   '  brain handoff park|cancel <n> [--note "..."]        set it aside, or drop it',
+  "  brain decisions [--project id]  decisions and where each is in its life",
+  '  brain reverse <id> --reason "..."     take a decision back',
   "  brain board                     findings of other sessions still waiting here",
   "  brain verify <p> --evidence file|tool:<pointer>    you checked a finding",
   "  brain skill <id>                a skill and how its uses went",
@@ -41726,6 +41891,23 @@ ${HELP}`);
           return 1;
         }
         io2.out(json(view));
+        return 0;
+      }
+      case "decisions": {
+        io2.out(json(service.decisions({ ...reader, project: flag("project") })));
+        return 0;
+      }
+      case "reverse": {
+        const usage = 'brain reverse <decision id> --reason "..."';
+        const id = need(rest[0] ?? "", usage);
+        if (id === null) return 2;
+        const reason2 = flag("reason") ?? "";
+        if (reason2.trim() === "") {
+          io2.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain reverse")) return 1;
+        io2.out(json(service.reverseDecision({ entryId: id, reason: reason2 })));
         return 0;
       }
       case "board": {

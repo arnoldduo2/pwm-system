@@ -2,6 +2,8 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import type { DecisionView } from "../domain/decision.js";
+import { decisionOf, listDecisions, reverseDecision } from "../memory/decisions.js";
 import { skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -213,6 +215,8 @@ export interface EntryView {
   readonly previous?: readonly { readonly id: string; readonly reason: string }[];
   /** Entries in an open dispute with this one: ask the user before relying on either. */
   readonly disputedWith?: readonly string[];
+  /** For a decision: where it is in its life, why, and from when. */
+  readonly decision?: DecisionView;
   /** A skill's record: origin, uses and how they went. */
   readonly record?: SkillRecord;
 }
@@ -332,6 +336,10 @@ export interface BrainService extends SessionOps, LearningOps, ActionOps {
   reinstate(request: { id: string }): { entryId: string; state: string; note?: string };
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
+  /** The decisions of the folder's project, or of one named, proposals included. */
+  decisions(request: Where & { project?: string | undefined }): DecisionView[];
+  /** The owner, at a terminal. Nothing else ever reverses a decision. */
+  reverseDecision(request: { entryId: string; reason: string }): DecisionView;
   findProject(query: string): ProjectPointer[];
   /** One page of the memory index for the session's project, or for one named. Pointers only. */
   getIndex(
@@ -1020,6 +1028,9 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               : { maturity: standing.maturity }),
             ...(previous.length === 0 ? {} : { previous }),
             ...(disputedWith.length === 0 ? {} : { disputedWith }),
+            ...(entry.type !== "decision" || entry.state === "deleted"
+              ? {}
+              : { decision: decisionOf(db, entry, db.now()) }),
             ...(entry.type !== "skill" || entry.state === "deleted"
               ? {}
               : { record: skillRecordOf(db, entry) }),
@@ -1029,6 +1040,39 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           throw new NotFoundError(`Entry ${request.id}`);
         },
       );
+    },
+
+    decisions(request): DecisionView[] {
+      requireEnabled();
+      return read(
+        (db) => {
+          const cwd = sessionCwd(db, request);
+          const wanted = request.project?.trim() ?? "";
+          const project =
+            wanted === ""
+              ? projectForPath(db, cwd)
+              : (getProject(db, wanted) ??
+                findProjects(db, wanted).find((m) => m.strength >= 2)?.project ??
+                null);
+          if (project === null) {
+            if (wanted !== "") throw new NotFoundError(`Project ${wanted}`);
+            return [];
+          }
+          assertReadable(db, cwd, project.id);
+          return listDecisions(db, project, db.now());
+        },
+        () => [],
+      );
+    },
+
+    reverseDecision(request): DecisionView {
+      requireEnabled();
+      return write((db) => {
+        reverseDecision(db, request.entryId, request.reason);
+        const entry = getEntry(db, request.entryId);
+        if (entry === null) throw new NotFoundError(`Entry ${request.entryId}`);
+        return decisionOf(db, entry, db.now());
+      });
     },
 
     sweepAging(): string[] {

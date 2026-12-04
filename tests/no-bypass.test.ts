@@ -462,6 +462,8 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
       { argv: ["skill", "outcome", "e1", "success"], expects: ["ownerSkillOutcome"] },
       { argv: ["skill", "note", "e1", "Run it at night."], expects: ["ownerSkillNote"] },
     ],
+    decisions: [{ argv: ["decisions"], expects: ["decisions"] }],
+    reverse: [{ argv: ["reverse", "e1", "--reason", "No longer."], expects: ["reverseDecision"] }],
     board: [{ argv: ["board"], expects: ["board"] }],
     verify: [{ argv: ["verify", "1", "--evidence", "file:a.ts"], expects: ["ownerVerifyFinding"] }],
     search: [{ argv: ["search", "migration"], expects: ["searchMemory"] }],

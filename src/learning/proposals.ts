@@ -1,3 +1,4 @@
+import { forgetDecision, recordEffective } from "../memory/decisions.js";
 import { noteSkillOrigin } from "../memory/skills.js";
 import { DAY_MS } from "../config/limits.js";
 import { canonicalJson, type EntryInput, type EntryRecord, type Scope } from "../domain/entry.js";
@@ -315,6 +316,10 @@ function activeTarget(db: BrainDb, view: ProposalView): EntryRecord {
 /** Make the change a proposal asks for, through the same store calls the owner's tools use. */
 export function applyProposal(db: BrainDb, view: ProposalView, options: ApplyOptions): EntryRecord {
   const entry = applyChange(db, view, options);
+  const from = view.payload.entry?.effectiveFrom;
+  if (entry.type === "decision" && from !== undefined) {
+    if (view.kind === "new-entry" || view.kind === "supersede") recordEffective(db, entry.id, from);
+  }
   if (entry.type === "skill" && (view.kind === "new-entry" || view.kind === "supersede")) {
     const given = view.payload.entry?.origin;
     const where = view.projectId === null ? null : (getProject(db, view.projectId)?.name ?? null);
@@ -646,6 +651,7 @@ export function undoApproval(db: BrainDb, id: number, actor: string): DecisionRe
       reviseEntry(db, result.id, result.revision, before, reason, actor);
     } else {
       archiveEntry(db, result.id, actor);
+      forgetDecision(db, result.id);
       retireItemsOfEntry(db, result.id, actor === "owner-cli" ? "owner-cli" : "system");
       const replaced = db.sqlite
         .prepare("SELECT id FROM entry WHERE superseded_by = ? AND state = 'superseded'")

@@ -916,6 +916,11 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         auditRefusal(db, actor, "invalid");
         return refusedIntake("invalid", "Only a constraint carries a command rule.");
       }
+      const dated = prepared.payload.entry;
+      if (dated?.effectiveFrom !== undefined && dated.type !== "decision") {
+        auditRefusal(db, actor, "invalid");
+        return refusedIntake("invalid", "Only a decision takes effect on a date.");
+      }
       if (session !== null && proposalsToday(db, session.id) >= DAILY_CAP.proposal) {
         auditRefusal(db, actor, "cap");
         return refusedIntake(
