@@ -572,5 +572,10 @@ Test: `tests/wave3-end-to-end.test.ts`.
 | 9 | Operations live in `brain-service`. An archived, not reversed, decision shows as superseded |
 | 10 | `setStack` is in `src/storage/stack.ts`. Card list lines are indented, without "- ". `brain card --json`. The role kit leaves out variants and disputed entries. `SubagentStart` is registered and advertised `none` until probed |
 | 11 | `skills/` holds shared skills only; project skills and rules are in the project file. An export removes the skill files an earlier one wrote. `tests/controls.test.ts` lists `constraints.md` |
-| 12 | The probe is a script and written steps (`scripts/probe/wave3-hooks.mjs`, the evidence note); not run. Independent review and owner checkpoint not done |
+| 12 | The probe is a script and written steps (`scripts/probe/wave3-hooks.mjs`, the evidence note); not run. Owner checkpoint not done |
+| review | Opaque and unread commands are tier 2; the reader follows more wrappers and knows more deletes, and reads at most 500 parts. The temporary-folder exception is applied by shell, resolves links and is off when the line makes one |
+| review | An approved `ask-first` or `never` rule is not suppressed or aged; it is shown "under review". Rules are loaded once per command |
+| review | Hand-offs are filed and shown by the host folder; the command is stored as written and unseen characters are refused. Skill notes stay with the writing project |
+| review | The class card labels disputes and lists a decision still holding beside its dated replacement. The failure hook neither creates nor migrates a store. Asking when the configured store is missing was tried and reverted (safety tests); owner question |
+| review | The probe also checks a hook past its time limit, a message after an MCP tool and which tools run commands. A second server process by the same agent is documented, not detected (S5) |
 

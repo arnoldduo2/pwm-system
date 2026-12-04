@@ -303,10 +303,21 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - A constraint may carry a **command rule**: up to twelve commands as words (program and subcommand, never a
   pattern), one action (`hand-off`, `ask-first` or `never`) and optionally what to do instead. Changing or
   removing an existing rule is decided at a terminal.
-- **Tiers** are read from the command text alone, before the store is opened. Tier 2 is a fixed list of deletes,
-  publishing and pushing, sending, paying and changing the system, and anything that was not fully read. Every
-  delete is tier 2 except when all its targets are literal paths inside the operating system's temporary folder
-  (owner answer of 2026-12-04). MCP tools are ranked by their name alone.
+- **Tiers** are decided from the command text; the store does not change them. Tier 2 is a fixed list of
+  deletes, publishing and pushing, sending, paying and changing the system, and anything that was not fully read:
+  a program named only as it runs (`$CMD`, `$(...)`, `& $tool`, `pwsh -EncodedCommand`), something unterminated,
+  a shell fed by a pipe, a here-string or a here-document, more than four wrappers, a command over 20,000
+  characters, or parts after the first 500. MCP tools are ranked by their name alone.
+- **Temporary files.** Every delete is tier 2 except when all its targets are literal paths inside the operating
+  system's temporary folder (owner answer of 2026-12-04). The exception is applied by shell, and anything it does
+  not know counts against it. PowerShell: only recurse, force, verbose, confirm, whatif, debug, path switches and
+  `-ErrorAction` with a plain value; no `-name:value`, no leading or trailing comma, no bracket after the delete,
+  nothing piped in. `cmd`: only its own delete switches, and no apostrophe, backtick, caret or exclamation mark. PowerShell
+  and `cmd` targets are drive-letter paths. No `rmdir -p`, no `..`, no name ending in a dot or space, no
+  `xargs`. Each target's nearest existing part is resolved through links and must still be inside; a link that
+  leads nowhere, more than 200 targets, or a command line that also makes a link (`ln`, `mklink`, `New-Item` as
+  a junction or symbolic link) ends the exception. A link made by an earlier command between the check and the
+  delete, or by a program the check does not know, is not seen.
 - The **check before a command** can only add context, ask or refuse. It has no way to answer "allow", and the
   host's own permission rules always apply. It asks for tier 2 and for an approved `ask-first` or `never` rule;
   an approved `hand-off` rule only adds context. In the Claude Code modes `bypassPermissions` and `dontAsk` it
@@ -314,9 +325,18 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   `src/config/host-trust.ts`) has **not been confirmed on a live host**.
 - A host without that hook, and a tool the hook does not match, is covered only by the agent calling
   `check_action`. Nothing forces it to.
-- **Limits, plainly.** Reading a command is not a sandbox. An alias, a script file, a variable, a program the
-  tables do not name or a different tool can hide what is done. The tier list is not complete. A command that is
-  not asked about is not thereby safe or permitted.
+- **A rule that asks keeps asking.** Feedback and age do not silence an approved `ask-first` or `never` rule:
+  marks of harm, a fallen confidence or a change of stability leave it asking, shown "under review" where it
+  would otherwise have been dropped, until the owner changes or removes it. A `hand-off` rule, which only adds
+  context, is suppressed and ages as other entries do.
+- **Limits, plainly.** Reading a command is not a sandbox. Out of reach: another interpreter (`python -c`,
+  `node -e`, `perl`, `ruby`), a script file or package script, an alias or shell function, a git alias, a command
+  sent to another machine (`ssh`), a variable that supplies arguments rather than the program, a program the
+  tables do not name, and a different tool. The tier list is not complete. A command that is not asked about is
+  not thereby safe or permitted.
+- **When the store is not there.** If Project Brain was never set up, or the configured store has gone, the hook
+  says nothing, so nothing is asked, not even what the text alone would call for (section 11). The failure hook
+  never creates or migrates a store; with an older one it gives its advice and proposes nothing.
 - **Learning from a failure.** A command refused for lack of rights, or needing a person, may queue one
   constraint proposal: fixed words for a known class, otherwise the program and subcommand, for the project
   only. No argument, output or error text is stored. Until the owner decides, the check mentions it for 30 days
@@ -324,8 +344,12 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   A rejected one is not proposed again. A failure that runs into an approved rule is recorded and counts as one
   confirmation per session. A success against an approved `hand-off` rule opens one review item
   (`constraint-passed`) and changes nothing else.
-- **Hand-off queue.** `request_handoff` stores the exact command and one line of why; a command that looks like
-  it holds a secret is refused, never redacted. At most 20 wait per project. Only the owner, at a terminal, marks
+- **Hand-off queue.** `request_handoff` stores the command as written (only Windows line endings become line
+  endings) and one line of why. A command that looks like it holds a secret is refused, never redacted, and so is
+  one holding control or invisible characters or spaces other than the ordinary one. Where a notice or a context
+  line cannot show it exactly, it says so and points to `brain handoff` (`--json` gives it byte for byte; the
+  list indents further lines). A hand-off is filed, listed, parked and marked seen under the project of the folder
+  the host runs in, never a folder the caller names. At most 20 wait per project. Only the owner, at a terminal, marks
   one done or cancels it (`brain handoff`); an agent may only park its own project's, with a note. Nothing runs a
   queued command.
 
@@ -341,6 +365,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   command or test result (kind `file` or `tool`), or the owner at a terminal (`brain verify`). It approves
   nothing, changes no confidence and is shown to the owner on the review item. It is a statement by that
   session, not a proof: Project Brain does not open the evidence.
+- "Another session" is the session the brain knows. A second server process started by the same agent cannot be
+  told apart from another agent: it can be shown that agent's own finding and can record a verification of it.
+  The board is not changed for this; whether it should be is an open owner question.
 
 ### 3.11 Skills and decisions
 
@@ -348,9 +375,12 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   went, recent notes and the owner's note. From three runs, 80% success is "proven" and under 50% is "poor". The
   record orders otherwise equal matches and labels the skill; a poor one is also flagged for review. It never
   changes, suppresses or archives the skill. A session may report five times per skill and thirty a day; a
-  report on a skill the session proposed is kept and not counted.
+  report on a skill the session proposed is kept and not counted. The note of a run is shown only to the project
+  that wrote it, is labelled an unverified report and data, and the exported record leaves out every note that
+  belongs to a project. The counts are shared.
 - A decision may be approved with a date it takes effect on. Until then the pack shows the date and, for a
-  replacement, names the one to follow meanwhile.
+  replacement, names the one to follow meanwhile. The class card lists both, each with its date, and labels a
+  disputed decision or constraint without naming the other side.
 - Only the owner, at a terminal, reverses a decision (`brain reverse <id> --reason`). It is archived with the
   reason; `brain reinstate` brings it back. Agents have no tool for it.
 - A new agent can ask for a **class card** of its project (purpose, stack, where things are, decisions in force,

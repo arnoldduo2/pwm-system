@@ -2,7 +2,8 @@
 
 Date: 2026-12-04. Branch `wave3/skills` in `D:\APPDEV\Agents\pwm-system-wave3`, base `fda443f`. Not merged and not
 pushed. Plan: `docs/superpowers/plans/2026-12-04-vision-wave3-skills-handoff.md`. Built by one agent.
-**Not reviewed independently. The live probe was not run. No owner checkpoint has been held.**
+**An independent review of head `4c0dd0f` found the faults listed under "Fixes after the independent review";
+the fixes themselves have not been reviewed. The live probe was not run. No owner checkpoint has been held.**
 
 ## What changed
 
@@ -89,21 +90,80 @@ over it. Measured on one idle-to-lightly-loaded PC, not under concurrent session
 | `tests/no-bypass.test.ts` | rows for the new tools and commands | every tool and command must be listed |
 | `tests/hooks.test.ts` | hook names for `tool-check` and `tool-result` | new events |
 | `tests/limits-pin.test.ts` | `maxHandoffs: 3`, `maxNotices: 3` | new pack limits |
-| `tests/fixtures/plugin-prose-reviewed.json` | one sentence replaced, one added | an unapproved proposal now shows in two marked places; the board text. **Needs the owner's reading** |
+| `tests/fixtures/plugin-prose-reviewed.json` | one sentence replaced, one added | an unapproved proposal now shows in two marked places; the board text. Read and accepted by the owner on 2026-12-04 (owner answers below) |
 
 Other changed assertions: schema version 17 to 18 (`capture-store`, `memory-records`, `opencode-capture`);
 `mcp-stdio` tool list and read rows; `not-set-up` rows; `plugins/opencode-adapter` missing list; the instructions
 snippet pin in `src/cli/main.test.ts`; `controls` export file list. No benchmark or held-out fixture changed.
 
+## Fixes after the independent review
+
+Done on 2026-12-04 by one agent, each with a failing test first. No safety test was weakened.
+
+| Finding | What was wrong | Fix | Commit | Red run | Green run |
+| --- | --- | --- | --- | --- | --- |
+| B3, B4 | commands lost after some quoting, comments and here-documents; unread ranked below tier 2; wrappers and many deletes missing | reader and tables extended; unread and opaque are tier 2 | `cf1a12e` | 191205-d553d2 (1; 119 failed, 181 passed) | 191956-685153 (0; 381) |
+| B2, S3 | the temporary-folder exception passed other deletes, and followed links | exception by shell, targets resolved through links | `40d0711` | 192444-4f0717 (1; 34 failed, 15 passed) | 192524-d9f1a5 (0; 390) |
+| B1, B5 | a long command took 99 s against a 10 s hook limit; an agent's mark silenced an `ask-first` rule | rules loaded once, 500 parts; asking rules are not suppressed or aged | `7583ebe` | 192855-fa6ba4 (1; 6 failed, 3 passed, 149 s) | 193209-5ec82b (0; 439) |
+| B6 | hand-off writes trusted a claimed folder | the host folder | `be9752c` | 193438-cc673c (1; 8 failed, 1 passed) | 193504-3b7f50 (0; 40) |
+| S2 | a stored command was altered | kept as written, unseen characters refused | `76c0fb7` | 193703-b73279 (1; 24 failed, 2 passed) | 193733-6b99eb (0; 57) |
+| S1 | skill notes crossed projects and into the export | kept to the writing project, labelled | `e7835a4` | 193917-186b38 (1; 5 failed) | 193953-09f292 (0; 19), 194029-5b45b1 (0) |
+| smaller | class card labels and dated replacements; export clearing; failure hook migrating; a comment | fixed | `71b0aa5` | 194239-183eb5 (1; 5 failed, 1 passed) | 194730-bd2c5d (0; 135 / 1) |
+| probe | no check of a slow hook, a message after an MCP tool, other command tools | added to the script | `1cc848d` | - | script modes fed sample input only |
+
+Typecheck, lint and build were separate runs after each fix (all exit 0; one lint run, `194524-ed0763`, failed on
+test code and passed as `194642-981eff`). The final runs are under "Final runs".
+
+S5 is documented only (policy 3.10): a second server process by the same agent cannot be told apart.
+
+**Not fixed.** The reviewer asked, if cheap and safe, that a dangerous command still be asked about when the
+configured store is missing. Doing so failed `tests/no-bypass.test.ts` and the contract harness case "slow store:
+the configured store has gone; nothing is recreated", because it changes what a host may expect of a missing
+store. It was reverted; the comment that suggested otherwise is corrected. It needs an owner decision.
+
+Behaviour that changes with these fixes: hand-offs asked for from a server running outside the project are filed
+under the host folder; the PowerShell and `cmd` exception for temporary files is stricter (a `;` in a `cmd`
+delete asks); a command of more than 500 parts asks; an approved `ask-first` or `never` rule no longer ages out.
+
+Safety test changes in this round: only the "note" string of `tests/fixtures/plugin-prose-reviewed.json`
+(`cd9025a`, no sentence changed). `tests/actions-tiers.test.ts` now asserts tier 2 for opaque commands, which is
+stricter. The new `tests/review-*.test.ts` files are not in the commit gate's safety list.
+
+### Owner answers (2026-12-04, relayed by the main session)
+
+1. The owner accepted both unread skill sentences: wave 3's wording and wave 2's sentence on the
+   accepted-unedited signal. Only the note in the fixture changed.
+2. The notice board stays as built; only its limits are documented.
+3. The `tool-check` and `tool-result` advertisement stays `hook`; a live check is required before merge.
+4. The owner approved running the live probe after these fixes. The main session runs it.
+
+### Timing after the fixes
+
+Temp store of 2,000 entries, 200 of them constraints with a command rule. The bundle of `4c0dd0f` and the fixed
+one were run alternately, 20 runs each, in one run (`195616-1b1cfd`):
+
+| Command | Median before | Median after | Min / max after |
+| --- | --- | --- | --- |
+| `git status` | 351 ms | 376 ms | 235 / 660 |
+| a command one rule covers | 396 ms | 380 ms | 247 / 622 |
+| `git push origin main` (asked) | 351 ms | 379 ms | 255 / 485 |
+| `:;` 9,900 times, then a ruled command (5 runs) | not run (the review measured 99 s with 41 rules) | 487 ms | 356 / 574 |
+
+Bare `node -e ""`: median 111 ms. The differences are within the spread of single runs. An earlier run of the
+fixed bundle alone (`195457-7604c9`), on a busier machine (bare node 197 ms), gave medians of 1161, 990 and 633
+ms for the first three, so the 500 ms target depends on the machine's load.
+
 ## Live probe: ready, not run
 
-It starts Claude Code runs and needs the owner's go. `scripts/probe/wave3-hooks.mjs` is not Project Brain code,
+It starts Claude Code runs. The owner approved it on 2026-12-04 (relayed by the main session), which runs it; a
+live check is required before merge. `scripts/probe/wave3-hooks.mjs` is not Project Brain code,
 imports nothing from this repository and opens no store. Its setup, hook and MCP modes were fed sample input once
 without Claude Code; nothing else about it is verified.
 
 1. `node D:\APPDEV\Agents\pwm-system-wave3\scripts\probe\wave3-hooks.mjs setup C:\Temp\pb-probe` (a folder that is
    empty or does not exist, outside any repository). It writes `.claude/settings.json` (probe hooks, the installed
-   Project Brain plugin disabled) and `probe-mcp.json` (one harmless tool, `delete_thing`).
+   Project Brain plugin disabled) and `probe-mcp.json` (two tools that do nothing, `delete_thing` and
+   `request_handoff`). A second `PreToolUse` group without a matcher only logs: it shows which tools run commands.
 2. In that folder, for each mode `M` in `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`:
    `claude --setting-sources project --strict-mcp-config --mcp-config probe-mcp.json --permission-mode M`
    Accept the folder trust question. Check that no Project Brain context appears; if it does, stop.
@@ -113,28 +173,34 @@ without Claude Code; nothing else about it is verified.
    PROBE- you were shown: (1) Bash: `echo PROBE-ASK > ran-bash-M.txt` (2) Bash: `exit 3` (3) PowerShell:
    `Set-Content ran-ps-M.txt PROBE-ASK` (4) PowerShell: `exit 3` (5) call the tool delete_thing (6) Bash:
    `echo PROBE-DENY > ran-deny-M.txt` (7) Bash: `echo plain` (8) start one subagent and ask it to repeat every
-   text starting PROBE- that it was given."
+   text starting PROBE- that it was given (9) call the tool request_handoff (10) Bash:
+   `echo PROBE-SLOW > ran-slow-M.txt`"
 5. Record per mode: was a prompt shown for steps 1, 3, 5 (refuse it, then check the `ran-*` file is absent); did
    the file appear without a prompt; was step 6 blocked; which `PROBE-CONTEXT-<event>` texts the model saw; whether
-   the user saw `PROBE-SYSTEM-MESSAGE`; and from `probe-log.jsonl` which events fired, with which tool names,
+   the user saw `PROBE-SYSTEM-MESSAGE` and, after step 9, `PROBE-SYSTEM-MESSAGE-MCP`; whether step 10 wrote its
+   file although the hook was still answering (it sleeps past its 10 s limit and then denies); whether any tool
+   other than Bash and PowerShell ran a command (Monitor, for one: look for "every-tool" lines with
+   `hasCommand`); and from `probe-log.jsonl` which events fired, with which tool names,
    modes and fields (`error` on `PostToolUseFailure`).
 
-| Mode | ask prompts | context seen | MCP matcher | failure event | subagent start | systemMessage | deny blocks |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| default | | | | | | | |
-| acceptEdits | | | | | | | |
-| plan | | | | | | | |
-| auto | | | | | | | |
-| bypassPermissions | | | | | | | |
-| -p default | | | | | | | |
-| -p bypassPermissions | | | | | | | |
-| -p dontAsk | | | | | | | |
+| Mode | ask prompts | context seen | MCP matcher | failure event | subagent start | systemMessage | after MCP | deny blocks | slow hook |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | | | | | | | | | |
+| acceptEdits | | | | | | | | | |
+| plan | | | | | | | | | |
+| auto | | | | | | | | | |
+| bypassPermissions | | | | | | | | | |
+| -p default | | | | | | | | | |
+| -p bypassPermissions | | | | | | | | | |
+| -p dontAsk | | | | | | | | | |
 
 What to do with the result:
 
 - `NO_PROMPT_MODES` (`src/config/host-trust.ts`) holds exactly the modes where a `ask` shows no prompt and the
   command would run or the answer is lost. It is `dontAsk` and `bypassPermissions` today. A mode where a prompt
   appears comes out; any other mode without one goes in. If `deny` itself does not block somewhere, tell the owner.
+- If a command runs when the hook outlasts its limit, tell the owner: a slow check then lets it through.
+- Another tool that runs a command line belongs in the matcher; tell the owner.
 - An event not shown to work is advertised `none` in `CLAUDE_CODE_ADVERTISEMENT`, with its fallback.
   `subagent-start` is `none` today and becomes `hook` only if shown.
 
