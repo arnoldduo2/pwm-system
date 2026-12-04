@@ -557,3 +557,20 @@ Test: `tests/wave3-end-to-end.test.ts`.
 | Decision lifecycle with rationale and effective date | 9 |
 | Evidence required to mark a finding verified | 8 |
 | Wave end | 12 |
+
+## Differences as built (2026-12-04)
+
+| Task | Difference |
+| --- | --- |
+| 1-3 | `skill_outcome` has a `counted` column. Forgetting an entry cancels hand-offs not yet done. A command segment also carries its wrappers, input and an unread mark; more than four wrappers make it unread (tier 2). Substitutions are read in argument positions; heredocs are handled. `matchingRules` takes an optional folder; a rule that asks is never pushed out of the five shown; a pitfall keeps a command rule; reads guard against a missing table |
+| 4 | `ActionCheck` has a `subject`; `check_action` reads only a current store and answers "not set up"; the reduced-host notice has a shorter fallback. `NO_PROMPT_MODES` is the setting for Q2: `dontAsk` and `bypassPermissions` answer `deny` until the probe shows otherwise |
+| 4-6 | Claude Code advertises `tool-check` and `tool-result` as `hook` before any live check, against the global constraint. Setting them to `none` was tried (`20261204-184904-264405`): Claude Code then reports reduced capability and nine assertions change, one in `session-security`. Reverted; owner question |
+| 5 | Parked items count toward the 20 and toward duplicates. An unknown or inapplicable `entryId` is refused. `park_handoff` takes a folder; `brain handoff --json`. Hand-offs are shown only in the current project and marked seen only by an agent host or session start. The waiting one is found by the command text |
+| 6 | Unconfirmed rules come after approved ones within the five |
+| 7 | Skill operations live in `learning-ops`. A pack shows a record only once the skill was used |
+| 8 | The board leaves out findings whose evidence is read content (`file`, `web`, `email`, `transcript`, `rag`, `artifact`) and shows nothing to a task from an unknown session, which keeps existing safety and benchmark tests unchanged; owner question. Board operations live in `learning-ops`; `brain verify` is for the owner at a terminal |
+| 9 | Operations live in `brain-service`. An archived, not reversed, decision shows as superseded |
+| 10 | `setStack` is in `src/storage/stack.ts`. Card list lines are indented, without "- ". `brain card --json`. The role kit leaves out variants and disputed entries. `SubagentStart` is registered and advertised `none` until probed |
+| 11 | `skills/` holds shared skills only; project skills and rules are in the project file. An export removes the skill files an earlier one wrote. `tests/controls.test.ts` lists `constraints.md` |
+| 12 | The probe is a script and written steps (`scripts/probe/wave3-hooks.mjs`, the evidence note); not run. Independent review and owner checkpoint not done |
+

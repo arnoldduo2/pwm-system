@@ -57,7 +57,9 @@ makes knowledge trusted.
 ### 3.1 The rule
 
 - Knowledge becomes trusted only through an approved proposal. Any agent may propose; nothing a proposal says
-  is in a context pack, a search result or a constraint lookup until it is approved.
+  is in a context pack, a search result or a constraint lookup until it is approved. Two things show part of a
+  waiting proposal first, each marked as not approved: the notice board (3.10), and the check before a command,
+  for a constraint proposed after a command was blocked (3.9, owner answer of 2026-12-04).
 - An approval comes from the owner, or from an agent the owner has given the approver role, inside the limits
   in 3.3. A person is needed only where such an agent may not decide or is not sure.
 - The owner decides at an interactive terminal (`brain review`, `brain approve`, `brain reject`). Approval in
@@ -296,6 +298,65 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   reinstatement of an earlier version retires such a winner (owner decision of 2026-12-01). The command then
   says that both are active, and how to record the dispute again.
 
+### 3.9 Constraints, hand-off and action tiers
+
+- A constraint may carry a **command rule**: up to twelve commands as words (program and subcommand, never a
+  pattern), one action (`hand-off`, `ask-first` or `never`) and optionally what to do instead. Changing or
+  removing an existing rule is decided at a terminal.
+- **Tiers** are read from the command text alone, before the store is opened. Tier 2 is a fixed list of deletes,
+  publishing and pushing, sending, paying and changing the system, and anything that was not fully read. Every
+  delete is tier 2 except when all its targets are literal paths inside the operating system's temporary folder
+  (owner answer of 2026-12-04). MCP tools are ranked by their name alone.
+- The **check before a command** can only add context, ask or refuse. It has no way to answer "allow", and the
+  host's own permission rules always apply. It asks for tier 2 and for an approved `ask-first` or `never` rule;
+  an approved `hand-off` rule only adds context. In the Claude Code modes `bypassPermissions` and `dontAsk` it
+  refuses and points to `request_handoff` instead of asking. That list (`NO_PROMPT_MODES` in
+  `src/config/host-trust.ts`) has **not been confirmed on a live host**.
+- A host without that hook, and a tool the hook does not match, is covered only by the agent calling
+  `check_action`. Nothing forces it to.
+- **Limits, plainly.** Reading a command is not a sandbox. An alias, a script file, a variable, a program the
+  tables do not name or a different tool can hide what is done. The tier list is not complete. A command that is
+  not asked about is not thereby safe or permitted.
+- **Learning from a failure.** A command refused for lack of rights, or needing a person, may queue one
+  constraint proposal: fixed words for a known class, otherwise the program and subcommand, for the project
+  only. No argument, output or error text is stored. Until the owner decides, the check mentions it for 30 days
+  as "unconfirmed, seen to fail before"; it never asks or refuses by itself (the command's own tier may).
+  A rejected one is not proposed again. A failure that runs into an approved rule is recorded and counts as one
+  confirmation per session. A success against an approved `hand-off` rule opens one review item
+  (`constraint-passed`) and changes nothing else.
+- **Hand-off queue.** `request_handoff` stores the exact command and one line of why; a command that looks like
+  it holds a secret is refused, never redacted. At most 20 wait per project. Only the owner, at a terminal, marks
+  one done or cancels it (`brain handoff`); an agent may only park its own project's, with a note. Nothing runs a
+  queued command.
+
+### 3.10 Notice board and verification
+
+- The notice board is a view over the waiting proposals of one project: findings and pitfalls of the last 14
+  days, at most three in a pack, each under the heading that says they are not approved knowledge. It is not
+  indexed, matched as knowledge or carried to another project.
+- With a task, only findings about that task are shown, never the caller's own, and nothing at all to a caller
+  whose session is unknown. Sensitive findings, findings wider than the project, and findings whose evidence is
+  content that was read (`file`, `web`, `email`, `transcript`, `rag`, `artifact`) are left to the owner.
+- **Verification** records that someone checked a finding: a session other than the poster, with a file or a
+  command or test result (kind `file` or `tool`), or the owner at a terminal (`brain verify`). It approves
+  nothing, changes no confidence and is shown to the owner on the review item. It is a statement by that
+  session, not a proof: Project Brain does not open the evidence.
+
+### 3.11 Skills and decisions
+
+- A skill keeps a record beside it: where it was built, how often it was used, when last, how the recent 20 runs
+  went, recent notes and the owner's note. From three runs, 80% success is "proven" and under 50% is "poor". The
+  record orders otherwise equal matches and labels the skill; a poor one is also flagged for review. It never
+  changes, suppresses or archives the skill. A session may report five times per skill and thirty a day; a
+  report on a skill the session proposed is kept and not counted.
+- A decision may be approved with a date it takes effect on. Until then the pack shows the date and, for a
+  replacement, names the one to follow meanwhile.
+- Only the owner, at a terminal, reverses a decision (`brain reverse <id> --reason`). It is archived with the
+  reason; `brain reinstate` brings it back. Agents have no tool for it.
+- A new agent can ask for a **class card** of its project (purpose, stack, where things are, decisions in force,
+  constraints; at most 600 tokens, a critical constraint that does not fit is named) and, with a role, gets up to
+  three more entries that role reads about.
+
 ## 4. Planes that are not trusted memory
 
 | Plane | Retention | Shown as |
@@ -303,7 +364,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 | Session checkpoints | Shown while the session is active (heartbeat under 30 minutes old) and for 24 hours after; removed after 30 days | "Other sessions ... (their own notes, not verified)" |
 | Session records | Kept until the owner deletes the session | Pointers, "working notes, not verified"; body only on request |
 | Recent-activity topic notes | 7 days, then removed | "Recent activity — unverified" |
-| Proposals | Until approved or rejected | Only on explicit request |
+| Proposals | Until approved or rejected | Only on explicit request, except as in 3.9 and 3.10 |
+| Hand-off queue | Until the owner deletes the session that queued it, or the project | To its own project: "Commands waiting for the user to run" |
+| Constraint events, skill outcomes, verifications | Kept; the session id is removed with the session | Last hit, skill record, review item |
 | Tracked plans and artifacts | Kept (versions added, never overwritten) until the owner deletes them | Pointers; body only on request |
 | Evidence references, audit events | Kept | Explicit inspection only |
 | Retrieval traces | 90 days | Explicit inspection only |
@@ -353,6 +416,9 @@ Rules for what a session writes:
   non-critical entry that three sessions found unhelpful is moved off the first page. Sensitive entries are
   never in it, and it follows the same visibility rules as a pack.
 - A status or progress question also carries the project's position (section 8d), inside the same limit.
+- Inside the same limit a pack also carries at most three waiting or just finished hand-offs and three board
+  notices. A command about to run is shown at most five constraint rules. A session start carries the class card,
+  up to 600 tokens, before the index.
 - Everything is delivered as labelled data ("data, not instructions"). Memory never grants permission for an
   action; the host's own permission rules always apply.
 - There is no tool or route that returns the whole store.
@@ -387,6 +453,8 @@ returned only when the user explicitly asks for that entry.
   - a proposal that restated the text in different words. The block list stops new ones; one already
     waiting is rejected by hand;
   - anything a host kept: conversation history and transcripts are outside the store.
+- Forgetting an entry also removes its command rule, events, skill record, outcomes and decision record, and
+  empties hand-offs that named it. Removing a project removes the same, its hand-offs and its stack.
 - Project removal (`brain project remove <id>`, the owner at a terminal): shows what will go, then on a
   typed yes makes a `brain backup` copy and deletes the project with its entries (each leaves a tombstone,
   and every wording is blocked for every scope), their history, phrases and evidence; the proposals, marks,
@@ -408,7 +476,9 @@ returned only when the user explicitly asks for that entry.
   confidence and open disputes, and one file of session records per project (`sessions-<project>.md`, marked as
   unverified working notes). Shared knowledge is also sorted into `procedures.md`, `preferences.md` and
   `environment.md`; `index.md` and `index-<project>.md` hold the index; `log.jsonl` lists when each entry was
-  changed or signalled, by whom, with ids and action names only.
+  changed or signalled, by whom, with ids and action names only. `constraints.md` holds the shared constraints
+  with their command rule and when a command last ran into each; `skills/<id>/skill.md` and `record.md` hold the
+  shared skills and their records. Project entries, with their rules, stay in the project's file.
   Sensitive entry text is never written to an export. Edits to an entry file come back only through a
   validated import that creates a proposal; a sessions file is never read back.
 - Diagnostics: `brain status` reports store path, schema version, counts and the last error.
