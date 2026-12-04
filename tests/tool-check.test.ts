@@ -105,14 +105,17 @@ describe("the pre-tool check", () => {
 
   it("denies instead where the mode shows no prompt, and points to the hand-off queue", () => {
     const w = learningWorld();
-    expect([...NO_PROMPT_MODES].sort()).toEqual(["bypassPermissions", "dontAsk"]);
+    expect([...NO_PROMPT_MODES]).toEqual(["dontAsk"]);
     for (const mode of NO_PROMPT_MODES) {
       const verdict = check(w, "git push origin main", mode);
       expect(verdict?.permissionDecision, mode).toBe("deny");
       expect(verdict?.permissionDecisionReason, mode).toContain("request_handoff");
     }
-    for (const mode of ["default", "acceptEdits", "plan", "auto"]) {
-      expect(check(w, "git push origin main", mode)?.permissionDecision, mode).toBe("ask");
+    // Bypass mode asks (owner decision of 2026-12-04), without a pointer to the queue.
+    for (const mode of ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]) {
+      const verdict = check(w, "git push origin main", mode);
+      expect(verdict?.permissionDecision, mode).toBe("ask");
+      expect(verdict?.permissionDecisionReason, mode).not.toContain("request_handoff");
     }
   });
 

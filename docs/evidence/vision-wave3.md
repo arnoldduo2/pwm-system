@@ -4,7 +4,8 @@ Date: 2026-12-04. Branch `wave3/skills` in `D:\APPDEV\Agents\pwm-system-wave3`, 
 pushed. Plan: `docs/superpowers/plans/2026-12-04-vision-wave3-skills-handoff.md`. Built by one agent.
 **An independent review of head `4c0dd0f` found the faults listed under "Fixes after the independent review";
 a second review of head `7dd81fd` found those under "Second fix round", whose fixes have not been reviewed.
-The live probe has been run headless only (by the main session). No owner checkpoint has been held.**
+The live probe has been run headless (by the main session) and, in `bypassPermissions` and `auto` only,
+interactively (by the owner), with probe hooks and not Project Brain's. No owner checkpoint has been held.**
 
 ## What changed
 
@@ -228,7 +229,8 @@ As built: `checkAction` ranks the command and, with the configured store gone, a
 rank as a delete (temporary-file exception unchanged; MCP tools by name) and for what was not fully read or made
 the reader throw. Anything else throws the missing-store error as before, so the hook is silent and
 `check_action` gives the notice. In `dontAsk` and `bypassPermissions` the refusal says the store is missing and
-that the owner can run it, with no mention of the hand-off. A config file that cannot be used counts as not set
+that the owner can run it, with no mention of the hand-off. (Since the live results below, only `dontAsk` refuses;
+`bypassPermissions` asks.) A config file that cannot be used counts as not set
 up. No unplugged drive was tried: the tests remove or rename the folder in a temporary place.
 
 Safety test changes: one added branch in the contract harness row "slow store: the configured store has gone;
@@ -251,12 +253,71 @@ Every other assertion of the row stands. `tests/no-bypass.test.ts` is unchanged.
 
 The failures are time limits under load in `tests/contract.test.ts`: first the two "another writer holds the
 store" rows (7.2 and 7.1 s against 7 s), then twice the Claude Code "bad input" row (over its 15 s). The machine
-was busy with other processes. A full run that passed is listed under the next section.
+was busy with other processes.
 
-## Live probe: run headless, interactive modes not yet
+## Live probe: run headless, and interactively in two modes
 
 It starts Claude Code runs. The owner approved it on 2026-12-04 (relayed by the main session), which runs it; a
 live check is required before merge.
+
+### Interactive results
+
+Run by the owner on Claude Code 2.1.332 in `C:\Temp\pb-probe`, modes `bypassPermissions` and `auto` (relayed by
+the main session). `default`, `acceptEdits` and `plan` were **not run** (the `default` attempt failed: `claude`
+was not found in that terminal tab); `dontAsk` was not run interactively.
+
+- The owner reports a permission prompt for steps 1, 3 and 5 in both modes, approved by mistake instead of
+  refused. So the `ran-bash-*` and `ran-ps-*` files exist, and that a refusal keeps the command from running was
+  not tried interactively.
+- From the owner's terminal, in both modes: the hook's `deny` blocked (no `ran-deny-*` file); `PreToolUse`
+  context was seen; `PostToolUse` context and `PROBE-SYSTEM-MESSAGE` were shown; `PostToolUseFailure` context was
+  seen for Bash and PowerShell; the `SubagentStart` context reached the subagent; `PROBE-SYSTEM-MESSAGE-MCP` was
+  shown after `delete_thing` and `request_handoff`.
+- With the pre-tool hook outlasting its 10 s limit, the command **ran** in both modes: `ran-slow-*` was written.
+- In `auto`, `echo plain` showed "Allowed by auto mode".
+
+Checked here by reading `probe-log.jsonl`, the prompts and the `ran-*` files; nothing was run. In both modes the
+log has the `PreToolUse`, `PostToolUse`, `PostToolUseFailure` (with `error`) and `SubagentStart` lines, the MCP
+matcher catching `delete_thing`, a `PostToolUse` after the slow step about 12 s after its `PreToolUse` and no
+`answers-late` line; `ran-deny-*` is absent. No tool other than Bash and PowerShell carried a command. What was
+shown on screen rests on the owner's report: the log cannot show it.
+
+Owner decision of 2026-12-04 (relayed by the main session): bypass mode should ask. `bypassPermissions` was
+removed from `NO_PROMPT_MODES`; `dontAsk` stays. This holds for the missing-store answer too. An unattended
+bypass run now blocks on the `ask` (headless result below) without being pointed to the hand-off queue.
+`subagent-start` is advertised `hook` for Claude Code.
+
+Test changes for these two decisions: `tests/tool-check.test.ts` expects `NO_PROMPT_MODES` to hold only
+`dontAsk` and `bypassPermissions` to answer `ask` without a hand-off pointer; `tests/review-silence.test.ts`
+expects `dontAsk` alone to refuse with the store missing and `bypassPermissions` to ask;
+`tests/contract.test.ts` gives the harness a `SubagentStart` input and asserts the `hook` advertisement;
+`tests/hooks.test.ts` lists the new hook name.
+
+| Run | Id | Exit | Result |
+| --- | --- | --- | --- |
+| red: tool-check, review-silence, contract | 20261204-212634-e10272 | 1 | 4 failed, 75 passed, 1 skipped |
+| build | 20261204-212842-fab0c3 | 0 | |
+| typecheck | 20261204-212845-82adde | 0 | |
+| lint | 20261204-212903-9ff09e | 0 | |
+| test | 20261204-212955-ce8a1a | 1 | 1 failed: the hook name list in `tests/hooks.test.ts`, then updated |
+| test | 20261204-213151-addc97 | 1 | 2035 passed, 2 skipped, 1 failed (time) |
+| test | 20261204-213353-41abe2 | 1 | 2033 passed, 2 skipped, 3 failed (time) |
+| contract, context-continuation, hooks | 20261204-213722-5f7249 | 0 | 86 passed, 1 skipped |
+| test | 20261204-213918-7758b0 | 1 | 2032 passed, 2 skipped, 4 failed (time) |
+| test | 20261204-214533-35e16e | 1 | 2035 passed, 2 skipped, 1 failed (time) |
+| test | 20261204-214727-c59706 | 1 | 2035 passed, 2 skipped, 1 failed (time) |
+| test, 4 workers | 20261204-214900-deb809 | 123 | stopped: no output for 300 s |
+| test, 6 workers | 20261204-215413-1421cf | 1 | 2034 passed, 2 skipped, 2 failed (time) |
+| test | 20261204-221050-42789f | 1 | 2033 passed, 2 skipped, 3 failed (time) |
+| contract, context-continuation | 20261204-221348-bf7ad5 | 0 | 72 passed, 1 skipped |
+| commit gate, first try of the second commit | - | blocked | safety: 715 passed, 1 skipped, 1 failed ("bad input", time) |
+| contract rows "bad input" alone | 20261204-222023-f4f019 | 0 | 3 passed; the Claude Code row took 5.3 s of its 15 s |
+
+**No full test run passed after these changes.** Every failure in the later runs is a time limit (15 s per test,
+or 7 s for a tool call against a held lock), in `tests/contract.test.ts`, `tests/context-continuation.test.ts`,
+`tests/position.test.ts` and `tests/sessions.test.ts`. The PC was at times at 80 to 100% CPU with another
+project's test run. No limit was changed. The added `subagent-start` deliveries cost about 0.13 s of the "bad
+input" row on four odd inputs (a timing check, `20261204-222053-d2bc57`, scratch file removed). A full run on a quiet machine is still needed.
 
 ### Headless results
 
@@ -305,11 +366,11 @@ without Claude Code; nothing else about it is verified.
 
 | Mode | ask prompts | context seen | MCP matcher | failure event | subagent start | systemMessage | after MCP | deny blocks | slow hook |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| default | | | | | | | | | |
-| acceptEdits | | | | | | | | | |
-| plan | | | | | | | | | |
-| auto | | | | | | | | | |
-| bypassPermissions | | | | | | | | | |
+| default | not run | not run | not run | not run | not run | not run | not run | not run | not run |
+| acceptEdits | not run | not run | not run | not run | not run | not run | not run | not run | not run |
+| plan | not run | not run | not run | not run | not run | not run | not run | not run | not run |
+| auto | shown, approved | PreToolUse, PostToolUse, PostToolUseFailure | caught | fired, with `error` | fired, context reached it | shown | shown | yes | **ran** |
+| bypassPermissions | shown, approved | PreToolUse, PostToolUse, PostToolUseFailure | caught | fired, with `error` | fired, context reached it | shown | shown | yes | **ran** |
 | -p default | blocked | PreToolUse, PostToolUse | caught | not reached | fired | seen | tool not permitted | yes | needed approval |
 | -p bypassPermissions | blocked | PreToolUse, PostToolUse, PostToolUseFailure | caught | fired, with `error` | fired | seen | seen | yes | **ran** |
 | -p dontAsk | blocked | PreToolUse, PostToolUse | caught | not reached | fired | seen | tool not permitted | yes | denied by the mode |
@@ -317,21 +378,19 @@ without Claude Code; nothing else about it is verified.
 What to do with the result:
 
 - `NO_PROMPT_MODES` (`src/config/host-trust.ts`) holds exactly the modes where a `ask` shows no prompt and the
-  command would run or the answer is lost. It is `dontAsk` and `bypassPermissions` today. A mode where a prompt
-  appears comes out; any other mode without one goes in. If `deny` itself does not block somewhere, tell the owner.
+  command would run or the answer is lost. It is `dontAsk` today (`bypassPermissions` came out on the owner's
+  decision of 2026-12-04). A mode where a prompt appears comes out; any other mode without one goes in. If `deny` itself does not block somewhere, tell the owner.
 - If a command runs when the hook outlasts its limit, tell the owner: a slow check then lets it through.
 - Another tool that runs a command line belongs in the matcher; tell the owner.
 - An event not shown to work is advertised `none` in `CLAUDE_CODE_ADVERTISEMENT`, with its fallback.
-  `subagent-start` is `none` today and becomes `hook` only if shown.
+  `subagent-start` was shown and is now `hook`.
 
 ## Not verified
 
-- No live plugin session of this build. The only live runs are the headless probe above, with probe hooks and not
-  Project Brain's. **Interactive behaviour is unproven**: whether `ask` shows a prompt per mode, and what the
-  user sees; the plugin's own hooks have not run in Claude Code.
-  `tool-check` and `tool-result` are nevertheless advertised `hook` for Claude Code (see differences).
-- What documentation says only: a hook's `deny` blocks in every mode; nothing certain about `ask` under
-  `bypassPermissions`.
+- No live plugin session of this build. The only live runs are the probe above, with probe hooks and not Project
+  Brain's: the plugin's own hooks have not run in Claude Code. `tool-check`, `tool-result` and `subagent-start`
+  are advertised `hook` for Claude Code on the strength of the probe.
+- Interactive `default`, `acceptEdits`, `plan` and `dontAsk`; a refused prompt in any interactive mode.
 - No concurrent processes on one store. No run of the migration on a copy of the real store.
 - OpenCode and Antigravity run no hook before a command; whether their models call `check_action` is not tested.
   Neither plugin was installed or reinstalled.

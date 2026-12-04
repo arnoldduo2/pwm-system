@@ -36,7 +36,7 @@ export const CLAUDE_CODE_ADVERTISEMENT: CapabilityAdvertisement = {
     "approval-prompt": "hook",
     "tool-check": "hook",
     "tool-result": "hook",
-    "subagent-start": "none",
+    "subagent-start": "hook",
     "task-end": "hook",
     "session-close": "hook",
     command: "tool",
@@ -52,6 +52,7 @@ export const CLAUDE_CODE_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, str
   "approval-prompt": "PreToolUse",
   "tool-check": "PreToolUse",
   "tool-result": "PostToolUse",
+  "subagent-start": "SubagentStart",
   "task-end": "Stop",
   "session-close": "SessionEnd",
 };

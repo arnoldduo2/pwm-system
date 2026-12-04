@@ -81,6 +81,11 @@ function claudeCodeInput(event: string, c: EventContext) {
       };
     case "task-end":
       return { hostEvent: "stop", raw: JSON.stringify({ ...base, stop_hook_active: false }) };
+    case "subagent-start":
+      return {
+        hostEvent: "subagent-start",
+        raw: JSON.stringify({ ...base, agent_id: "a1", agent_type: "Explore" }),
+      };
     case "session-close":
       return { hostEvent: "session-end", raw: JSON.stringify(base) };
     default:
@@ -184,6 +189,8 @@ describe("the advertisement (4.1.1)", () => {
     expect(adapter.capabilities).toEqual(capabilitiesOf(adapter.advertisement));
     expect(Object.keys(adapter.advertisement.events).sort()).toEqual([...LIFECYCLE_EVENTS].sort());
     expect(missingCapabilities(adapter.advertisement)).toEqual([]);
+    // Shown to work on a live host (docs/evidence/vision-wave3.md).
+    expect(adapter.advertisement.events["subagent-start"]).toBe("hook");
     for (const event of LIFECYCLE_EVENTS) {
       // A hook name exactly for the events delivered by hook.
       expect(adapter.hookNames[event] !== undefined, event).toBe(

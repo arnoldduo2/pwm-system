@@ -210,20 +210,26 @@ describe("a configured store that cannot be found still has deletes asked about"
     expect(fs.existsSync(w.store)).toBe(false);
   });
 
-  it.each(["dontAsk", "bypassPermissions"])(
-    "in %s it refuses, says the store is missing and points to no hand-off",
-    (mode) => {
-      const w = goneStore();
-      for (const [command, tool] of GONE_DELETES) {
-        const said = answer(preTool(w, command, tool, mode));
-        expect(said["permissionDecision"], command).toBe("deny");
-        expect(said["permissionDecisionReason"], command).toMatch(/store is missing/);
-        expect(said["permissionDecisionReason"], command).toMatch(/owner can run/);
-        expect(said["permissionDecisionReason"], command).not.toMatch(/handoff|hand-off/i);
-      }
-      expect(fs.existsSync(w.store)).toBe(false);
-    },
-  );
+  it("in dontAsk it refuses, says the store is missing and points to no hand-off", () => {
+    const w = goneStore();
+    for (const [command, tool] of GONE_DELETES) {
+      const said = answer(preTool(w, command, tool, "dontAsk"));
+      expect(said["permissionDecision"], command).toBe("deny");
+      expect(said["permissionDecisionReason"], command).toMatch(/store is missing/);
+      expect(said["permissionDecisionReason"], command).toMatch(/owner can run/);
+      expect(said["permissionDecisionReason"], command).not.toMatch(/handoff|hand-off/i);
+    }
+    expect(fs.existsSync(w.store)).toBe(false);
+  });
+
+  it("in bypassPermissions it asks", () => {
+    const w = goneStore();
+    for (const [command, tool] of GONE_DELETES) {
+      const said = answer(preTool(w, command, tool, "bypassPermissions"));
+      expect(said["permissionDecision"], command).toBe("ask");
+      expect(said["permissionDecisionReason"], command).not.toMatch(/handoff|hand-off/i);
+    }
+  });
 
   it.each(["read", "rank"] as const)("asks when the %s step throws", (step) => {
     const w = goneStore();

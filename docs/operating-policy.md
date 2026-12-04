@@ -329,12 +329,15 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   other than a plain file or folder, shortened names included, counts as making a link.
 - The **check before a command** can only add context, ask or refuse. It has no way to answer "allow", and the
   host's own permission rules always apply. It asks for tier 2 and for an approved `ask-first` or `never` rule;
-  an approved `hand-off` rule only adds context. In the Claude Code modes `bypassPermissions` and `dontAsk` it
-  refuses and points to `request_handoff` instead of asking. That list (`NO_PROMPT_MODES` in
-  `src/config/host-trust.ts`) is **only partly checked on a live host**: headless runs on Claude Code 2.1.332
-  showed `ask` blocking the tool in `default`, `bypassPermissions` and `dontAsk`; interactive modes have not been
-  run, and the list is unchanged. In those runs a command whose hook outlasted its time limit **ran** in
-  `bypassPermissions`: a check that is too slow does not hold a command back there.
+  an approved `hand-off` rule only adds context. In the Claude Code mode `dontAsk` it refuses and points to
+  `request_handoff` instead of asking (`NO_PROMPT_MODES` in `src/config/host-trust.ts`). In `bypassPermissions`
+  it asks (owner decision of 2026-12-04): in interactive runs on Claude Code 2.1.332 the owner was shown a prompt
+  for a hook's `ask` in `bypassPermissions` and `auto`. **An unattended bypass run blocks on that `ask`** (seen
+  headless) and is not pointed to the hand-off queue. Not run interactively: `default`, `acceptEdits`, `plan` and
+  `dontAsk`; `default`, `bypassPermissions` and `dontAsk` were run headless, where `ask` blocked the tool.
+  **A command whose hook outlasts its time limit ran** in `auto` (interactive) and `bypassPermissions`
+  (interactive and headless): a check that is too slow does not hold a command back there. In `auto`, a command
+  the check says nothing about may be allowed by the mode without a prompt.
 - A host without that hook, and a tool the hook does not match, is covered only by the agent calling
   `check_action`. Nothing forces it to.
 - **A rule that asks keeps asking.** Feedback and age do not silence an approved `ask-first` or `never` rule:
@@ -406,7 +409,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   reason; `brain reinstate` brings it back. Agents have no tool for it.
 - A new agent can ask for a **class card** of its project (purpose, stack, where things are, decisions in force,
   constraints; at most 600 tokens, a critical constraint that does not fit is named) and, with a role, gets up to
-  three more entries that role reads about.
+  three more entries that role reads about. On Claude Code a subagent is also given the card as it starts
+  (`SubagentStart`, shown to work with probe hooks on 2.1.332).
 
 ## 4. Planes that are not trusted memory
 

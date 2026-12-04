@@ -33366,7 +33366,7 @@ var NO_OWNER_WORDS = /* @__PURE__ */ new Set(["opencode"]);
 function provesOwnerWords(host) {
   return host === void 0 || !NO_OWNER_WORDS.has(host);
 }
-var NO_PROMPT_MODES = /* @__PURE__ */ new Set(["dontAsk", "bypassPermissions"]);
+var NO_PROMPT_MODES = /* @__PURE__ */ new Set(["dontAsk"]);
 var UNPROVEN_RECORD = "record.unproven_host";
 
 // src/config/pilot-list.ts
@@ -33735,7 +33735,7 @@ var CLAUDE_CODE_ADVERTISEMENT = {
     "approval-prompt": "hook",
     "tool-check": "hook",
     "tool-result": "hook",
-    "subagent-start": "none",
+    "subagent-start": "hook",
     "task-end": "hook",
     "session-close": "hook",
     command: "tool"
@@ -33749,6 +33749,7 @@ var CLAUDE_CODE_HOOK_NAMES = {
   "approval-prompt": "PreToolUse",
   "tool-check": "PreToolUse",
   "tool-result": "PostToolUse",
+  "subagent-start": "SubagentStart",
   "task-end": "Stop",
   "session-close": "SessionEnd"
 };
