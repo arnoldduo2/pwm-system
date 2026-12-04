@@ -3,14 +3,9 @@
  * user at most: nothing here runs, allows or blocks anything by itself.
  */
 import os from "node:os";
-import {
-  blamedSegment,
-  classOf,
-  failureKind,
-  type FailureKind,
-} from "../actions/failures.js";
+import { blamedSegment, classOf, failureKind, type FailureKind } from "../actions/failures.js";
 import { operands, readCommand, type Segment } from "../actions/command.js";
-import { rankCommand, rankTool, segmentDanger } from "../actions/tiers.js";
+import { rankTool, readRank } from "../actions/tiers.js";
 import { DAY_MS, type PackLimits } from "../config/limits.js";
 import { proposedBy } from "../learning/proposals.js";
 import { hasOpenFlag, openItem } from "../learning/review.js";
@@ -358,10 +353,8 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       // Decided from the text alone, before anything can fail.
       const segments = readCommand(commandOf(request.input), shell);
       const tempDir = os.tmpdir();
-      const ranked = rankCommand(segments, { tempDir, cwd: request.cwd });
-      const risky =
-        segments.find((s) => segmentDanger(s, tempDir) !== null) ??
-        segments.find((s) => s.unread === true || s.opaque);
+      const { ranked, risky: read } = readRank(segments, { tempDir, cwd: request.cwd });
+      const risky = read ?? undefined;
       let rules: readonly RuleMatch[] = [];
       let storeRead = false;
       let ruled: Segment | undefined;

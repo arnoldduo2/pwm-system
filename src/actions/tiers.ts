@@ -2,9 +2,10 @@
  * Which commands and tools are asked about (tier 2). The tables here are data: a list of what is
  * known to be hard to take back, not of everything that is dangerous.
  */
+import fs from "node:fs";
 import path from "node:path";
 import type { Danger, Ranked, Tier } from "../domain/action.js";
-import { operands, type Segment } from "./command.js";
+import { operands, type Dialect, type Segment } from "./command.js";
 
 /** Programs that delete the files they are given: only these can be excused for temp files. */
 const DELETE_PROGRAMS = new Set([
@@ -206,47 +207,158 @@ function gitDiscards(
   }
 }
 
-/** The paths a delete names, or null when they cannot all be known. */
+/** The PowerShell parameters a delete may carry and still name only what it shows. */
+const PS_SWITCHES: readonly RegExp[] = [
+  /^-r(e(c(u(r(se?)?)?)?)?)?$/,
+  /^-fo(r(ce?)?)?$/,
+  /^-v(e(r(b(o(se?)?)?)?)?)?$/,
+  /^-(confirm|whatif|debug)$/,
+  /^-(path|literalpath|lp)$/,
+];
+const PS_CARRY_ON = /^(silentlycontinue|stop|continue|ignore)$/i;
+
+/** How many targets are looked up before the exception is given up. */
+const MAX_TARGETS = 200;
+
+/**
+ * The paths a delete names, or null when anything on it could name more. Each shell is read by
+ * its own rules, and whatever is not known there counts against the exception.
+ */
 function targets(segment: Segment): string[] | null {
   // `xargs rm` takes more targets from its input than the line shows.
   if (segment.wrappers.includes("xargs")) return null;
-  const program = segment.words[0] ?? "";
-  const cmdStyle = segment.wrappers.includes("cmd") && /^(del|erase|rd|rmdir)$/.test(program);
-  const windows =
-    cmdStyle || program === "remove-item" || program === "ri" || /^(del|erase|rd)$/.test(program);
-  const found: string[] = [];
-  let rest = false;
-  for (let i = 1; i < segment.words.length; i += 1) {
-    const word = segment.words[i] ?? "";
-    if (!rest && word === "--") rest = true;
-    else if (!rest && /^-(include|exclude|filter|erroraction|ea|stream)$/i.test(word)) i += 1;
-    else if (!rest && word.startsWith("-")) continue;
-    else if (windows && /^\/[a-z](:.*)?$/i.test(word)) continue;
-    else found.push(...(windows ? word.split(",") : [word]).filter((w) => w !== ""));
-  }
-  return found.length === 0 ? null : found;
+  const args = segment.words.slice(1);
+  let found: string[] | null;
+  if (segment.shell === "powershell") found = powershellTargets(segment, args);
+  else if (segment.shell === "cmd") found = cmdTargets(segment, args);
+  else found = bashTargets(segment.words[0] ?? "", args);
+  return found === null || found.length === 0 ? null : found;
 }
 
-/** A literal absolute path strictly inside the temporary folder. Links are not followed. */
-function insideTemp(target: string, tempDir: string): boolean {
+function powershellTargets(segment: Segment, args: readonly string[]): string[] | null {
+  // What comes down a pipe, or out of a bracket, is deleted as well.
+  if (segment.piped === true || segment.bracket === true) return null;
+  const found: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i] ?? "";
+    // A comma at either end carries the list on, past this word or this line.
+    if (word.startsWith(",") || word.endsWith(",")) return null;
+    if (word.startsWith("-")) {
+      const name = word.toLowerCase();
+      if (name === "-erroraction" || name === "-ea") {
+        i += 1;
+        if (!PS_CARRY_ON.test(args[i] ?? "")) return null;
+      } else if (!PS_SWITCHES.some((known) => known.test(name))) return null;
+      continue;
+    }
+    found.push(...word.split(","));
+  }
+  return found.every((t) => /^[A-Za-z]:[\\/]/.test(t)) ? found : null;
+}
+
+function cmdTargets(segment: Segment, args: readonly string[]): string[] | null {
+  // cmd has its own quoting, which is not the one the line was split by.
+  if (segment.bracket === true || segment.piped === true || /['`^!]/.test(segment.raw)) return null;
+  const found: string[] = [];
+  for (const word of args) {
+    if (/^\/[pfsqa](:[a-z-]*)?$/i.test(word)) continue;
+    if (word.startsWith("-") || word.startsWith("/") || /[;=]/.test(word)) return null;
+    found.push(...word.split(",").filter((w) => w !== ""));
+  }
+  return found.every((t) => /^[A-Za-z]:[\\/]/.test(t)) ? found : null;
+}
+
+function bashTargets(program: string, args: readonly string[]): string[] | null {
+  const found: string[] = [];
+  let rest = false;
+  for (const word of args) {
+    if (!rest && word === "--") rest = true;
+    else if (!rest && word.startsWith("-")) {
+      // `rmdir -p` takes the parent folders too.
+      if (program === "rmdir" && /^(--parents|-[A-Za-z]*p)/.test(word)) return null;
+    } else found.push(word);
+  }
+  return found;
+}
+
+/**
+ * Where a path leads once its links are followed: the nearest part that exists is resolved and
+ * the rest is put back. Null when that cannot be told. A path written for another system is
+ * left as written, as there is nothing here to look at.
+ */
+function realised(target: string, windows: boolean): string | null {
+  if (windows !== (process.platform === "win32")) return target;
+  const lib = windows ? path.win32 : path.posix;
+  const missing: string[] = [];
+  let at = target;
+  for (;;) {
+    try {
+      return lib.join(fs.realpathSync.native(at), ...missing);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    }
+    // Something is there and does not resolve: a link that leads nowhere.
+    try {
+      fs.lstatSync(at);
+      return null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    }
+    const parent = lib.dirname(at);
+    if (parent === at) return null;
+    missing.unshift(lib.basename(at));
+    at = parent;
+  }
+}
+
+/** A literal absolute path strictly inside the temporary folder, also once links are followed. */
+function insideTemp(target: string, tempDir: string, shell: Dialect): boolean {
   if (/[$*?[\]{}%`]/.test(target) || target.startsWith("~")) return false;
   const windows = /^[A-Za-z]:/.test(tempDir);
   const lib = windows ? path.win32 : path.posix;
   // Git Bash writes `C:\x` as `/c/x`.
-  const written = windows ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
+  const written = windows && shell === "bash" ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
   if (windows ? !/^[A-Za-z]:[\\/]/.test(written) : !written.startsWith("/")) return false;
+  const parts = written.slice(windows ? 3 : 1).split(windows ? /[\\/]/ : "/");
+  // `..` is applied before or after a link depending on who reads it. Windows drops a space or
+  // a dot at the end of a name, and a colon there names a stream.
+  if (parts.some((part) => part === ".." || (part !== "." && /[ .]$/.test(part)))) return false;
+  if (windows && parts.some((part) => part.includes(":"))) return false;
   const fold = (p: string) => {
     const normal = lib.normalize(p).replace(/[\\/]+$/, "");
     return windows ? normal.toLowerCase() : normal;
   };
-  return fold(written).startsWith(fold(tempDir) + lib.sep);
+  const within = (child: string, folder: string) => fold(child).startsWith(fold(folder) + lib.sep);
+  if (!within(written, tempDir)) return false;
+  const real = realised(written, windows);
+  const realTemp = realised(tempDir, windows);
+  return real !== null && realTemp !== null && within(real, realTemp);
 }
 
-/** The owner's rule (2026-12-04): every delete is asked, except of files in the temp folder. */
-function temporaryOnly(segment: Segment, tempDir: string): boolean {
+/** Whether the command also makes a link, which a later delete on the same line could follow. */
+function makesLink(segment: Segment): boolean {
+  const program = segment.words[0] ?? "";
+  if (program === "ln" || program === "mklink" || program === "junction") return true;
+  if (/createsymboliclink$/i.test(segment.words.at(-1) ?? "")) return true;
+  if (program !== "new-item" && program !== "ni") return false;
+  const args = segment.words.slice(1).map((a) => a.toLowerCase());
+  if (args.some((a) => /(^|:)(junction|symboliclink)$/.test(a))) return true;
+  // A kind that is worked out when it runs could be either.
+  return args.some(
+    (a, i) => /^-(it|ty|type|itemtype)\b/.test(a) && /\$/.test(a + (args[i + 1] ?? "")),
+  );
+}
+
+/**
+ * The owner's rule (2026-12-04): every delete is asked, except when all of its targets are
+ * literal paths inside the temporary folder.
+ */
+function temporaryOnly(segment: Segment, tempDir: string, budget: { left: number }): boolean {
   if (!DELETE_PROGRAMS.has(segment.words[0] ?? "")) return false;
   const found = targets(segment);
-  return found !== null && found.every((t) => insideTemp(t, tempDir));
+  if (found === null) return false;
+  budget.left -= found.length;
+  return budget.left >= 0 && found.every((t) => insideTemp(t, tempDir, segment.shell));
 }
 
 function reads(segment: Segment): boolean {
@@ -255,26 +367,40 @@ function reads(segment: Segment): boolean {
   return READERS.has(program);
 }
 
-/** Whether this segment alone is one of the actions asked about, and which. */
-export function segmentDanger(segment: Segment, tempDir: string): Danger | null {
-  const danger = dangerOf(segment);
-  return danger === "delete" && temporaryOnly(segment, tempDir) ? null : danger;
+/** A command line ranked, with the first part of it that is asked about or was not read. */
+export function readRank(
+  segments: readonly Segment[],
+  ctx: { tempDir: string; cwd: string },
+): { ranked: Ranked; risky: Segment | null } {
+  const dangers = new Set<Danger>();
+  let tier: Tier = 0;
+  let dangerous: Segment | null = null;
+  let unknown: Segment | null = null;
+  const linking = segments.some(makesLink);
+  const budget = { left: MAX_TARGETS };
+  for (const segment of segments) {
+    let danger = dangerOf(segment);
+    if (danger === "delete" && !linking && temporaryOnly(segment, ctx.tempDir, budget)) {
+      danger = null;
+    }
+    if (danger !== null) {
+      dangers.add(danger);
+      dangerous ??= segment;
+    }
+    const unread = segment.unread === true || segment.opaque;
+    if (unread) unknown ??= segment;
+    // What was not read cannot be called safe.
+    if (danger !== null || unread) tier = 2;
+    else if (tier === 0 && !reads(segment)) tier = 1;
+  }
+  return { ranked: { tier, dangers: [...dangers] }, risky: dangerous ?? unknown };
 }
 
 export function rankCommand(
   segments: readonly Segment[],
   ctx: { tempDir: string; cwd: string },
 ): Ranked {
-  const dangers = new Set<Danger>();
-  let tier: Tier = 0;
-  for (const segment of segments) {
-    const danger = segmentDanger(segment, ctx.tempDir);
-    if (danger !== null) dangers.add(danger);
-    // What was not read cannot be called safe.
-    if (danger !== null || segment.unread === true || segment.opaque) tier = 2;
-    else if (tier === 0 && !reads(segment)) tier = 1;
-  }
-  return { tier, dangers: [...dangers] };
+  return readRank(segments, ctx).ranked;
 }
 
 const OWN_SERVERS = new Set([

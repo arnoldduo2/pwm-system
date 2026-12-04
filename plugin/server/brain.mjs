@@ -19742,11 +19742,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs26, exportName) {
+  function addFormats2(ajv, list3, fs27, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs26[f]);
+    for (const f of list3) ajv.addFormat(f, fs27[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21590,7 +21590,7 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs25 from "node:fs";
+import fs26 from "node:fs";
 import path27 from "node:path";
 
 // src/config/limits.ts
@@ -23345,11 +23345,11 @@ async function uninstallClaudeCode(ctx, ui) {
 }
 
 // src/install/plugin.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import path21 from "node:path";
 
 // src/service/brain-service.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import crypto4 from "node:crypto";
 import os4 from "node:os";
 import path20 from "node:path";
@@ -29920,6 +29920,10 @@ ${n}@`, i + 2);
       piece.piped = true;
       i += n === "&" ? 2 : 1;
     } else if (c === ";" || c === "&") {
+      if (!comments && c === ";") {
+        endWord();
+        piece.bracket = true;
+      }
       endPiece(i, i + 1);
       i += 1;
     } else if (c === "(") {
@@ -33957,6 +33961,7 @@ function failureKind(segments, error2) {
 }
 
 // src/actions/tiers.ts
+import fs14 from "node:fs";
 import path16 from "node:path";
 var DELETE_PROGRAMS = /* @__PURE__ */ new Set([
   "rm",
@@ -34128,59 +34133,150 @@ function gitDiscards(first, second, args) {
       return false;
   }
 }
+var PS_SWITCHES = [
+  /^-r(e(c(u(r(se?)?)?)?)?)?$/,
+  /^-fo(r(ce?)?)?$/,
+  /^-v(e(r(b(o(se?)?)?)?)?)?$/,
+  /^-(confirm|whatif|debug)$/,
+  /^-(path|literalpath|lp)$/
+];
+var PS_CARRY_ON = /^(silentlycontinue|stop|continue|ignore)$/i;
+var MAX_TARGETS = 200;
 function targets(segment) {
   if (segment.wrappers.includes("xargs")) return null;
-  const program = segment.words[0] ?? "";
-  const cmdStyle = segment.wrappers.includes("cmd") && /^(del|erase|rd|rmdir)$/.test(program);
-  const windows2 = cmdStyle || program === "remove-item" || program === "ri" || /^(del|erase|rd)$/.test(program);
+  const args = segment.words.slice(1);
+  let found;
+  if (segment.shell === "powershell") found = powershellTargets(segment, args);
+  else if (segment.shell === "cmd") found = cmdTargets(segment, args);
+  else found = bashTargets(segment.words[0] ?? "", args);
+  return found === null || found.length === 0 ? null : found;
+}
+function powershellTargets(segment, args) {
+  if (segment.piped === true || segment.bracket === true) return null;
+  const found = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i] ?? "";
+    if (word.startsWith(",") || word.endsWith(",")) return null;
+    if (word.startsWith("-")) {
+      const name = word.toLowerCase();
+      if (name === "-erroraction" || name === "-ea") {
+        i += 1;
+        if (!PS_CARRY_ON.test(args[i] ?? "")) return null;
+      } else if (!PS_SWITCHES.some((known) => known.test(name))) return null;
+      continue;
+    }
+    found.push(...word.split(","));
+  }
+  return found.every((t) => /^[A-Za-z]:[\\/]/.test(t)) ? found : null;
+}
+function cmdTargets(segment, args) {
+  if (segment.bracket === true || segment.piped === true || /['`^!]/.test(segment.raw)) return null;
+  const found = [];
+  for (const word of args) {
+    if (/^\/[pfsqa](:[a-z-]*)?$/i.test(word)) continue;
+    if (word.startsWith("-") || word.startsWith("/") || /[;=]/.test(word)) return null;
+    found.push(...word.split(",").filter((w) => w !== ""));
+  }
+  return found.every((t) => /^[A-Za-z]:[\\/]/.test(t)) ? found : null;
+}
+function bashTargets(program, args) {
   const found = [];
   let rest = false;
-  for (let i = 1; i < segment.words.length; i += 1) {
-    const word = segment.words[i] ?? "";
+  for (const word of args) {
     if (!rest && word === "--") rest = true;
-    else if (!rest && /^-(include|exclude|filter|erroraction|ea|stream)$/i.test(word)) i += 1;
-    else if (!rest && word.startsWith("-")) continue;
-    else if (windows2 && /^\/[a-z](:.*)?$/i.test(word)) continue;
-    else found.push(...(windows2 ? word.split(",") : [word]).filter((w) => w !== ""));
+    else if (!rest && word.startsWith("-")) {
+      if (program === "rmdir" && /^(--parents|-[A-Za-z]*p)/.test(word)) return null;
+    } else found.push(word);
   }
-  return found.length === 0 ? null : found;
+  return found;
 }
-function insideTemp(target, tempDir) {
+function realised(target, windows2) {
+  if (windows2 !== (process.platform === "win32")) return target;
+  const lib = windows2 ? path16.win32 : path16.posix;
+  const missing = [];
+  let at = target;
+  for (; ; ) {
+    try {
+      return lib.join(fs14.realpathSync.native(at), ...missing);
+    } catch (error2) {
+      if (error2.code !== "ENOENT") return null;
+    }
+    try {
+      fs14.lstatSync(at);
+      return null;
+    } catch (error2) {
+      if (error2.code !== "ENOENT") return null;
+    }
+    const parent = lib.dirname(at);
+    if (parent === at) return null;
+    missing.unshift(lib.basename(at));
+    at = parent;
+  }
+}
+function insideTemp(target, tempDir, shell) {
   if (/[$*?[\]{}%`]/.test(target) || target.startsWith("~")) return false;
   const windows2 = /^[A-Za-z]:/.test(tempDir);
   const lib = windows2 ? path16.win32 : path16.posix;
-  const written = windows2 ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
+  const written = windows2 && shell === "bash" ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
   if (windows2 ? !/^[A-Za-z]:[\\/]/.test(written) : !written.startsWith("/")) return false;
+  const parts = written.slice(windows2 ? 3 : 1).split(windows2 ? /[\\/]/ : "/");
+  if (parts.some((part) => part === ".." || part !== "." && /[ .]$/.test(part))) return false;
+  if (windows2 && parts.some((part) => part.includes(":"))) return false;
   const fold = (p) => {
     const normal = lib.normalize(p).replace(/[\\/]+$/, "");
     return windows2 ? normal.toLowerCase() : normal;
   };
-  return fold(written).startsWith(fold(tempDir) + lib.sep);
+  const within = (child, folder2) => fold(child).startsWith(fold(folder2) + lib.sep);
+  if (!within(written, tempDir)) return false;
+  const real3 = realised(written, windows2);
+  const realTemp = realised(tempDir, windows2);
+  return real3 !== null && realTemp !== null && within(real3, realTemp);
 }
-function temporaryOnly(segment, tempDir) {
+function makesLink(segment) {
+  const program = segment.words[0] ?? "";
+  if (program === "ln" || program === "mklink" || program === "junction") return true;
+  if (/createsymboliclink$/i.test(segment.words.at(-1) ?? "")) return true;
+  if (program !== "new-item" && program !== "ni") return false;
+  const args = segment.words.slice(1).map((a) => a.toLowerCase());
+  if (args.some((a) => /(^|:)(junction|symboliclink)$/.test(a))) return true;
+  return args.some(
+    (a, i) => /^-(it|ty|type|itemtype)\b/.test(a) && /\$/.test(a + (args[i + 1] ?? ""))
+  );
+}
+function temporaryOnly(segment, tempDir, budget2) {
   if (!DELETE_PROGRAMS.has(segment.words[0] ?? "")) return false;
   const found = targets(segment);
-  return found !== null && found.every((t) => insideTemp(t, tempDir));
+  if (found === null) return false;
+  budget2.left -= found.length;
+  return budget2.left >= 0 && found.every((t) => insideTemp(t, tempDir, segment.shell));
 }
 function reads(segment) {
   const program = segment.words[0] ?? "";
   if (program === "git") return GIT_READS2.has(operands(segment)[0] ?? "");
   return READERS2.has(program);
 }
-function segmentDanger(segment, tempDir) {
-  const danger = dangerOf(segment);
-  return danger === "delete" && temporaryOnly(segment, tempDir) ? null : danger;
-}
-function rankCommand(segments, ctx) {
+function readRank(segments, ctx) {
   const dangers = /* @__PURE__ */ new Set();
   let tier = 0;
+  let dangerous = null;
+  let unknown2 = null;
+  const linking = segments.some(makesLink);
+  const budget2 = { left: MAX_TARGETS };
   for (const segment of segments) {
-    const danger = segmentDanger(segment, ctx.tempDir);
-    if (danger !== null) dangers.add(danger);
-    if (danger !== null || segment.unread === true || segment.opaque) tier = 2;
+    let danger = dangerOf(segment);
+    if (danger === "delete" && !linking && temporaryOnly(segment, ctx.tempDir, budget2)) {
+      danger = null;
+    }
+    if (danger !== null) {
+      dangers.add(danger);
+      dangerous ??= segment;
+    }
+    const unread = segment.unread === true || segment.opaque;
+    if (unread) unknown2 ??= segment;
+    if (danger !== null || unread) tier = 2;
     else if (tier === 0 && !reads(segment)) tier = 1;
   }
-  return { tier, dangers: [...dangers] };
+  return { ranked: { tier, dangers: [...dangers] }, risky: dangerous ?? unknown2 };
 }
 var OWN_SERVERS = /* @__PURE__ */ new Set([
   "project-brain",
@@ -34204,10 +34300,10 @@ function rankTool(toolName) {
 }
 
 // src/service/session-ops.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 
 // src/sessions/capture.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 
 // src/sessions/capture-store.ts
 function getCaptureOffset(db, sessionId) {
@@ -34345,7 +34441,7 @@ function withoutTypedText(lines) {
 }
 
 // src/sessions/observe.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import path17 from "node:path";
 var MAX_READ_BYTES = 4 * 1024 * 1024;
 var DRAIN_READINGS = 16;
@@ -34380,7 +34476,7 @@ function isHostTranscript(file, home) {
   if (path17.extname(file).toLowerCase() !== ".jsonl") return false;
   let real3;
   try {
-    real3 = fs14.realpathSync(file);
+    real3 = fs15.realpathSync(file);
   } catch {
     return false;
   }
@@ -34587,8 +34683,8 @@ function recordOf(o) {
 var OBSERVED_PER_DAY = 48;
 function sameFile(a, b) {
   try {
-    const ra = path17.normalize(fs14.realpathSync(a));
-    const rb = path17.normalize(fs14.realpathSync(b));
+    const ra = path17.normalize(fs15.realpathSync(a));
+    const rb = path17.normalize(fs15.realpathSync(b));
     return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
   } catch {
     return false;
@@ -34599,7 +34695,7 @@ function transcriptFor(stored, given, hostSessionId, home) {
   const candidate = known ? stored : given;
   if (candidate === null) return null;
   if (!isHostTranscript(candidate, home)) return null;
-  const real3 = fs14.realpathSync(candidate);
+  const real3 = fs15.realpathSync(candidate);
   if (!known && path17.basename(real3, path17.extname(real3)) !== hostSessionId) return null;
   return real3;
 }
@@ -34694,14 +34790,14 @@ function observedToday(db, sessionId) {
   return int2(found ?? {}, "n");
 }
 function readNewLines(file, offset) {
-  const size = fs14.statSync(file).size;
+  const size = fs15.statSync(file).size;
   const from = size < offset ? 0 : offset;
   if (size === from) return null;
-  const fd = fs14.openSync(file, "r");
+  const fd = fs15.openSync(file, "r");
   try {
     const length = Math.min(size - from, MAX_READ_BYTES);
     const buffer = Buffer.alloc(length);
-    fs14.readSync(fd, buffer, 0, length, from);
+    fs15.readSync(fd, buffer, 0, length, from);
     const lastNewline = buffer.lastIndexOf(10);
     if (lastNewline === -1) {
       if (length < MAX_READ_BYTES) {
@@ -34715,31 +34811,31 @@ function readNewLines(file, offset) {
     const lines = buffer.subarray(0, lastNewline + 1).toString("utf8").split("\n").filter((l) => l.trim() !== "");
     return { lines, from, next, more: next < size, skipped: false };
   } finally {
-    fs14.closeSync(fd);
+    fs15.closeSync(fd);
   }
 }
 function linesBefore(file, offset) {
   const start = Math.max(0, offset - LOOK_BACK_BYTES);
   if (offset <= start) return [];
-  const fd = fs14.openSync(file, "r");
+  const fd = fs15.openSync(file, "r");
   try {
     const buffer = Buffer.alloc(offset - start);
-    fs14.readSync(fd, buffer, 0, buffer.length, start);
+    fs15.readSync(fd, buffer, 0, buffer.length, start);
     const lines = buffer.toString("utf8").split("\n");
     return start === 0 ? lines : lines.slice(1);
   } finally {
-    fs14.closeSync(fd);
+    fs15.closeSync(fd);
   }
 }
 function latestPrompts(file, count) {
   const found = [];
-  const fd = fs14.openSync(file, "r");
+  const fd = fs15.openSync(file, "r");
   try {
-    let end = fs14.fstatSync(fd).size;
+    let end = fs15.fstatSync(fd).size;
     while (end > 0 && found.length < count) {
       const start = Math.max(0, end - MAX_READ_BYTES);
       const buffer = Buffer.alloc(end - start);
-      fs14.readSync(fd, buffer, 0, buffer.length, start);
+      fs15.readSync(fd, buffer, 0, buffer.length, start);
       const first = start === 0 ? 0 : buffer.indexOf(10) + 1;
       const here = [];
       for (let at = first; at < buffer.length; ) {
@@ -34754,13 +34850,13 @@ function latestPrompts(file, count) {
     }
     return found.slice(0, count);
   } finally {
-    fs14.closeSync(fd);
+    fs15.closeSync(fd);
   }
 }
 function nextNewline(fd, from, size) {
   const piece = Buffer.alloc(1024 * 1024);
   for (let at = from; at < size; at += piece.length) {
-    const n = fs14.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
+    const n = fs15.readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
     const i = piece.subarray(0, n).indexOf(10);
     if (i !== -1) return at + i;
   }
@@ -34774,9 +34870,9 @@ var CHOICE_HINTS = 2;
 function placeNewSession(db, sessionId, options) {
   try {
     let size = 0;
-    if (fs15.existsSync(options.transcript)) {
+    if (fs16.existsSync(options.transcript)) {
       if (!isHostTranscript(options.transcript, options.home)) return;
-      size = fs15.statSync(options.transcript).size;
+      size = fs16.statSync(options.transcript).size;
     }
     if (size === 0 && (options.source === "resume" || options.source === "fork")) return;
     placeCapture(db, sessionId, size);
@@ -34805,7 +34901,7 @@ function peek(db, sessionId, options) {
     if (file === null) return null;
     const lines = [];
     const stored = getCaptureOffset(db, sessionId);
-    const replaced = fs15.statSync(file).size < stored;
+    const replaced = fs16.statSync(file).size < stored;
     const unplaced = replaced || stored === 0 && captureMovedAt(db, sessionId) === null;
     let cursor = unplaced ? latestPrompts(file, 1)[0]?.at ?? 0 : stored;
     let spanFrom = cursor;
@@ -35300,7 +35396,7 @@ function createSessionOps(ctx) {
       ctx.requireEnabled();
       let bytes;
       try {
-        const stat = fs16.statSync(request.file);
+        const stat = fs17.statSync(request.file);
         if (!stat.isFile()) return;
         bytes = stat.size;
       } catch {
@@ -35596,8 +35692,8 @@ function createActionOps(ctx) {
       }
       const segments = readCommand(commandOf(request.input), shell);
       const tempDir = os3.tmpdir();
-      const ranked = rankCommand(segments, { tempDir, cwd: request.cwd });
-      const risky = segments.find((s) => segmentDanger(s, tempDir) !== null) ?? segments.find((s) => s.unread === true || s.opaque);
+      const { ranked, risky: read2 } = readRank(segments, { tempDir, cwd: request.cwd });
+      const risky = read2 ?? void 0;
       let rules = [];
       let storeRead = false;
       let ruled;
@@ -36059,7 +36155,7 @@ function renderCaptureAsk(hints, options = { ownerWords: true }) {
 }
 
 // src/service/learning-ops.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import path19 from "node:path";
 
 // src/learning/grants.ts
@@ -38110,7 +38206,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
               "UPDATE activity_note SET topic = '', asked = '', result_pointer = '' WHERE id = ?"
             ).run(id);
           }
-          const backups = fs17.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path19.join(storeDir, f));
+          const backups = fs18.readdirSync(storeDir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort().map((f) => path19.join(storeDir, f));
           return {
             entryId: entry.id,
             sessionRecords,
@@ -38184,7 +38280,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       });
     },
     importMarkdown(file) {
-      const blocks2 = parseExport(fs17.readFileSync(file, "utf8"));
+      const blocks2 = parseExport(fs18.readFileSync(file, "utf8"));
       return ctx.write((db) => {
         const result = { proposed: [], unchanged: 0, refused: [] };
         let unchanged = 0;
@@ -38475,7 +38571,7 @@ function createBrainService(options) {
     const store = storePath();
     if (!store.ok) throw new NotSetUpError(unresolvedNotice(store));
     const file = path20.join(store.dir, DB_FILENAME);
-    const exists = fs18.existsSync(file);
+    const exists = fs19.existsSync(file);
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
@@ -38645,7 +38741,7 @@ function createBrainService(options) {
     status() {
       const store = storePath();
       const disabled = isDisabled(options.env);
-      const exists = store.ok && fs18.existsSync(path20.join(store.dir, DB_FILENAME));
+      const exists = store.ok && fs19.existsSync(path20.join(store.dir, DB_FILENAME));
       const missing = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
@@ -39297,13 +39393,13 @@ function isStoreSidecar(name) {
   return name.startsWith(`${DB_FILENAME}.`) && name.endsWith(".bak");
 }
 function probeStore(dir) {
-  const stat = fs18.statSync(dir, { throwIfNoEntry: false });
+  const stat = fs19.statSync(dir, { throwIfNoEntry: false });
   if (stat === void 0) return { kind: "missing" };
   if (!stat.isDirectory()) return { kind: "not-a-folder" };
-  const names = fs18.readdirSync(dir);
+  const names = fs19.readdirSync(dir);
   if (names.length === 0) return { kind: "empty-folder" };
   const file = path20.join(dir, DB_FILENAME);
-  if (!fs18.existsSync(file)) {
+  if (!fs19.existsSync(file)) {
     return names.every(isStoreSidecar) ? { kind: "missing-store" } : { kind: "foreign", reason: `it holds other files and no ${DB_FILENAME}` };
   }
   const current = MIGRATIONS.length;
@@ -39341,7 +39437,7 @@ function backupStore(dir, now) {
     const stamp = now().toISOString().replace(/[:.]/g, "-");
     const name = `${DB_FILENAME}.v${String(schema)}-${stamp}.manual.bak`;
     const file = path20.join(dir, name);
-    if (fs18.existsSync(file)) {
+    if (fs19.existsSync(file)) {
       throw new Error(`A backup named ${name} already exists. Nothing was overwritten.`);
     }
     sqlite.prepare("VACUUM INTO ?").run(file);
@@ -39356,7 +39452,7 @@ function checkRows(sqlite, pragma) {
 }
 function diagnoseStore(dir) {
   const probe = probeStore(dir);
-  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs18.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
+  const backups = probe.kind === "missing" || probe.kind === "not-a-folder" ? [] : fs19.readdirSync(dir).filter((f) => f.startsWith(`${DB_FILENAME}.`) && f.endsWith(".bak")).sort();
   if (probe.kind !== "store" && probe.kind !== "newer-schema") {
     return { probe, integrity: null, fts: [], backups };
   }
@@ -39425,7 +39521,7 @@ function parseRecord(text2, host) {
   return safe2 ? value : null;
 }
 function contents(dir, inside2 = "") {
-  return fs19.readdirSync(path21.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
+  return fs20.readdirSync(path21.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
     const relative = inside2 === "" ? entry.name : `${inside2}/${entry.name}`;
     if (entry.isDirectory()) return contents(dir, relative);
     return [{ path: relative, link: !entry.isFile() }];
@@ -39436,12 +39532,12 @@ function inspectOpencodePlugin(home, env) {
 }
 function inspectPluginFolder(dir, host) {
   const refused3 = (reason2) => ({ state: "refused", dir, reason: reason2 });
-  const found = fs19.lstatSync(dir, { throwIfNoEntry: false });
+  const found = fs20.lstatSync(dir, { throwIfNoEntry: false });
   if (found === void 0) return { state: "absent", dir };
   if (found.isSymbolicLink()) return refused3(`${dir} is a link or junction, not a folder.`);
   if (!found.isDirectory()) return refused3(`${dir} is not a folder.`);
   const recordFile = path21.join(dir, RECORD);
-  const record3 = fs19.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs19.readFileSync(recordFile, "utf8"), host) : null;
+  const record3 = fs20.lstatSync(recordFile, { throwIfNoEntry: false })?.isFile() === true ? parseRecord(fs20.readFileSync(recordFile, "utf8"), host) : null;
   if (record3 === null) {
     return refused3(
       `${dir} carries no Project Brain install record (${RECORD}), so it is not known to be ours. Look at it, then remove or rename it yourself.`
@@ -39455,7 +39551,7 @@ function inspectPluginFolder(dir, host) {
     const link = present3.get(file);
     present3.delete(file);
     if (link === void 0) missing.push(file);
-    else if (link || sha256(fs19.readFileSync(path21.join(dir, file), "utf8")) !== hash2) {
+    else if (link || sha256(fs20.readFileSync(path21.join(dir, file), "utf8")) !== hash2) {
       changed.push(file);
     }
   }
@@ -39471,12 +39567,12 @@ function planOpencodeInstall(request) {
     ...PLUGIN_FILES.map((file) => [file, path21.join(source, file)])
   ];
   for (const [file, from] of wanted) {
-    if (!fs19.existsSync(from)) {
+    if (!fs20.existsSync(from)) {
       return refuse2(
         `Cannot install the OpenCode plugin: ${from} is missing. Run this command with the brain.mjs of a built Project Brain checkout (pnpm build).`
       );
     }
-    files.set(file, fs19.readFileSync(from, "utf8"));
+    files.set(file, fs20.readFileSync(from, "utf8"));
   }
   if (!path21.isAbsolute(request.nodePath)) {
     return refuse2("Cannot install: the path of the running Node is not absolute.");
@@ -39521,19 +39617,19 @@ function renameRetrying(rename, from, to) {
   }
 }
 function applyOpencodeInstall(plan2, options = {}) {
-  const rename = options.rename ?? fs19.renameSync;
-  fs19.mkdirSync(path21.dirname(plan2.dir), { recursive: true });
-  const staged = fs19.mkdtempSync(path21.join(plan2.configDir, ".project-brain-new-"));
+  const rename = options.rename ?? fs20.renameSync;
+  fs20.mkdirSync(path21.dirname(plan2.dir), { recursive: true });
+  const staged = fs20.mkdtempSync(path21.join(plan2.configDir, ".project-brain-new-"));
   const aside = `${staged}-old`;
   try {
     for (const [file, body] of plan2.files) {
       const target = path21.join(staged, file);
-      fs19.mkdirSync(path21.dirname(target), { recursive: true });
-      fs19.writeFileSync(target, body, "utf8");
+      fs20.mkdirSync(path21.dirname(target), { recursive: true });
+      fs20.writeFileSync(target, body, "utf8");
     }
-    fs19.writeFileSync(path21.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+    fs20.writeFileSync(path21.join(staged, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
-    const replacing2 = fs19.existsSync(plan2.dir);
+    const replacing2 = fs20.existsSync(plan2.dir);
     if (replacing2) renameRetrying(rename, plan2.dir, aside);
     try {
       renameRetrying(rename, staged, plan2.dir);
@@ -39550,10 +39646,10 @@ function applyOpencodeInstall(plan2, options = {}) {
       throw err;
     }
   } finally {
-    fs19.rmSync(staged, { recursive: true, force: true });
+    fs20.rmSync(staged, { recursive: true, force: true });
   }
   try {
-    fs19.rmSync(aside, { recursive: true, force: true });
+    fs20.rmSync(aside, { recursive: true, force: true });
   } catch (err) {
     throw new Error(
       `installed, but the old install could not be removed (${reason(err)}). It is left in ${aside}: delete it yourself.`,
@@ -39584,7 +39680,7 @@ function planOpencodeUninstall(home, env) {
 }
 function applyOpencodeUninstall(plan2, options = {}) {
   const remove = options.remove ?? ((file) => {
-    fs19.rmSync(file, { force: true });
+    fs20.rmSync(file, { force: true });
   });
   const folders = /* @__PURE__ */ new Set();
   for (const file of [...plan2.remove, RECORD]) {
@@ -39603,12 +39699,12 @@ function applyOpencodeUninstall(plan2, options = {}) {
   const deepestFirst = [...folders].sort((a, b) => b.length - a.length);
   for (const folder2 of [...deepestFirst, "."]) {
     const full = path21.join(plan2.dir, folder2);
-    if (fs19.existsSync(full) && fs19.readdirSync(full).length === 0) fs19.rmdirSync(full);
+    if (fs20.existsSync(full) && fs20.readdirSync(full).length === 0) fs20.rmdirSync(full);
   }
 }
 
 // src/install/antigravity.ts
-import fs20 from "node:fs";
+import fs21 from "node:fs";
 import os5 from "node:os";
 import path22 from "node:path";
 var HOST3 = "antigravity";
@@ -39639,7 +39735,7 @@ function antigravityMcpConfig(nodePath) {
 function legacyMcpEntry(home) {
   let parsed;
   try {
-    parsed = JSON.parse(fs20.readFileSync(antigravityMcpConfigFile(home), "utf8"));
+    parsed = JSON.parse(fs21.readFileSync(antigravityMcpConfigFile(home), "utf8"));
   } catch {
     return false;
   }
@@ -39661,12 +39757,12 @@ function planAntigravityInstall(request) {
     ...STATIC_FILES.map((file) => [file, path22.join(source, file)])
   ];
   for (const [file, from] of wanted) {
-    if (!fs20.existsSync(from)) {
+    if (!fs21.existsSync(from)) {
       return refuse2(
         `Cannot install the Antigravity plugin: ${from} is missing. Run this command with the brain.mjs of a built Project Brain checkout (pnpm build).`
       );
     }
-    files.set(file, fs20.readFileSync(from, "utf8"));
+    files.set(file, fs21.readFileSync(from, "utf8"));
   }
   files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
   const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST3);
@@ -39718,14 +39814,14 @@ function planAntigravityUninstall(home) {
   };
 }
 function stageAntigravityPlugin(plan2, tmpRoot) {
-  const parent = fs20.mkdtempSync(path22.join(tmpRoot, "pb-antigravity-"));
+  const parent = fs21.mkdtempSync(path22.join(tmpRoot, "pb-antigravity-"));
   const dir = path22.join(parent, PLUGIN_NAME);
   for (const [file, body] of plan2.files) {
     const target = path22.join(dir, file);
-    fs20.mkdirSync(path22.dirname(target), { recursive: true });
-    fs20.writeFileSync(target, body, "utf8");
+    fs21.mkdirSync(path22.dirname(target), { recursive: true });
+    fs21.writeFileSync(target, body, "utf8");
   }
-  fs20.writeFileSync(path22.join(dir, RECORD), `${JSON.stringify(plan2.record, null, 2)}
+  fs21.writeFileSync(path22.join(dir, RECORD), `${JSON.stringify(plan2.record, null, 2)}
 `);
   return dir;
 }
@@ -39735,7 +39831,7 @@ function trusted2(ctx, file) {
 }
 async function findAgy(ctx) {
   if (ctx.platform !== "win32") return "agy";
-  const exists = ctx.exists ?? fs20.existsSync;
+  const exists = ctx.exists ?? fs21.existsSync;
   const known = path22.win32.join(ctx.localAppData, "agy", "bin", "agy.exe");
   if (exists(known) && trusted2(ctx, known)) return known;
   if (ctx.run === void 0) return null;
@@ -39793,7 +39889,7 @@ async function installAntigravity(ctx) {
       await sleep2(ctx.retryWaitMs ?? RETRY_WAIT_MS);
     }
   } finally {
-    fs20.rmSync(path22.dirname(staged), { recursive: true, force: true });
+    fs21.rmSync(path22.dirname(staged), { recursive: true, force: true });
   }
   const after = inspectPluginFolder(plan2.dir, HOST3);
   const exact = after.state === "installed" && after.record.files["brain.mjs"] === plan2.record.files["brain.mjs"] && after.changed.length + after.missing.length + after.unknown.length === 0;
@@ -39842,7 +39938,7 @@ async function uninstallAntigravity(ctx) {
     const said = output(result);
     return fail("agy plugin uninstall failed:", said === "" ? "(no output)" : said);
   }
-  if (fs20.existsSync(plan2.dir)) {
+  if (fs21.existsSync(plan2.dir)) {
     return fail(
       `agy reported success, but ${plan2.dir} is still there. Close Antigravity and run this again.`
     );
@@ -39851,15 +39947,15 @@ async function uninstallAntigravity(ctx) {
 }
 
 // src/install/doctor.ts
-import fs23 from "node:fs";
+import fs24 from "node:fs";
 import path25 from "node:path";
 
 // src/install/setup.ts
-import fs22 from "node:fs";
+import fs23 from "node:fs";
 import path24 from "node:path";
 
 // src/install/shim.ts
-import fs21 from "node:fs";
+import fs22 from "node:fs";
 import path23 from "node:path";
 var SHIM_MARKER = "project-brain shim v1";
 var REMOVE_HINT = "Written by brain setup; remove with: brain setup --remove-shim";
@@ -39914,7 +40010,7 @@ function hasShimShape(file, text2) {
   return SHAPES[path23.basename(file)]?.test(text2) ?? false;
 }
 function shimState(files) {
-  const texts = files.map((f) => fs21.existsSync(f.path) ? fs21.readFileSync(f.path, "utf8") : null);
+  const texts = files.map((f) => fs22.existsSync(f.path) ? fs22.readFileSync(f.path, "utf8") : null);
   if (texts.some((t, i) => t !== null && !hasShimShape(files[i]?.path ?? "", t))) return "foreign";
   if (texts.every((t) => t === null)) return "missing";
   return texts.every((t, i) => t === files[i]?.text) ? "current" : "ours";
@@ -39934,7 +40030,7 @@ function writeShim(files, receiptFile) {
 }
 function receiptHashes(receiptFile) {
   try {
-    const parsed = JSON.parse(fs21.readFileSync(receiptFile, "utf8"));
+    const parsed = JSON.parse(fs22.readFileSync(receiptFile, "utf8"));
     if (!Array.isArray(parsed.files)) return null;
     const hashes = /* @__PURE__ */ new Map();
     for (const item of parsed.files) {
@@ -39959,11 +40055,11 @@ function removeShim(files, receiptFile) {
   const removed = [];
   const kept = [];
   for (const file of files) {
-    if (!fs21.existsSync(file.path)) continue;
-    const text2 = fs21.readFileSync(file.path, "utf8");
+    if (!fs22.existsSync(file.path)) continue;
+    const text2 = fs22.readFileSync(file.path, "utf8");
     const recorded = hashes.get(path23.resolve(file.path).toLowerCase());
     if (text2 === file.text && recorded === sha256(text2)) {
-      fs21.rmSync(file.path, { force: true });
+      fs22.rmSync(file.path, { force: true });
       removed.push(file.path);
     } else if (text2 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
@@ -39971,7 +40067,7 @@ function removeShim(files, receiptFile) {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
     }
   }
-  fs21.rmSync(receiptFile, { force: true });
+  fs22.rmSync(receiptFile, { force: true });
   return { removed, kept, receipt: true };
 }
 
@@ -40013,7 +40109,7 @@ function setupPaths(input) {
   return { home: input.home, refused: refused3, devRepoRoot };
 }
 function gitWorkingTree(dir) {
-  return existingAncestors(dir).find((a) => fs22.existsSync(path24.join(a, ".git")));
+  return existingAncestors(dir).find((a) => fs23.existsSync(path24.join(a, ".git")));
 }
 function refuse(reason2) {
   return { ok: false, reason: reason2 };
@@ -40125,7 +40221,7 @@ function earlierSetupEvidence(home, configFile) {
     [claudeCodeReceiptFile(configFile), "the Claude Code install receipt"],
     [path24.join(defaultStoreDir(home), STORE_FILENAME), "a store in the default folder"]
   ];
-  return traces.filter(([file]) => fs22.existsSync(file)).map(([file, what]) => `${file} (${what})`);
+  return traces.filter(([file]) => fs23.existsSync(file)).map(([file, what]) => `${file} (${what})`);
 }
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
@@ -40182,8 +40278,8 @@ function describePlan(plan2, schema = STORE_SCHEMA) {
   return lines;
 }
 function makeStoreFolder(dir, refused3) {
-  fs22.mkdirSync(dir, { recursive: true });
-  const real3 = fs22.realpathSync.native(dir);
+  fs23.mkdirSync(dir, { recursive: true });
+  const real3 = fs23.realpathSync.native(dir);
   for (const spelling of [dir, real3]) {
     const problem2 = locationProblem(spelling, refused3, findDevRepoRoot);
     if (problem2 !== null) throw new Error(problem2);
@@ -40263,7 +40359,7 @@ function shimReceipt(configFile) {
 }
 function shimOffer(options) {
   const dir = shimFolder(options.appData);
-  if (!fs22.existsSync(dir)) {
+  if (!fs23.existsSync(dir)) {
     return {
       kind: "none",
       note: `No brain command offered: ${dir} (npm's folder on PATH) does not exist.`
@@ -40322,7 +40418,7 @@ async function removeShimCommand(options, ui) {
 function devStore(paths) {
   if (paths.devRepoRoot === void 0) return null;
   const dir = path24.join(paths.devRepoRoot, DEV_STORE_DIRNAME);
-  if (!fs22.existsSync(path24.join(dir, STORE_FILENAME))) return null;
+  if (!fs23.existsSync(path24.join(dir, STORE_FILENAME))) return null;
   return { dir, probe: probeStore(dir) };
 }
 function plan(options, config2, check, situation, extras) {
@@ -40404,7 +40500,7 @@ Nothing was written.`);
   }
   ui.out("Project Brain setup");
   ui.out("Where should the store live? It holds what Project Brain learns. It stays on this PC.");
-  if (configured !== null && !fs22.existsSync(path24.join(configured, STORE_FILENAME))) {
+  if (configured !== null && !fs23.existsSync(path24.join(configured, STORE_FILENAME))) {
     ui.out(
       `The configured store at ${configured} is missing. Press Enter to create it again there.`
     );
@@ -40516,7 +40612,7 @@ function sameFile2(a, b) {
   return key(a) === key(b);
 }
 function projectBrain(ctx) {
-  const bundle = fs23.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
+  const bundle = fs24.existsSync(ctx.bundlePath) ? ok(`Version ${VERSION}, bundle ${ctx.bundlePath}`) : problem(
     `Version ${VERSION}, but the bundle ${ctx.bundlePath} is missing.`,
     "pnpm build (in the Project Brain source checkout)"
   );
@@ -40664,7 +40760,7 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs23.readFileSync(file, "utf8");
+  const text2 = fs24.readFileSync(file, "utf8");
   return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
 }
 function objectAt(value, key) {
@@ -40698,7 +40794,7 @@ function claudeCodeFindings(ctx, label) {
     )
   ];
   const where = receipt.plugin.installPath;
-  if (where === null || !fs23.existsSync(where)) {
+  if (where === null || !fs24.existsSync(where)) {
     out.push(
       problem(
         `${label}: the installed plugin folder ${where ?? "(not recorded)"} is missing, so Claude Code cannot load it.`,
@@ -40706,7 +40802,7 @@ function claudeCodeFindings(ctx, label) {
       )
     );
   }
-  if (readFrom !== null && !fs23.existsSync(readFrom)) {
+  if (readFrom !== null && !fs24.existsSync(readFrom)) {
     out.push(
       problem(
         `${label}: Claude Code reads the plugin from ${readFrom}, which is missing.`,
@@ -40742,7 +40838,7 @@ function jsonMergeFinding(ctx, host, label) {
     return note(`${label}: not checked.`);
   }
   const file = host.configFile({ home: ctx.home, appData: ctx.appData });
-  if (!fs23.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
+  if (!fs24.existsSync(file)) return note(`${label}: not registered (${file} does not exist).`);
   let entry;
   try {
     entry = objectAt(objectAt(readJson2(file), host.serversKey), SERVER_NAME);
@@ -40752,7 +40848,7 @@ function jsonMergeFinding(ctx, host, label) {
   if (entry === void 0) return note(`${label}: not registered in ${file}.`);
   const args = Array.isArray(entry["args"]) ? entry["args"] : [];
   const target = typeof args[0] === "string" ? args[0] : null;
-  if (target === null || !fs23.existsSync(target)) {
+  if (target === null || !fs24.existsSync(target)) {
     return problem(
       `${label}: registered in ${file}, but it starts ${target ?? "nothing"}, which is missing.`,
       install2
@@ -40790,7 +40886,7 @@ function pluginFindings(ctx, label, found, install2) {
     ...changed.map((file) => `${file} was changed`),
     ...missing.map((file) => `${file} is missing`),
     ...unknown2.map((file) => `${file} is not ours`),
-    ...fs23.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
+    ...fs24.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
   ];
   if (wrong.length > 0) {
     return [
@@ -40806,7 +40902,7 @@ function pluginFindings(ctx, label, found, install2) {
       `the installed copy cannot read the store: it reads schema v${String(record3.schema)} and the store is at v${String(store)}.`
     );
   }
-  const running = fs23.existsSync(ctx.bundlePath) ? sha256(fs23.readFileSync(ctx.bundlePath, "utf8")) : null;
+  const running = fs24.existsSync(ctx.bundlePath) ? sha256(fs24.readFileSync(ctx.bundlePath, "utf8")) : null;
   if (running !== null && record3.files["brain.mjs"] !== running) {
     return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
   }
@@ -40839,8 +40935,8 @@ function hostsSection(ctx) {
   };
 }
 function shimTarget(file) {
-  if (!fs23.existsSync(file)) return null;
-  const text2 = fs23.readFileSync(file, "utf8");
+  if (!fs24.existsSync(file)) return null;
+  const text2 = fs24.readFileSync(file, "utf8");
   if (!text2.includes(SHIM_MARKER)) return null;
   return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
 }
@@ -40850,7 +40946,7 @@ function shimSection(ctx) {
   const made = shimFiles(dir, ctx.nodePath, ctx.bundlePath);
   if (!made.ok) return { title, findings: [note(made.reason)] };
   const state = shimState(made.files);
-  const receipt = fs23.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
+  const receipt = fs24.existsSync(shimReceipt(ctx.configFile)) ? "" : " (no receipt from setup)";
   switch (state) {
     case "current":
       return {
@@ -40874,7 +40970,7 @@ function shimSection(ctx) {
       return {
         title,
         findings: [
-          target !== null && !fs23.existsSync(target) ? problem(
+          target !== null && !fs24.existsSync(target) ? problem(
             `The brain command in ${dir} starts ${target}, which is missing.`,
             "brain setup (it rewrites the brain command)"
           ) : note(
@@ -41627,7 +41723,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
 }
 
 // src/service/benchmark.ts
-import fs24 from "node:fs";
+import fs25 from "node:fs";
 import os6 from "node:os";
 import path26 from "node:path";
 function isProposalCase(c) {
@@ -41725,16 +41821,16 @@ function gates(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs24.readFileSync(path26.join(dir, name), "utf8"));
+  return JSON.parse(fs25.readFileSync(path26.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs24.mkdtempSync(path26.join(os6.tmpdir(), "pb-benchmark-"));
+  const tmp = fs25.mkdtempSync(path26.join(os6.tmpdir(), "pb-benchmark-"));
   try {
     const nowhere = path26.join(tmp, "no-project");
-    fs24.mkdirSync(nowhere);
+    fs25.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
       storeFlag: path26.join(tmp, "store"),
@@ -41780,7 +41876,7 @@ function runBenchmark(fixturesDir) {
       metrics
     };
   } finally {
-    fs24.rmSync(tmp, { recursive: true, force: true });
+    fs25.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -42520,7 +42616,7 @@ ${HELP}`);
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
         const fixtures = given !== void 0 ? path27.resolve(cwd, given) : repo === void 0 ? void 0 : path27.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs25.existsSync(path27.join(fixtures, "cases.json"))) {
+        if (fixtures === void 0 || !fs26.existsSync(path27.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -42833,7 +42929,7 @@ ${HELP}`);
           return 2;
         }
         const root = path27.resolve(cwd, folder2);
-        if (!fs25.existsSync(root) || !fs25.statSync(root).isDirectory()) {
+        if (!fs26.existsSync(root) || !fs26.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -42854,7 +42950,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs25.readFileSync(path27.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs26.readFileSync(path27.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }

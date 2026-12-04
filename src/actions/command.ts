@@ -405,6 +405,10 @@ function lex(
       piece.piped = true;
       i += n === "&" ? 2 : 1;
     } else if (c === ";" || c === "&") {
+      if (!comments && c === ";") {
+        endWord();
+        piece.bracket = true;
+      }
       endPiece(i, i + 1);
       i += 1;
     } else if (c === "(") {
