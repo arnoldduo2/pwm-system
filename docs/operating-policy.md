@@ -308,6 +308,12 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   a program named only as it runs (`$CMD`, `$(...)`, `& $tool`, `pwsh -EncodedCommand`), something unterminated,
   a shell fed by a pipe, a here-string or a here-document, more than four wrappers, a command over 20,000
   characters, or parts after the first 500. MCP tools are ranked by their name alone.
+- **What is read.** Wrappers are followed to four deep, however they are written. PowerShell text that opens with
+  a quote and is not called is a value; what runs inside it is read. The patterns of a bash `case` are not
+  programs. A bash program whose folder alone is a variable (`"$VENV/bin/python"`) is judged by its name. In
+  `cmd`, `if`, `for`, `call`, `start` and `@` are followed, and an `if` or `for` that is not understood (and any
+  `for /f`) is unread. If reading, ranking or matching a command fails, the check asks (refuses where no prompt
+  is shown) and does not stay silent.
 - **Temporary files.** Every delete is tier 2 except when all its targets are literal paths inside the operating
   system's temporary folder (owner answer of 2026-12-04). The exception is applied by shell, and anything it does
   not know counts against it. PowerShell: only recurse, force, verbose, confirm, whatif, debug, path switches and
@@ -318,11 +324,17 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   leads nowhere, more than 200 targets, or a command line that also makes a link (`ln`, `mklink`, `New-Item` as
   a junction or symbolic link) ends the exception. A link made by an earlier command between the check and the
   delete, or by a program the check does not know, is not seen.
+  A word written as `$'...'`, a `parallel` command, and a command line that also moves, copies or unpacks files
+  (`mv`, `cp`, `Move-Item`, `Copy-Item`, `rsync`, `tar` and the like) end it as well, and a `New-Item` of any kind
+  other than a plain file or folder, shortened names included, counts as making a link.
 - The **check before a command** can only add context, ask or refuse. It has no way to answer "allow", and the
   host's own permission rules always apply. It asks for tier 2 and for an approved `ask-first` or `never` rule;
   an approved `hand-off` rule only adds context. In the Claude Code modes `bypassPermissions` and `dontAsk` it
   refuses and points to `request_handoff` instead of asking. That list (`NO_PROMPT_MODES` in
-  `src/config/host-trust.ts`) has **not been confirmed on a live host**.
+  `src/config/host-trust.ts`) is **only partly checked on a live host**: headless runs on Claude Code 2.1.332
+  showed `ask` blocking the tool in `default`, `bypassPermissions` and `dontAsk`; interactive modes have not been
+  run, and the list is unchanged. In those runs a command whose hook outlasted its time limit **ran** in
+  `bypassPermissions`: a check that is too slow does not hold a command back there.
 - A host without that hook, and a tool the hook does not match, is covered only by the agent calling
   `check_action`. Nothing forces it to.
 - **A rule that asks keeps asking.** Feedback and age do not silence an approved `ask-first` or `never` rule:
@@ -381,6 +393,8 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - A decision may be approved with a date it takes effect on. Until then the pack shows the date and, for a
   replacement, names the one to follow meanwhile. The class card lists both, each with its date, and labels a
   disputed decision or constraint without naming the other side.
+- An export writes over, and removes, a skill's `skill.md` or `record.md` only where the file carries the
+  export's own banner; any other is left as it is.
 - Only the owner, at a terminal, reverses a decision (`brain reverse <id> --reason`). It is archived with the
   reason; `brain reinstate` brings it back. Agents have no tool for it.
 - A new agent can ask for a **class card** of its project (purpose, stack, where things are, decisions in force,

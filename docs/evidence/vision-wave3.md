@@ -3,7 +3,8 @@
 Date: 2026-12-04. Branch `wave3/skills` in `D:\APPDEV\Agents\pwm-system-wave3`, base `fda443f`. Not merged and not
 pushed. Plan: `docs/superpowers/plans/2026-12-04-vision-wave3-skills-handoff.md`. Built by one agent.
 **An independent review of head `4c0dd0f` found the faults listed under "Fixes after the independent review";
-the fixes themselves have not been reviewed. The live probe was not run. No owner checkpoint has been held.**
+a second review of head `7dd81fd` found those under "Second fix round", whose fixes have not been reviewed.
+The live probe has been run headless only (by the main session). No owner checkpoint has been held.**
 
 ## What changed
 
@@ -172,10 +173,74 @@ Bare `node -e ""`: median 111 ms. The differences are within the spread of singl
 fixed bundle alone (`195457-7604c9`), on a busier machine (bare node 197 ms), gave medians of 1161, 990 and 633
 ms for the first three, so the 500 ms target depends on the machine's load.
 
-## Live probe: ready, not run
+## Second fix round
+
+Done on 2026-12-04 after a second independent review of head `7dd81fd`, with failing tests first for findings
+1 to 6 (`201722-24750b`, exit 1; 87 failed, 66 passed; green `202011-ed5705`, 590 passed).
+
+| Finding | What was wrong | Fix | Commit |
+| --- | --- | --- | --- |
+| 1 (blocker) | a long run of `start` overflowed the reader and the hook said nothing, also after a delete, a forced push or a `never` rule | every way further into a command has one cap of four (`start`, `find -exec` and the new wrappers included); a fault in reading, ranking or matching is an unread tier-2 answer | `764bc0e` |
+| 2 | quoted PowerShell text with `$(...)` was taken for an unreadable program | a value unless called; the commands inside are still read | `764bc0e` |
+| 3 | bash `case` patterns were read as programs; a variable folder made a program unreadable | patterns are passed over (an unfinished or odd `case` is unread); the literal name is judged | `764bc0e` |
+| 4 | `cmd` `if`, `for`, `call`, `@`, `start /b` hid deletes | followed; not understood is unread, as is `for /f` | `764bc0e` |
+| 5 | `trap`, `su -c`, `flock`, `ionice`, `watch`, `coproc`, `chroot`, `parallel`, `builtin`, `truncate`, `ForEach-Object Delete`, dot, `return`, en-dash, no-break space | read | `764bc0e` |
+| 6 | the temporary-folder exception missed `$'...'`, short item types, moves and copies; the export wrote over files without its banner | exception off; export leaves them | `764bc0e` |
+| 7 | four tests failed under load | below | `cb913df` |
+| gate | review tests were not guarded | `review-reader`, `-reader-again`, `-silence`, `-temp`, `-rules`, `-hostfolder` added to the safety list | `bc908e5` |
+
+The exception is now off for any line that moves, copies or unpacks files, wherever to: the reader does not judge
+the destination.
+
+Tests that failed under load, none with an assertion dropped:
+
+- `memory-files`, "never migrates the store from there" (5 rows, more than 5 expected). Cause: a session start
+  reads memory files for 300 ms and then guarantees only three new ones, so one start need not record six on a
+  busy machine. The test now starts two sessions and asserts at least 3 after the first and more than 5 after the
+  second.
+- `tool-check`, "no verdict ever allows anything" (15 s): 66 checks, each opening the store. Its limit is 120 s.
+- `actions-tiers`, 100 KB under 100 ms: the quickest of up to ten runs must be under 100 ms; tier 2 is asserted
+  on each.
+- `opencode-installed`, database is locked: the test driver reads the store while its writer closes. It now has a
+  busy timeout and looks again on that one error. That this is the cause is inferred from where it failed.
+
+Final runs at `bc908e5` (clean tree, bundle unchanged by the build): typecheck `202633-191537` (0), lint
+`202646-2fb227` (0), build `202731-f36a98` (0), test `202733-d6818d` (0; 2022 passed, 2 skipped, 102 files). One
+earlier lint run, `202128-be28af`, failed and was fixed before the commits.
+
+Timing (`202908-08efab`), same store as above, bundles of `7dd81fd` and `bc908e5` alternated, 20 runs each,
+medians before to after: `git status` 235 to 238 ms, ruled command 259 to 251 ms, `git push origin main` 239 to
+237 ms; bare node 68 ms. New bundle alone, 5 runs each: 9,900 `:;` then a ruled command 259 ms (asks), 2,500
+`start` after a delete 243 ms (asks), 9,900 `. ` 267 ms, 3,900 `then` 236 ms, 2,000 quoted values 235 ms (asks:
+over 500 parts).
+
+Not changed: asking when the configured store is missing (with the owner), `NO_PROMPT_MODES` and the
+advertisement.
+
+## Live probe: run headless, interactive modes not yet
 
 It starts Claude Code runs. The owner approved it on 2026-12-04 (relayed by the main session), which runs it; a
-live check is required before merge. `scripts/probe/wave3-hooks.mjs` is not Project Brain code,
+live check is required before merge.
+
+### Headless results
+
+Run by the main session on Claude Code 2.1.332 (`claude-sonnet-5-5`), folder `C:\Temp\pb-probe`, modes
+`default`, `bypassPermissions` and `dontAsk` with `-p`. Checked here by reading `probe-log.jsonl`,
+`out-*.jsonl` and the folder; nothing was run. Only built-in plugins were loaded.
+
+- A hook `ask` blocked the tool (Bash, PowerShell and the MCP tool) in all three modes; a hook `deny` blocked in
+  all three.
+- With the pre-tool hook outlasting its 10 s limit, the command still needed approval in `default`, was denied by
+  the mode in `dontAsk`, and **ran** in `bypassPermissions`: its file was written (found under
+  `C:\Temp\pb-probe\headless`) and the log has no `answers-late` line.
+- `additionalContext` of `PreToolUse` was seen by the model in all three (not on the slow step). `PostToolUse`
+  context was seen, and its `systemMessage` appears in the output stream, in all three.
+- `PostToolUseFailure` fired in `bypassPermissions` for Bash and PowerShell with an `error` field
+  ("Exit code 3..."), and its context was seen. In the other two modes `exit 3` was not allowed to run.
+- `SubagentStart` fired in all three; the subagent reported receiving its context.
+- The MCP matcher caught `delete_thing`. After `request_handoff`, `PostToolUse` fired and its `systemMessage`
+  appeared in `bypassPermissions`; in the other two the tool was not permitted to run.
+- No tool other than Bash and PowerShell ran a command in these runs. Monitor was available and not exercised. `scripts/probe/wave3-hooks.mjs` is not Project Brain code,
 imports nothing from this repository and opens no store. Its setup, hook and MCP modes were fed sample input once
 without Claude Code; nothing else about it is verified.
 
@@ -209,9 +274,9 @@ without Claude Code; nothing else about it is verified.
 | plan | | | | | | | | | |
 | auto | | | | | | | | | |
 | bypassPermissions | | | | | | | | | |
-| -p default | | | | | | | | | |
-| -p bypassPermissions | | | | | | | | | |
-| -p dontAsk | | | | | | | | | |
+| -p default | blocked | PreToolUse, PostToolUse | caught | not reached | fired | seen | tool not permitted | yes | needed approval |
+| -p bypassPermissions | blocked | PreToolUse, PostToolUse, PostToolUseFailure | caught | fired, with `error` | fired | seen | seen | yes | **ran** |
+| -p dontAsk | blocked | PreToolUse, PostToolUse | caught | not reached | fired | seen | tool not permitted | yes | denied by the mode |
 
 What to do with the result:
 
@@ -225,9 +290,9 @@ What to do with the result:
 
 ## Not verified
 
-- No live plugin session of this build; no Claude Code run of any kind. **Every new Claude Code behaviour is
-  unproven on a live host**: `ask` and `deny` per mode, `additionalContext`, the MCP matcher pattern,
-  `PostToolUseFailure` and its `error` field, `SubagentStart`, `systemMessage`, and PowerShell input shapes.
+- No live plugin session of this build. The only live runs are the headless probe above, with probe hooks and not
+  Project Brain's. **Interactive behaviour is unproven**: whether `ask` shows a prompt per mode, and what the
+  user sees; the plugin's own hooks have not run in Claude Code.
   `tool-check` and `tool-result` are nevertheless advertised `hook` for Claude Code (see differences).
 - What documentation says only: a hook's `deny` blocks in every mode; nothing certain about `ask` under
   `bypassPermissions`.

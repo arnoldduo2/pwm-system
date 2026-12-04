@@ -578,4 +578,5 @@ Test: `tests/wave3-end-to-end.test.ts`.
 | review | Hand-offs are filed and shown by the host folder; the command is stored as written and unseen characters are refused. Skill notes stay with the writing project |
 | review | The class card labels disputes and lists a decision still holding beside its dated replacement. The failure hook neither creates nor migrates a store. Asking when the configured store is missing was tried and reverted (safety tests); owner question |
 | review | The probe also checks a hook past its time limit, a message after an MCP tool and which tools run commands. A second server process by the same agent is documented, not detected (S5) |
+| review 2 | One cap on every way into a command; a failed check asks. Quoted PowerShell values, bash `case`, variable folders, `cmd` `if` and `for`, more wrappers and deletes. The temporary-folder exception is off for any line that moves, copies or unpacks. The export leaves skill files without its banner. Six review test files joined the gate's safety list. The probe was run headless by the main session |
 
