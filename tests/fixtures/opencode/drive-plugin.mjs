@@ -176,7 +176,8 @@ for (let i = 0; i < 100; i += 1) {
       open.close();
     }
   } catch (error) {
-    if (error.errcode !== 5) throw error;
+    // 5 is "busy"; the extended codes (261, busy while recovering) keep it in the low byte.
+    if ((error.errcode & 0xff) !== 5) throw error;
   }
   if (row?.ended_at) break;
 }

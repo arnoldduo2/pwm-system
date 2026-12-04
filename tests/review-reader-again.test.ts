@@ -245,3 +245,26 @@ describe("the exception for temporary files", () => {
     [`echo hi && rm -rf ${FWD}/a`],
   ]);
 });
+
+describe("cmd comparisons with an empty side", () => {
+  expectDelete([
+    ['cmd //c \'if not "%x%"=="" rmdir /s /q build\''],
+    ['cmd //c \'if "%x%"=="" del y\''],
+    ['cmd //c \'if ""=="" del y\''],
+  ]);
+  expectAsked([['cmd //c \'if "%x%"=="" git push --force\'']]);
+  expectQuiet([['cmd //c \'if not "%x%"=="" echo set\'']]);
+});
+
+describe("a variable joined to other text is no folder", () => {
+  expectAsked([
+    ["rm$IFS-rf$IFS/home/docs"],
+    ["rm${IFS}-rf${IFS}/home/docs"],
+    ["rm$IFS-rf$IFS$HOME/docs"],
+    ["git${IFS}push${IFS}-f${IFS}origin/main"],
+    ["x$CMD/y"],
+    ["$IFS/y"],
+    ["$1/y"],
+  ]);
+  expectQuiet([['"$HOME/.local/bin/ruff" check .'], ["$A/${B}/bin/tool x"]]);
+});

@@ -391,6 +391,22 @@ What to do with the result:
 - An event not shown to work is advertised `none` in `CLAUDE_CODE_ADVERTISEMENT`, with its fallback.
   `subagent-start` was shown and is now `hook`.
 
+## Final review
+
+An independent reviewer read `7dd81fd..2305a58` with temporary stores: no blocker, no way found to an
+"allow" answer, and nothing created at a missing store path. Two reader holes were fixed afterwards, with
+tests: a `cmd` comparison against `""` hid the command after it, and a variable joined to other text
+(`rm$IFS-rf$IFS/x`) passed as a folder name. The test helper that waits on a busy store now covers the
+extended busy codes. These last fixes were not reviewed again. Left as they are: `forfiles /c` inside `cmd`
+is tier 1; a delete of a temp file that the same line copied there still asks.
+
+| Run | id | exit | result |
+| --- | --- | --- | --- |
+| typecheck | 20261204-224134-89ed57 | 0 | |
+| lint | 20261204-224206-586b79 | 0 | |
+| build | 20261204-224329-fc03d8 | 0 | |
+| test | 20261204-224332-25f1ff | 0 | 2050 passed, 2 skipped, 102 files |
+
 ## Not verified
 
 - No live plugin session of this build. The only live runs are the probe above, with probe hooks and not Project

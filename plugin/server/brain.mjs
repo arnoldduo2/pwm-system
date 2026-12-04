@@ -29728,6 +29728,7 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   let substituted = false;
   let made = false;
   let quoteAt;
+  let emptyAt;
   let dropNext = false;
   let open2 = 0;
   const heredocs = [];
@@ -29754,7 +29755,8 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
       quoted: quoted2,
       substituted,
       ...made ? { made } : {},
-      ...quoteAt === void 0 ? {} : { quoteAt }
+      ...quoteAt === void 0 ? {} : { quoteAt },
+      ...emptyAt === void 0 ? {} : { emptyAt }
     };
     const dropped = dropNext;
     if (dropNext) dropNext = false;
@@ -29764,6 +29766,7 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
     substituted = false;
     made = false;
     quoteAt = void 0;
+    emptyAt = void 0;
     if (shell === "bash" && !dropped) followCase(added);
   };
   const followCase = (last) => {
@@ -29845,6 +29848,7 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   const doubleQuoted = (at) => {
     let j = at + 1;
     add("", true);
+    if (src.charAt(j) === '"') emptyAt = word?.length ?? 0;
     while (j < src.length) {
       const c = src.charAt(j);
       const n = src.charAt(j + 1);
@@ -30212,11 +30216,13 @@ function joined(words2) {
 }
 var VARIABLE_ONLY = /^\$(\{[^}]*\}|[\w:.]+|\(\))$/;
 var SHELL_PROGRAMS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "ash"]);
+var FOLDER_VARIABLE = /^\$(?:\{(?!IFS\})[A-Za-z_]\w*\}|(?!IFS$)[A-Za-z_]\w*)$/;
 function folderOnly(head) {
   const slash = head.text.lastIndexOf("/");
   if (slash <= 0 || !/^[\w.+-]+$/.test(head.text.slice(slash + 1))) return false;
-  const folder2 = head.text.slice(0, slash).replace(/\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*|\d)/g, "");
-  return !folder2.includes("$") && (head.quoted || !/[*?{}]/.test(folder2));
+  const parts = head.text.slice(0, slash).split("/");
+  const written = parts.filter((part) => !FOLDER_VARIABLE.test(part)).join("/");
+  return !written.includes("$") && (head.quoted || !/[*?{}]/.test(written));
 }
 function unknowable(head, ctx) {
   if (head.made === true) return true;
@@ -30505,7 +30511,7 @@ function batch(program, args, bracket) {
     const right = lower(i + 1);
     if (/^(exist|errorlevel|defined|cmdextversion)$/.test(left)) i += 2;
     else if (/.==./.test(left)) i += 1;
-    else if (left.endsWith("==")) i += 2;
+    else if (left.endsWith("==")) i += args[i]?.emptyAt === left.length ? 1 : 2;
     else if (right === "==" || /^(equ|neq|lss|leq|gtr|geq)$/.test(right)) i += 3;
     else if (right.startsWith("==")) i += 2;
     else return "unread";

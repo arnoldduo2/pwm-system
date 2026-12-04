@@ -59,6 +59,8 @@ interface Word {
   readonly made?: boolean;
   /** Where in the text the first quoted part begins: 0 for a word that opens with a quote. */
   readonly quoteAt?: number;
+  /** Where in the text the last pair of quotes with nothing in it stands. */
+  readonly emptyAt?: number;
 }
 
 interface Piece {
@@ -152,6 +154,7 @@ function lex(
   let substituted = false;
   let made = false;
   let quoteAt: number | undefined;
+  let emptyAt: number | undefined;
   let dropNext = false;
   let open = 0;
   const heredocs: Heredoc[] = [];
@@ -186,6 +189,7 @@ function lex(
       substituted,
       ...(made ? { made } : {}),
       ...(quoteAt === undefined ? {} : { quoteAt }),
+      ...(emptyAt === undefined ? {} : { emptyAt }),
     };
     const dropped = dropNext;
     if (dropNext) dropNext = false;
@@ -195,6 +199,7 @@ function lex(
     substituted = false;
     made = false;
     quoteAt = undefined;
+    emptyAt = undefined;
     if (shell === "bash" && !dropped) followCase(added);
   };
   /** Note where a `case` begins and ends. */
@@ -283,6 +288,7 @@ function lex(
   const doubleQuoted = (at: number): number => {
     let j = at + 1;
     add("", true);
+    if (src.charAt(j) === '"') emptyAt = word?.length ?? 0;
     while (j < src.length) {
       const c = src.charAt(j);
       const n = src.charAt(j + 1);
@@ -712,12 +718,18 @@ const VARIABLE_ONLY = /^\$(\{[^}]*\}|[\w:.]+|\(\))$/;
 
 const SHELL_PROGRAMS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash"]);
 
+/** One named variable and nothing else. `IFS` is what splits words, so it names no folder. */
+const FOLDER_VARIABLE = /^\$(?:\{(?!IFS\})[A-Za-z_]\w*\}|(?!IFS$)[A-Za-z_]\w*)$/;
+
 /** Only the folder is named by a variable: the program itself is written out. */
 function folderOnly(head: Word): boolean {
   const slash = head.text.lastIndexOf("/");
   if (slash <= 0 || !/^[\w.+-]+$/.test(head.text.slice(slash + 1))) return false;
-  const folder = head.text.slice(0, slash).replace(/\$(\{[A-Za-z_]\w*\}|[A-Za-z_]\w*|\d)/g, "");
-  return !folder.includes("$") && (head.quoted || !/[*?{}]/.test(folder));
+  // A variable must be a whole part of the folder: joined to other text it can spell a command
+  // (`rm$IFS-rf$IFS/x`).
+  const parts = head.text.slice(0, slash).split("/");
+  const written = parts.filter((part) => !FOLDER_VARIABLE.test(part)).join("/");
+  return !written.includes("$") && (head.quoted || !/[*?{}]/.test(written));
 }
 
 /** Whether the program cannot be known from the words. */
@@ -1042,7 +1054,8 @@ function batch(program: string, args: readonly Word[], bracket: boolean): Word[]
     const right = lower(i + 1);
     if (/^(exist|errorlevel|defined|cmdextversion)$/.test(left)) i += 2;
     else if (/.==./.test(left)) i += 1;
-    else if (left.endsWith("==")) i += 2;
+    // `"%x%"==""`: the other side is the empty quotes at the end of this word.
+    else if (left.endsWith("==")) i += args[i]?.emptyAt === left.length ? 1 : 2;
     else if (right === "==" || /^(equ|neq|lss|leq|gtr|geq)$/.test(right)) i += 3;
     else if (right.startsWith("==")) i += 2;
     else return "unread";
