@@ -432,6 +432,11 @@ export function runContract(fixture: ContractFixture): void {
         const out = await d.send(event);
         if (atSessionStart(d, event)) {
           expect(out).toMatch(/is missing\. Nothing was written/);
+        } else if (event === "tool-check" && d.delivery(event) === "hook") {
+          // The command sent here is a delete, which is still asked about (owner decision of
+          // 2026-12-04). Never an "allow".
+          expect(out).toContain('"permissionDecision":"ask"');
+          expect(out).not.toContain("allow");
         } else if (d.delivery(event) === "hook") {
           expect(out, event).toBe("");
         }

@@ -132,8 +132,11 @@ export function handleLifecycle(
   }
 
   // Every other event says nothing when there is no store: the one line at session start
-  // is enough, not one per prompt.
-  if (!service.isSetUp()) return { kind: "none" };
+  // is enough, not one per prompt. The check before a tool still runs where the configured
+  // store has gone, as a delete is asked about there.
+  if (!service.isSetUp() && !(event === "tool-check" && service.storeGone())) {
+    return { kind: "none" };
+  }
 
   if (event === "subagent-start") {
     // A sub-agent starts with the project's card, and is told to ask for the rest.

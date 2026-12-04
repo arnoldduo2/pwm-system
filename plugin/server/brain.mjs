@@ -8025,21 +8025,21 @@ function requiredClientCapabilitiesForInputRequest(entry) {
   }
 }
 function missingClientCapabilities(required2, declared) {
-  const missing = {};
+  const missing2 = {};
   for (const [capability, requirement] of Object.entries(required2)) {
     if (requirement === void 0) continue;
     const declaredValue = declared === void 0 ? void 0 : declared[capability];
     if (declaredValue === void 0) {
-      missing[capability] = requirement;
+      missing2[capability] = requirement;
       continue;
     }
     if (isPlainObject$7(requirement) && isPlainObject$7(declaredValue)) {
       const missingMembers = {};
       for (const [member, memberRequirement] of Object.entries(requirement)) if (memberRequirement !== void 0 && declaredValue[member] === void 0 && !isImpliedCapabilityMember(capability, member, declaredValue)) missingMembers[member] = memberRequirement;
-      if (Object.keys(missingMembers).length > 0) missing[capability] = missingMembers;
+      if (Object.keys(missingMembers).length > 0) missing2[capability] = missingMembers;
     }
   }
-  return Object.keys(missing).length > 0 ? missing : void 0;
+  return Object.keys(missing2).length > 0 ? missing2 : void 0;
 }
 var FIRST_MODERN_PROTOCOL_VERSION = "2026-07-28";
 var SUPPORTED_MODERN_PROTOCOL_VERSIONS = [FIRST_MODERN_PROTOCOL_VERSION];
@@ -13975,12 +13975,12 @@ var require_code = /* @__PURE__ */ __commonJSMin(((exports) => {
     });
   }
   exports.checkReportMissingProp = checkReportMissingProp;
-  function checkMissingProp({ gen, data, it: { opts } }, properties, missing) {
-    return (0, codegen_1.or)(...properties.map((prop) => (0, codegen_1.and)(noPropertyInData(gen, data, prop, opts.ownProperties), (0, codegen_1._)`${missing} = ${prop}`)));
+  function checkMissingProp({ gen, data, it: { opts } }, properties, missing2) {
+    return (0, codegen_1.or)(...properties.map((prop) => (0, codegen_1.and)(noPropertyInData(gen, data, prop, opts.ownProperties), (0, codegen_1._)`${missing2} = ${prop}`)));
   }
   exports.checkMissingProp = checkMissingProp;
-  function reportMissingProp(cxt, missing) {
-    cxt.setParams({ missingProperty: missing }, true);
+  function reportMissingProp(cxt, missing2) {
+    cxt.setParams({ missingProperty: missing2 }, true);
     cxt.error();
   }
   exports.reportMissingProp = reportMissingProp;
@@ -16949,14 +16949,14 @@ var require_required = /* @__PURE__ */ __commonJSMin(((exports) => {
         else for (const prop of schema) (0, code_1.checkReportMissingProp)(cxt, prop);
       }
       function exitOnErrorMode() {
-        const missing = gen.let("missing");
+        const missing2 = gen.let("missing");
         if (useLoop || $data) {
           const valid = gen.let("valid", true);
-          cxt.block$data(valid, () => loopUntilMissing(missing, valid));
+          cxt.block$data(valid, () => loopUntilMissing(missing2, valid));
           cxt.ok(valid);
         } else {
-          gen.if((0, code_1.checkMissingProp)(cxt, schema, missing));
-          (0, code_1.reportMissingProp)(cxt, missing);
+          gen.if((0, code_1.checkMissingProp)(cxt, schema, missing2));
+          (0, code_1.reportMissingProp)(cxt, missing2);
           gen.else();
         }
       }
@@ -16966,10 +16966,10 @@ var require_required = /* @__PURE__ */ __commonJSMin(((exports) => {
           gen.if((0, code_1.noPropertyInData)(gen, data, prop, opts.ownProperties), () => cxt.error());
         });
       }
-      function loopUntilMissing(missing, valid) {
-        cxt.setParams({ missingProperty: missing });
-        gen.forOf(missing, schemaCode, () => {
-          gen.assign(valid, (0, code_1.propertyInData)(gen, data, missing, opts.ownProperties));
+      function loopUntilMissing(missing2, valid) {
+        cxt.setParams({ missingProperty: missing2 });
+        gen.forOf(missing2, schemaCode, () => {
+          gen.assign(valid, (0, code_1.propertyInData)(gen, data, missing2, opts.ownProperties));
           gen.if((0, codegen_1.not)(valid), () => {
             cxt.error();
             gen.break();
@@ -17428,7 +17428,7 @@ var require_dependencies = /* @__PURE__ */ __commonJSMin(((exports) => {
   function validatePropertyDeps(cxt, propertyDeps = cxt.schema) {
     const { gen, data, it } = cxt;
     if (Object.keys(propertyDeps).length === 0) return;
-    const missing = gen.let("missing");
+    const missing2 = gen.let("missing");
     for (const prop in propertyDeps) {
       const deps = propertyDeps[prop];
       if (deps.length === 0) continue;
@@ -17442,8 +17442,8 @@ var require_dependencies = /* @__PURE__ */ __commonJSMin(((exports) => {
         for (const depProp of deps) (0, code_1.checkReportMissingProp)(cxt, depProp);
       });
       else {
-        gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps, missing)})`);
-        (0, code_1.reportMissingProp)(cxt, missing);
+        gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps, missing2)})`);
+        (0, code_1.reportMissingProp)(cxt, missing2);
         gen.else();
       }
     }
@@ -20215,8 +20215,8 @@ var Server = class extends Protocol {
       if (identity2.clientInfo !== void 0) server._clientVersion = identity2.clientInfo;
     };
     installDiscoverHandler = (server, servedModernVersions) => {
-      const missing = servedModernVersions.filter((version2) => !server._supportedProtocolVersions.includes(version2));
-      if (missing.length > 0) server._supportedProtocolVersions = [...server._supportedProtocolVersions, ...missing];
+      const missing2 = servedModernVersions.filter((version2) => !server._supportedProtocolVersions.includes(version2));
+      if (missing2.length > 0) server._supportedProtocolVersions = [...server._supportedProtocolVersions, ...missing2];
       server.setRequestHandler("server/discover", () => server._ondiscover());
     };
     readServerIdentity = (server) => server._serverInfo;
@@ -20451,8 +20451,8 @@ var Server = class extends Protocol {
       const declared = this._inputRequestCapabilityView(ctx);
       for (const [key, entry] of Object.entries(inputRequests)) {
         const { embedded, required: required2 } = coerceEmbeddedInputRequest(method, key, entry);
-        const missing = missingClientCapabilities(required2, declared);
-        if (missing !== void 0) throw new MissingRequiredClientCapabilityError({ requiredCapabilities: missing }, `Cannot request input '${key}' (${embedded.method}): the request's client capabilities do not declare the required capability`);
+        const missing2 = missingClientCapabilities(required2, declared);
+        if (missing2 !== void 0) throw new MissingRequiredClientCapabilityError({ requiredCapabilities: missing2 }, `Cannot request input '${key}' (${embedded.method}): the request's client capabilities do not declare the required capability`);
       }
     }
     return result;
@@ -27421,7 +27421,7 @@ function budget(clock = Date.now) {
 function checkInProject(db, entry, exists = present2, spent = () => false) {
   const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
   let found = null;
-  const missing = [];
+  const missing2 = [];
   for (const [index, root] of (roots.length === 0 ? [null] : roots).entries()) {
     if (index > 0 && spent()) return { outcome: null, missing: null };
     const outcome = runCheck(
@@ -27429,14 +27429,14 @@ function checkInProject(db, entry, exists = present2, spent = () => false) {
       root,
       exists,
       (base) => {
-        missing.push(base);
+        missing2.push(base);
       },
       () => listProjects(db).flatMap((p) => p.roots)
     );
     if (outcome === "passed") return { outcome, missing: null };
     found ??= outcome;
   }
-  const [first] = missing;
+  const [first] = missing2;
   return first === void 0 ? { outcome: found, missing: null } : { outcome: null, missing: first };
 }
 function asksForCheck(verify) {
@@ -27468,15 +27468,15 @@ function mayNameFolder(db, base, readerProjectId) {
   );
 }
 function missingBases(db, entries, probe = {}) {
-  const missing = /* @__PURE__ */ new Set();
+  const missing2 = /* @__PURE__ */ new Set();
   const asking = entries.filter((e) => asksForCheck(e.verify));
   const spent = budget(probe.clock);
   for (const entry of asking.slice(0, TUNING.maxChecks)) {
     if (spent()) break;
     const found = checkInProject(db, entry, probe.exists, spent).missing;
-    if (found !== null) missing.add(found);
+    if (found !== null) missing2.add(found);
   }
-  return [...missing];
+  return [...missing2];
 }
 function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
   const found = /* @__PURE__ */ new Map();
@@ -27487,8 +27487,8 @@ function verifyOnUse(db, entries, onWrite, onMissing, probe = {}) {
     if (looked >= TUNING.maxChecks || spent()) break;
     if (entry.verify === null || !PREFIX.test(entry.verify)) continue;
     looked += 1;
-    const { outcome, missing } = checkInProject(db, entry, probe.exists, spent);
-    if (missing !== null) onMissing?.(missing);
+    const { outcome, missing: missing2 } = checkInProject(db, entry, probe.exists, spent);
+    if (missing2 !== null) onMissing?.(missing2);
     if (outcome === null) continue;
     found.set(entry.id, outcome);
     checked2.push(entry);
@@ -27542,8 +27542,8 @@ function previewSweep(db) {
   const heldBack = [];
   const leads = criticalReach(db, variantLinks(db));
   for (const entry of decayedEntries(db)) {
-    const { outcome, missing } = checkEntry(db, entry);
-    if (missing !== null) unchecked.push(entry);
+    const { outcome, missing: missing2 } = checkEntry(db, entry);
+    if (missing2 !== null) unchecked.push(entry);
     else if (outcome === "passed") saved.push(entry);
     else (leads(entry.id) ? heldBack : archive).push(entry);
   }
@@ -27561,8 +27561,8 @@ function sweepDecayed(db, probe = {}) {
   for (const entry of due) {
     if (!asksForCheck(entry.verify)) outcomes.set(entry.id, null);
     else if (!spent()) {
-      const { outcome, missing } = checkEntry(db, entry);
-      if (missing === null) outcomes.set(entry.id, outcome);
+      const { outcome, missing: missing2 } = checkEntry(db, entry);
+      if (missing2 === null) outcomes.set(entry.id, outcome);
     }
   }
   const links = cachedLinks(db);
@@ -27640,11 +27640,11 @@ function clip2(text2, max) {
 }
 var MAX_MISSING = 3;
 var MAX_MISSING_CHARS = 200;
-function missingNote(missing) {
-  const names = missing.slice(0, MAX_MISSING).map((m) => clip2(m, MAX_MISSING_CHARS));
-  const rest = missing.length - names.length;
+function missingNote(missing2) {
+  const names = missing2.slice(0, MAX_MISSING).map((m) => clip2(m, MAX_MISSING_CHARS));
+  const rest = missing2.length - names.length;
   const more = rest > 0 ? ` and ${String(rest)} more` : "";
-  const [verb, them] = missing.length === 1 ? ["was", "it"] : ["were", "them"];
+  const [verb, them] = missing2.length === 1 ? ["was", "it"] : ["were", "them"];
   return `Things have changed: ${names.join(", ")}${more} ${verb} not found, so checks that depend on ${them} gave no result.`;
 }
 function checkNote(entry) {
@@ -27858,8 +27858,8 @@ function renderSessionStart(status, extra) {
     `The Project Brain memory layer is connected (version ${status.version}). ${held}`,
     "Ask it before searching the disk: get_context (what is known for a task, or about another project), search_memory, find_project, list_artifacts, get_artifact, list_sessions, get_session."
   ];
-  const missing = extra?.missing ?? [];
-  if (missing.length > 0) lines.push(missingNote(missing));
+  const missing2 = extra?.missing ?? [];
+  if (missing2.length > 0) lines.push(missingNote(missing2));
   const sessionId = extra?.sessionId ?? null;
   if (sessionId !== null) {
     lines.push(
@@ -31954,7 +31954,7 @@ function resolveContext(db, request) {
   const moveStamp = (from, to) => {
     if (from === stamp) stamp = to;
   };
-  const missing = /* @__PURE__ */ new Set();
+  const missing2 = /* @__PURE__ */ new Set();
   const variantsNow = cachedLinks(db);
   const checks2 = verifyOnUse(
     db,
@@ -31967,7 +31967,7 @@ function resolveContext(db, request) {
     ],
     moveStamp,
     (base) => {
-      if (mayNameFolder(db, base, current?.id ?? null)) missing.add(base);
+      if (mayNameFolder(db, base, current?.id ?? null)) missing2.add(base);
     }
   );
   for (const { winner, loser } of settleByChecks(db, disputes, checks2, moveStamp, variantsNow)) {
@@ -32247,7 +32247,7 @@ function resolveContext(db, request) {
         variantTraversalIncomplete ? "Variant relationship scan incomplete; inspect related entries before acting." : "",
         overflow ? `${String(overflowCritical.length)} critical constraint(s) apply but did not fit the size limit, and a result may list only some of their ids. If any are not listed, call continue_context until it is complete. Read each id with get_entry before acting.` : ""
       ].filter(Boolean).join(" ") || (hasAnything ? null : NOTHING_KNOWN),
-      ...missing.size === 0 ? {} : { missing: [...missing] },
+      ...missing2.size === 0 ? {} : { missing: [...missing2] },
       // The notice is part of the rendered text measured below, so the budget left for
       // knowledge is the limit minus the notice.
       ...capabilityOf(request),
@@ -32308,8 +32308,8 @@ function resolveContext(db, request) {
       else if (handoffs.pop() !== void 0) {
       } else if (position !== null) {
         position = null;
-      } else if (missing.size > 0) {
-        missing.clear();
+      } else if (missing2.size > 0) {
+        missing2.clear();
       } else {
         const critical = dropLast(subjectKit, true) ?? dropLast(instanceCard, true);
         if (critical !== void 0) overflowCritical.push(...critical);
@@ -33245,15 +33245,15 @@ function capabilitiesOf(ad) {
   };
 }
 function missingCapabilities(ad) {
-  const missing = [];
-  if (ad.events["task-start"] !== "hook") missing.push("automatic-context");
-  if (ad.events["artifact-written"] !== "hook") missing.push("artifact-capture");
+  const missing2 = [];
+  if (ad.events["task-start"] !== "hook") missing2.push("automatic-context");
+  if (ad.events["artifact-written"] !== "hook") missing2.push("artifact-capture");
   if (ad.events["session-start"] !== "hook" || ad.events["session-close"] !== "hook") {
-    missing.push("session-tracking");
+    missing2.push("session-tracking");
   }
-  if (ad.events["context-refresh"] !== "hook") missing.push("compaction-notice");
-  if (ad.events["tool-check"] !== "hook") missing.push("action-check");
-  return missing;
+  if (ad.events["context-refresh"] !== "hook") missing2.push("compaction-notice");
+  if (ad.events["tool-check"] !== "hook") missing2.push("action-check");
+  return missing2;
 }
 var MISSING_WORDS = {
   "automatic-context": "no automatic context",
@@ -33264,10 +33264,10 @@ var MISSING_WORDS = {
 };
 var NAME_MAX = 28;
 var NOTICE_MAX = 200;
-function reducedNotice(hostName, missing) {
+function reducedNotice(hostName, missing2) {
   const name = hostName === null ? "this host" : hostName.slice(0, NAME_MAX);
-  const gaps = missing.length === 0 ? "some capabilities missing" : missing.map((m) => MISSING_WORDS[m]).join(", ");
-  const todo = missing.length === 0 || missing.includes("automatic-context") ? "Call register_session once, then get_context at each task start." : "Context is still added at each task start.";
+  const gaps = missing2.length === 0 ? "some capabilities missing" : missing2.map((m) => MISSING_WORDS[m]).join(", ");
+  const todo = missing2.length === 0 || missing2.includes("automatic-context") ? "Call register_session once, then get_context at each task start." : "Context is still added at each task start.";
   const notice = `Reduced capability on ${name}: ${gaps}. ${todo}`;
   return notice.length < NOTICE_MAX ? notice : `Reduced capability on ${name}: ${gaps}. Call register_session; get_context per task.`;
 }
@@ -33463,7 +33463,8 @@ function verdictOf(check, permissionMode) {
     return { decision: null, reason: null, context };
   }
   const silent = permissionMode !== void 0 && NO_PROMPT_MODES.has(permissionMode);
-  const words2 = silent ? "Project Brain: not run, no prompt in this mode. Use request_handoff" : `Project Brain: ${why(check)}`;
+  const refused3 = check.storeMissing === true ? "Project Brain: not run: no prompt in this mode and the store is missing. The owner can run it" : "Project Brain: not run, no prompt in this mode. Use request_handoff";
+  const words2 = silent ? refused3 : `Project Brain: ${why(check)}`;
   return {
     decision: silent ? "deny" : "ask",
     reason: clip3(`${words2}: ${inline(check.subject)}`, MAX_REASON_CHARS),
@@ -33550,14 +33551,14 @@ function handleLifecycle(service, input, options = {}) {
     quietly2(() => service.sweepAging());
     quietly2(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     const index = quietly2(() => renderIndex(service.getIndex({ cwd }))) ?? [];
-    const missing = quietly2(() => service.missingFolders({ cwd })) ?? [];
+    const missing2 = quietly2(() => service.missingFolders({ cwd })) ?? [];
     const card2 = quietly2(() => service.classCard({ cwd })) ?? null;
     return {
       kind: "text",
       text: renderSessionStart(status, {
         index,
         card: card2 === null ? [] : renderClassCard(card2),
-        missing,
+        missing: missing2,
         sessionId: sessionInfo?.id ?? null,
         handoffs: quietly2(() => service.startHandoffs({ cwd })) ?? [],
         compacted: source === "compact",
@@ -33565,7 +33566,9 @@ function handleLifecycle(service, input, options = {}) {
       })
     };
   }
-  if (!service.isSetUp()) return { kind: "none" };
+  if (!service.isSetUp() && !(event === "tool-check" && service.storeGone())) {
+    return { kind: "none" };
+  }
   if (event === "subagent-start") {
     const found = quietly2(() => service.classCard({ cwd })) ?? null;
     if (found === null) return { kind: "none" };
@@ -34137,13 +34140,13 @@ function capabilityFor(channel) {
   if (channel === void 0 || channel.via === "cli") {
     return { capability: "full", capabilityNotice: null };
   }
-  const missing = missingCapabilities(advertisementOf(channel.host));
-  if (levelOf(channel.host) === "B" && missing.length === 0) {
+  const missing2 = missingCapabilities(advertisementOf(channel.host));
+  if (levelOf(channel.host) === "B" && missing2.length === 0) {
     return { capability: "full", capabilityNotice: null };
   }
   return {
     capability: "reduced",
-    capabilityNotice: reducedNotice(findHost(channel.host)?.name ?? null, missing)
+    capabilityNotice: reducedNotice(findHost(channel.host)?.name ?? null, missing2)
   };
 }
 function sessionAvailability(channel, advertisement = channel && advertisementOf(channel.host)) {
@@ -34554,11 +34557,11 @@ function bashTargets(program, args) {
 function realised(target, windows2) {
   if (windows2 !== (process.platform === "win32")) return target;
   const lib = windows2 ? path16.win32 : path16.posix;
-  const missing = [];
+  const missing2 = [];
   let at = target;
   for (; ; ) {
     try {
-      return lib.join(fs14.realpathSync.native(at), ...missing);
+      return lib.join(fs14.realpathSync.native(at), ...missing2);
     } catch (error2) {
       if (error2.code !== "ENOENT") return null;
     }
@@ -34570,7 +34573,7 @@ function realised(target, windows2) {
     }
     const parent = lib.dirname(at);
     if (parent === at) return null;
-    missing.unshift(lib.basename(at));
+    missing2.unshift(lib.basename(at));
     at = parent;
   }
 }
@@ -35925,6 +35928,7 @@ var BLOCKED_ADVICE = [
   "That command was blocked for lack of rights or because it needs a person. Do not retry variants of it. Compose the exact command the user has to run and call request_handoff; then continue with independent work, or park.",
   END_LABEL
 ].join("\n");
+var missing = (gone) => gone ? { storeMissing: true } : {};
 function createActionOps(ctx) {
   const folder2 = (db, where) => projectForPath(db, where.cwd)?.id ?? null;
   const sessionOf = (db, where) => {
@@ -36079,12 +36083,15 @@ function createActionOps(ctx) {
     },
     checkAction(request) {
       ctx.requireEnabled();
-      ctx.storeFile();
+      const gone = ctx.storeGone();
+      if (!gone) ctx.storeFile();
       const shell = SHELLS[request.tool];
       if (shell === void 0) {
         const ranked2 = rankTool(request.tool);
+        if (gone && !ranked2.dangers.includes("delete")) ctx.storeFile();
         const name = inline(request.tool);
-        return { ...ranked2, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
+        const subject2 = safe(name) ? name : "a tool";
+        return { ...ranked2, rules: [], storeRead: false, ...missing(gone), subject: subject2 };
       }
       let segments = [];
       let ranked = { tier: 2, dangers: [] };
@@ -36097,6 +36104,10 @@ function createActionOps(ctx) {
         risky = read2.risky ?? void 0;
       } catch {
         unchecked = true;
+      }
+      if (gone) {
+        const notRead = unchecked || segments.some((s) => s.unread === true || s.opaque);
+        if (!notRead && !ranked.dangers.includes("delete")) ctx.storeFile();
       }
       let rules = [];
       let storeRead = false;
@@ -36134,7 +36145,7 @@ function createActionOps(ctx) {
       try {
         if (!unchecked) {
           const named2 = subject === void 0 ? "" : shown2(subject);
-          return { ...ranked, rules, storeRead, subject: named2 };
+          return { ...ranked, rules, storeRead, ...missing(gone), subject: named2 };
         }
       } catch {
       }
@@ -36143,6 +36154,7 @@ function createActionOps(ctx) {
         dangers: ranked.dangers,
         rules,
         storeRead,
+        ...missing(gone),
         subject: "(a command that could not be checked)"
       };
     }
@@ -38365,23 +38377,23 @@ function createLearningOps(ctx) {
       });
     },
     ownerItem(id) {
-      const missing = () => {
+      const missing2 = () => {
         throw new NotFoundError(`Review item ${String(id)}`);
       };
-      return ctx.read((db) => getItem(db, id) ?? missing(), missing);
+      return ctx.read((db) => getItem(db, id) ?? missing2(), missing2);
     },
     describeItem(id) {
-      const missing = () => {
+      const missing2 = () => {
         throw new NotFoundError(`Review item ${String(id)}`);
       };
       return ctx.read((db) => {
-        const detail2 = getItem(db, id) ?? missing();
+        const detail2 = getItem(db, id) ?? missing2();
         const block = itemBlock(detail2);
         if (detail2.proposal === null) return block;
         const action = detail2.reason === "conflict" ? "resolve:supersede" : "approve";
         return `${block}
 ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
-      }, missing);
+      }, missing2);
     },
     listReviewQueue(request) {
       ctx.requireEnabled();
@@ -38411,7 +38423,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
     },
     getReviewItem(request) {
       ctx.requireEnabled();
-      const missing = () => {
+      const missing2 = () => {
         throw new NotFoundError(`Review item ${String(request.id)}`);
       };
       return ctx.read((db) => {
@@ -38419,10 +38431,10 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
         if (grant === null) throw new GrantRequiredError();
         const item = getItemRow(db, request.id);
         if (item === null || !inReach(db, item, projectForPath(db, request.cwd), grant)) {
-          return missing();
+          return missing2();
         }
-        return boundedItem(getItem(db, request.id) ?? missing());
-      }, missing);
+        return boundedItem(getItem(db, request.id) ?? missing2());
+      }, missing2);
     },
     assessItem(request) {
       ctx.requireEnabled();
@@ -38500,7 +38512,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
       );
     },
     why(id, from) {
-      const missing = () => {
+      const missing2 = () => {
         throw new NotFoundError(`Entry or proposal ${id}`);
       };
       return ctx.read((db) => {
@@ -38514,7 +38526,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
           }
         }
         return report;
-      }, missing);
+      }, missing2);
     },
     addDependency(request) {
       const entryId = request.entryId.trim();
@@ -38996,6 +39008,14 @@ function createBrainService(options) {
     if (!exists && store.source === "user-config") throw new StoreMissingError(store.dir);
     return { file, dir: store.dir, exists };
   }
+  function storeGone() {
+    try {
+      storeFile();
+      return false;
+    } catch (err) {
+      return err instanceof StoreMissingError;
+    }
+  }
   function requireEnabled() {
     if (isDisabled(options.env)) throw new BrainDisabledError();
   }
@@ -39118,6 +39138,7 @@ function createBrainService(options) {
     home,
     requireEnabled,
     storeFile,
+    storeGone,
     read: read2,
     write,
     readIfCurrent,
@@ -39146,6 +39167,7 @@ function createBrainService(options) {
     enabled() {
       return !isDisabled(options.env);
     },
+    storeGone,
     isSetUp() {
       try {
         storeFile();
@@ -39163,7 +39185,7 @@ function createBrainService(options) {
       const store = storePath();
       const disabled = isDisabled(options.env);
       const exists = store.ok && fs19.existsSync(path20.join(store.dir, DB_FILENAME));
-      const missing = store.ok && store.source === "user-config" && !exists;
+      const missing2 = store.ok && store.source === "user-config" && !exists;
       const none = {
         schema: null,
         projects: 0,
@@ -39195,8 +39217,8 @@ function createBrainService(options) {
           source: store.source,
           exists,
           schema: counts.schema,
-          problem: missing ? storeMissingNotice(store.dir) : null,
-          notice: missing ? storeMissingNotice(store.dir) : null,
+          problem: missing2 ? storeMissingNotice(store.dir) : null,
+          notice: missing2 ? storeMissingNotice(store.dir) : null,
           changedFrom: changedFrom(store)
         } : {
           resolved: false,
@@ -39630,11 +39652,11 @@ function createBrainService(options) {
     removeProject(id) {
       const store = storeFile();
       if (!store.exists) throw new Error("There is no store yet.");
-      const missing = read2(
+      const missing2 = read2(
         (db) => getProject(db, id.trim()) === null ? missingProject(db, id.trim()) : null,
         () => new NotFoundError(`Project ${id.trim()}`)
       );
-      if (missing !== null) throw missing;
+      if (missing2 !== null) throw missing2;
       const { file } = backupStore(store.dir, options.now ?? (() => /* @__PURE__ */ new Date()));
       return { ...write((db, dir) => removeProject(db, dir, id)), backup: file };
     },
@@ -39971,16 +39993,16 @@ function inspectPluginFolder(dir, host) {
   const present3 = new Map(contents(dir).map((f) => [f.path, f.link]));
   present3.delete(RECORD);
   const changed = [];
-  const missing = [];
+  const missing2 = [];
   for (const [file, hash2] of Object.entries(record3.files)) {
     const link = present3.get(file);
     present3.delete(file);
-    if (link === void 0) missing.push(file);
+    if (link === void 0) missing2.push(file);
     else if (link || sha256(fs20.readFileSync(path21.join(dir, file), "utf8")) !== hash2) {
       changed.push(file);
     }
   }
-  return { state: "installed", dir, record: record3, changed, missing, unknown: [...present3.keys()] };
+  return { state: "installed", dir, record: record3, changed, missing: missing2, unknown: [...present3.keys()] };
 }
 function planOpencodeInstall(request) {
   const refuse2 = (reason2) => ({ ok: false, reason: reason2 });
@@ -40095,11 +40117,11 @@ function planOpencodeUninstall(home, env) {
       reason: `Refusing to remove ${found.dir}: these files were changed since the install: ${found.changed.join(", ")}. Move them away, then run this again.`
     };
   }
-  const missing = new Set(found.missing);
+  const missing2 = new Set(found.missing);
   return {
     state: "ready",
     dir: found.dir,
-    remove: Object.keys(found.record.files).filter((file) => !missing.has(file)),
+    remove: Object.keys(found.record.files).filter((file) => !missing2.has(file)),
     keep: found.unknown
   };
 }
@@ -40230,11 +40252,11 @@ function planAntigravityUninstall(home) {
       reason: `Refusing to remove ${found.dir}: Antigravity's uninstall deletes the whole folder, and these files were changed or added since the install: ${listed}. Move them away, then run this again.`
     };
   }
-  const missing = new Set(found.missing);
+  const missing2 = new Set(found.missing);
   return {
     state: "ready",
     dir: found.dir,
-    remove: Object.keys(found.record.files).filter((file) => !missing.has(file)),
+    remove: Object.keys(found.record.files).filter((file) => !missing2.has(file)),
     legacy
   };
 }
@@ -41303,13 +41325,13 @@ function pluginFindings(ctx, label, found, install2) {
   if (found.state === "refused") {
     return [problem(`${label}: ${found.reason}`, `Remove that folder, then: ${install2}`)];
   }
-  const { record: record3, changed, missing, unknown: unknown2, dir } = found;
+  const { record: record3, changed, missing: missing2, unknown: unknown2, dir } = found;
   const again = (why3) => [
     problem(`${label}: ${why3} Install it again: ${install2}`, install2)
   ];
   const wrong = [
     ...changed.map((file) => `${file} was changed`),
-    ...missing.map((file) => `${file} is missing`),
+    ...missing2.map((file) => `${file} is missing`),
     ...unknown2.map((file) => `${file} is not ours`),
     ...fs24.existsSync(record3.node) ? [] : [`its Node ${record3.node} is missing`]
   ];
@@ -42174,7 +42196,7 @@ function scoreCase(c, pack) {
   const got = new Set(ids(pack));
   const artifacts = new Set(pack.artifacts.map((a) => a.id));
   const projects = new Set((pack.mentionedProjects ?? []).map((p) => p.id));
-  const missing = (c.mustRetrieve ?? []).filter((id) => !got.has(id));
+  const missing2 = (c.mustRetrieve ?? []).filter((id) => !got.has(id));
   const forbidden = (c.mustNotRetrieve ?? []).filter((id) => got.has(id));
   const artifactProblems = [
     ...(c.expectArtifacts ?? []).filter((id) => !artifacts.has(id)).map((id) => `missing ${id}`),
@@ -42191,13 +42213,13 @@ function scoreCase(c, pack) {
   return {
     c,
     pack,
-    missing,
+    missing: missing2,
     forbidden,
     artifactProblems,
     leaked: leaked.map((e) => e.id),
     ordinaryOverCritical,
     actualClass,
-    packOk: missing.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
+    packOk: missing2.length === 0 && forbidden.length === 0 && artifactProblems.length === 0,
     classOk: c.expectClass === void 0 || c.expectClass === actualClass
   };
 }

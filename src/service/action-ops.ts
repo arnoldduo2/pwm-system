@@ -90,6 +90,8 @@ export interface ActionOpsContext {
   /** Throws the one-line notice where Project Brain is not set up. */
   /** Throws the one-line notice where Project Brain is not set up. */
   storeFile(): unknown;
+  /** Set up, but the configured store cannot be found. */
+  storeGone(): boolean;
   readIfCurrent(work: (db: BrainDb, storeDir: string) => void): void;
   sessionCwd(db: BrainDb, where: SessionWhere): string;
 }
@@ -163,6 +165,8 @@ const BLOCKED_ADVICE = [
   "That command was blocked for lack of rights or because it needs a person. Do not retry variants of it. Compose the exact command the user has to run and call request_handoff; then continue with independent work, or park.",
   END_LABEL,
 ].join("\n");
+
+const missing = (gone: boolean) => (gone ? { storeMissing: true as const } : {});
 
 export function createActionOps(ctx: ActionOpsContext): ActionOps {
   /**
@@ -350,15 +354,19 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
 
     checkAction(request: ActionRequest): ActionCheck {
       ctx.requireEnabled();
-      // Throws where nothing is set up and where the configured store has gone: the host
-      // contract then has every event stay silent but the one line at session start, so nothing
-      // is asked either.
-      ctx.storeFile();
+      // Throws where nothing is set up: the host contract then has every event stay silent but
+      // the one line at session start, so nothing is asked either. Where the configured store
+      // has gone, a delete and what could not be read are still asked about (owner decision of
+      // 2026-12-04); for anything else it throws the same way.
+      const gone = ctx.storeGone();
+      if (!gone) ctx.storeFile();
       const shell = SHELLS[request.tool];
       if (shell === undefined) {
         const ranked = rankTool(request.tool);
+        if (gone && !ranked.dangers.includes("delete")) ctx.storeFile();
         const name = inline(request.tool);
-        return { ...ranked, rules: [], storeRead: false, subject: safe(name) ? name : "a tool" };
+        const subject = safe(name) ? name : "a tool";
+        return { ...ranked, rules: [], storeRead: false, ...missing(gone), subject };
       }
       // The tier is decided from the text alone: nothing about the store changes it.
       let segments: readonly Segment[] = [];
@@ -373,6 +381,10 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         risky = read.risky ?? undefined;
       } catch {
         unchecked = true;
+      }
+      if (gone) {
+        const notRead = unchecked || segments.some((s) => s.unread === true || s.opaque);
+        if (!notRead && !ranked.dangers.includes("delete")) ctx.storeFile();
       }
       let rules: readonly RuleMatch[] = [];
       let storeRead = false;
@@ -412,7 +424,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       try {
         if (!unchecked) {
           const named = subject === undefined ? "" : shown(subject);
-          return { ...ranked, rules, storeRead, subject: named };
+          return { ...ranked, rules, storeRead, ...missing(gone), subject: named };
         }
       } catch {
         // As above: what cannot be put into words is still asked about.
@@ -422,6 +434,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         dangers: ranked.dangers,
         rules,
         storeRead,
+        ...missing(gone),
         subject: "(a command that could not be checked)",
       };
     },

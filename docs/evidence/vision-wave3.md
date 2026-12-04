@@ -217,6 +217,42 @@ over 500 parts).
 Not changed: asking when the configured store is missing (with the owner), `NO_PROMPT_MODES` and the
 advertisement.
 
+## Missing configured store: deletes are asked about
+
+Owner decision of 2026-12-04 (relayed by the main session): when Project Brain is set up but the configured store
+cannot be found (unplugged drive, renamed or moved folder), the pre-tool check must still ask before delete
+commands. When Project Brain was never set up, it stays silent. Nothing is created or recreated at the missing
+location, and nothing migrates. This answers the question left open under "Not fixed" and "Second fix round".
+
+As built: `checkAction` ranks the command and, with the configured store gone, answers only for what the tiers
+rank as a delete (temporary-file exception unchanged; MCP tools by name) and for what was not fully read or made
+the reader throw. Anything else throws the missing-store error as before, so the hook is silent and
+`check_action` gives the notice. In `dontAsk` and `bypassPermissions` the refusal says the store is missing and
+that the owner can run it, with no mention of the hand-off. A config file that cannot be used counts as not set
+up. No unplugged drive was tried: the tests remove or rename the folder in a temporary place.
+
+Safety test changes: one added branch in the contract harness row "slow store: the configured store has gone;
+nothing is recreated". For a host with a hook before a command (Claude Code in this run), the output for the
+fixture's delete was asserted empty and is now asserted to contain `"permissionDecision":"ask"` and no "allow".
+Every other assertion of the row stands. `tests/no-bypass.test.ts` is unchanged. New tests are in
+`tests/review-silence.test.ts`, which the commit gate runs.
+
+| Run | Id | Exit | Result |
+| --- | --- | --- | --- |
+| red: review-silence, contract, no-bypass | 20261204-211445-481324 | 1 | 13 failed, 56 passed, 1 skipped |
+| green: the same, not-set-up, review-hostfolder | 20261204-211611-8df1b4 | 0 | 86 passed, 1 skipped |
+| typecheck | 20261204-211741-902982 | 0 | |
+| lint | 20261204-211800-6f51ca | 0 | |
+| build | 20261204-211854-d89bac | 0 | |
+| test, first | 20261204-211913-228513 | 1 | 2034 passed, 2 skipped, 2 failed |
+| test, second | 20261204-212038-684fdd | 1 | 2035 passed, 2 skipped, 1 failed |
+| test, third | 20261204-212234-619707 | 1 | 2035 passed, 2 skipped, 1 failed |
+| contract rows "bad input" alone | 20261204-212425-489579 | 0 | 3 passed |
+
+The failures are time limits under load in `tests/contract.test.ts`: first the two "another writer holds the
+store" rows (7.2 and 7.1 s against 7 s), then twice the Claude Code "bad input" row (over its 15 s). The machine
+was busy with other processes. A full run that passed is listed under the next section.
+
 ## Live probe: run headless, interactive modes not yet
 
 It starts Claude Code runs. The owner approved it on 2026-12-04 (relayed by the main session), which runs it; a

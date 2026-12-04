@@ -346,9 +346,16 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   sent to another machine (`ssh`), a variable that supplies arguments rather than the program, a program the
   tables do not name, and a different tool. The tier list is not complete. A command that is not asked about is
   not thereby safe or permitted.
-- **When the store is not there.** If Project Brain was never set up, or the configured store has gone, the hook
-  says nothing, so nothing is asked, not even what the text alone would call for (section 11). The failure hook
-  never creates or migrates a store; with an older one it gives its advice and proposes nothing.
+- **When the store is not there.** If Project Brain was never set up (or its config file cannot be used), the
+  hook says nothing, so nothing is asked, not even what the text alone would call for (section 11). If it is set
+  up but the configured store cannot be found (an unplugged drive, a renamed or moved folder), the check still
+  asks about whatever the tiers rank as a delete (the temporary-file exception included; MCP tools by name) and
+  about anything that was not fully read or could not be checked (owner decision of 2026-12-04). In the modes
+  without a prompt it refuses, says that the store is missing and that the owner can run it, and points to no
+  hand-off, as none can be queued. No stored rule is read, so every other risky command and every rule is silent.
+  `check_action` and `brain check` answer the same way and otherwise give the missing-store notice. Nothing is
+  created at the missing place and nothing migrates. The failure hook never creates or migrates a store; with an
+  older one it gives its advice and proposes nothing.
 - **Learning from a failure.** A command refused for lack of rights, or needing a person, may queue one
   constraint proposal: fixed words for a known class, otherwise the program and subcommand, for the project
   only. No argument, output or error text is stored. Until the owner decides, the check mentions it for 30 days
@@ -748,7 +755,7 @@ The store stays on disk untouched. `brain enable` reverses it.
 
 | Situation | Behaviour |
 | --- | --- |
-| Store missing, locked or unreadable | Hooks print nothing and exit cleanly; tools return a clear error; the session is never blocked |
+| Store missing, locked or unreadable | Hooks print nothing and exit cleanly; tools return a clear error; the session is never blocked. Exception: the check before a command. With a locked or unreadable store it still decides from the text; with a configured store that cannot be found it asks, or refuses where no prompt is shown, about deletes and what could not be read (3.9) |
 | Working directory not in a registered project | Instance card only, marked "no project" |
 | Malformed record | Skipped, counted in diagnostics |
 | Redaction uncertainty | Reject the write |

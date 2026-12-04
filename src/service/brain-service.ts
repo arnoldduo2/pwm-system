@@ -320,6 +320,8 @@ export interface BrainService extends SessionOps, LearningOps, ActionOps {
    * there. Never opens the store. Hooks stay silent when it is false.
    */
   isSetUp(): boolean;
+  /** Set up, but the configured store cannot be found. False where nothing was ever set up. */
+  storeGone(): boolean;
   status(): BrainStatus;
   /**
    * A dated copy of the store beside it. Never overwrites an earlier copy, and never migrates
@@ -559,6 +561,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return { file, dir: store.dir, exists };
   }
 
+  function storeGone(): boolean {
+    try {
+      storeFile();
+      return false;
+    } catch (err) {
+      return err instanceof StoreMissingError;
+    }
+  }
+
   function requireEnabled(): void {
     if (isDisabled(options.env)) throw new BrainDisabledError();
   }
@@ -735,6 +746,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     home,
     requireEnabled,
     storeFile,
+    storeGone,
     read,
     write,
     readIfCurrent,
@@ -767,6 +779,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     enabled(): boolean {
       return !isDisabled(options.env);
     },
+
+    storeGone,
 
     isSetUp(): boolean {
       try {

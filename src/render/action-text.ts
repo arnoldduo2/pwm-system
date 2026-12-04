@@ -78,9 +78,12 @@ export function verdictOf(check: ActionCheck, permissionMode: string | undefined
     return { decision: null, reason: null, context };
   }
   const silent = permissionMode !== undefined && NO_PROMPT_MODES.has(permissionMode);
-  const words = silent
-    ? "Project Brain: not run, no prompt in this mode. Use request_handoff"
-    : `Project Brain: ${why(check)}`;
+  // With the store missing nothing can be queued, so the hand-off is not pointed to.
+  const refused =
+    check.storeMissing === true
+      ? "Project Brain: not run: no prompt in this mode and the store is missing. The owner can run it"
+      : "Project Brain: not run, no prompt in this mode. Use request_handoff";
+  const words = silent ? refused : `Project Brain: ${why(check)}`;
   return {
     decision: silent ? "deny" : "ask",
     reason: clip(`${words}: ${inline(check.subject)}`, MAX_REASON_CHARS),

@@ -60,6 +60,8 @@ export interface ActionCheck {
   readonly rules: readonly RuleMatch[];
   /** False: the store was not read, so rules may exist that are not listed. */
   readonly storeRead: boolean;
+  /** Set when the configured store cannot be found: no rule was read and nothing can be queued. */
+  readonly storeMissing?: true;
   /** The part of the command that matters, safe to show: one line, never a credential. */
   readonly subject: string;
 }
