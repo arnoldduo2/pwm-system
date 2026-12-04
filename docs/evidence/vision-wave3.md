@@ -129,6 +129,25 @@ Safety test changes in this round: only the "note" string of `tests/fixtures/plu
 (`cd9025a`, no sentence changed). `tests/actions-tiers.test.ts` now asserts tier 2 for opaque commands, which is
 stricter. The new `tests/review-*.test.ts` files are not in the commit gate's safety list.
 
+### Final runs
+
+At `85a4bfd`, with the working tree clean and the built bundle unchanged by the build. Run ids start with
+`20261204-`; each is one `agentrun` run.
+
+| Run | Id | Exit | Result |
+| --- | --- | --- | --- |
+| typecheck | 195819-d6c75a | 0 | |
+| lint | 195833-9e5565 | 0 | |
+| build | 195915-9e2e1c | 0 | |
+| test, first | 195919-bf81dc | 1 | 1867 passed, 2 skipped, 2 failed |
+| test, again | 200111-faa99d | 0 | 1869 passed, 2 skipped, 100 files |
+
+The two failures of the first test run did not recur, and nothing was changed between the runs. One is
+`opencode-installed` (database is locked), seen before this round. The other is the limit in
+`tests/actions-tiers.test.ts` that a 100 KB command is ranked in under 100 ms (it took 110 ms). Its four inputs,
+timed alone against the reader of `4c0dd0f` and the fixed one, took under 30 ms each with no clear difference
+(`200105-0f39c2`). Both tests can fail on a loaded machine.
+
 ### Owner answers (2026-12-04, relayed by the main session)
 
 1. The owner accepted both unread skill sentences: wave 3's wording and wave 2's sentence on the
