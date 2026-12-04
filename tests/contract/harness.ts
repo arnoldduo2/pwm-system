@@ -374,7 +374,7 @@ export function runContract(fixture: ContractFixture): void {
         expect(row.role).toBe("");
         expect(row.host_session_id).not.toBe("42");
       }
-    });
+    }, 60_000);
 
     // In full, this waits out a held lock (15 to 30 s) to bound how long tool events take. Under
     // the commit gate (scripts/gate.mjs sets PB_GATE_FAST) only the hook events run: they return

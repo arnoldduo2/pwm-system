@@ -327,7 +327,7 @@ describe("context continuation", () => {
     for (const pack of [first, second]) {
       expect(w.service.continueContext(redeem(pack, w.root)).ids).toHaveLength(8);
     }
-  });
+  }, 60_000);
 
   it("covers entries dropped by the size limit as well as by the entry limit", () => {
     const w = world(rules(20));

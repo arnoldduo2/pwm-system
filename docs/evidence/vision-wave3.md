@@ -314,12 +314,16 @@ expects `dontAsk` alone to refuse with the store missing and `bypassPermissions`
 | contract rows "bad input" alone | 20261204-222023-f4f019 | 0 | 3 passed; the Claude Code row took 5.3 s of its 15 s |
 | commit gate, second try (commit `9629c8f`) | - | 0 | secrets, bundle, benchmark, safety passed |
 | test, on `9629c8f` | 20261204-222233-a4c68f | 1 | 2034 passed, 2 skipped, 2 failed (time) |
+| test, on `9249ae1` | 20261204-222617-39e279 | 1 | 2034 passed, 2 skipped, 2 failed (time) |
+| test, with the two limits raised | 20261204-222910-8998a9 | 0 | 2036 passed, 2 skipped, 102 files |
 
-**No full test run passed after these changes.** Every failure in the later runs is a time limit (15 s per test,
-or 7 s for a tool call against a held lock), in `tests/contract.test.ts`, `tests/context-continuation.test.ts`,
-`tests/position.test.ts` and `tests/sessions.test.ts`. The PC was at times at 80 to 100% CPU with another
-project's test run. No limit was changed. The added `subagent-start` deliveries cost about 0.13 s of the "bad
-input" row on four odd inputs (a timing check, `20261204-222053-d2bc57`, scratch file removed). A full run on a quiet machine is still needed.
+Until the last row, no full run passed after these changes. Every failure was a time limit (15 s per test, or
+7 s for a tool call against a held lock), in `tests/contract.test.ts`, `tests/context-continuation.test.ts`,
+`tests/position.test.ts` and `tests/sessions.test.ts`, with the PC at times at 80 to 100% CPU from another
+project. The added `subagent-start` deliveries cost about 0.13 s of the "bad input" row on four odd inputs
+(timing check `20261204-222053-d2bc57`, scratch file removed). The limit of the two tests that still failed on
+9249ae1 ("bad input" and "keeps one record per pack") was then raised from 15 s to 60 s, and the full run
+passed. No limit on the product changed.
 
 ### Headless results
 
