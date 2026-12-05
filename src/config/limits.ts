@@ -51,7 +51,7 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Setting this env var to "1" stops hooks and retrieval; the store is left untouched. */
 export const DISABLE_ENV = "PROJECT_BRAIN_DISABLED";
 export const STORE_ENV = "PROJECT_BRAIN_HOME";
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.0-alpha.1";
 
 /** How long one hook may keep taking readings, well inside the host's 10 s hook timeout. */
 export const DRAIN_MS = 4000;

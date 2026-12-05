@@ -1,6 +1,6 @@
 {
   "name": "project-brain",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "description": "Memory layer for agents: remembers project decisions, procedures, constraints and plans across sessions and projects",
   "author": { "name": "arnoldduo2" },
   "license": "MIT",
