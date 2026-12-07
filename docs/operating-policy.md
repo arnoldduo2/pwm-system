@@ -330,10 +330,9 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
 - The **check before a command** can only add context, ask or refuse. It has no way to answer "allow", and the
   host's own permission rules always apply. It asks for tier 2 and for an approved `ask-first` or `never` rule;
   an approved `hand-off` rule only adds context. In the Claude Code mode `dontAsk` it refuses and points to
-  `request_handoff` instead of asking (`NO_PROMPT_MODES` in `src/config/host-trust.ts`). In `bypassPermissions`
-  it asks (owner decision of 2026-12-04): in interactive runs on Claude Code 2.1.332 the owner was shown a prompt
-  for a hook's `ask` in `bypassPermissions` and `auto`. **An unattended bypass run blocks on that `ask`** (seen
-  headless) and is not pointed to the hand-off queue. Not run interactively: `default`, `acceptEdits`, `plan` and
+  `request_handoff` instead of asking (`NO_PROMPT_MODES` in `src/config/host-trust.ts`). In `auto` and
+  `bypassPermissions` it never asks (owner decision of 2026-12-07, `AUTO_MODES`): a prompt stalled unattended
+  sessions, so stored rules are shown as context only. Not run interactively: `default`, `acceptEdits`, `plan` and
   `dontAsk`; `default`, `bypassPermissions` and `dontAsk` were run headless, where `ask` blocked the tool.
   **A command whose hook outlasts its time limit ran** in `auto` (interactive) and `bypassPermissions`
   (interactive and headless): a check that is too slow does not hold a command back there. In `auto`, a command

@@ -3,7 +3,7 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
-import { NO_PROMPT_MODES } from "../src/config/host-trust.js";
+import { AUTO_MODES, NO_PROMPT_MODES } from "../src/config/host-trust.js";
 import type { CommandRule } from "../src/domain/action.js";
 import { createMcpServer } from "../src/mcp/server.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
@@ -111,11 +111,14 @@ describe("the pre-tool check", () => {
       expect(verdict?.permissionDecision, mode).toBe("deny");
       expect(verdict?.permissionDecisionReason, mode).toContain("request_handoff");
     }
-    // Bypass mode asks (owner decision of 2026-12-04), without a pointer to the queue.
-    for (const mode of ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]) {
+    for (const mode of ["default", "acceptEdits", "plan"]) {
       const verdict = check(w, "git push origin main", mode);
       expect(verdict?.permissionDecision, mode).toBe("ask");
       expect(verdict?.permissionDecisionReason, mode).not.toContain("request_handoff");
+    }
+    // Auto and bypass modes never ask (owner decision of 2026-12-07): the work runs unattended.
+    for (const mode of AUTO_MODES) {
+      expect(check(w, "git push origin main", mode)?.permissionDecision, mode).toBeUndefined();
     }
   });
 

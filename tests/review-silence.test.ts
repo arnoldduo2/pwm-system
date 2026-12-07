@@ -222,12 +222,12 @@ describe("a configured store that cannot be found still has deletes asked about"
     expect(fs.existsSync(w.store)).toBe(false);
   });
 
-  it("in bypassPermissions it asks", () => {
+  it("in bypassPermissions and auto it does not ask (owner decision of 2026-12-07)", () => {
     const w = goneStore();
-    for (const [command, tool] of GONE_DELETES) {
-      const said = answer(preTool(w, command, tool, "bypassPermissions"));
-      expect(said["permissionDecision"], command).toBe("ask");
-      expect(said["permissionDecisionReason"], command).not.toMatch(/handoff|hand-off/i);
+    for (const mode of ["bypassPermissions", "auto"]) {
+      for (const [command, tool] of GONE_DELETES) {
+        expect(preTool(w, command, tool, mode), command).toBe("");
+      }
     }
   });
 

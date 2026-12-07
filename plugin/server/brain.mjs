@@ -33373,6 +33373,7 @@ function provesOwnerWords(host) {
   return host === void 0 || !NO_OWNER_WORDS.has(host);
 }
 var NO_PROMPT_MODES = /* @__PURE__ */ new Set(["dontAsk"]);
+var AUTO_MODES = /* @__PURE__ */ new Set(["auto", "bypassPermissions"]);
 var UNPROVEN_RECORD = "record.unproven_host";
 
 // src/config/pilot-list.ts
@@ -33466,6 +33467,9 @@ function rulesBlock(rules) {
 function verdictOf(check, permissionMode) {
   const context = rulesBlock(check.rules);
   if (check.tier !== 2 && !check.rules.some(asks)) {
+    return { decision: null, reason: null, context };
+  }
+  if (permissionMode !== void 0 && AUTO_MODES.has(permissionMode)) {
     return { decision: null, reason: null, context };
   }
   const silent = permissionMode !== void 0 && NO_PROMPT_MODES.has(permissionMode);

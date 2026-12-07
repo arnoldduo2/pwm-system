@@ -14,12 +14,18 @@ export function provesOwnerWords(host: string | undefined): boolean {
  * Permission modes of Claude Code in which the pre-tool check answers `deny` instead of `ask`
  * (owner answer Q2, 2026-12-04: ask, and deny where no prompt is shown).
  *
- * `bypassPermissions` is not one (owner decision of 2026-12-04): in an interactive run the owner
- * was shown a prompt for a hook's `ask`. In a headless run `ask` blocked the tool there, so an
- * unattended bypass run is stopped without being pointed to the hand-off queue. `dontAsk` was
- * probed headless only, where `ask` and `deny` both blocked (docs/evidence/vision-wave3.md).
+ * `bypassPermissions` is not one: since the owner decision of 2026-12-07 it never asks either
+ * (see AUTO_MODES). `dontAsk` was probed headless only, where `ask` and `deny` both blocked
+ * (docs/evidence/vision-wave3.md).
  */
 export const NO_PROMPT_MODES: ReadonlySet<string> = new Set(["dontAsk"]);
+
+/**
+ * Permission modes in which the pre-tool check never asks (owner decision, 2026-12-07): the owner
+ * chose these modes to work unattended, and a prompt there stalls the session until answered.
+ * Stored rules are still shown to the agent as context; only the ask is dropped.
+ */
+export const AUTO_MODES: ReadonlySet<string> = new Set(["auto", "bypassPermissions"]);
 
 /** Audit kind marking a session record saved through such a host, whatever session it is under. */
 export const UNPROVEN_RECORD = "record.unproven_host";

@@ -1,5 +1,5 @@
 /** The words around a tool call: what is asked, and what the agent is told. */
-import { NO_PROMPT_MODES } from "../config/host-trust.js";
+import { AUTO_MODES, NO_PROMPT_MODES } from "../config/host-trust.js";
 import {
   ACTION_WORDS,
   asks,
@@ -75,6 +75,10 @@ function rulesBlock(rules: readonly RuleMatch[]): string | null {
 export function verdictOf(check: ActionCheck, permissionMode: string | undefined): Verdict {
   const context = rulesBlock(check.rules);
   if (check.tier !== 2 && !check.rules.some(asks)) {
+    return { decision: null, reason: null, context };
+  }
+  // The owner works unattended in these modes: no ask, the rules above still reach the agent.
+  if (permissionMode !== undefined && AUTO_MODES.has(permissionMode)) {
     return { decision: null, reason: null, context };
   }
   const silent = permissionMode !== undefined && NO_PROMPT_MODES.has(permissionMode);
