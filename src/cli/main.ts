@@ -173,6 +173,8 @@ const VALUE_FLAGS = new Set([
   "host",
   "config",
   "id",
+  "batch",
+  "except",
   "name",
   "alias",
   "domain",
@@ -326,6 +328,7 @@ const HELP = [
   "                                  keeps the mark, rejected strikes it out",
   "  brain why <entry-id | pN>       where an entry or proposal came from, and its whole history",
   "  brain approve <n> [--confidence 1-5] [--id <entry-id>]",
+  "  brain approve --batch <id> [--except n,n]   settle a phase-zero batch together (reject --batch too)",
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
@@ -882,8 +885,18 @@ async function walkQueue(
   }
   let settled = 0;
   let position = 0;
+  const announced = new Set<string>();
   walk: for (const listed of queue) {
     position += 1;
+    if (listed.batch !== undefined && !announced.has(listed.batch.id)) {
+      announced.add(listed.batch.id);
+      io.out(
+        `
+Phase-zero batch ${listed.batch.id}${listed.batch.note === "" ? "" : `: ${listed.batch.note}`}
+` +
+          `${String(listed.batch.waiting)} waiting. To settle them together: brain approve --batch ${listed.batch.id} [--except n,n] (or brain reject --batch ${listed.batch.id}).`,
+      );
+    }
     // Read it afresh: an earlier answer in this walk may already have closed it.
     const detail = service.ownerItem(listed.id);
     if (detail.state === "closed") continue;
@@ -1826,6 +1839,51 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         return 0;
       case "approve":
       case "reject": {
+        const batchId = flag("batch");
+        if (batchId !== undefined) {
+          // Several proposals at once, each still its own decision, revision and audit event.
+          if (!ownerAtTerminal(`brain ${command} --batch`)) return 1;
+          const excepted = (flag("except") ?? "")
+            .split(",")
+            .map((n) => n.trim())
+            .filter((n) => n !== "");
+          if (excepted.some((n) => !/^[1-9][0-9]{0,8}$/.test(n))) {
+            io.err("--except takes proposal numbers separated by commas, such as 12,14.");
+            return 2;
+          }
+          const batch = service.ownerBatch(batchId);
+          const skip = new Set(excepted.map(Number));
+          const known = new Set(batch.items.map((i) => i.proposalId));
+          const stray = [...skip].filter((n) => !known.has(n));
+          if (stray.length > 0) {
+            io.err(`Not in batch ${batch.id}: ${stray.join(", ")}. Nothing was changed.`);
+            return 2;
+          }
+          const chosen = batch.items.filter((i) => i.status === "open" && !skip.has(i.proposalId));
+          if (chosen.length === 0) {
+            io.out("Nothing in that batch is waiting for a decision.");
+            return 0;
+          }
+          for (const item of chosen) io.out(service.describeProposal(item.proposalId, command));
+          const left = batch.items.filter((i) => i.status === "open").length - chosen.length;
+          const question = `Type yes to ${command} ${String(chosen.length)} proposals of batch ${batch.id}${left > 0 ? ` (${String(left)} stay waiting)` : ""}: `;
+          if (!(await confirmed(question))) return 1;
+          let refused = 0;
+          for (const item of chosen) {
+            const result = service.ownerDecide({
+              id: item.proposalId,
+              action: command,
+              reason: flag("reason"),
+              confidence: undefined,
+              entryId: undefined,
+              onConflict: undefined,
+              block: !args.switches.has("no-block"),
+            });
+            io.out(json(result));
+            if (result.outcome === "refused") refused += 1;
+          }
+          return refused > 0 ? 1 : 0;
+        }
         const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
         if (id === null) return 2;
         const answers = (["supersede", "keep-both", "dispute"] as const).filter((s) =>

@@ -9,6 +9,7 @@ import {
   AGENT_SIGNALS,
   CONTENT_CLASSES,
   LEARN_BASES,
+  DECISION_BATCH_MAX,
   LEARN_MAX_ITEMS,
   EVIDENCE_CLASSES,
   foldProposal,
@@ -884,6 +885,37 @@ export function createMcpServer(
       }),
     },
     ({ items, cwd }) => guarded(() => service.recordLearning({ ...where(cwd), input: { items } })),
+  );
+
+  server.registerTool(
+    "submit_decision_batch",
+    {
+      description:
+        "At the start of a project, put the decisions the user stated (stack, tools, rules of the house) to the owner together, 1 to 15 a call. Each becomes an ordinary decision proposal and waits; the owner approves them all, or all but a few, at a terminal with brain approve --batch. Only what the user told you, never what you inferred from files. An item with a credential in it is refused alone. Nothing is trusted until the owner approves it.",
+      inputSchema: z.strictObject({
+        note: Line.optional().describe("One line about where these decisions come from."),
+        decisions: z
+          .array(
+            z.strictObject({
+              text: Text.describe("The decision, as one standing statement."),
+              rationale: Line.describe("Why, in the user's words."),
+              effectiveFrom: z.iso.date().optional(),
+              triggers: z.array(Line).min(1).max(8),
+              examples: z.array(Line).max(6).optional(),
+            }),
+          )
+          .min(1)
+          .max(DECISION_BATCH_MAX),
+        cwd: Cwd,
+      }),
+    },
+    ({ note, decisions, cwd }) =>
+      guarded(() =>
+        service.submitDecisionBatch({
+          ...where(cwd),
+          input: { ...(note === undefined ? {} : { note }), decisions },
+        }),
+      ),
   );
 
   server.registerTool(

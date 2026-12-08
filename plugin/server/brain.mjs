@@ -29703,6 +29703,19 @@ var LearnItem = strictObject({
 var LearnInput = strictObject({
   items: array(LearnItem).min(1).max(LEARN_MAX_ITEMS)
 });
+var DECISION_BATCH_MAX = TUNING.batchMax;
+var DecisionBatchInput = strictObject({
+  note: line(300, "The note").optional(),
+  decisions: array(
+    strictObject({
+      text: line(600, "The text"),
+      rationale: line(300, "The rationale"),
+      effectiveFrom: iso_exports.date().optional(),
+      triggers: Triggers,
+      examples: array(line(160, "An example")).max(6).optional()
+    })
+  ).min(1).max(DECISION_BATCH_MAX)
+});
 var ProposedEntry = object({
   /** Generated at approval when absent. */
   id: Id2.optional(),
@@ -36560,6 +36573,142 @@ function createActionOps(ctx) {
   };
 }
 
+// src/service/batch-ops.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+
+// src/storage/decision-batch.ts
+function hasTable3(db) {
+  return db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'decision_batch'").get() !== void 0;
+}
+function createBatch(db, batch2) {
+  db.sqlite.prepare(
+    "INSERT INTO decision_batch (id, project_id, session_id, note, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).run(batch2.id, batch2.projectId, batch2.sessionId, batch2.note, db.now().toISOString());
+  const link = db.sqlite.prepare(
+    "INSERT INTO decision_batch_item (batch_id, proposal_id) VALUES (?, ?)"
+  );
+  for (const id of batch2.proposalIds) link.run(batch2.id, id);
+}
+function getBatch(db, id) {
+  if (!hasTable3(db)) return null;
+  const row3 = db.sqlite.prepare("SELECT * FROM decision_batch WHERE id = ?").get(id);
+  if (row3 === void 0) return null;
+  const items = db.sqlite.prepare("SELECT proposal_id FROM decision_batch_item WHERE batch_id = ? ORDER BY proposal_id").all(id);
+  return {
+    id: text(row3, "id"),
+    projectId: text(row3, "project_id"),
+    sessionId: textOrNull(row3, "session_id"),
+    note: text(row3, "note"),
+    createdAt: text(row3, "created_at"),
+    proposalIds: items.map((r) => int2(r, "proposal_id"))
+  };
+}
+function batchOfProposal(db, proposalId) {
+  if (!hasTable3(db)) return null;
+  const row3 = db.sqlite.prepare(
+    `SELECT b.id AS id, b.note AS note FROM decision_batch_item i
+         JOIN decision_batch b ON b.id = i.batch_id WHERE i.proposal_id = ?`
+  ).get(proposalId);
+  if (row3 === void 0) return null;
+  const waiting = db.sqlite.prepare(
+    `SELECT COUNT(*) AS n FROM decision_batch_item i JOIN proposal p ON p.id = i.proposal_id
+        WHERE i.batch_id = ? AND p.status = 'open'`
+  ).get(text(row3, "id"));
+  return {
+    id: text(row3, "id"),
+    note: text(row3, "note"),
+    waiting: waiting === void 0 ? 0 : int2(waiting, "n")
+  };
+}
+
+// src/service/batch-ops.ts
+function createBatchOps(ctx) {
+  return {
+    submitDecisionBatch(request) {
+      ctx.requireEnabled();
+      const parsed = DecisionBatchInput.safeParse(request.input);
+      if (!parsed.success) {
+        const why3 = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
+        return { batchId: null, results: [], note: `Not saved: ${why3}` };
+      }
+      const results = [];
+      for (const d of parsed.data.decisions) {
+        const result = ctx.propose({
+          cwd: request.cwd,
+          hostSession: request.hostSession,
+          channel: request.channel,
+          claimedCwd: request.claimedCwd,
+          input: {
+            kind: "new-entry",
+            sourceClass: "stated",
+            reason: d.rationale,
+            entry: {
+              type: "decision",
+              stability: "decision",
+              text: d.text,
+              triggers: d.triggers,
+              ...d.examples === void 0 ? {} : { examples: d.examples },
+              ...d.effectiveFrom === void 0 ? {} : { effectiveFrom: d.effectiveFrom }
+            }
+          }
+        });
+        results.push(
+          result.outcome === "queued" || result.outcome === "conflict" ? { outcome: "queued", proposalId: result.proposalId } : { outcome: "refused", reason: result.note }
+        );
+      }
+      const queued = results.flatMap((r) => r.proposalId === void 0 ? [] : [r.proposalId]);
+      if (queued.length === 0) {
+        return { batchId: null, results, note: "Not saved: no decision in the batch was kept." };
+      }
+      const id = `batch-${randomBytes2(5).toString("hex")}`;
+      ctx.write((db) => {
+        withTransaction(db, () => {
+          const first = getProposal(db, queued[0] ?? 0);
+          if (first?.projectId == null) return;
+          createBatch(db, {
+            id,
+            projectId: first.projectId,
+            sessionId: first.sessionId,
+            note: parsed.data.note ?? "",
+            proposalIds: queued
+          });
+        });
+      });
+      const kept = String(queued.length);
+      return {
+        batchId: id,
+        results,
+        note: `${kept} of ${String(results.length)} decisions are waiting for the owner as batch ${id}. Nothing is trusted until the owner approves it at a terminal.`
+      };
+    },
+    ownerBatch(id) {
+      return ctx.read(
+        (db) => {
+          const batch2 = getBatch(db, id.trim());
+          if (batch2 === null) throw new NotFoundError(`Batch ${id}`);
+          return {
+            id: batch2.id,
+            projectId: batch2.projectId,
+            note: batch2.note,
+            createdAt: batch2.createdAt,
+            items: batch2.proposalIds.map((proposalId) => {
+              const view = getProposal(db, proposalId);
+              return {
+                proposalId,
+                status: view?.status ?? "missing",
+                text: view?.payload.entry?.text ?? ""
+              };
+            })
+          };
+        },
+        () => {
+          throw new NotFoundError(`Batch ${id}`);
+        }
+      );
+    }
+  };
+}
+
 // src/observer/spool.ts
 import fs20 from "node:fs";
 import path21 from "node:path";
@@ -37362,11 +37511,11 @@ function recordLearning(db, ctx, items) {
 // src/learning/weekly.ts
 var REVIEWED_KEY = "weekly_review_at";
 var NUDGED_KEY = "weekly_nudge_session";
-function hasTable3(db, name) {
+function hasTable4(db, name) {
   return db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== void 0;
 }
 function getState(db, key) {
-  if (!hasTable3(db, "review_state")) return null;
+  if (!hasTable4(db, "review_state")) return null;
   const row3 = db.sqlite.prepare("SELECT value FROM review_state WHERE key = ?").get(key);
   return row3 === void 0 ? null : text(row3, "value");
 }
@@ -37408,7 +37557,7 @@ function weeklyView(db, since) {
     const found = getEntry(db, id);
     return found?.state === "active" ? found : null;
   };
-  const waiting = hasTable3(db, "learn_write") ? ids(
+  const waiting = hasTable4(db, "learn_write") ? ids(
     db,
     `SELECT DISTINCT entry_id AS id FROM learn_write
          WHERE kind = 'new' AND confirmed_at IS NULL AND undone_at IS NULL ORDER BY id`
@@ -37467,14 +37616,14 @@ function weeklyView(db, since) {
     const e = getEntry(db, id);
     return e?.state === "archived" ? [itemOf(e, "archived since the last review", false)] : [];
   });
-  const disputed = hasTable3(db, "dispute") ? db.sqlite.prepare("SELECT id, a_id, b_id FROM dispute WHERE closed_at IS NULL ORDER BY id").all().map((r) => ({
+  const disputed = hasTable4(db, "dispute") ? db.sqlite.prepare("SELECT id, a_id, b_id FROM dispute WHERE closed_at IS NULL ORDER BY id").all().map((r) => ({
     ref: `dispute:${String(r["id"])}`,
     kind: "dispute",
     text: "",
     projectId: null,
     why: `${text(r, "a_id")} and ${text(r, "b_id")} disagree; settle with brain settle <winner> <loser>`
   })) : [];
-  const unverified = hasTable3(db, "finding_verification") ? db.sqlite.prepare(
+  const unverified = hasTable4(db, "finding_verification") ? db.sqlite.prepare(
     `SELECT p.id, p.project_id FROM proposal p
            WHERE p.status = 'open' AND p.kind IN ('new-entry', 'pitfall') AND p.origin = 'agent'
              AND NOT EXISTS (SELECT 1 FROM finding_verification v WHERE v.proposal_id = p.id)
@@ -37501,7 +37650,7 @@ function storeAgeDays(db) {
   return at === null ? 0 : (db.now().getTime() - Date.parse(at)) / DAY_MS;
 }
 function weeklyReminder(db, sessionId) {
-  if (!hasTable3(db, "review_state")) return null;
+  if (!hasTable4(db, "review_state")) return null;
   const last = lastWeeklyReview(db);
   const due = last === null ? storeAgeDays(db) > TUNING.weeklyNudgeDays : (db.now().getTime() - Date.parse(last)) / DAY_MS > TUNING.weeklyNudgeDays;
   if (!due) return null;
@@ -40190,10 +40339,14 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
             ...named2 === "" ? {} : { projectId: named2 },
             ...filter.kind === void 0 ? {} : { kind: filter.kind },
             limit: 200
-          }).map((item) => ({
-            ...item,
-            proposal: item.proposalId === null ? null : getProposal(db, item.proposalId)
-          }));
+          }).map((item) => {
+            const batch2 = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
+            return {
+              ...item,
+              proposal: item.proposalId === null ? null : getProposal(db, item.proposalId),
+              ...batch2 === null ? {} : { batch: batch2 }
+            };
+          });
         },
         () => []
       );
@@ -40692,6 +40845,12 @@ function createBrainService(options) {
     }),
     ...learning,
     ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write: write2, read: read3 }),
+    ...createBatchOps({
+      requireEnabled,
+      write: write2,
+      read: read3,
+      propose: (request) => learning.submitProposal(request)
+    }),
     nudgeEvery() {
       return nudge;
     },
@@ -43988,6 +44147,31 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
     ({ items, cwd }) => guarded(() => service.recordLearning({ ...where(cwd), input: { items } }))
   );
   server.registerTool(
+    "submit_decision_batch",
+    {
+      description: "At the start of a project, put the decisions the user stated (stack, tools, rules of the house) to the owner together, 1 to 15 a call. Each becomes an ordinary decision proposal and waits; the owner approves them all, or all but a few, at a terminal with brain approve --batch. Only what the user told you, never what you inferred from files. An item with a credential in it is refused alone. Nothing is trusted until the owner approves it.",
+      inputSchema: strictObject({
+        note: Line.optional().describe("One line about where these decisions come from."),
+        decisions: array(
+          strictObject({
+            text: Text.describe("The decision, as one standing statement."),
+            rationale: Line.describe("Why, in the user's words."),
+            effectiveFrom: iso_exports.date().optional(),
+            triggers: array(Line).min(1).max(8),
+            examples: array(Line).max(6).optional()
+          })
+        ).min(1).max(DECISION_BATCH_MAX),
+        cwd: Cwd
+      })
+    },
+    ({ note: note2, decisions, cwd }) => guarded(
+      () => service.submitDecisionBatch({
+        ...where(cwd),
+        input: { ...note2 === void 0 ? {} : { note: note2 }, decisions }
+      })
+    )
+  );
+  server.registerTool(
     "withdraw_proposal",
     {
       description: "Take back a proposal this session made, while it is still waiting for review. Nothing else can be withdrawn.",
@@ -44256,6 +44440,8 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "host",
   "config",
   "id",
+  "batch",
+  "except",
   "name",
   "alias",
   "domain",
@@ -44396,6 +44582,7 @@ var HELP = [
   "                                  keeps the mark, rejected strikes it out",
   "  brain why <entry-id | pN>       where an entry or proposal came from, and its whole history",
   "  brain approve <n> [--confidence 1-5] [--id <entry-id>]",
+  "  brain approve --batch <id> [--except n,n]   settle a phase-zero batch together (reject --batch too)",
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
@@ -44862,8 +45049,17 @@ async function walkQueue(service, io2, queue, ask2) {
   }
   let settled = 0;
   let position = 0;
+  const announced = /* @__PURE__ */ new Set();
   walk: for (const listed of queue) {
     position += 1;
+    if (listed.batch !== void 0 && !announced.has(listed.batch.id)) {
+      announced.add(listed.batch.id);
+      io2.out(
+        `
+Phase-zero batch ${listed.batch.id}${listed.batch.note === "" ? "" : `: ${listed.batch.note}`}
+${String(listed.batch.waiting)} waiting. To settle them together: brain approve --batch ${listed.batch.id} [--except n,n] (or brain reject --batch ${listed.batch.id}).`
+      );
+    }
     const detail2 = service.ownerItem(listed.id);
     if (detail2.state === "closed") continue;
     const proposal = detail2.proposal?.status === "open" ? detail2.proposal : null;
@@ -45713,6 +45909,47 @@ ${HELP}`);
         return 0;
       case "approve":
       case "reject": {
+        const batchId = flag("batch");
+        if (batchId !== void 0) {
+          if (!ownerAtTerminal(`brain ${command} --batch`)) return 1;
+          const excepted = (flag("except") ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
+          if (excepted.some((n) => !/^[1-9][0-9]{0,8}$/.test(n))) {
+            io2.err("--except takes proposal numbers separated by commas, such as 12,14.");
+            return 2;
+          }
+          const batch2 = service.ownerBatch(batchId);
+          const skip = new Set(excepted.map(Number));
+          const known = new Set(batch2.items.map((i) => i.proposalId));
+          const stray = [...skip].filter((n) => !known.has(n));
+          if (stray.length > 0) {
+            io2.err(`Not in batch ${batch2.id}: ${stray.join(", ")}. Nothing was changed.`);
+            return 2;
+          }
+          const chosen = batch2.items.filter((i) => i.status === "open" && !skip.has(i.proposalId));
+          if (chosen.length === 0) {
+            io2.out("Nothing in that batch is waiting for a decision.");
+            return 0;
+          }
+          for (const item of chosen) io2.out(service.describeProposal(item.proposalId, command));
+          const left = batch2.items.filter((i) => i.status === "open").length - chosen.length;
+          const question = `Type yes to ${command} ${String(chosen.length)} proposals of batch ${batch2.id}${left > 0 ? ` (${String(left)} stay waiting)` : ""}: `;
+          if (!await confirmed(question)) return 1;
+          let refused3 = 0;
+          for (const item of chosen) {
+            const result2 = service.ownerDecide({
+              id: item.proposalId,
+              action: command,
+              reason: flag("reason"),
+              confidence: void 0,
+              entryId: void 0,
+              onConflict: void 0,
+              block: !args.switches.has("no-block")
+            });
+            io2.out(json(result2));
+            if (result2.outcome === "refused") refused3 += 1;
+          }
+          return refused3 > 0 ? 1 : 0;
+        }
         const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
         if (id === null) return 2;
         const answers = ["supersede", "keep-both", "dispute"].filter(

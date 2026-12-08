@@ -49,6 +49,7 @@ const ORDINARY_TOOLS = [
   "request_handoff",
   "save_session_record",
   "search_memory",
+  "submit_decision_batch",
   "submit_finding",
   "submit_proposal",
   "track_artifact",

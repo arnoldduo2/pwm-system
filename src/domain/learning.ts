@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { TUNING } from "../config/tuning.js";
 import { CommandRule } from "./action.js";
 import { line } from "../sessions/validate.js";
 import {
@@ -88,6 +89,40 @@ export const LearnInput = z.strictObject({
   items: z.array(LearnItem).min(1).max(LEARN_MAX_ITEMS),
 });
 export type LearnInput = z.output<typeof LearnInput>;
+
+/**
+ * A phase-zero batch (wave 4): decisions the owner stated at the start of a project, put to the
+ * owner together. Each one becomes an ordinary decision proposal; the batch only groups them.
+ */
+export const DECISION_BATCH_MAX = TUNING.batchMax;
+export const DecisionBatchInput = z.strictObject({
+  note: line(300, "The note").optional(),
+  decisions: z
+    .array(
+      z.strictObject({
+        text: line(600, "The text"),
+        rationale: line(300, "The rationale"),
+        effectiveFrom: z.iso.date().optional(),
+        triggers: Triggers,
+        examples: z.array(line(160, "An example")).max(6).optional(),
+      }),
+    )
+    .min(1)
+    .max(DECISION_BATCH_MAX),
+});
+export type DecisionBatchInput = z.output<typeof DecisionBatchInput>;
+
+export interface BatchItemResult {
+  readonly outcome: "queued" | "refused";
+  readonly proposalId?: number;
+  readonly reason?: string;
+}
+
+export interface BatchReport {
+  readonly batchId: string | null;
+  readonly results: readonly BatchItemResult[];
+  readonly note: string;
+}
 
 export interface LearnItemResult {
   readonly outcome: "written" | "confirmed" | "queued" | "refused";

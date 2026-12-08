@@ -381,6 +381,9 @@ const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
       { type: "fact", text: "A fact.", triggers: ["x"], source: "observed", basis: "own-action" },
     ],
   },
+  submit_decision_batch: {
+    decisions: [{ text: "A decision.", rationale: "Why.", triggers: ["x"] }],
+  },
   get_index: {},
   withdraw_proposal: { id: 1 },
   approve_proposal: { id: 1 },

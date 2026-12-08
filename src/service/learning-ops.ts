@@ -159,6 +159,7 @@ import {
   projectForPath,
   revisionHistory,
 } from "../storage/store.js";
+import { batchOfProposal } from "../storage/decision-batch.js";
 import { confirmLearnWrites } from "../storage/learn-write.js";
 import { boundedItem, itemBlock } from "./review-view.js";
 import {
@@ -211,6 +212,8 @@ export interface LearningContextRequest extends SessionWhere {
 
 export interface OwnerQueueItem extends ReviewItemSummary {
   readonly proposal: ProposalView | null;
+  /** Set when the proposal belongs to a phase-zero batch the owner can settle together. */
+  readonly batch?: { readonly id: string; readonly note: string; readonly waiting: number };
 }
 
 export interface ImportResult {
@@ -2472,10 +2475,14 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
             ...(named === "" ? {} : { projectId: named }),
             ...(filter.kind === undefined ? {} : { kind: filter.kind }),
             limit: 200,
-          }).map((item) => ({
-            ...item,
-            proposal: item.proposalId === null ? null : getProposal(db, item.proposalId),
-          }));
+          }).map((item) => {
+            const batch = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
+            return {
+              ...item,
+              proposal: item.proposalId === null ? null : getProposal(db, item.proposalId),
+              ...(batch === null ? {} : { batch }),
+            };
+          });
         },
         () => [],
       );
