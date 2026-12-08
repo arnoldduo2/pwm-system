@@ -442,22 +442,32 @@ critical, sensitive, stability or entry id: a field that is not in its schema is
 
 **What is checked before anything is written** (an item that fails is refused alone, with the reason): the
 session is in a registered project; the length; a secret in the text, a trigger, an example or an evidence
-pointer; wording that reads as a decision or a rule (a fixed list of phrases: "we decided", "from now on",
-"must always", "never use" and similar); an evidence pointer to a web page, an email or retrieved text; a
-near-duplicate that is not clearly a restatement; the caps below.
+pointer; wording that reads as a decision or a rule; an evidence pointer to a web page, an email or retrieved
+text; a near-duplicate that is not clearly a restatement; the caps below. The wording check first folds the
+text (Unicode compatibility forms, zero-width and other invisible format characters removed), then refuses
+a modal or an imperative (must, shall, should, need to, required, mandatory, forbidden, do not, don't, never,
+always), a policy or rule word, "decided:", "agreed", "chose", "went with", "use X, not Y" and the older
+phrases ("we decided", "from now on"). A refused text is not stored: the agent is told to use
+`propose_decision` (or `submit_proposal`). A `procedure` is words only: a link, a backtick, a pipe into a
+shell, `curl`, `wget`, `&&` or a line that starts with a command is refused. Basis `own-action` needs an
+evidence pointer to what the agent did.
 
 **What is written.**
 - A new fact: confidence 3 (observed) or 2 (inferred), stability `drift`, scope `project` of the session's own
   project, applied at once as an ordinary proposal decided by `system`, so audit, `brain undo` and the export
   work as they do for any entry. A `learn_write` row marks it unconfirmed.
-- A restatement of an ordinary entry: one point of confidence, once per entry per session, at most 5 (3 for an
-  inferred or unconfirmed entry), and never for an entry written in the same session. A decision, critical,
-  sensitive or disputed entry is left to the owner and not changed.
-- A contradiction of an ordinary entry: the new fact is written at confidence 2 or less, the two are marked
-  disputed and shown together (3.8). A contradiction of a decision, a critical, sensitive, bedrock or
-  disputed entry writes nothing: it becomes a waiting proposal with a flag, and the old entry is not disputed.
-- Caps: 5 new facts a session, 20 a day for the project, 20 restatements a session. Beyond them the item is
-  refused with the cap named.
+- A restatement of an ordinary entry (a project-scope fact or procedure that is not critical, sensitive,
+  bedrock or disputed): one point of confidence, once per entry per session, at most 5 (3 for an inferred
+  entry), and never for an entry written in the same session, by the pass or by a proposal. An entry nobody
+  has confirmed is not changed at all, so a restatement cannot make it look recently confirmed. Any other
+  entry (a decision, a constraint, a skill, an instance, domain or area entry, a bedrock, critical, sensitive
+  or disputed one) is left to the owner and not changed.
+- A contradiction of an ordinary entry (as above): the new fact is written at confidence 2 or less, the two
+  are marked disputed and shown together (3.8). A contradiction of any other entry writes no entry: it
+  becomes a waiting proposal with a flag, and the old entry is not disputed.
+- Caps: 5 new facts a session, 20 a day, 20 restatements a session, and 20 proposals a session a day. A
+  waiting proposal queued for a disagreement counts as a new fact for the first two, so a session cannot
+  flood the queue. Beyond a cap the item is refused with the cap named.
 
 **What the owner sees and can do.** An unconfirmed entry is marked wherever it appears (pack, search, entry
 read, export, index), counts for at most confidence 3 and ranks after confirmed entries of the same match.
@@ -491,8 +501,9 @@ credential, and the answers file has no place for one.
 - The pass trusts the agent's own account of what it did and what the owner said. Code cannot prove that a fact
   was not read from a file, a page or a tool result; the evidence-kind check, the secret check and the cap
   limit what a mistaken or hostile account can do, and the owner's review is the check on the rest.
-- The decision-wording check is a list of phrases. A decision worded differently can pass as a fact; the
-  limits then keep it unconfirmed, at confidence 3 at most and undoable.
+- The decision-wording check is a list of words and phrases, wide on purpose. A decision worded in other
+  words can still pass as a fact; the limits then keep it unconfirmed, at confidence 3 at most and undoable.
+  A plain fact that happens to use one of the words ("never", "rule") is refused too, and is proposed instead.
 - A restatement is matched by words in order (3.6); a reworded fact is a near-duplicate or a new fact.
 - Nothing here checks that a fact is true.
 

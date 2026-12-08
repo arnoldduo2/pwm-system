@@ -36,20 +36,50 @@ import { openItem } from "./review.js";
 
 export const ACTOR = "learning-pass";
 
-/** Words that make a statement a decision or a rule, which only a proposal may carry. */
+/**
+ * Words that make a statement a decision or a rule, which only a proposal may carry. Wide on
+ * purpose: a modal, an imperative or a policy word is enough, because a standing rule must be
+ * put to the owner and never learned from a session.
+ */
 const DECISION_LIKE = [
-  /\b(?:we|i|the owner|owner)\s+(?:have\s+|had\s+)?(?:decided|agreed|chose|choose|settled on)\b/i,
+  /\b(?:we|i|the owner|owner|team|they)\s+(?:have\s+|had\s+)?(?:decided|agreed|chose|choose|chosen|settled on|went with|go with|picked)\b/i,
   /\b(?:we|i)\s+(?:will|are going to|are going with|'ll)\s+(?:use|go with|adopt|switch)\b/i,
-  /\bdecision\s*[:-]/i,
+  /\b(?:decision|decided|agreed|policy|rule|standard)\s*[:-]/i,
   /\b(?:from now on|going forward|henceforth)\b/i,
-  /\b(?:must|shall|should)\s+(?:always|never)\b/i,
-  /\b(?:always|never)\s+(?:use|run|commit|push|delete|add|call|write|do)\b/i,
-  /\b(?:our|the)\s+(?:policy|rule|standard)\s+(?:is|says)\b/i,
+  /\b(?:must|shall|should|need to|needs to|have to|has to|ought to)\b/i,
+  /\b(?:required?|requires?|mandatory|forbidden|prohibited|banned|compulsory|obligatory)\b/i,
+  /\b(?:do\s+not|don't|dont|never|always)\b/i,
+  /\b(?:use|prefer)\s+[^.;,]{1,40},\s*not\b/i,
+  /\b(?:our|the|a|team|house|project)\s+(?:policy|rule|rules|standard|convention)\b/i,
+  /\b(?:agreed|decided)\s+(?:on|to|that|upon)\b/i,
 ];
+
+const INVISIBLE = /[\p{Cf}\u00AD]/gu;
+
+/** The text as a reader sees it: compatibility forms folded, zero-width and format characters gone. */
+export function plainText(text: string): string {
+  return text.normalize("NFKC").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+}
 
 /** True when a statement reads as a decision or a rule, which is proposed and approved, never learned. */
 export function isDecisionLike(text: string): boolean {
-  return DECISION_LIKE.some((pattern) => pattern.test(text));
+  const plain = plainText(text);
+  return DECISION_LIKE.some((pattern) => pattern.test(plain));
+}
+
+/** What a stored procedure may not hold: a link, code, a pipe into a shell, a command line. */
+const COMMAND_SHAPED = [
+  /https?:\/\/|\bwww\./i,
+  /`/,
+  /\|\s*(?:sh|bash|zsh|fish|pwsh|powershell|cmd|iex|python3?|node|perl|ruby)\b/i,
+  /\b(?:curl|wget|invoke-webrequest|invoke-expression|iex|iwr|eval)\b/i,
+  /&&|\|\||\$\(/,
+  /^\s*(?:[$>#]\s*)?(?:sudo\s+)?(?:git|npm|pnpm|yarn|bun|npx|node|python3?|pip|docker|kubectl|rm|mv|cp|chmod|chown|sh|bash|pwsh|powershell|cmd|make|cargo|go|dotnet|ssh|scp|del|rd|rmdir)\s+\S/im,
+];
+
+export function isCommandShaped(text: string): boolean {
+  const normal = text.normalize("NFKC").replace(INVISIBLE, "");
+  return COMMAND_SHAPED.some((pattern) => pattern.test(normal));
 }
 
 /** Pointers to content from outside: they cannot be the ground of a standing fact. */
@@ -76,18 +106,33 @@ function checkItem(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemRes
   if (text === "" || text.length > 600) {
     return refuse(db, "text", "The text is empty or longer than 600 characters.");
   }
+  const plain = plainText(text);
   if (
-    [text, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+    [text, plain, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
       hasSecret,
     )
   ) {
     return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
   }
-  if (DECISION_LIKE.some((pattern) => pattern.test(text))) {
+  if (isDecisionLike(text) || item.examples.some(isDecisionLike)) {
     return refuse(
       db,
       "decision",
-      "This reads like a decision or a rule. Those are proposed with submit_proposal or propose_decision, and the owner decides.",
+      "This reads like a decision or a rule, so it was not stored. Use propose_decision (or submit_proposal) and the owner decides.",
+    );
+  }
+  if (item.type === "procedure" && [text, ...item.examples].some(isCommandShaped)) {
+    return refuse(
+      db,
+      "command",
+      "A stored procedure is words only: no link, code, command line or pipe into a shell. Describe the steps in plain words.",
+    );
+  }
+  if (item.basis === "own-action" && item.evidence.length === 0) {
+    return refuse(
+      db,
+      "basis",
+      'basis "own-action" needs an evidence pointer to what you did (a file, a tool run, a session record).',
     );
   }
   if (item.evidence.some((e) => FOREIGN_EVIDENCE.has(e.kind))) {

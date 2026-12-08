@@ -24,6 +24,7 @@ function item(i: Item) {
     triggers: i.triggers ?? ["learning pass test"],
     source: i.source ?? "observed",
     basis: "own-action",
+    evidence: [{ kind: "file", pointer: "notes/session.md" }],
   };
 }
 
@@ -43,7 +44,7 @@ const FACTS = [
   "The lantern build emits cobalt bundles beside the orchard cache.",
   "Velvet fixtures reset themselves when the glacier flag is raised.",
   "Pewter reports are mailed by the meadow cron after midnight sync.",
-  "Saffron dashboards read from the tundra replica, never the primary store.",
+  "Saffron dashboards read from the tundra replica, not the primary store.",
   "The ember linter ignores generated willow stubs under canyon output.",
   "Quartz sessions expire after the monsoon timer fires twice.",
   "Basalt uploads are chunked by the thistle gateway into small parts.",

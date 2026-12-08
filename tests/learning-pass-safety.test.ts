@@ -15,6 +15,7 @@ function base(text: string, extra: Record<string, unknown> = {}) {
     triggers: ["safety test"],
     source: "observed",
     basis: "own-action",
+    evidence: [{ kind: "file", pointer: "notes/session.md" }],
     ...extra,
   };
 }
