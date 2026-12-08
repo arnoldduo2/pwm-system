@@ -349,6 +349,8 @@ export interface SessionStartExtra {
   readonly index?: readonly string[];
   /** Drives or folders that checks of this project's knowledge cannot find. */
   readonly missing?: readonly string[];
+  /** The weekly-review reminder, one line, when one is due. */
+  readonly weekly?: string | null;
 }
 
 /** One short block at session start saying the memory layer is there and what it holds. */
@@ -392,6 +394,8 @@ export function renderSessionStart(status: BrainStatus, extra?: SessionStartExtr
         ),
     );
   }
+  if (extra?.weekly !== undefined && extra.weekly !== null && extra.weekly !== "")
+    lines.push(inline(extra.weekly));
   if (extra?.compacted === true && sessionId !== null) {
     lines.push(
       `This conversation was just compacted. Before continuing, call save_session_record (session: ${inline(sessionId)}, trigger: compaction) with a record of the stretch that was compacted: title, span (phases covered), achieved, decisions with why, questions answered, choices made, and openItems. Short summaries in your own words, no pasted conversation and no secrets.`,

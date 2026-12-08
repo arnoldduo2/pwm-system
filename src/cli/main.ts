@@ -60,6 +60,7 @@ import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import type { LinkChange } from "../memory/link-warnings.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
+import type { WeeklyItem } from "../service/learning-pass-ops.js";
 
 /** Everything the CLI touches outside its own logic, so tests can stand in for it. */
 export interface CliIo {
@@ -199,6 +200,7 @@ const VALUE_FLAGS = new Set([
 const SWITCHES = new Set([
   "yes",
   "week",
+  "weekly",
   "help",
   "private",
   "supersede",
@@ -314,6 +316,8 @@ const HELP = [
   "  brain session delete <ses-id> --yes remove a session and everything it wrote",
   "",
   "Learning (proposals wait for review; nothing is trusted until approved)",
+  "  brain review --weekly           the weekly review: new, decayed, archived, disputed and unchecked;",
+  "                                  approve (stated, confidence 5), edit or delete each; without a terminal it only lists",
   "  brain review [--project <id>] [--kind discovery|mark|flag]",
   "                                  walk what is waiting, most urgent first, and settle each;",
   "                                  without a terminal it only lists",
@@ -786,6 +790,86 @@ export function menu(options: readonly string[]): string {
  * owner's word. The typed answer is the confirmation; there is no way through here without a
  * person at the keyboard.
  */
+/**
+ * The weekly review at a terminal: each group in turn, one item at a time. Approve, edit and
+ * delete are the owner's own words: approve sets source stated and confidence 5, edit writes a
+ * new revision of what the owner types, delete archives (`brain reinstate` brings it back).
+ */
+async function walkWeekly(
+  service: BrainService,
+  io: CliIo,
+  ask: (question: string) => Promise<string>,
+): Promise<number> {
+  const view = service.weeklyReview();
+  const groups: [string, readonly WeeklyItem[], boolean][] = [
+    ["New or approved since the last review", view.newEntries, true],
+    ["Trust lost with age", view.decayed, true],
+    ["Archived since the last review", view.archived, false],
+    ["Disagreeing entries (settle with brain settle)", view.disputed, false],
+    ["Findings nobody has checked", view.unverified, false],
+  ];
+  if (groups.every(([, items]) => items.length === 0)) {
+    io.out("Nothing is waiting for the weekly review.");
+    return 0;
+  }
+  for (const [title, items, actionable] of groups) {
+    if (items.length === 0) continue;
+    io.out(`
+${title}: ${String(items.length)}`);
+    let position = 0;
+    for (const item of items) {
+      position += 1;
+      for (;;) {
+        io.out(
+          `
+${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed === true ? " (unconfirmed)" : ""}`,
+        );
+        if (item.text !== "") io.out(`  ${item.text}`);
+        io.out(
+          `  ${item.why}${item.source === undefined ? "" : `; source ${item.source}, confidence ${String(item.confidence ?? 0)}`}`,
+        );
+        const options = actionable
+          ? ["approve", "edit", "delete", "skip", "why", "quit"]
+          : ["skip", "why", "quit"];
+        const answer = (await ask(`[${options.join("/")}] `)).trim().toLowerCase();
+        if (answer === "quit") {
+          io.out("Stopped. The review is not marked as finished.");
+          return 0;
+        }
+        if (answer === "skip" || answer === "") break;
+        if (!options.includes(answer)) {
+          io.out(`Answer one of: ${options.join(", ")}.`);
+          continue;
+        }
+        try {
+          if (answer === "why") {
+            io.out(json(item.kind === "entry" ? service.why(item.ref) : item));
+            continue;
+          }
+          if (answer === "approve") {
+            io.out(json(service.weeklyApprove({ entryId: item.ref })));
+          } else if (answer === "edit") {
+            const typed = (await ask("New text: ")).trim();
+            if (typed === "") {
+              io.out("Nothing typed; left as it is.");
+              continue;
+            }
+            io.out(json(service.weeklyEdit({ entryId: item.ref, text: typed })));
+          } else {
+            io.out(json(service.archiveEntry({ id: item.ref })));
+          }
+        } catch (err) {
+          io.out(err instanceof Error ? err.message : "That could not be done.");
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  io.out(json(service.weeklyFinish()));
+  return 0;
+}
+
 async function walkQueue(
   service: BrainService,
   io: CliIo,
@@ -1554,6 +1638,14 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.out(json(service.exportMarkdown()));
         return 0;
       case "review": {
+        if (args.switches.has("weekly")) {
+          // Changing anything needs a person. A shell tool call, or a script, only gets the view.
+          if (!io.interactive || io.ask === undefined) {
+            io.out(json(service.weeklyReview()));
+            return 0;
+          }
+          return await walkWeekly(service, io, io.ask.bind(io));
+        }
         const kind = flag("kind");
         if (kind !== undefined && !["discovery", "mark", "flag"].includes(kind)) {
           io.err("--kind must be one of: discovery, mark, flag.");

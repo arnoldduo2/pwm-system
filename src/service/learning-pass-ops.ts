@@ -3,7 +3,19 @@ import { ingestSpool, spoolPaths, type IngestResult } from "../observer/spool.js
 import { LearnInput, type LearnItemResult } from "../domain/learning.js";
 import { recordLearning } from "../learning/pass.js";
 import { getSession, registerSession, sessionIdFor } from "../sessions/ledger.js";
-import { type BrainDb } from "../storage/db.js";
+import { withTransaction, type BrainDb } from "../storage/db.js";
+import {
+  approveInReview,
+  editInReview,
+  finishWeeklyReview,
+  weeklyReminder,
+  weeklySince,
+  weeklyView,
+  type WeeklyItem,
+  type WeeklyView,
+} from "../learning/weekly.js";
+import { redact } from "../safety/redact.js";
+import { looksSecret } from "../safety/secrets.js";
 import { listLearnWrites, type LearnWrite } from "../storage/learn-write.js";
 import { shellDigest } from "../storage/shell-capture.js";
 import { audit, getProject } from "../storage/store.js";
@@ -29,9 +41,33 @@ export interface LearningPassOps {
    * sensitive entry, or anything outside the session's own project.
    */
   recordLearning(request: SessionWhere & { input: unknown }): LearnReport;
+  /**
+   * Hook: the one-line weekly reminder, or null. Once per session, only when a review is due and
+   * something waits; silent for an old schema, a disabled brain or a folder in no project.
+   */
+  weeklyNudge(request: { host: string; hostSessionId: string }): string | null;
+  /** The owner, at a terminal: what changed since the last weekly review. */
+  weeklyReview(): WeeklyView;
+  /** The owner approves an entry in the review: source stated, confidence 5, confirmed. */
+  weeklyApprove(request: { entryId: string }): { entryId: string; revision: number };
+  /** The owner rewrites an entry in the review; the old wording stays in its history. */
+  weeklyEdit(request: { entryId: string; text: string }): { entryId: string; revision: number };
+  /** The owner finished a pass: the reminder is quiet for a week. */
+  weeklyFinish(): { reviewedAt: string };
   /** What the pass wrote, newest last; for `brain learned`. */
   learnedWrites(filter: { sessionId?: string; since?: string }): LearnWrite[];
 }
+
+export type { WeeklyItem, WeeklyView };
+
+const EMPTY_WEEK: WeeklyView = {
+  since: "",
+  newEntries: [],
+  decayed: [],
+  archived: [],
+  disputed: [],
+  unverified: [],
+};
 
 export interface LearnReport {
   readonly results: readonly LearnItemResult[];
@@ -131,6 +167,55 @@ export function createLearningPassOps(ctx: LearningPassContext): LearningPassOps
         (db) => listLearnWrites(db, filter),
         () => [],
       );
+    },
+
+    weeklyNudge(request): string | null {
+      if (ctx.captureOff) return null;
+      ctx.requireEnabled();
+      let line: string | null = null;
+      ctx.readIfCurrent((db) => {
+        const id = sessionIdFor(request.host, request.hostSessionId);
+        const session = getSession(db, id);
+        if (session?.projectId == null) return;
+        line = weeklyReminder(db, id);
+      });
+      return line;
+    },
+
+    weeklyReview(): WeeklyView {
+      return ctx.read(
+        (db) => weeklyView(db, weeklySince(db)),
+        () => EMPTY_WEEK,
+      );
+    },
+
+    weeklyApprove(request) {
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const e = approveInReview(db, request.entryId);
+          return { entryId: e.id, revision: e.revision };
+        }),
+      );
+    },
+
+    weeklyEdit(request) {
+      const wanted = request.text.trim();
+      if (wanted === "" || wanted.length > 600) {
+        throw new Error("The new text must be between 1 and 600 characters.");
+      }
+      if (looksSecret(wanted) || redact(wanted).report.total > 0) {
+        throw new Error("The new text looks like it holds a credential, so it was not saved.");
+      }
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const e = editInReview(db, request.entryId, wanted);
+          return { entryId: e.id, revision: e.revision };
+        }),
+      );
+    },
+
+    weeklyFinish() {
+      return ctx.write((db) => ({ reviewedAt: finishWeeklyReview(db) }));
     },
   };
 }

@@ -2627,16 +2627,16 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
             return payload;
           }`;
     doc.write(`const input = payload.value;`);
-    const ids2 = /* @__PURE__ */ Object.create(null);
+    const ids3 = /* @__PURE__ */ Object.create(null);
     let counter = 0;
     for (const key of normalized.allKeys) {
-      ids2[key] = `key_${counter++}`;
+      ids3[key] = `key_${counter++}`;
     }
     doc.write(memo3 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
     for (const key of normalized.allKeys) {
       if (key === "__proto__")
         continue;
-      const id = ids2[key];
+      const id = ids3[key];
       const k = typeof key === "symbol" ? `syms[${syms.indexOf(key)}]` : esc(key);
       const isPresent = `${k} in input`;
       const schema = shape[key];
@@ -21723,12 +21723,12 @@ function locationProblem(dir, refused3, checkoutRoot) {
   const normalised = normalise(dir);
   if (normalised.length <= 3) return `${normalised} is a drive root.`;
   const names = spellings(normalised);
-  const ids2 = existingAncestors(normalised).map(identity);
+  const ids3 = existingAncestors(normalised).map(identity);
   for (const root of refused3) {
     const rootNames = spellings(root.dir);
     const byName = names.some((n) => rootNames.some((r) => inside(n, r)));
     const rootId = identity(root.dir);
-    const byIdentity = rootId !== null && ids2.includes(rootId);
+    const byIdentity = rootId !== null && ids3.includes(rootId);
     if (byName || byIdentity) return `${normalised} is inside ${root.dir}, ${root.why}`;
   }
   const checkout = checkoutRoot?.(nearestExisting(normalised).found);
@@ -24459,11 +24459,11 @@ function int2(row3, key) {
 
 // src/memory/held.ts
 var CHUNK = 400;
-function disputeSpans(db, ids2) {
+function disputeSpans(db, ids3) {
   const spans = /* @__PURE__ */ new Map();
-  const stored = ids2.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
-  for (let start = 0; stored && start < ids2.length; start += CHUNK) {
-    const chunk = ids2.slice(start, start + CHUNK);
+  const stored = ids3.length > 0 && db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'dispute'").get() !== void 0;
+  for (let start = 0; stored && start < ids3.length; start += CHUNK) {
+    const chunk = ids3.slice(start, start + CHUNK);
     const list3 = chunk.map(() => "?").join(", ");
     const wanted = new Set(chunk);
     for (const r of db.sqlite.prepare(
@@ -24485,10 +24485,10 @@ function disputeSpans(db, ids2) {
   }
   return spans;
 }
-function heldReports(db, ids2) {
+function heldReports(db, ids3) {
   let spans = null;
   return (entryId, at) => {
-    spans ??= disputeSpans(db, ids2);
+    spans ??= disputeSpans(db, ids3);
     const time3 = Date.parse(at);
     return (spans.get(entryId) ?? []).some((s) => time3 >= s.from && time3 <= s.to);
   };
@@ -24573,10 +24573,10 @@ function isStale(entry, standing, now) {
 var CHUNK2 = 400;
 function standingFor(db, entries, now, without2 = null) {
   const facts = /* @__PURE__ */ new Map();
-  const ids2 = [...new Set(entries.map((e) => e.id))];
-  const held = heldReports(db, ids2);
-  for (let start = 0; start < ids2.length; start += CHUNK2) {
-    const chunk = ids2.slice(start, start + CHUNK2);
+  const ids3 = [...new Set(entries.map((e) => e.id))];
+  const held = heldReports(db, ids3);
+  for (let start = 0; start < ids3.length; start += CHUNK2) {
+    const chunk = ids3.slice(start, start + CHUNK2);
     const found = db.sqlite.prepare(
       `SELECT f.entry_id, f.kind, f.severity, f.weight, f.created_at, f.session_id, f.source,
                 EXISTS (SELECT 1 FROM review_item r
@@ -24729,10 +24729,10 @@ function openDispute(db, a, b, actor = "owner") {
   });
 }
 var CHUNK3 = 400;
-function openDisputesOf(db, ids2) {
+function openDisputesOf(db, ids3) {
   const found = /* @__PURE__ */ new Map();
-  for (let start = 0; start < ids2.length; start += CHUNK3) {
-    const chunk = ids2.slice(start, start + CHUNK3);
+  for (let start = 0; start < ids3.length; start += CHUNK3) {
+    const chunk = ids3.slice(start, start + CHUNK3);
     const list3 = chunk.map(() => "?").join(", ");
     for (const r of db.sqlite.prepare(
       `SELECT * FROM dispute WHERE closed_at IS NULL AND (a_id IN (${list3}) OR b_id IN (${list3}))`
@@ -24984,7 +24984,7 @@ function cachedLinks(db) {
 }
 var FAMILY_LIMIT = 512;
 function criticalRelatives(db, id, links = variantLinks(db)) {
-  const active2 = db.sqlite.prepare(
+  const active3 = db.sqlite.prepare(
     `SELECT r.critical AS critical FROM entry e
        JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
        WHERE e.id = ? AND e.state = 'active'`
@@ -24994,7 +24994,7 @@ function criticalRelatives(db, id, links = variantLinks(db)) {
   for (const from of seen) {
     for (const next of links.neighbours(from)) {
       if (seen.has(next)) continue;
-      const row3 = active2.get(next);
+      const row3 = active3.get(next);
       if (row3 === void 0) continue;
       if (seen.size >= FAMILY_LIMIT) return { ids: found.sort(), tooLarge: true };
       seen.add(next);
@@ -25928,11 +25928,11 @@ function getFeedback(db, id) {
 function recordFeedback(db, write2) {
   return withTransaction(db, () => {
     if (write2.sessionId !== null) {
-      const ids2 = [write2.sessionId, write2.processSessionId ?? write2.sessionId];
+      const ids3 = [write2.sessionId, write2.processSessionId ?? write2.sessionId];
       const existing = db.sqlite.prepare(
         `SELECT id FROM feedback_event WHERE entry_id = ?
              AND (session_id IN (?, ?) OR process_session_id IN (?, ?)) ORDER BY id LIMIT 1`
-      ).get(write2.entryId, ...ids2, ...ids2);
+      ).get(write2.entryId, ...ids3, ...ids3);
       if (existing !== void 0) throw new AlreadyMarkedError(write2.entryId, int2(existing, "id"));
     }
     const weight = write2.counted ? TUNING.markWeight[write2.source] : 0;
@@ -26220,11 +26220,11 @@ function addLearnWrite(db, w) {
   ).run(w.entryId, w.kind, w.proposalId, w.sessionId, w.projectId, db.now().toISOString());
   return Number(result.lastInsertRowid);
 }
-function unconfirmedIds(db, ids2) {
+function unconfirmedIds(db, ids3) {
   const out = /* @__PURE__ */ new Set();
-  if (ids2.length === 0 || !hasTable2(db)) return out;
-  for (let start = 0; start < ids2.length; start += CHUNK4) {
-    const chunk = ids2.slice(start, start + CHUNK4);
+  if (ids3.length === 0 || !hasTable2(db)) return out;
+  for (let start = 0; start < ids3.length; start += CHUNK4) {
+    const chunk = ids3.slice(start, start + CHUNK4);
     const list3 = chunk.map(() => "?").join(", ");
     for (const r of db.sqlite.prepare(
       `SELECT DISTINCT entry_id FROM learn_write
@@ -26584,8 +26584,8 @@ function countOpenProposals(db) {
     "n"
   );
 }
-function proposedBy(db, entryId, ids2) {
-  const known = ids2.filter((id) => id !== "");
+function proposedBy(db, entryId, ids3) {
+  const known = ids3.filter((id) => id !== "");
   if (known.length === 0) return false;
   const list3 = known.map(() => "?").join(", ");
   return db.sqlite.prepare(
@@ -27052,10 +27052,10 @@ function entryFacts(db, items) {
       entries.set(item.entryId, getEntry(db, item.entryId));
     }
   }
-  const active2 = [...entries.values()].filter(
+  const active3 = [...entries.values()].filter(
     (e) => e !== null && e.state === "active"
   );
-  const standing = standingFor(db, active2, db.now());
+  const standing = standingFor(db, active3, db.now());
   return {
     entry: (id) => entries.get(id) ?? null,
     suppressed: (id) => standing.get(id)?.suppressed === true
@@ -27474,11 +27474,11 @@ function hasMemoryTables(db) {
 function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Map()) {
   const checks2 = /* @__PURE__ */ new Map();
   const signals = /* @__PURE__ */ new Map();
-  const ids2 = [...new Set(entries.map((e) => e.id))];
-  const stored = ids2.length > 0 && hasMemoryTables(db);
-  const held = heldReports(db, ids2);
-  for (let start = 0; stored && start < ids2.length; start += CHUNK5) {
-    const chunk = ids2.slice(start, start + CHUNK5);
+  const ids3 = [...new Set(entries.map((e) => e.id))];
+  const stored = ids3.length > 0 && hasMemoryTables(db);
+  const held = heldReports(db, ids3);
+  for (let start = 0; stored && start < ids3.length; start += CHUNK5) {
+    const chunk = ids3.slice(start, start + CHUNK5);
     const list3 = chunk.map(() => "?").join(", ");
     for (const r of db.sqlite.prepare(
       `SELECT entry_id, revision, outcome, at FROM entry_check WHERE entry_id IN (${list3}) ORDER BY at, id`
@@ -27509,7 +27509,7 @@ function effectiveFor(db, entries, standing, now, fresh = /* @__PURE__ */ new Ma
     }
   }
   const out = /* @__PURE__ */ new Map();
-  const unconfirmed = unconfirmedIds(db, ids2);
+  const unconfirmed = unconfirmedIds(db, ids3);
   for (const entry of entries) {
     const outcome = fresh.get(entry.id);
     const own2 = checks2.get(entry.id) ?? [];
@@ -28057,6 +28057,8 @@ function renderSessionStart(status, extra) {
       )
     );
   }
+  if (extra?.weekly !== void 0 && extra.weekly !== null && extra.weekly !== "")
+    lines.push(inline(extra.weekly));
   if (extra?.compacted === true && sessionId !== null) {
     lines.push(
       `This conversation was just compacted. Before continuing, call save_session_record (session: ${inline(sessionId)}, trigger: compaction) with a record of the stretch that was compacted: title, span (phases covered), achieved, decisions with why, questions answered, choices made, and openItems. Short summaries in your own words, no pasted conversation and no secrets.`
@@ -29226,10 +29228,10 @@ function summaryLine(role, rel, content) {
       const total = [...counts.values()].reduce((n, l) => n + l.length, 0);
       if (total === 0) return "";
       const done = [...counts].filter(([s]) => DONE.test(s)).reduce((n, [, l]) => n + l.length, 0);
-      const active2 = [...counts].filter(([s]) => ACTIVE.test(s)).flatMap(([, l]) => l);
-      const names = active2.filter((n) => n !== "").slice(0, 4);
+      const active3 = [...counts].filter(([s]) => ACTIVE.test(s)).flatMap(([, l]) => l);
+      const names = active3.filter((n) => n !== "").slice(0, 4);
       return inline2(
-        `${String(total - done)} of ${String(total)} open${active2.length > 0 ? `, ${String(active2.length)} in progress${names.length > 0 ? ` (${names.join(", ")})` : ""}` : ""}`,
+        `${String(total - done)} of ${String(total)} open${active3.length > 0 ? `, ${String(active3.length)} in progress${names.length > 0 ? ` (${names.join(", ")})` : ""}` : ""}`,
         160
       );
     } catch {
@@ -29988,11 +29990,11 @@ function checkVerification(db, w) {
   const found = view === null ? null : findingOf(db, view);
   const elsewhere = w.source === "agent" && view !== null && (w.projectId ?? null) !== projectOfScope(view.scope === "area" ? "area" : "project", view.scopeKey);
   if (found === null || elsewhere) return no("no finding of that number is waiting here.");
-  const ids2 = new Set([w.sessionId ?? "", ...w.ids ?? []].filter((id) => id !== ""));
+  const ids3 = new Set([w.sessionId ?? "", ...w.ids ?? []].filter((id) => id !== ""));
   if (w.source === "agent") {
-    if (ids2.size === 0) return no("the host did not say which session this is.");
+    if (ids3.size === 0) return no("the host did not say which session this is.");
     const posters = [found.view.sessionId ?? "", found.view.processSessionId ?? ""];
-    if (posters.some((id) => ids2.has(id))) return no("a session cannot verify its own finding.");
+    if (posters.some((id) => ids3.has(id))) return no("a session cannot verify its own finding.");
   }
   const checked2 = examine(EvidenceInput, w.evidence ?? {});
   if (!checked2.ok) return no(checked2.reason);
@@ -32571,12 +32573,12 @@ function resolveContext(db, request) {
   for (const s of ordered) {
     if (handled.has(s.entry.id)) continue;
     const group = groupOf.get(s.entry.id) ?? [s];
-    const ids2 = group.map((member) => member.entry.id);
-    for (const id of ids2) handled.add(id);
+    const ids3 = group.map((member) => member.entry.id);
+    for (const id of ids3) handled.add(id);
     const critical = heldCritical(s.entry.id);
     const full = instanceCard.length + subjectKit.length + group.length > request.limits.maxEntries || !critical && ordinaryPlaced + group.length > request.limits.maxOrdinaryEntries;
     if (full) {
-      (critical ? overflowCritical : rejected).push(...ids2);
+      (critical ? overflowCritical : rejected).push(...ids3);
       continue;
     }
     if (!critical) ordinaryPlaced += group.length;
@@ -32688,11 +32690,11 @@ function resolveContext(db, request) {
   const dropLast = (list3, critical) => {
     const victim = list3.findLast((e) => heldCritical(e.id) === critical);
     if (victim === void 0) return void 0;
-    const ids2 = groupOf.get(victim.id)?.map((member) => member.entry.id) ?? [victim.id];
+    const ids3 = groupOf.get(victim.id)?.map((member) => member.entry.id) ?? [victim.id];
     for (const from of [subjectKit, instanceCard]) {
-      from.splice(0, from.length, ...from.filter((e) => !ids2.includes(e.id)));
+      from.splice(0, from.length, ...from.filter((e) => !ids3.includes(e.id)));
     }
-    return ids2;
+    return ids3;
   };
   let pack = build2(0);
   for (; ; ) {
@@ -33561,8 +33563,8 @@ function named(db, found, subject) {
   return `critical rules, possibly more than could be listed${list3 === "" ? "" : `, among them ${list3}`}`;
 }
 var any2 = (found) => found.ids.length > 0 || found.tooLarge;
-function without(found, ids2) {
-  return { ids: found.ids.filter((id) => !ids2.includes(id)), tooLarge: found.tooLarge };
+function without(found, ids3) {
+  return { ids: found.ids.filter((id) => !ids3.includes(id)), tooLarge: found.tooLarge };
 }
 function followed(db, to, rule) {
   const entry = getEntry(db, rule);
@@ -33946,6 +33948,7 @@ function handleLifecycle(service, input, options = {}) {
     const index = quietly2(() => renderIndex(service.getIndex({ cwd }))) ?? [];
     const missing2 = quietly2(() => service.missingFolders({ cwd })) ?? [];
     const card2 = quietly2(() => service.classCard({ cwd })) ?? null;
+    const weekly = hostSessionId === void 0 || sessionInfo === null ? null : quietly2(() => service.weeklyNudge({ host, hostSessionId }));
     return {
       kind: "text",
       text: renderSessionStart(status, {
@@ -33955,6 +33958,7 @@ function handleLifecycle(service, input, options = {}) {
         sessionId: sessionInfo?.id ?? null,
         handoffs: quietly2(() => service.startHandoffs({ cwd })) ?? [],
         compacted: source === "compact",
+        weekly: weekly ?? null,
         others: sessionInfo === null ? [] : quietly2(() => service.liveSessions({ cwd, hostSession })) ?? []
       })
     };
@@ -37355,7 +37359,202 @@ function recordLearning(db, ctx, items) {
   return items.map((item) => withTransaction(db, () => one(db, ctx, item)));
 }
 
+// src/learning/weekly.ts
+var REVIEWED_KEY = "weekly_review_at";
+var NUDGED_KEY = "weekly_nudge_session";
+function hasTable3(db, name) {
+  return db.sqlite.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== void 0;
+}
+function getState(db, key) {
+  if (!hasTable3(db, "review_state")) return null;
+  const row3 = db.sqlite.prepare("SELECT value FROM review_state WHERE key = ?").get(key);
+  return row3 === void 0 ? null : text(row3, "value");
+}
+function setState(db, key, value) {
+  db.sqlite.prepare(
+    `INSERT INTO review_state (key, value, at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, at = excluded.at`
+  ).run(key, value, db.now().toISOString());
+}
+function lastWeeklyReview(db) {
+  return getState(db, REVIEWED_KEY);
+}
+function finishWeeklyReview(db) {
+  const now = db.now().toISOString();
+  setState(db, REVIEWED_KEY, now);
+  audit(db, "owner-cli", "weekly.reviewed", "-");
+  return now;
+}
+function weeklySince(db) {
+  return lastWeeklyReview(db) ?? new Date(db.now().getTime() - 7 * DAY_MS).toISOString();
+}
+function itemOf(e, why3, waiting) {
+  return {
+    ref: e.id,
+    kind: "entry",
+    text: e.sensitive ? "" : e.text,
+    projectId: e.projectId,
+    why: why3,
+    source: e.source,
+    confidence: e.confidence,
+    ...waiting ? { unconfirmed: true } : {}
+  };
+}
+function ids(db, sql, ...params) {
+  return db.sqlite.prepare(sql).all(...params).map((r) => text(r, "id"));
+}
+function weeklyView(db, since) {
+  const entry = (id) => {
+    const found = getEntry(db, id);
+    return found?.state === "active" ? found : null;
+  };
+  const waiting = hasTable3(db, "learn_write") ? ids(
+    db,
+    `SELECT DISTINCT entry_id AS id FROM learn_write
+         WHERE kind = 'new' AND confirmed_at IS NULL AND undone_at IS NULL ORDER BY id`
+  ) : [];
+  const approved = ids(
+    db,
+    `SELECT DISTINCT result_entry_id AS id FROM proposal
+     WHERE status = 'approved' AND undone_at IS NULL AND result_entry_id IS NOT NULL
+       AND decided_at >= ? AND kind IN ('new-entry', 'supersede', 'pitfall') ORDER BY id`,
+    since
+  );
+  const unconfirmed = unconfirmedIds(db, [...waiting, ...approved]);
+  const newEntries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const id of [...waiting, ...approved]) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const e = entry(id);
+    if (e === null) continue;
+    newEntries.push(
+      itemOf(
+        e,
+        unconfirmed.has(id) ? "written by the learning pass; not confirmed" : "approved since the last review",
+        unconfirmed.has(id)
+      )
+    );
+  }
+  const now = db.now();
+  const active3 = activeEntries(db).filter((e) => decays(e));
+  const effective = effectiveFor(db, active3, standingFor(db, active3, now), now);
+  const decayed = [];
+  for (const e of active3) {
+    const state = effective.get(e.id);
+    if (state === void 0) continue;
+    const lost = e.confidence - state.confidence;
+    const steps = Math.floor(
+      (now.getTime() - Date.parse(state.confirmedAt)) / DAY_MS / TUNING.driftDays
+    );
+    const lastStep = Date.parse(state.confirmedAt) + steps * TUNING.driftDays * DAY_MS;
+    const lostInWindow = lost > 0 && steps > 0 && lastStep >= Date.parse(since);
+    if (state.confidence < TUNING.packFloor || lostInWindow) {
+      decayed.push(
+        itemOf(
+          e,
+          state.confidence < TUNING.packFloor ? `trust has fallen to ${String(state.confidence)}, below what packs offer` : `lost trust with age: ${String(e.confidence)} to ${String(state.confidence)}`,
+          false
+        )
+      );
+    }
+  }
+  const archived = ids(
+    db,
+    "SELECT DISTINCT subject AS id FROM audit_event WHERE kind = 'entry.archived' AND at >= ? ORDER BY id",
+    since
+  ).flatMap((id) => {
+    const e = getEntry(db, id);
+    return e?.state === "archived" ? [itemOf(e, "archived since the last review", false)] : [];
+  });
+  const disputed = hasTable3(db, "dispute") ? db.sqlite.prepare("SELECT id, a_id, b_id FROM dispute WHERE closed_at IS NULL ORDER BY id").all().map((r) => ({
+    ref: `dispute:${String(r["id"])}`,
+    kind: "dispute",
+    text: "",
+    projectId: null,
+    why: `${text(r, "a_id")} and ${text(r, "b_id")} disagree; settle with brain settle <winner> <loser>`
+  })) : [];
+  const unverified = hasTable3(db, "finding_verification") ? db.sqlite.prepare(
+    `SELECT p.id, p.project_id FROM proposal p
+           WHERE p.status = 'open' AND p.kind IN ('new-entry', 'pitfall') AND p.origin = 'agent'
+             AND NOT EXISTS (SELECT 1 FROM finding_verification v WHERE v.proposal_id = p.id)
+           ORDER BY p.id`
+  ).all().map((r) => ({
+    ref: `p${String(r["id"])}`,
+    kind: "finding",
+    text: "",
+    projectId: textOrNull(r, "project_id"),
+    why: "a proposal nobody has checked yet; see brain review"
+  })) : [];
+  return { since, newEntries, decayed, archived, disputed, unverified };
+}
+function weeklyTotals(view) {
+  return {
+    n: view.newEntries.length,
+    m: view.disputed.length,
+    others: view.decayed.length + view.archived.length + view.unverified.length
+  };
+}
+function storeAgeDays(db) {
+  const first = db.sqlite.prepare("SELECT MIN(at) AS at FROM audit_event").get();
+  const at = first === void 0 ? null : textOrNull(first, "at");
+  return at === null ? 0 : (db.now().getTime() - Date.parse(at)) / DAY_MS;
+}
+function weeklyReminder(db, sessionId) {
+  if (!hasTable3(db, "review_state")) return null;
+  const last = lastWeeklyReview(db);
+  const due = last === null ? storeAgeDays(db) > TUNING.weeklyNudgeDays : (db.now().getTime() - Date.parse(last)) / DAY_MS > TUNING.weeklyNudgeDays;
+  if (!due) return null;
+  if (getState(db, NUDGED_KEY) === sessionId) return null;
+  const view = weeklyView(db, weeklySince(db));
+  const { n, m, others } = weeklyTotals(view);
+  if (n + m + others === 0) return null;
+  setState(db, NUDGED_KEY, sessionId);
+  return `Weekly review is due: ${String(n)} new, ${String(m)} disputed. Run brain review --weekly.`;
+}
+function active2(db, id) {
+  const e = getEntry(db, id);
+  if (e?.state !== "active") throw new Error(`Entry ${id} is not active.`);
+  return e;
+}
+function approveInReview(db, id) {
+  const e = active2(db, id);
+  const next = reviseEntry(
+    db,
+    id,
+    e.revision,
+    { source: "stated", confidence: 5 },
+    "Weekly review: approved by the owner.",
+    "owner-cli"
+  );
+  confirmLearnWrites(db, id);
+  audit(db, "owner-cli", "weekly.approved", id);
+  return next;
+}
+function editInReview(db, id, newText) {
+  const e = active2(db, id);
+  const next = reviseEntry(
+    db,
+    id,
+    e.revision,
+    { text: newText, source: "stated", confidence: 5 },
+    "Weekly review: edited by the owner.",
+    "owner-cli"
+  );
+  confirmLearnWrites(db, id);
+  audit(db, "owner-cli", "weekly.edited", id);
+  return next;
+}
+
 // src/service/learning-pass-ops.ts
+var EMPTY_WEEK = {
+  since: "",
+  newEntries: [],
+  decayed: [],
+  archived: [],
+  disputed: [],
+  unverified: []
+};
 function createLearningPassOps(ctx) {
   return {
     ingestShell() {
@@ -37430,6 +37629,50 @@ function createLearningPassOps(ctx) {
         (db) => listLearnWrites(db, filter),
         () => []
       );
+    },
+    weeklyNudge(request) {
+      if (ctx.captureOff) return null;
+      ctx.requireEnabled();
+      let line2 = null;
+      ctx.readIfCurrent((db) => {
+        const id = sessionIdFor(request.host, request.hostSessionId);
+        const session = getSession(db, id);
+        if (session?.projectId == null) return;
+        line2 = weeklyReminder(db, id);
+      });
+      return line2;
+    },
+    weeklyReview() {
+      return ctx.read(
+        (db) => weeklyView(db, weeklySince(db)),
+        () => EMPTY_WEEK
+      );
+    },
+    weeklyApprove(request) {
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const e = approveInReview(db, request.entryId);
+          return { entryId: e.id, revision: e.revision };
+        })
+      );
+    },
+    weeklyEdit(request) {
+      const wanted = request.text.trim();
+      if (wanted === "" || wanted.length > 600) {
+        throw new Error("The new text must be between 1 and 600 characters.");
+      }
+      if (looksSecret(wanted) || redact(wanted).report.total > 0) {
+        throw new Error("The new text looks like it holds a credential, so it was not saved.");
+      }
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const e = editInReview(db, request.entryId, wanted);
+          return { entryId: e.id, revision: e.revision };
+        })
+      );
+    },
+    weeklyFinish() {
+      return ctx.write((db) => ({ reviewedAt: finishWeeklyReview(db) }));
     }
   };
 }
@@ -37614,12 +37857,12 @@ function pilotReport(db, projectId, since, options = {}) {
     after,
     after
   );
-  const ids2 = new Set(listed.map((s) => text(s, "id")));
+  const ids3 = new Set(listed.map((s) => text(s, "id")));
   const ownerOf = (r) => {
     const host = textOrNull(r, "session_id");
-    if (host !== null && ids2.has(host)) return host;
+    if (host !== null && ids3.has(host)) return host;
     const process4 = textOrNull(r, "process_session_id");
-    return process4 !== null && ids2.has(process4) ? process4 : null;
+    return process4 !== null && ids3.has(process4) ? process4 : null;
   };
   const selected = packs.flatMap((p) => {
     try {
@@ -37772,7 +38015,7 @@ function pilotReport(db, projectId, since, options = {}) {
       tokens: spread(packs.map((p) => int2(p, "tokens"))),
       overflow: packs.filter((p) => int2(p, "overflow") === 1).length,
       byClass: tally(packs.map((p) => text(p, "match_class"))),
-      unattributed: packs.filter((p) => !ids2.has(textOrNull(p, "session_id") ?? "")).length,
+      unattributed: packs.filter((p) => !ids3.has(textOrNull(p, "session_id") ?? "")).length,
       foreignEntries
     },
     lookups: int2(lookups[0] ?? {}, "n"),
@@ -43861,7 +44104,7 @@ function cwdOf(c, seed, nowhere) {
   const root = c.project === null ? void 0 : seed.projects.find((p) => p.id === c.project)?.root;
   return root ?? nowhere;
 }
-function ids(pack) {
+function ids2(pack) {
   return [
     ...pack.instanceCard.map((e) => e.id),
     ...pack.subjectKit.map((e) => e.id),
@@ -43869,7 +44112,7 @@ function ids(pack) {
   ];
 }
 function scoreCase(c, pack) {
-  const got = new Set(ids(pack));
+  const got = new Set(ids2(pack));
   const artifacts = new Set(pack.artifacts.map((a) => a.id));
   const projects = new Set((pack.mentionedProjects ?? []).map((p) => p.id));
   const missing2 = (c.mustRetrieve ?? []).filter((id) => !got.has(id));
@@ -44040,6 +44283,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
 var SWITCHES = /* @__PURE__ */ new Set([
   "yes",
   "week",
+  "weekly",
   "help",
   "private",
   "supersede",
@@ -44142,6 +44386,8 @@ var HELP = [
   "  brain session delete <ses-id> --yes remove a session and everything it wrote",
   "",
   "Learning (proposals wait for review; nothing is trusted until approved)",
+  "  brain review --weekly           the weekly review: new, decayed, archived, disputed and unchecked;",
+  "                                  approve (stated, confidence 5), edit or delete each; without a terminal it only lists",
   "  brain review [--project <id>] [--kind discovery|mark|flag]",
   "                                  walk what is waiting, most urgent first, and settle each;",
   "                                  without a terminal it only lists",
@@ -44540,6 +44786,74 @@ function menu(options) {
     const unique = options.filter((x) => x.startsWith(letter)).length === 1;
     return `${String(i + 1)} ${o}${unique ? ` (${letter})` : ""}`;
   }).join(" / ");
+}
+async function walkWeekly(service, io2, ask2) {
+  const view = service.weeklyReview();
+  const groups = [
+    ["New or approved since the last review", view.newEntries, true],
+    ["Trust lost with age", view.decayed, true],
+    ["Archived since the last review", view.archived, false],
+    ["Disagreeing entries (settle with brain settle)", view.disputed, false],
+    ["Findings nobody has checked", view.unverified, false]
+  ];
+  if (groups.every(([, items]) => items.length === 0)) {
+    io2.out("Nothing is waiting for the weekly review.");
+    return 0;
+  }
+  for (const [title, items, actionable] of groups) {
+    if (items.length === 0) continue;
+    io2.out(`
+${title}: ${String(items.length)}`);
+    let position = 0;
+    for (const item of items) {
+      position += 1;
+      for (; ; ) {
+        io2.out(
+          `
+${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed === true ? " (unconfirmed)" : ""}`
+        );
+        if (item.text !== "") io2.out(`  ${item.text}`);
+        io2.out(
+          `  ${item.why}${item.source === void 0 ? "" : `; source ${item.source}, confidence ${String(item.confidence ?? 0)}`}`
+        );
+        const options = actionable ? ["approve", "edit", "delete", "skip", "why", "quit"] : ["skip", "why", "quit"];
+        const answer = (await ask2(`[${options.join("/")}] `)).trim().toLowerCase();
+        if (answer === "quit") {
+          io2.out("Stopped. The review is not marked as finished.");
+          return 0;
+        }
+        if (answer === "skip" || answer === "") break;
+        if (!options.includes(answer)) {
+          io2.out(`Answer one of: ${options.join(", ")}.`);
+          continue;
+        }
+        try {
+          if (answer === "why") {
+            io2.out(json(item.kind === "entry" ? service.why(item.ref) : item));
+            continue;
+          }
+          if (answer === "approve") {
+            io2.out(json(service.weeklyApprove({ entryId: item.ref })));
+          } else if (answer === "edit") {
+            const typed = (await ask2("New text: ")).trim();
+            if (typed === "") {
+              io2.out("Nothing typed; left as it is.");
+              continue;
+            }
+            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: typed })));
+          } else {
+            io2.out(json(service.archiveEntry({ id: item.ref })));
+          }
+        } catch (err) {
+          io2.out(err instanceof Error ? err.message : "That could not be done.");
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  io2.out(json(service.weeklyFinish()));
+  return 0;
 }
 async function walkQueue(service, io2, queue, ask2) {
   if (queue.length === 0) {
@@ -45229,6 +45543,13 @@ ${HELP}`);
         io2.out(json(service.exportMarkdown()));
         return 0;
       case "review": {
+        if (args.switches.has("weekly")) {
+          if (!io2.interactive || io2.ask === void 0) {
+            io2.out(json(service.weeklyReview()));
+            return 0;
+          }
+          return await walkWeekly(service, io2, io2.ask.bind(io2));
+        }
         const kind = flag("kind");
         if (kind !== void 0 && !["discovery", "mark", "flag"].includes(kind)) {
           io2.err("--kind must be one of: discovery, mark, flag.");

@@ -116,6 +116,11 @@ export function handleLifecycle(
     const index = quietly(() => renderIndex(service.getIndex({ cwd }))) ?? [];
     const missing = quietly(() => service.missingFolders({ cwd })) ?? [];
     const card = quietly(() => service.classCard({ cwd })) ?? null;
+    // One line, once per session, only when a weekly review is due and something waits.
+    const weekly =
+      hostSessionId === undefined || sessionInfo === null
+        ? null
+        : quietly(() => service.weeklyNudge({ host, hostSessionId }));
     return {
       kind: "text",
       text: renderSessionStart(status, {
@@ -125,6 +130,7 @@ export function handleLifecycle(
         sessionId: sessionInfo?.id ?? null,
         handoffs: quietly(() => service.startHandoffs({ cwd })) ?? [],
         compacted: source === "compact",
+        weekly: weekly ?? null,
         others:
           sessionInfo === null
             ? []
