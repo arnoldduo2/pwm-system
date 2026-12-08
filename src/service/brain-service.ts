@@ -108,6 +108,7 @@ import {
 import { capabilityFor } from "../install/hosts.js";
 import { createActionOps, type ActionOps } from "./action-ops.js";
 import { createBatchOps, type BatchOps } from "./batch-ops.js";
+import { createBootstrapOps, type BootstrapOps } from "./bootstrap-ops.js";
 import { createLearningPassOps, type LearningPassOps } from "./learning-pass-ops.js";
 import type { Channel } from "../plugins/contract/host-adapter.js";
 import { EMPTY_CAPTURE_REPORT, captureReport, type CaptureReport } from "./capture-report.js";
@@ -320,7 +321,7 @@ export class AccessDeniedError extends Error {
 
 /** The one application boundary. MCP, CLI and hooks all call this and hold no rules of their own. */
 export interface BrainService
-  extends SessionOps, LearningOps, ActionOps, LearningPassOps, BatchOps {
+  extends SessionOps, LearningOps, ActionOps, LearningPassOps, BatchOps, BootstrapOps {
   /** After how many prompts without a saved record the agent is reminded. Zero means never. */
   nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
@@ -793,6 +794,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     }),
     ...learning,
     ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write, read }),
+    ...createBootstrapOps({ write }),
     ...createBatchOps({
       requireEnabled,
       write,

@@ -43,6 +43,11 @@ const DECISION_LIKE = [
   /\b(?:our|the)\s+(?:policy|rule|standard)\s+(?:is|says)\b/i,
 ];
 
+/** True when a statement reads as a decision or a rule, which is proposed and approved, never learned. */
+export function isDecisionLike(text: string): boolean {
+  return DECISION_LIKE.some((pattern) => pattern.test(text));
+}
+
 /** Pointers to content from outside: they cannot be the ground of a standing fact. */
 const FOREIGN_EVIDENCE: ReadonlySet<string> = new Set(["web", "email", "rag"]);
 

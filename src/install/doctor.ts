@@ -539,7 +539,7 @@ function allowlistSection(ctx: DoctorContext): DoctorSection {
       findings: [
         note(
           "No allowlist file: shell capture is off, and registered projects are watched by transcript as before.",
-          `to allow observation, write ${file} by hand`,
+          `to allow observation, run brain bootstrap apply with an answers file (docs/bootstrap-prompt.md), or write ${file} by hand`,
         ),
       ],
     };

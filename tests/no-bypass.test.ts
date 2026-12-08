@@ -400,6 +400,8 @@ interface CliRow {
   readonly argv: readonly string[];
   readonly interactive?: boolean;
   readonly stdin?: string;
+  /** The answer the owner types to every question, for a command that asks one line at a time. */
+  readonly answer?: string;
   /** Service methods (or setup's store functions) that must be among the calls. */
   readonly expects?: readonly string[];
   /**
@@ -431,6 +433,16 @@ const CLI_EXEMPT: Readonly<Record<string, string>> = {
 function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
   const seed = path.join(dir, "seed.json");
   fs.writeFileSync(seed, JSON.stringify({ version: 1 }));
+  const answers = path.join(dir, "answers.json");
+  fs.writeFileSync(
+    answers,
+    JSON.stringify({
+      version: 1,
+      projectRoots: [],
+      allowlist: { roots: [], shell: false, transcripts: true },
+      facts: [],
+    }),
+  );
   const folder = tmpDir("pb-nobypass-proj-");
   const hookInput = JSON.stringify({ session_id: "s1", cwd: dir, prompt: "add a migration" });
   return {
@@ -517,6 +529,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     reinstate: [{ argv: ["reinstate", "e1"], expects: ["reinstate"] }],
     aging: [{ argv: ["aging"], expects: ["agingPreview"] }],
     learned: [{ argv: ["learned"], expects: ["learnedWrites"] }],
+    bootstrap: [{ argv: ["bootstrap", "apply", answers], answer: "n", expects: ["listProjects"] }],
     dispute: [{ argv: ["dispute", "e1", "e2"], expects: ["openDispute"] }],
     confirm: [{ argv: ["confirm", "e1"], expects: ["ownerSignal"] }],
     index: [{ argv: ["index"], expects: ["getIndex"] }],
@@ -574,6 +587,7 @@ function io(dir: string, row: CliRow, home = tmpDir("pb-nobypass-home-")): CliIo
     },
     // The owner at a terminal says yes, so each command gets as far as it can.
     confirm: () => Promise.resolve(true),
+    ...(row.answer === undefined ? {} : { ask: () => Promise.resolve(row.answer ?? "") }),
     interactive: row.interactive ?? true,
     env: { PROJECT_BRAIN_HOME: path.join(dir, "store") },
     cwd: dir,

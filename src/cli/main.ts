@@ -28,6 +28,13 @@ import {
 import { installAntigravity, uninstallAntigravity } from "../install/antigravity.js";
 import { renderDoctor, runDoctor } from "../install/doctor.js";
 import { runObserve } from "./observe.js";
+import {
+  ANSWERS_MAX_BYTES,
+  BootstrapAnswers,
+  folderRefusal,
+  mergeAllowlist,
+  projectIdFor,
+} from "../install/bootstrap.js";
 import { runSetup, setupPaths, validateStorePath } from "../install/setup.js";
 import {
   applyInstall,
@@ -153,6 +160,7 @@ export const CLI_COMMANDS = [
   "capture",
   "allowlist",
   "observe",
+  "bootstrap",
   "learned",
   "files",
   "grant",
@@ -376,6 +384,7 @@ const HELP = [
   "                                  were approved, against the pass marks; counts only",
   "  brain allowlist show            what the observer may watch (the hand-edited allowlist.json)",
   "  brain allowlist check <path>    whether a folder is inside it, and which root",
+  "  brain bootstrap apply <file>    take in the answers an agent wrote (projects, allowlist, facts), a y/n for each",
   "  brain observe install|uninstall|status --shell powershell|bash [--profile <file>]",
   "                                  show, then (at a terminal, after a typed yes) add or remove",
   "                                  the marked shell-profile block that notes commands run in",
@@ -1773,6 +1782,151 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (!(await confirmed(question))) return 1;
         io.out(json(service.reinstate({ id })));
         return 0;
+      }
+      case "bootstrap": {
+        const usage = "brain bootstrap apply <answers file>";
+        if (rest[0] !== "apply" || rest[1] === undefined || rest.length !== 2) {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain bootstrap apply")) return 1;
+        if (io.ask === undefined) {
+          io.err("brain bootstrap apply needs to ask you about each item. Nothing was changed.");
+          return 1;
+        }
+        const ask = io.ask.bind(io);
+        const file = path.resolve(cwd, rest[1]);
+        let answers: BootstrapAnswers;
+        try {
+          if (fs.statSync(file).size > ANSWERS_MAX_BYTES) {
+            io.err(`${file} is larger than 256 KB. Nothing was changed.`);
+            return 2;
+          }
+          const raw = fs.readFileSync(file, "utf8");
+          const parsed = BootstrapAnswers.safeParse(
+            JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw),
+          );
+          if (!parsed.success) {
+            const why = parsed.error.issues
+              .slice(0, 3)
+              .map((i) => `${i.path.join(".") || "file"}: ${i.message}`)
+              .join("; ");
+            io.err(`The answers file does not fit the schema (${why}). Nothing was changed.`);
+            return 2;
+          }
+          answers = parsed.data;
+        } catch {
+          io.err(`${file} could not be read as JSON. Nothing was changed.`);
+          return 2;
+        }
+        let refused = 0;
+        const refuse = (what: string, why: string): void => {
+          refused += 1;
+          io.out(`Refused ${what}: ${why}`);
+        };
+        const yes = async (question: string): Promise<boolean> =>
+          /^y(es)?$/i.test((await ask(`${question} [y/n] `)).trim());
+        const known = service.listProjects();
+        const taken = new Set(known.map((p) => p.id));
+        const sameRoot = (a: string, b: string): boolean =>
+          process.platform === "win32"
+            ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+            : path.resolve(a) === path.resolve(b);
+        // Folders to register: those already registered need nothing.
+        const projectPlan: { root: string; id: string; add: boolean; accepted: boolean }[] = [];
+        for (const root of answers.projectRoots) {
+          const why = folderRefusal(root, io.home);
+          if (why !== null) {
+            refuse("project folder", why);
+            continue;
+          }
+          const existing = known.find((p) => p.roots.some((r) => sameRoot(r, root)));
+          if (existing !== undefined) {
+            projectPlan.push({ root, id: existing.id, add: false, accepted: true });
+            io.out(`Already registered as project ${existing.id}: ${root}`);
+            continue;
+          }
+          const id = projectIdFor(root, taken);
+          taken.add(id);
+          const accepted = await yes(`Register ${path.resolve(root)} as project ${id}?`);
+          projectPlan.push({ root, id, add: true, accepted });
+        }
+        const allowRoots: string[] = [];
+        const current = loadAllowlist(allowlistDir(io.home));
+        for (const root of answers.allowlist.roots) {
+          const why = folderRefusal(root, io.home);
+          if (why !== null) {
+            refuse("allowlist folder", why);
+            continue;
+          }
+          if (current.state === "ok" && current.roots.some((r) => sameRoot(r, root))) {
+            io.out(`Already in the allowlist: ${root}`);
+            continue;
+          }
+          if (await yes(`Let the observer watch ${path.resolve(root)}?`)) allowRoots.push(root);
+        }
+        const shellOn =
+          answers.allowlist.shell && !(current.state === "ok" && current.shell)
+            ? await yes("Turn shell capture on (program names only, never arguments)?")
+            : false;
+        const transcriptsOff =
+          !answers.allowlist.transcripts && !(current.state === "ok" && !current.transcripts)
+            ? await yes("Turn transcript watching off?")
+            : false;
+        const facts: { projectId: string; text: string; triggers: string[] }[] = [];
+        for (const fact of answers.facts) {
+          const problem = service.checkBootstrapFact(fact.text);
+          if (problem !== null) {
+            refuse("fact", `${problem}.`);
+            continue;
+          }
+          const named =
+            fact.project ??
+            (answers.projectRoots.length === 1 ? answers.projectRoots[0] : undefined);
+          const byRoot = projectPlan.find((p) => named !== undefined && sameRoot(p.root, named));
+          const target =
+            byRoot ?? (named === undefined ? undefined : known.find((p) => p.id === named));
+          if (named === undefined || target === undefined) {
+            refuse("fact", "it names no project the answers or the store know.");
+            continue;
+          }
+          if (byRoot !== undefined && !byRoot.accepted) {
+            io.out(`Skipped a fact: its project ${byRoot.id} was not added.`);
+            continue;
+          }
+          const projectId = target.id;
+          if (await yes(`Keep as a fact of project ${projectId}: "${fact.text}"?`)) {
+            facts.push({ projectId, text: fact.text, triggers: fact.triggers });
+          }
+        }
+        // Everything has been answered; only now is anything written.
+        const done: Record<string, unknown> = {};
+        const added = projectPlan.filter((p) => p.add && p.accepted);
+        for (const p of added) {
+          service.saveProject({
+            id: p.id,
+            name: path.basename(path.resolve(p.root)),
+            root: path.resolve(p.root),
+            aliases: [],
+            domains: [],
+            purpose: "",
+            visibility: "shared-on-request",
+          });
+        }
+        if (added.length > 0) done["projects"] = added.map((p) => p.id);
+        if (allowRoots.length > 0 || shellOn || transcriptsOff) {
+          const merged = mergeAllowlist(allowlistDir(io.home), {
+            roots: allowRoots,
+            shellOn,
+            transcriptsOff,
+          });
+          done["allowlistRoots"] = merged.added;
+          if (shellOn) done["shell"] = "on";
+          if (transcriptsOff) done["transcripts"] = "off";
+        }
+        if (facts.length > 0) done["facts"] = service.applyBootstrapFacts(facts);
+        io.out(Object.keys(done).length === 0 ? "Nothing was written." : json(done));
+        return refused > 0 ? 1 : 0;
       }
       case "learned": {
         // Entry ids of every project, private ones included: for the owner only.

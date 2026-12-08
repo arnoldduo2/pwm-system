@@ -1,5 +1,5 @@
 {
-  "note": "Every sentence in plugin/skills, plugin/agents and plugin/commands that speaks of approving, deciding, accepting, the owner, grants or permission, as reviewed on 2026-11-22 (one sentence added 2026-11-23; one on the accepted-unedited signal added 2026-12-01 with wave 2; two added 2026-12-04 with wave 3, on what an unapproved proposal appears in and on the notice board; the owner read the wave 2 and wave 3 sentences and accepted them on 2026-12-04, as relayed by the main session). A change to any of them fails tests/plugin-prose.test.ts until a person has read the new wording and updated this list (print the current list with PB_PROSE_PRINT=1). WAVE 4 (2026-12-08): three sentences in skills/project-brain/SKILL.md, on record_learning and unconfirmed entries, were added by the wave 4 builder and are WAITING FOR THE OWNER'S READ at the wave 4 checkpoint; they are listed here only so the test passes. WAVE 4 Task 7 added the same way: the sentences in commands/phase-zero.md and two in skills/project-brain/SKILL.md, on submit_decision_batch and who approves a batch; also WAITING FOR THE OWNER'S READ.",
+  "note": "Every sentence in plugin/skills, plugin/agents and plugin/commands that speaks of approving, deciding, accepting, the owner, grants or permission, as reviewed on 2026-11-22 (one sentence added 2026-11-23; one on the accepted-unedited signal added 2026-12-01 with wave 2; two added 2026-12-04 with wave 3, on what an unapproved proposal appears in and on the notice board; the owner read the wave 2 and wave 3 sentences and accepted them on 2026-12-04, as relayed by the main session). A change to any of them fails tests/plugin-prose.test.ts until a person has read the new wording and updated this list (print the current list with PB_PROSE_PRINT=1). WAVE 4 (2026-12-08): three sentences in skills/project-brain/SKILL.md, on record_learning and unconfirmed entries, were added by the wave 4 builder and are WAITING FOR THE OWNER'S READ at the wave 4 checkpoint; they are listed here only so the test passes. WAVE 4 Task 7 added the same way: the sentences in commands/phase-zero.md and two in skills/project-brain/SKILL.md, on submit_decision_batch and who approves a batch; also WAITING FOR THE OWNER'S READ. WAVE 4 Task 8 added the sentences of commands/bootstrap.md the same way.",
   "sentences": [
     "agents/brain-reviewer.md: It settles clear marks and escalates the rest to the owner.",
     "agents/brain-reviewer.md: It never approves a proposal and never archives or changes an entry.",
@@ -68,6 +68,15 @@
     "skills/project-brain/SKILL.md: | Put the decisions the user stated at the start of a project to the owner together | `submit_decision_batch` |",
     "skills/project-brain/SKILL.md: At the start of a project, the decisions the owner stated (stack, tools, rules of the house) may go in one call to `submit_decision_batch`, 1 to 15 at a time (`/project-brain:phase-zero` does this).",
     "skills/project-brain/SKILL.md: Use only what the owner told you, never what you inferred from files.",
-    "skills/project-brain/SKILL.md: Each becomes an ordinary decision proposal and waits; the owner approves the batch, or all but a few of it, at a terminal with `brain approve --batch <id>`, and you cannot."
+    "skills/project-brain/SKILL.md: Each becomes an ordinary decision proposal and waits; the owner approves the batch, or all but a few of it, at a terminal with `brain approve --batch <id>`, and you cannot.",
+    "commands/bootstrap.md: description: Interview the owner and write the answers file for brain bootstrap apply",
+    "commands/bootstrap.md: Help the owner set Project Brain up on this machine.",
+    "commands/bootstrap.md: You only write an answers file; the owner applies it.",
+    "commands/bootstrap.md: Look at the folders where the owner keeps projects.",
+    "commands/bootstrap.md: Ask the owner, one question at a time, which folders are projects, which folders the observer may watch (a folder, never a whole drive, the user profile or a system folder), whether shell capture should be on, and which standing facts they want kept.",
+    "commands/bootstrap.md: A decision or a rule is not a fact: point the owner to `/project-brain:phase-zero` for those.",
+    "commands/bootstrap.md: Never ask for, accept or write a password, a key, a token or a connection string.",
+    "commands/bootstrap.md: If the owner offers one, decline and say why.",
+    "commands/bootstrap.md: Tell the owner the file's path and that they run `brain bootstrap apply <path>` at a terminal, which asks y or n for each item."
   ]
 }

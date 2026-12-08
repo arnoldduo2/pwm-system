@@ -8,7 +8,7 @@ var __export = (target, all) => {
 
 // src/index.ts
 import os8 from "node:os";
-import path33 from "node:path";
+import path34 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path34) {
-  if (!path34)
+function getElementAtPath(obj, path35) {
+  if (!path35)
     return obj;
-  return path34.reduce((acc, key) => acc?.[key], obj);
+  return path35.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path34, issues) {
+function prefixIssues(path35, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path34);
+    iss.path.unshift(path35);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path34 = []) => {
+  const processError = (error3, path35 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path34, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path35, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path34, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path35, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path34, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path35, ...issue2.path]);
       } else {
-        const fullpath = [...path34, ...issue2.path];
+        const fullpath = [...path35, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -10496,9 +10496,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path34 = issue2.path.map(String);
-      const key = path34.length > 0 ? path34.join(".") : "_meta";
-      if (path34.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path35 = issue2.path.map(String);
+      const key = path35.length > 0 ? path35.join(".") : "_meta";
+      if (path35.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10806,17 +10806,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path34, reachable) => {
+  const visit = (node2, path35, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path34.length === 0) return `${pathName(path34)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path35.length === 0) return `${pathName(path35)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path34)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path34)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path35)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path35)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path34)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path35)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10825,14 +10825,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower2, raw);
       declarations.push({
-        path: path34,
+        path: path35,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path34, key], reachable);
+      const fault$1 = visit(child, [...path35, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10840,7 +10840,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path34, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path35, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10885,8 +10885,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path34) {
-  return path34.length === 0 ? "<root>" : path34.join(".");
+function pathName(path35) {
+  return path35.length === 0 ? "<root>" : path35.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11139,7 +11139,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path34, vendor, unsupported) {
+function walkProperty(node2, path35, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11147,8 +11147,8 @@ function walkProperty(node2, path34, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path34}.${key}`);
-  } else unsupported.push(`${path34}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path35}.${key}`);
+  } else unsupported.push(`${path35}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11165,11 +11165,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path34 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path34}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path35 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path35}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path34 ? `${path34}.${key}` : key;
+    const childPath = path35 ? `${path35}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15307,8 +15307,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path34) {
-    let input = path34;
+  function removeDotSegments(path35) {
+    let input = path35;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -15646,8 +15646,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path34 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path34 && path34 !== "/" ? path34 : void 0;
+      const path35 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path35 && path35 !== "/" ? path35 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -19750,11 +19750,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs32, exportName) {
+  function addFormats2(ajv, list3, fs33, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs32[f]);
+    for (const f of list3) ajv.addFormat(f, fs33[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21598,8 +21598,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs31 from "node:fs";
-import path32 from "node:path";
+import fs32 from "node:fs";
+import path33 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -26156,12 +26156,12 @@ function skillRefusal(db, w) {
   if (w.outcome === "failed" && note2 === "") return "say in a note what failed.";
   if (w.source === "owner" || w.sessionId === null) return null;
   const count = (sql, ...values) => int2(db.sqlite.prepare(sql).get(...values) ?? {}, "n");
-  const same = count(
+  const same2 = count(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND entry_id = ?",
     w.sessionId,
     w.entryId
   );
-  if (same >= PER_SKILL) return "this session has reported on this skill often enough.";
+  if (same2 >= PER_SKILL) return "this session has reported on this skill often enough.";
   const today = count(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND at >= ?",
     w.sessionId,
@@ -26386,12 +26386,12 @@ function classifyAgainst(input, candidates) {
     const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
     if (shared2 === 0 || shared2 < needed) continue;
     const j = overlap(tokens, other);
-    const same = polarity(candidate.text) === direction;
-    if (same && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
+    const same2 = polarity(candidate.text) === direction;
+    if (same2 && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
       sure = better(sure, candidate.id, j);
-    } else if (same && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
-    else if (same && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
-    else if (!same && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
+    } else if (same2 && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
+    else if (same2 && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
+    else if (!same2 && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
     if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
   }
   if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
@@ -31262,8 +31262,8 @@ function requestHandoff(db, w) {
       return refused2("no constraint of that id applies here.");
     }
     const waiting = listHandoffs(db, { projectId: w.projectId, states: ["open", "parked"] });
-    const same = waiting.find((h) => h.command === command);
-    if (same !== void 0) return { outcome: "already", id: same.id };
+    const same2 = waiting.find((h) => h.command === command);
+    if (same2 !== void 0) return { outcome: "already", id: same2.id };
     if (waiting.length >= MAX_OPEN_HANDOFFS) {
       return refused2(`${String(MAX_OPEN_HANDOFFS)} commands are already waiting here.`);
     }
@@ -34966,9 +34966,9 @@ function bashTargets(program, args) {
   }
   return found;
 }
-function realised(target, windows2) {
-  if (windows2 !== (process.platform === "win32")) return target;
-  const lib = windows2 ? path17.win32 : path17.posix;
+function realised(target, windows3) {
+  if (windows3 !== (process.platform === "win32")) return target;
+  const lib = windows3 ? path17.win32 : path17.posix;
   const missing2 = [];
   let at = target;
   for (; ; ) {
@@ -34991,21 +34991,21 @@ function realised(target, windows2) {
 }
 function insideTemp(target, tempDir, shell) {
   if (/[$*?[\]{}%`]/.test(target) || target.startsWith("~")) return false;
-  const windows2 = /^[A-Za-z]:/.test(tempDir);
-  const lib = windows2 ? path17.win32 : path17.posix;
-  const written = windows2 && shell === "bash" ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
-  if (windows2 ? !/^[A-Za-z]:[\\/]/.test(written) : !written.startsWith("/")) return false;
-  const parts = written.slice(windows2 ? 3 : 1).split(windows2 ? /[\\/]/ : "/");
+  const windows3 = /^[A-Za-z]:/.test(tempDir);
+  const lib = windows3 ? path17.win32 : path17.posix;
+  const written = windows3 && shell === "bash" ? target.replace(/^\/([A-Za-z])\//, "$1:/") : target;
+  if (windows3 ? !/^[A-Za-z]:[\\/]/.test(written) : !written.startsWith("/")) return false;
+  const parts = written.slice(windows3 ? 3 : 1).split(windows3 ? /[\\/]/ : "/");
   if (parts.some((part) => part === ".." || part !== "." && /[ .]$/.test(part))) return false;
-  if (windows2 && parts.some((part) => part.includes(":"))) return false;
+  if (windows3 && parts.some((part) => part.includes(":"))) return false;
   const fold = (p) => {
     const normal = lib.normalize(p).replace(/[\\/]+$/, "");
-    return windows2 ? normal.toLowerCase() : normal;
+    return windows3 ? normal.toLowerCase() : normal;
   };
   const within2 = (child, folder2) => fold(child).startsWith(fold(folder2) + lib.sep);
   if (!within2(written, tempDir)) return false;
-  const real3 = realised(written, windows2);
-  const realTemp = realised(tempDir, windows2);
+  const real3 = realised(written, windows3);
+  const realTemp = realised(tempDir, windows3);
   return real3 !== null && realTemp !== null && within2(real3, realTemp);
 }
 function makesLink(segment) {
@@ -36709,6 +36709,315 @@ function createBatchOps(ctx) {
   };
 }
 
+// src/service/bootstrap-ops.ts
+import { createHash } from "node:crypto";
+
+// src/learning/pass.ts
+var ACTOR = "learning-pass";
+var DECISION_LIKE = [
+  /\b(?:we|i|the owner|owner)\s+(?:have\s+|had\s+)?(?:decided|agreed|chose|choose|settled on)\b/i,
+  /\b(?:we|i)\s+(?:will|are going to|are going with|'ll)\s+(?:use|go with|adopt|switch)\b/i,
+  /\bdecision\s*[:-]/i,
+  /\b(?:from now on|going forward|henceforth)\b/i,
+  /\b(?:must|shall|should)\s+(?:always|never)\b/i,
+  /\b(?:always|never)\s+(?:use|run|commit|push|delete|add|call|write|do)\b/i,
+  /\b(?:our|the)\s+(?:policy|rule|standard)\s+(?:is|says)\b/i
+];
+function isDecisionLike(text2) {
+  return DECISION_LIKE.some((pattern) => pattern.test(text2));
+}
+var FOREIGN_EVIDENCE = /* @__PURE__ */ new Set(["web", "email", "rag"]);
+function refuse(db, code, reason2) {
+  audit(db, ACTOR, "learn.refused", "-", { reason: code });
+  return { outcome: "refused", reason: reason2 };
+}
+function hasSecret(value) {
+  return looksSecret(value) || redact(value).report.total > 0;
+}
+function checkItem(db, ctx, item) {
+  const text2 = item.text.trim();
+  if (text2 === "" || text2.length > 600) {
+    return refuse(db, "text", "The text is empty or longer than 600 characters.");
+  }
+  if ([text2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+    hasSecret
+  )) {
+    return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
+  }
+  if (DECISION_LIKE.some((pattern) => pattern.test(text2))) {
+    return refuse(
+      db,
+      "decision",
+      "This reads like a decision or a rule. Those are proposed with submit_proposal or propose_decision, and the owner decides."
+    );
+  }
+  if (item.evidence.some((e) => FOREIGN_EVIDENCE.has(e.kind))) {
+    return refuse(
+      db,
+      "foreign-evidence",
+      "A fact cannot rest on a web page, an email or retrieved text. Only what the owner said or what you did yourself can be kept."
+    );
+  }
+  if (item.basis === "owner-words") {
+    const pointed = item.evidence.some(
+      (e) => e.kind === "session-record" && getSessionRecord(db, e.pointer)?.info.sessionId === ctx.session.id
+    );
+    if (item.source !== "observed" || !pointed) {
+      return refuse(
+        db,
+        "basis",
+        'basis "owner-words" needs source "observed" and a pointer to a session record of this session.'
+      );
+    }
+  }
+  return null;
+}
+function capRefusal(db, ctx) {
+  if (newInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
+    return refuse(
+      db,
+      "cap-session",
+      `This session has already added ${String(TUNING.learnNewPerSession)} new facts. The rest stays with the owner: use submit_proposal.`
+    );
+  }
+  const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1e3).toISOString();
+  if (newSince(db, since) >= TUNING.learnNewPerDay) {
+    return refuse(
+      db,
+      "cap-day",
+      `${String(TUNING.learnNewPerDay)} new facts were added in the last day. Try again tomorrow, or use submit_proposal.`
+    );
+  }
+  return null;
+}
+function entryPayload(item) {
+  return {
+    type: item.type,
+    scope: "project",
+    text: item.text.trim(),
+    triggers: item.triggers,
+    examples: item.examples,
+    stability: "drift",
+    critical: false,
+    sensitive: false,
+    verify: null,
+    fits: null,
+    variantOf: null
+  };
+}
+function proposeNew(db, ctx, item) {
+  return insertProposal(db, {
+    projectId: ctx.project.id,
+    kind: "new-entry",
+    payload: { entry: entryPayload(item), reason: "Session-end learning pass." },
+    scope: "project",
+    scopeKey: ctx.project.id,
+    targetEntryId: null,
+    targetRevision: null,
+    // A proposal's source is the owner's word or the agent's own action; "inferred" is the
+    // entry's source only, set when the proposal is applied.
+    sourceClass: "observed",
+    origin: "agent",
+    sessionId: ctx.session.id,
+    processSessionId: ctx.processId,
+    evidence: item.evidence.slice(0, 6)
+  });
+}
+function writeNew(db, ctx, item, confidence) {
+  const proposalId = proposeNew(db, ctx, item);
+  const result = decide(db, proposalId, "approve", {
+    decidedBy: "system",
+    sessionId: ctx.session.id,
+    reason: "Session-end learning pass.",
+    confidence,
+    ...item.source === "inferred" ? { source: "inferred" } : {}
+  });
+  if (result.outcome !== "approved") {
+    return refuse(db, "apply", "The entry could not be written.");
+  }
+  return { entryId: result.entry.id, proposalId };
+}
+function isWritten(r) {
+  return "proposalId" in r && "entryId" in r && !("outcome" in r);
+}
+function record3(db, ctx, entryId, kind, proposalId) {
+  addLearnWrite(db, {
+    entryId,
+    kind,
+    proposalId,
+    sessionId: ctx.session.id,
+    projectId: ctx.project.id
+  });
+  audit(db, ACTOR, `learn.${kind}`, entryId, { session: ctx.session.id });
+}
+function one(db, ctx, item) {
+  const refused3 = checkItem(db, ctx, item);
+  if (refused3 !== null) return refused3;
+  const text2 = item.text.trim();
+  const verdict3 = findSimilar(db, text2, {
+    scope: "project",
+    scopeKey: ctx.project.id,
+    project: ctx.project
+  });
+  if (verdict3.kind === "blocked") {
+    return refuse(
+      db,
+      "blocked",
+      "This was turned down or removed before. It was not stored again."
+    );
+  }
+  if (verdict3.kind === "open-duplicate") {
+    return {
+      outcome: "refused",
+      proposalId: verdict3.proposalId,
+      reason: `The same text is already waiting for review as proposal ${String(verdict3.proposalId)}.`
+    };
+  }
+  if (verdict3.kind === "duplicate") {
+    if (!verdict3.sure) {
+      return refuse(
+        db,
+        "near-duplicate",
+        `This is close to ${verdict3.entryId} but not the same. If it adds something, propose a revision with submit_proposal.`
+      );
+    }
+    return confirm(db, ctx, verdict3.entryId);
+  }
+  const capped = capRefusal(db, ctx);
+  if (verdict3.kind === "conflict") {
+    const old = getEntry(db, verdict3.entryId);
+    if (old === null) return refuse(db, "gone", "The entry it disagrees with is gone.");
+    const firm = old.type === "decision" || old.critical || old.sensitive || old.stability === "bedrock" || openDisputesOf(db, [old.id]).length > 0;
+    if (firm) {
+      const proposalId = proposeNew(db, ctx, item);
+      openItem(db, {
+        kind: "flag",
+        reason: "conflict",
+        projectId: ctx.project.id,
+        proposalId,
+        entryId: old.id,
+        raisedSessionId: ctx.session.id,
+        raisedProcessId: ctx.processId
+      });
+      audit(db, ACTOR, "learn.queued", `p${String(proposalId)}`, { with: old.id });
+      return {
+        outcome: "queued",
+        proposalId,
+        reason: `This disagrees with ${old.id}, which only the owner may change. It waits as a proposal.`
+      };
+    }
+    if (capped !== null) return capped;
+    const written2 = writeNew(db, ctx, item, item.source === "inferred" ? 1 : 2);
+    if (!isWritten(written2)) return written2;
+    record3(db, ctx, written2.entryId, "new", written2.proposalId);
+    openDispute(db, written2.entryId, old.id, ACTOR);
+    record3(db, ctx, written2.entryId, "conflict", written2.proposalId);
+    return {
+      outcome: "written",
+      entryId: written2.entryId,
+      proposalId: written2.proposalId,
+      reason: `Disagrees with ${old.id}; both are marked disputed until the owner decides.`
+    };
+  }
+  if (capped !== null) return capped;
+  const written = writeNew(
+    db,
+    ctx,
+    item,
+    item.source === "inferred" ? 2 : TUNING.learnMaxConfidence
+  );
+  if (!isWritten(written)) return written;
+  record3(db, ctx, written.entryId, "new", written.proposalId);
+  return { outcome: "written", entryId: written.entryId, proposalId: written.proposalId };
+}
+function confirm(db, ctx, entryId) {
+  const entry = getEntry(db, entryId);
+  if (entry === null || entry.state !== "active") {
+    return refuse(db, "gone", "The entry it restates is gone.");
+  }
+  if (entry.type === "decision" || entry.critical || entry.sensitive || openDisputesOf(db, [entry.id]).length > 0) {
+    return { outcome: "confirmed", entryId, reason: "left to the owner" };
+  }
+  const mine = listLearnWrites(db, { sessionId: ctx.session.id }).some(
+    (w) => w.entryId === entryId && w.kind === "new"
+  );
+  if (mine) {
+    return { outcome: "confirmed", entryId, reason: "written in this session; not counted again" };
+  }
+  if (bumpedInSession(db, entryId, ctx.session.id)) {
+    return { outcome: "confirmed", entryId, reason: "already counted in this session" };
+  }
+  if (bumpsInSession(db, ctx.session.id) >= TUNING.learnBumpPerSession) {
+    return refuse(
+      db,
+      "cap-bump",
+      `This session has already confirmed ${String(TUNING.learnBumpPerSession)} entries.`
+    );
+  }
+  const ceiling = entry.source === "inferred" || isUnconfirmed(db, entryId) ? TUNING.learnMaxConfidence : 5;
+  const next = Math.min(ceiling, entry.confidence + 1);
+  reviseEntry(
+    db,
+    entryId,
+    entry.revision,
+    { confidence: next },
+    "Restated; session-end learning pass.",
+    ACTOR
+  );
+  record3(db, ctx, entryId, "bump", null);
+  return { outcome: "confirmed", entryId };
+}
+function recordLearning(db, ctx, items) {
+  return items.map((item) => withTransaction(db, () => one(db, ctx, item)));
+}
+
+// src/service/bootstrap-ops.ts
+function createBootstrapOps(ctx) {
+  return {
+    checkBootstrapFact(text2) {
+      if (looksSecret(text2) || redact(text2).report.total > 0) {
+        return "it looks like it holds a credential";
+      }
+      if (isDecisionLike(text2)) {
+        return "it reads as a decision or a rule; decisions go through the phase-zero batch";
+      }
+      return null;
+    },
+    applyBootstrapFacts(facts) {
+      return ctx.write(
+        (db) => withTransaction(
+          db,
+          () => facts.map((f) => {
+            if (getProject(db, f.projectId) === null)
+              throw new NotFoundError(`Project ${f.projectId}`);
+            const id = `boot-${createHash("sha256").update(`${f.projectId}
+${f.text}`).digest("hex").slice(0, 10)}`;
+            if (getEntry(db, id) !== null) return { id, added: false };
+            createEntry(db, {
+              id,
+              type: "fact",
+              scope: "project",
+              scopeKey: f.projectId,
+              text: f.text,
+              triggers: [...f.triggers],
+              examples: [],
+              stability: "drift",
+              critical: false,
+              sensitive: false,
+              verify: null,
+              fits: null,
+              variantOf: null,
+              source: "stated",
+              confidence: 5
+            });
+            return { id, added: true };
+          })
+        )
+      );
+    }
+  };
+}
+
 // src/observer/spool.ts
 import fs20 from "node:fs";
 import path21 from "node:path";
@@ -37250,262 +37559,6 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
     } catch {
     }
   }
-}
-
-// src/learning/pass.ts
-var ACTOR = "learning-pass";
-var DECISION_LIKE = [
-  /\b(?:we|i|the owner|owner)\s+(?:have\s+|had\s+)?(?:decided|agreed|chose|choose|settled on)\b/i,
-  /\b(?:we|i)\s+(?:will|are going to|are going with|'ll)\s+(?:use|go with|adopt|switch)\b/i,
-  /\bdecision\s*[:-]/i,
-  /\b(?:from now on|going forward|henceforth)\b/i,
-  /\b(?:must|shall|should)\s+(?:always|never)\b/i,
-  /\b(?:always|never)\s+(?:use|run|commit|push|delete|add|call|write|do)\b/i,
-  /\b(?:our|the)\s+(?:policy|rule|standard)\s+(?:is|says)\b/i
-];
-var FOREIGN_EVIDENCE = /* @__PURE__ */ new Set(["web", "email", "rag"]);
-function refuse(db, code, reason2) {
-  audit(db, ACTOR, "learn.refused", "-", { reason: code });
-  return { outcome: "refused", reason: reason2 };
-}
-function hasSecret(value) {
-  return looksSecret(value) || redact(value).report.total > 0;
-}
-function checkItem(db, ctx, item) {
-  const text2 = item.text.trim();
-  if (text2 === "" || text2.length > 600) {
-    return refuse(db, "text", "The text is empty or longer than 600 characters.");
-  }
-  if ([text2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
-    hasSecret
-  )) {
-    return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
-  }
-  if (DECISION_LIKE.some((pattern) => pattern.test(text2))) {
-    return refuse(
-      db,
-      "decision",
-      "This reads like a decision or a rule. Those are proposed with submit_proposal or propose_decision, and the owner decides."
-    );
-  }
-  if (item.evidence.some((e) => FOREIGN_EVIDENCE.has(e.kind))) {
-    return refuse(
-      db,
-      "foreign-evidence",
-      "A fact cannot rest on a web page, an email or retrieved text. Only what the owner said or what you did yourself can be kept."
-    );
-  }
-  if (item.basis === "owner-words") {
-    const pointed = item.evidence.some(
-      (e) => e.kind === "session-record" && getSessionRecord(db, e.pointer)?.info.sessionId === ctx.session.id
-    );
-    if (item.source !== "observed" || !pointed) {
-      return refuse(
-        db,
-        "basis",
-        'basis "owner-words" needs source "observed" and a pointer to a session record of this session.'
-      );
-    }
-  }
-  return null;
-}
-function capRefusal(db, ctx) {
-  if (newInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
-    return refuse(
-      db,
-      "cap-session",
-      `This session has already added ${String(TUNING.learnNewPerSession)} new facts. The rest stays with the owner: use submit_proposal.`
-    );
-  }
-  const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1e3).toISOString();
-  if (newSince(db, since) >= TUNING.learnNewPerDay) {
-    return refuse(
-      db,
-      "cap-day",
-      `${String(TUNING.learnNewPerDay)} new facts were added in the last day. Try again tomorrow, or use submit_proposal.`
-    );
-  }
-  return null;
-}
-function entryPayload(item) {
-  return {
-    type: item.type,
-    scope: "project",
-    text: item.text.trim(),
-    triggers: item.triggers,
-    examples: item.examples,
-    stability: "drift",
-    critical: false,
-    sensitive: false,
-    verify: null,
-    fits: null,
-    variantOf: null
-  };
-}
-function proposeNew(db, ctx, item) {
-  return insertProposal(db, {
-    projectId: ctx.project.id,
-    kind: "new-entry",
-    payload: { entry: entryPayload(item), reason: "Session-end learning pass." },
-    scope: "project",
-    scopeKey: ctx.project.id,
-    targetEntryId: null,
-    targetRevision: null,
-    // A proposal's source is the owner's word or the agent's own action; "inferred" is the
-    // entry's source only, set when the proposal is applied.
-    sourceClass: "observed",
-    origin: "agent",
-    sessionId: ctx.session.id,
-    processSessionId: ctx.processId,
-    evidence: item.evidence.slice(0, 6)
-  });
-}
-function writeNew(db, ctx, item, confidence) {
-  const proposalId = proposeNew(db, ctx, item);
-  const result = decide(db, proposalId, "approve", {
-    decidedBy: "system",
-    sessionId: ctx.session.id,
-    reason: "Session-end learning pass.",
-    confidence,
-    ...item.source === "inferred" ? { source: "inferred" } : {}
-  });
-  if (result.outcome !== "approved") {
-    return refuse(db, "apply", "The entry could not be written.");
-  }
-  return { entryId: result.entry.id, proposalId };
-}
-function isWritten(r) {
-  return "proposalId" in r && "entryId" in r && !("outcome" in r);
-}
-function record3(db, ctx, entryId, kind, proposalId) {
-  addLearnWrite(db, {
-    entryId,
-    kind,
-    proposalId,
-    sessionId: ctx.session.id,
-    projectId: ctx.project.id
-  });
-  audit(db, ACTOR, `learn.${kind}`, entryId, { session: ctx.session.id });
-}
-function one(db, ctx, item) {
-  const refused3 = checkItem(db, ctx, item);
-  if (refused3 !== null) return refused3;
-  const text2 = item.text.trim();
-  const verdict3 = findSimilar(db, text2, {
-    scope: "project",
-    scopeKey: ctx.project.id,
-    project: ctx.project
-  });
-  if (verdict3.kind === "blocked") {
-    return refuse(
-      db,
-      "blocked",
-      "This was turned down or removed before. It was not stored again."
-    );
-  }
-  if (verdict3.kind === "open-duplicate") {
-    return {
-      outcome: "refused",
-      proposalId: verdict3.proposalId,
-      reason: `The same text is already waiting for review as proposal ${String(verdict3.proposalId)}.`
-    };
-  }
-  if (verdict3.kind === "duplicate") {
-    if (!verdict3.sure) {
-      return refuse(
-        db,
-        "near-duplicate",
-        `This is close to ${verdict3.entryId} but not the same. If it adds something, propose a revision with submit_proposal.`
-      );
-    }
-    return confirm(db, ctx, verdict3.entryId);
-  }
-  const capped = capRefusal(db, ctx);
-  if (verdict3.kind === "conflict") {
-    const old = getEntry(db, verdict3.entryId);
-    if (old === null) return refuse(db, "gone", "The entry it disagrees with is gone.");
-    const firm = old.type === "decision" || old.critical || old.sensitive || old.stability === "bedrock" || openDisputesOf(db, [old.id]).length > 0;
-    if (firm) {
-      const proposalId = proposeNew(db, ctx, item);
-      openItem(db, {
-        kind: "flag",
-        reason: "conflict",
-        projectId: ctx.project.id,
-        proposalId,
-        entryId: old.id,
-        raisedSessionId: ctx.session.id,
-        raisedProcessId: ctx.processId
-      });
-      audit(db, ACTOR, "learn.queued", `p${String(proposalId)}`, { with: old.id });
-      return {
-        outcome: "queued",
-        proposalId,
-        reason: `This disagrees with ${old.id}, which only the owner may change. It waits as a proposal.`
-      };
-    }
-    if (capped !== null) return capped;
-    const written2 = writeNew(db, ctx, item, item.source === "inferred" ? 1 : 2);
-    if (!isWritten(written2)) return written2;
-    record3(db, ctx, written2.entryId, "new", written2.proposalId);
-    openDispute(db, written2.entryId, old.id, ACTOR);
-    record3(db, ctx, written2.entryId, "conflict", written2.proposalId);
-    return {
-      outcome: "written",
-      entryId: written2.entryId,
-      proposalId: written2.proposalId,
-      reason: `Disagrees with ${old.id}; both are marked disputed until the owner decides.`
-    };
-  }
-  if (capped !== null) return capped;
-  const written = writeNew(
-    db,
-    ctx,
-    item,
-    item.source === "inferred" ? 2 : TUNING.learnMaxConfidence
-  );
-  if (!isWritten(written)) return written;
-  record3(db, ctx, written.entryId, "new", written.proposalId);
-  return { outcome: "written", entryId: written.entryId, proposalId: written.proposalId };
-}
-function confirm(db, ctx, entryId) {
-  const entry = getEntry(db, entryId);
-  if (entry === null || entry.state !== "active") {
-    return refuse(db, "gone", "The entry it restates is gone.");
-  }
-  if (entry.type === "decision" || entry.critical || entry.sensitive || openDisputesOf(db, [entry.id]).length > 0) {
-    return { outcome: "confirmed", entryId, reason: "left to the owner" };
-  }
-  const mine = listLearnWrites(db, { sessionId: ctx.session.id }).some(
-    (w) => w.entryId === entryId && w.kind === "new"
-  );
-  if (mine) {
-    return { outcome: "confirmed", entryId, reason: "written in this session; not counted again" };
-  }
-  if (bumpedInSession(db, entryId, ctx.session.id)) {
-    return { outcome: "confirmed", entryId, reason: "already counted in this session" };
-  }
-  if (bumpsInSession(db, ctx.session.id) >= TUNING.learnBumpPerSession) {
-    return refuse(
-      db,
-      "cap-bump",
-      `This session has already confirmed ${String(TUNING.learnBumpPerSession)} entries.`
-    );
-  }
-  const ceiling = entry.source === "inferred" || isUnconfirmed(db, entryId) ? TUNING.learnMaxConfidence : 5;
-  const next = Math.min(ceiling, entry.confidence + 1);
-  reviseEntry(
-    db,
-    entryId,
-    entry.revision,
-    { confidence: next },
-    "Restated; session-end learning pass.",
-    ACTOR
-  );
-  record3(db, ctx, entryId, "bump", null);
-  return { outcome: "confirmed", entryId };
-}
-function recordLearning(db, ctx, items) {
-  return items.map((item) => withTransaction(db, () => one(db, ctx, item)));
 }
 
 // src/learning/weekly.ts
@@ -40845,6 +40898,7 @@ function createBrainService(options) {
     }),
     ...learning,
     ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write: write2, read: read3 }),
+    ...createBootstrapOps({ write: write2 }),
     ...createBatchOps({
       requireEnabled,
       write: write2,
@@ -43151,7 +43205,7 @@ function allowlistSection(ctx) {
       findings: [
         note(
           "No allowlist file: shell capture is off, and registered projects are watched by transcript as before.",
-          `to allow observation, write ${file} by hand`
+          `to allow observation, run brain bootstrap apply with an answers file (docs/bootstrap-prompt.md), or write ${file} by hand`
         )
       ]
     };
@@ -43515,6 +43569,128 @@ async function runObserve(action, options, io2) {
   }
 }
 
+// src/install/bootstrap.ts
+import fs30 from "node:fs";
+import path31 from "node:path";
+var ANSWERS_MAX_BYTES = 256 * 1024;
+var BootstrapAnswers = strictObject({
+  version: literal(1),
+  /** Folders to register as projects. */
+  projectRoots: array(string2().min(1).max(1024)).max(50),
+  allowlist: strictObject({
+    /** Folders whose work the observer may watch. */
+    roots: array(string2().min(1).max(1024)).max(100),
+    /** Whether to turn shell capture on. */
+    shell: boolean2(),
+    /** Whether transcript watching stays on. */
+    transcripts: boolean2()
+  }),
+  /** Standing facts the owner told the agent. Never a decision, never a credential. */
+  facts: array(
+    strictObject({
+      text: string2().trim().min(1).max(600),
+      triggers: array(string2().trim().min(1).max(120)).min(1).max(8),
+      /** A project id or one of the projectRoots; may be left out when there is one project root. */
+      project: string2().min(1).max(1024).optional()
+    })
+  ).max(50)
+});
+function windows2() {
+  return process.platform === "win32";
+}
+function same(a, b) {
+  const x = path31.resolve(a);
+  const y = path31.resolve(b);
+  return windows2() ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+function systemFolders() {
+  if (windows2()) {
+    const env = process.env;
+    return [
+      env["SystemRoot"] ?? "C:\\Windows",
+      env["ProgramFiles"] ?? "C:\\Program Files",
+      env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
+      env["ProgramData"] ?? "C:\\ProgramData"
+    ];
+  }
+  return [
+    "/etc",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/var",
+    "/sys",
+    "/proc",
+    "/dev",
+    "/boot",
+    "/root"
+  ];
+}
+function folderRefusal(root, home) {
+  const problem2 = rootProblem(root);
+  if (problem2 !== null) return problem2;
+  const resolved = path31.resolve(root);
+  if (same(resolved, home)) return `${root}: that is the user profile itself, which is too wide`;
+  for (const system of systemFolders()) {
+    const rel = path31.relative(system, resolved);
+    const inside2 = rel === "" || !rel.startsWith("..") && !path31.isAbsolute(rel);
+    if (inside2) return `${root}: that is a system folder`;
+  }
+  let stat;
+  try {
+    stat = fs30.statSync(resolved);
+  } catch {
+    return `${root}: that path was not found`;
+  }
+  return stat.isDirectory() ? null : `${root}: that is not a folder`;
+}
+function projectIdFor(root, taken) {
+  const base = path31.basename(path31.resolve(root)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const next = `${base}-${String(n)}`;
+    if (!taken.has(next)) return next;
+  }
+}
+function mergeAllowlist(configDir, change) {
+  const file = allowlistFile(configDir);
+  const found = loadAllowlist(configDir);
+  if (found.state === "invalid") {
+    throw new Error(`${found.problem}. Fix or delete ${file} first; nothing was written.`);
+  }
+  let body = { version: 1, roots: [] };
+  if (found.state === "ok") {
+    const raw = fs30.readFileSync(file, "utf8");
+    body = JSON.parse(raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw);
+  }
+  const roots = Array.isArray(body["roots"]) ? [...body["roots"]] : [];
+  const added = [];
+  for (const wanted of change.roots) {
+    if (roots.some((r) => same(r, wanted))) continue;
+    roots.push(path31.resolve(wanted));
+    added.push(path31.resolve(wanted));
+  }
+  if (roots.length > ALLOWLIST_MAX_ROOTS) {
+    throw new Error(`The allowlist would hold more than ${String(ALLOWLIST_MAX_ROOTS)} roots.`);
+  }
+  const observe = typeof body["observe"] === "object" && body["observe"] !== null ? { ...body["observe"] } : {};
+  if (change.shellOn === true) observe["shell"] = true;
+  if (change.transcriptsOff === true) observe["transcripts"] = false;
+  if (observe["shell"] === void 0) observe["shell"] = false;
+  const next = { ...body, version: 1, roots, observe };
+  const text2 = `${JSON.stringify(next, null, 2)}
+`;
+  if (found.state === "ok" && text2 === `${JSON.stringify(body, null, 2)}
+`) return { added };
+  fs30.mkdirSync(configDir, { recursive: true });
+  replaceFile(file, text2);
+  const paths = spoolPaths(configDir);
+  fs30.mkdirSync(paths.dir, { recursive: true });
+  syncRootsFile(loadAllowlist(configDir), paths.roots);
+  return { added };
+}
+
 // src/mcp/server.ts
 import crypto5 from "node:crypto";
 
@@ -43837,10 +44013,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path34, kind, phase, title, cwd }) => guarded(
+    ({ path: path35, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path34, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path35, kind, phase, title, owner: false })
       )
     )
   );
@@ -44273,9 +44449,9 @@ function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUU
 }
 
 // src/service/benchmark.ts
-import fs30 from "node:fs";
+import fs31 from "node:fs";
 import os7 from "node:os";
-import path31 from "node:path";
+import path32 from "node:path";
 function isProposalCase(c) {
   return c.kind === "proposal" || c.write === true;
 }
@@ -44371,20 +44547,20 @@ function gates2(results, seed) {
   ];
 }
 function readFixture(dir, name) {
-  return JSON.parse(fs30.readFileSync(path31.join(dir, name), "utf8"));
+  return JSON.parse(fs31.readFileSync(path32.join(dir, name), "utf8"));
 }
 function runBenchmark(fixturesDir) {
   const started = performance.now();
   const seed = readFixture(fixturesDir, "seed.json");
   const cases = readFixture(fixturesDir, "cases.json").cases;
-  const tmp = fs30.mkdtempSync(path31.join(os7.tmpdir(), "pb-benchmark-"));
+  const tmp = fs31.mkdtempSync(path32.join(os7.tmpdir(), "pb-benchmark-"));
   try {
-    const nowhere = path31.join(tmp, "no-project");
-    fs30.mkdirSync(nowhere);
+    const nowhere = path32.join(tmp, "no-project");
+    fs31.mkdirSync(nowhere);
     const make = (limits) => createBrainService({
       env: {},
-      storeFlag: path31.join(tmp, "store"),
-      home: path31.join(tmp, "home"),
+      storeFlag: path32.join(tmp, "store"),
+      home: path32.join(tmp, "home"),
       limits: { ...DEFAULT_LIMITS, ...limits }
     });
     const service = make();
@@ -44426,7 +44602,7 @@ function runBenchmark(fixturesDir) {
       metrics
     };
   } finally {
-    fs30.rmSync(tmp, { recursive: true, force: true });
+    fs31.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -44630,6 +44806,7 @@ var HELP = [
   "                                  were approved, against the pass marks; counts only",
   "  brain allowlist show            what the observer may watch (the hand-edited allowlist.json)",
   "  brain allowlist check <path>    whether a folder is inside it, and which root",
+  "  brain bootstrap apply <file>    take in the answers an agent wrote (projects, allowlist, facts), a y/n for each",
   "  brain observe install|uninstall|status --shell powershell|bash [--profile <file>]",
   "                                  show, then (at a terminal, after a typed yes) add or remove",
   "                                  the marked shell-profile block that notes commands run in",
@@ -44692,7 +44869,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward(path32.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward(path33.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -44728,7 +44905,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path32.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path33.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -44889,7 +45066,7 @@ async function antigravity(args, io2, removing2) {
   const repoRoot = findDevRepoRoot(io2.moduleDir);
   const ctx = {
     home: io2.home,
-    localAppData: io2.localAppData ?? path32.join(io2.home, "AppData", "Local"),
+    localAppData: io2.localAppData ?? path33.join(io2.home, "AppData", "Local"),
     // A program is never taken from the folder brain was started in, or from the repo.
     untrusted: [io2.cwd, ...repoRoot === void 0 ? [] : [repoRoot]],
     bundlePath: io2.bundlePath,
@@ -45221,7 +45398,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path32.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path33.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -45260,8 +45437,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path32.resolve(cwd, given) : repo === void 0 ? void 0 : path32.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs31.existsSync(path32.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path33.resolve(cwd, given) : repo === void 0 ? void 0 : path33.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs32.existsSync(path33.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -45450,7 +45627,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path32.resolve(cwd, target),
+            file: path33.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -45567,7 +45744,7 @@ ${HELP}`);
             io2.err(`${found.problem}. Nothing is observed until it is fixed.`);
             return 1;
           }
-          const where = path32.resolve(io2.cwd, rest[1]);
+          const where = path33.resolve(io2.cwd, rest[1]);
           const root = insideAllowlist(found.roots, where);
           io2.out(
             root === null ? `${where} is not inside the allowlist.` : `${where} is inside ${root}.`
@@ -45638,8 +45815,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path32.resolve(cwd, folder2);
-        if (!fs31.existsSync(root) || !fs31.statSync(root).isDirectory()) {
+        const root = path33.resolve(cwd, folder2);
+        if (!fs32.existsSync(root) || !fs32.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -45660,7 +45837,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs31.readFileSync(path32.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs32.readFileSync(path33.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -45857,6 +46034,133 @@ ${HELP}`);
         io2.out(json(service.reinstate({ id })));
         return 0;
       }
+      case "bootstrap": {
+        const usage = "brain bootstrap apply <answers file>";
+        if (rest[0] !== "apply" || rest[1] === void 0 || rest.length !== 2) {
+          io2.err(`Usage: ${usage}`);
+          return 2;
+        }
+        if (!ownerAtTerminal("brain bootstrap apply")) return 1;
+        if (io2.ask === void 0) {
+          io2.err("brain bootstrap apply needs to ask you about each item. Nothing was changed.");
+          return 1;
+        }
+        const ask2 = io2.ask.bind(io2);
+        const file = path33.resolve(cwd, rest[1]);
+        let answers;
+        try {
+          if (fs32.statSync(file).size > ANSWERS_MAX_BYTES) {
+            io2.err(`${file} is larger than 256 KB. Nothing was changed.`);
+            return 2;
+          }
+          const raw = fs32.readFileSync(file, "utf8");
+          const parsed = BootstrapAnswers.safeParse(
+            JSON.parse(raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw)
+          );
+          if (!parsed.success) {
+            const why3 = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "file"}: ${i.message}`).join("; ");
+            io2.err(`The answers file does not fit the schema (${why3}). Nothing was changed.`);
+            return 2;
+          }
+          answers = parsed.data;
+        } catch {
+          io2.err(`${file} could not be read as JSON. Nothing was changed.`);
+          return 2;
+        }
+        let refused3 = 0;
+        const refuse3 = (what, why3) => {
+          refused3 += 1;
+          io2.out(`Refused ${what}: ${why3}`);
+        };
+        const yes = async (question) => /^y(es)?$/i.test((await ask2(`${question} [y/n] `)).trim());
+        const known = service.listProjects();
+        const taken = new Set(known.map((p) => p.id));
+        const sameRoot = (a, b) => process.platform === "win32" ? path33.resolve(a).toLowerCase() === path33.resolve(b).toLowerCase() : path33.resolve(a) === path33.resolve(b);
+        const projectPlan = [];
+        for (const root of answers.projectRoots) {
+          const why3 = folderRefusal(root, io2.home);
+          if (why3 !== null) {
+            refuse3("project folder", why3);
+            continue;
+          }
+          const existing = known.find((p) => p.roots.some((r) => sameRoot(r, root)));
+          if (existing !== void 0) {
+            projectPlan.push({ root, id: existing.id, add: false, accepted: true });
+            io2.out(`Already registered as project ${existing.id}: ${root}`);
+            continue;
+          }
+          const id = projectIdFor(root, taken);
+          taken.add(id);
+          const accepted = await yes(`Register ${path33.resolve(root)} as project ${id}?`);
+          projectPlan.push({ root, id, add: true, accepted });
+        }
+        const allowRoots = [];
+        const current = loadAllowlist(allowlistDir(io2.home));
+        for (const root of answers.allowlist.roots) {
+          const why3 = folderRefusal(root, io2.home);
+          if (why3 !== null) {
+            refuse3("allowlist folder", why3);
+            continue;
+          }
+          if (current.state === "ok" && current.roots.some((r) => sameRoot(r, root))) {
+            io2.out(`Already in the allowlist: ${root}`);
+            continue;
+          }
+          if (await yes(`Let the observer watch ${path33.resolve(root)}?`)) allowRoots.push(root);
+        }
+        const shellOn = answers.allowlist.shell && !(current.state === "ok" && current.shell) ? await yes("Turn shell capture on (program names only, never arguments)?") : false;
+        const transcriptsOff = !answers.allowlist.transcripts && !(current.state === "ok" && !current.transcripts) ? await yes("Turn transcript watching off?") : false;
+        const facts = [];
+        for (const fact of answers.facts) {
+          const problem2 = service.checkBootstrapFact(fact.text);
+          if (problem2 !== null) {
+            refuse3("fact", `${problem2}.`);
+            continue;
+          }
+          const named2 = fact.project ?? (answers.projectRoots.length === 1 ? answers.projectRoots[0] : void 0);
+          const byRoot = projectPlan.find((p) => named2 !== void 0 && sameRoot(p.root, named2));
+          const target = byRoot ?? (named2 === void 0 ? void 0 : known.find((p) => p.id === named2));
+          if (named2 === void 0 || target === void 0) {
+            refuse3("fact", "it names no project the answers or the store know.");
+            continue;
+          }
+          if (byRoot !== void 0 && !byRoot.accepted) {
+            io2.out(`Skipped a fact: its project ${byRoot.id} was not added.`);
+            continue;
+          }
+          const projectId = target.id;
+          if (await yes(`Keep as a fact of project ${projectId}: "${fact.text}"?`)) {
+            facts.push({ projectId, text: fact.text, triggers: fact.triggers });
+          }
+        }
+        const done = {};
+        const added = projectPlan.filter((p) => p.add && p.accepted);
+        for (const p of added) {
+          service.saveProject({
+            id: p.id,
+            name: path33.basename(path33.resolve(p.root)),
+            root: path33.resolve(p.root),
+            aliases: [],
+            domains: [],
+            purpose: "",
+            visibility: "shared-on-request"
+          });
+        }
+        if (added.length > 0) done["projects"] = added.map((p) => p.id);
+        if (allowRoots.length > 0 || shellOn || transcriptsOff) {
+          const merged = mergeAllowlist(allowlistDir(io2.home), {
+            roots: allowRoots,
+            shellOn,
+            transcriptsOff
+          });
+          done["allowlistRoots"] = merged.added;
+          if (shellOn) done["shell"] = "on";
+          if (transcriptsOff) done["transcripts"] = "off";
+        }
+        if (facts.length > 0) done["facts"] = service.applyBootstrapFacts(facts);
+        io2.out(Object.keys(done).length === 0 ? "Nothing was written." : json(done));
+        return refused3 > 0 ? 1 : 0;
+      }
       case "learned": {
         if (!ownerAtTerminal("brain learned")) return 1;
         const session = flag("session");
@@ -46020,7 +46324,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path32.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path33.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -46150,11 +46454,11 @@ function ask(question) {
   });
 }
 var givenRoot = process.env["SystemRoot"] ?? "";
-var systemRoot = path33.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
+var systemRoot = path34.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
 var run4 = makeRunner({
   spawn: spawnProgram,
   killTree: (pid) => {
-    spawnSync2(path33.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path34.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -46180,12 +46484,12 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path33.dirname(self),
+  moduleDir: path34.dirname(self),
   bundlePath: self,
   nodePath: process.execPath,
   home: os8.homedir(),
-  appData: process.env["APPDATA"] ?? path33.join(os8.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path33.join(os8.homedir(), "AppData", "Local"),
+  appData: process.env["APPDATA"] ?? path34.join(os8.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path34.join(os8.homedir(), "AppData", "Local"),
   run: run4
 };
 try {
