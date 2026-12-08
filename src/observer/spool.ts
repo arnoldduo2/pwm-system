@@ -6,7 +6,7 @@ import { redact } from "../safety/redact.js";
 import { looksSecret } from "../safety/secrets.js";
 import { commandName } from "../sessions/observe.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
-import { addShellCapture, pruneShellCapture } from "../storage/shell-capture.js";
+import { pruneShellCapture, shellCaptureWriter } from "../storage/shell-capture.js";
 import { projectForPath } from "../storage/store.js";
 import {
   DROPPED_PROGRAMS,
@@ -76,7 +76,7 @@ const UNPRINTABLE = new RegExp(
 const lower = (word: string): string => word.toLowerCase();
 
 /** The shape of a line, or null when anything about it is not what a shell block writes. */
-function parseLine(raw: string): Line | null {
+function parseLine(raw: string, checked: Map<string, boolean>): Line | null {
   if (raw.length === 0 || raw.length > LINE_MAX_CHARS) return null;
   // Plain printable text and the tab between fields: nothing else, whatever the encoding.
   if (UNPRINTABLE.test(raw) || raw.includes(String.fromCharCode(0xfffd))) return null;
@@ -104,8 +104,13 @@ function parseLine(raw: string): Line | null {
   if (folder === "" || folder.length > FOLDER_MAX_CHARS) return null;
   // The reduction rule, once more: a program and a subcommand, nothing a secret could hide in.
   const kept = sub === "" ? program : `${program} ${sub}`;
-  if (commandName(kept) !== kept) return null;
-  if (looksSecret(kept) || redact(kept).text !== kept) return null;
+  // The checks depend on these words alone, and a spool repeats a few of them thousands of times.
+  let clean = checked.get(kept);
+  if (clean === undefined) {
+    clean = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
+    checked.set(kept, clean);
+  }
+  if (!clean) return null;
   return {
     shell,
     seconds: Number(time),
@@ -230,12 +235,14 @@ export function ingestSpool(
     const highest = (now.getTime() + DAY_MS) / 1000;
     let read = 0;
     let kept = 0;
+    const checked = new Map<string, boolean>();
+    const insert = shellCaptureWriter(db);
     withTransaction(db, () => {
       for (const text of texts) {
         const raw = text.endsWith("\r") ? text.slice(0, -1) : text;
         if (raw === "") continue;
         read += 1;
-        const line = parseLine(raw);
+        const line = parseLine(raw, checked);
         if (line === null || line.seconds < lowest || line.seconds > highest) continue;
         let verdict = verdicts.get(line.folder);
         if (verdict === undefined) {
@@ -248,7 +255,7 @@ export function ingestSpool(
           verdicts.set(line.folder, verdict);
         }
         if (verdict === null) continue;
-        addShellCapture(db, {
+        insert({
           projectId: verdict.projectId,
           root: verdict.root,
           folder: nativeFolder(line.folder) ?? line.folder,

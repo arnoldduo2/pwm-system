@@ -56,21 +56,30 @@ makes knowledge trusted.
 
 ### 3.1 The rule
 
-- Knowledge becomes trusted only through an approved proposal. Any agent may propose; nothing a proposal says
+- Knowledge becomes trusted through an approved proposal, with one narrow exception (owner decision of
+  2026-11-30, wave 4): the session-end learning pass (3.12) may write an ordinary fact or procedure at once,
+  inside hard limits, and what it writes is **unconfirmed**. Any agent may propose; nothing a proposal says
   is in a context pack, a search result or a constraint lookup until it is approved. Two things show part of a
   waiting proposal first, each marked as not approved: the notice board (3.10), and the check before a command,
   for a constraint proposed after a command was blocked (3.9, owner answer of 2026-12-04).
+- An unconfirmed entry is shown as unconfirmed wherever it appears, counts for at most confidence 3, ranks
+  after confirmed entries of the same match, and is never a decision, a critical constraint, a sensitive
+  entry, an instance or domain entry, or something that replaces another entry. It stops being unconfirmed
+  only when the owner approves it (the weekly review sets source `stated`, confidence 5), edits it or
+  restates it at a terminal. An agent restating it never confirms it.
 - An approval comes from the owner, or from an agent the owner has given the approver role, inside the limits
   in 3.3. A person is needed only where such an agent may not decide or is not sure.
 - The owner decides at an interactive terminal (`brain review`, `brain approve`, `brain reject`). Approval in
   chat, by answering the host's own prompt, is a convenience for ordinary knowledge only (3.7).
 - Nobody decides their own work: an agent never approves or rejects a proposal from its own session, and
   never reviews an item its own session raised, a mark it made or an entry it proposed.
-- Sources are the user's own statements (`stated`) and the agent's own observed actions (`observed`). File,
-  web, email, transcript, RAG and tool content may be attached as evidence pointers only, and stay unverified.
-  The same rule holds for a mark on an entry.
+- Sources are the user's own statements (`stated`) and the agent's own observed actions (`observed`); the
+  learning pass may also keep what the agent inferred from those (`inferred`, confidence 2). File, web, email,
+  transcript, RAG and tool content may be attached as evidence pointers only, and stay unverified. The same
+  rule holds for a mark on an entry.
 - Entries are never overwritten. Every change is a new immutable revision plus an audit event. A decision
-  changes only on a new decision; the old one is superseded, never edited.
+  changes only on a new decision; the old one is superseded, never edited. Every write of the learning pass
+  is logged and can be undone entry by entry (`brain undo`; 3.12).
 - Rejected text is remembered by its hash and is not learned again in that scope; `brain undo` lifts that.
 
 ### 3.2 Roles
@@ -109,7 +118,16 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   its wording (text, triggers, examples, `fits`), such as `verify`; and any revision of a side now trusted
   below 2, since revising confirms it afresh. Each could answer the dispute, or let a check settle it;
 - privacy deletion (`forget`), `undo`, and archiving an entry;
+- confirming an unconfirmed entry (3.12): approving or editing one in the weekly review, or `brain confirm`.
+  An approver agent may approve a proposal the learning pass queued, like any other, but nothing an agent
+  does makes an entry written by the pass confirmed;
+- a phase-zero batch (3.12): each decision in it is a decision, so it is the owner's, at a terminal;
 - anything it is not sure about. Escalating is always available and is never counted against it.
+
+The learning pass itself (3.12) is not an approver and decides nothing. It may write, without approval, only
+what 3.12 lists. It never writes: a decision, a critical constraint, an instance, domain or area entry, a
+sensitive entry, anything that replaces another entry, or anything into a project other than its session's
+own; so a private project's knowledge cannot cross into another project through it.
 
 ### 3.4 Grants
 
@@ -411,6 +429,73 @@ Must leave to the owner (the service refuses the decision and raises a flag inst
   three more entries that role reads about. On Claude Code a subagent is also given the card as it starts
   (`SubagentStart`, shown to work with probe hooks on 2.1.332).
 
+### 3.12 Session-end learning, the weekly review and phase-zero batches (wave 4)
+
+Owner decisions of 2026-11-30 and 2026-12-08: learning follows the original design with safeguards; it is done
+by the host agent at the end of a task, never by a background process; 5 new facts a session and 20 a day.
+
+**`record_learning`.** At the end of a task the Stop ask may invite the agent to call it, 1 to 5 items a call.
+Only Claude Code and OpenCode ask for it; other hosts wait. Each item is a `fact` or a `procedure`, with
+`source` observed or inferred and a `basis`: `owner-words` (only with a pointer to a session record of this
+session in which the owner said it), `own-action` or `repeated-action`. The tool takes no scope, project,
+critical, sensitive, stability or entry id: a field that is not in its schema is refused, not dropped.
+
+**What is checked before anything is written** (an item that fails is refused alone, with the reason): the
+session is in a registered project; the length; a secret in the text, a trigger, an example or an evidence
+pointer; wording that reads as a decision or a rule (a fixed list of phrases: "we decided", "from now on",
+"must always", "never use" and similar); an evidence pointer to a web page, an email or retrieved text; a
+near-duplicate that is not clearly a restatement; the caps below.
+
+**What is written.**
+- A new fact: confidence 3 (observed) or 2 (inferred), stability `drift`, scope `project` of the session's own
+  project, applied at once as an ordinary proposal decided by `system`, so audit, `brain undo` and the export
+  work as they do for any entry. A `learn_write` row marks it unconfirmed.
+- A restatement of an ordinary entry: one point of confidence, once per entry per session, at most 5 (3 for an
+  inferred or unconfirmed entry), and never for an entry written in the same session. A decision, critical,
+  sensitive or disputed entry is left to the owner and not changed.
+- A contradiction of an ordinary entry: the new fact is written at confidence 2 or less, the two are marked
+  disputed and shown together (3.8). A contradiction of a decision, a critical, sensitive, bedrock or
+  disputed entry writes nothing: it becomes a waiting proposal with a flag, and the old entry is not disputed.
+- Caps: 5 new facts a session, 20 a day for the project, 20 restatements a session. Beyond them the item is
+  refused with the cap named.
+
+**What the owner sees and can do.** An unconfirmed entry is marked wherever it appears (pack, search, entry
+read, export, index), counts for at most confidence 3 and ranks after confirmed entries of the same match.
+`brain learned [--week]` lists what the pass wrote. `brain undo <n>` takes a new entry back. A restatement has
+no undo of its own: the entry's revision history shows it. `brain confirm` and the weekly review confirm.
+
+**The weekly review** is `brain review --weekly`, at a terminal. It lists, since the last review (or seven
+days): new entries (unconfirmed or newly approved), entries whose effective confidence has dropped, archived
+entries, open disputes and agent proposals nobody has verified. For an entry the owner may approve (source
+`stated`, confidence 5, no longer unconfirmed), edit (a new revision; the old wording stays in the history) or
+delete (archive; `brain reinstate` brings it back). Without a terminal it prints the list and changes nothing.
+At session start one line says a review is due, once per session, only when more than 7 days have passed since
+the last review (or the store is older than 7 days and never had one) and something waits; it is silent for an
+old schema, a locked store, a disabled brain and `PROJECT_BRAIN_CAPTURE=off`.
+
+**Phase-zero batches.** At the start of a project the agent may send the decisions the owner stated, 1 to 15,
+with `submit_decision_batch` (`/project-brain:phase-zero`). Each is an ordinary decision proposal with the same
+checks as `propose_decision`; the batch only groups them. The owner settles them at a terminal, all or all but
+some: `brain approve --batch <id> [--except n,n]` (or `reject`). Each approval is still its own revision and
+audit event. An agent cannot approve its own batch.
+
+**Bootstrap.** `docs/bootstrap-prompt.md` and `/project-brain:bootstrap` let an agent interview the owner and
+write one answers file in a temporary folder. `brain bootstrap apply <file>`, at a terminal, shows each project
+folder, each allowlist root, the shell and transcript switches and each fact, and writes only what the owner
+answers y to. It refuses a drive root, the user profile, a system folder, a path that does not exist, and a fact
+that looks like a credential or reads as a decision. It adds to what is there and never removes. Facts are
+written as the owner's own words: source `stated`, confidence 5, project scope. The prompt never asks for a
+credential, and the answers file has no place for one.
+
+**Honest limits.**
+- The pass trusts the agent's own account of what it did and what the owner said. Code cannot prove that a fact
+  was not read from a file, a page or a tool result; the evidence-kind check, the secret check and the cap
+  limit what a mistaken or hostile account can do, and the owner's review is the check on the rest.
+- The decision-wording check is a list of phrases. A decision worded differently can pass as a fact; the
+  limits then keep it unconfirmed, at confidence 3 at most and undoable.
+- A restatement is matched by words in order (3.6); a reworded fact is a near-duplicate or a new fact.
+- Nothing here checks that a fact is true.
+
 ## 4. Planes that are not trusted memory
 
 | Plane | Retention | Shown as |
@@ -665,7 +750,9 @@ returned only when the user explicitly asks for that entry.
   commands with pass or fail, and task ids mentioned. A failed or denied edit is not a changed file. Each item is plain
   text, secret-checked and redacted; a long one is cut with three dots, and one that looks like a secret or
   a pasted conversation is left out without holding back the rest.
-- **What it is:** working notes, unverified, like every session record. It never becomes trusted knowledge.
+- **What it is:** working notes, unverified, like every session record. It never becomes knowledge by
+  itself: a record stays a working note, and only the owner (a proposal approved, or `brain promote`) or the
+  agent's own `record_learning` call (3.12, limited and unconfirmed) creates an entry.
   The owner reads it with `brain session <rec-id>` and removes it with `brain session delete` (or
   `brain project remove`). It does not count against the agent's daily record cap and does not stop the
   agent being asked for its own record.
@@ -739,6 +826,34 @@ in). The process also sets `NoDefaultCurrentDirectoryInExePath` at startup, so W
 working folder; setting it only in a child's environment has no effect. This covers what Project Brain
 starts. How a host starts `node` for hooks and MCP entries (a bare `node` in Claude Code's plugin files and
 in merged host configs) is the host's own lookup and is not covered.
+
+## 8h. The observer (wave 4)
+
+- **Allowlist only.** Observation is limited to the folders in `allowlist.json` in the configuration folder
+  (beside `pilot.json`). The owner writes it by hand or through `brain bootstrap apply`; nothing else writes it.
+  With no file, shell capture is off and registered projects are watched by transcript as before. Once a file
+  exists, both are limited to its roots. A file that cannot be read turns observation off. A folder counts as
+  inside only after `..`, case, a trailing separator and links are resolved (`D:\AppDev2` is not inside
+  `D:\AppDev`). `brain allowlist show` and `check` read it and never open the store.
+- **Shells.** Windows PowerShell and Git Bash. The owner runs `brain observe install --shell powershell|bash`
+  at a terminal; it shows the exact block and the file it goes into, makes a backup copy, and asks for a typed
+  yes. The block is marked so `brain observe uninstall` removes only it. The brain never edits a profile by any
+  other path, and an agent's shell tool cannot run the install (no terminal).
+- **What a line holds.** The program name, at most one word that looks like a subcommand, the exit code, the time
+  and the folder; never arguments, paths, values or assignments (`export`, `set`, `setx`, `$env:`, `name=value`
+  are dropped whole). A line outside the allowlisted roots is dropped by the block before it reaches disk. The
+  spool is a file the block appends to; the brain reads it at session start and at the end of a task, reduces
+  every line again, checks the folder against the allowlist, runs the secret check and redaction, and drops
+  what fails. A spool nobody may read (no allowlist, shell capture off) is deleted unread.
+- **Kept.** Rows in the store for 30 days (`shellRetentionDays`), at most 1 MB of spool read in a step. The end
+  of a task may show the agent up to 8 short lines of program words, labelled as data and not instructions.
+- **Off.** `PROJECT_BRAIN_DISABLED=1` and `brain disable` stop ingest; `PROJECT_BRAIN_CAPTURE=off` stops ingest,
+  the learning tool and the reminder. Turning the shell switch off in the allowlist makes the next ingest delete
+  the spool.
+- **Not covered.** A shell started without the block records nothing; a tool that replaces `PROMPT_COMMAND` or
+  the PowerShell prompt after the block can switch it off (the block checks for itself each time it is sourced);
+  a PowerShell function that wraps a program reports exit code 0, as `$?` does; no process watches files, and
+  nothing is read except what these shells and the session's own transcript hold.
 
 ## 9. Kill switch
 

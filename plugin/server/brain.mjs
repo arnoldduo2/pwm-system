@@ -37024,20 +37024,23 @@ import path21 from "node:path";
 
 // src/storage/shell-capture.ts
 var DAY_MS2 = 24 * 60 * 60 * 1e3;
-function addShellCapture(db, row3) {
-  db.sqlite.prepare(
+function shellCaptureWriter(db) {
+  const statement = db.sqlite.prepare(
     `INSERT INTO shell_capture (project_id, root, folder, program, subcommand, exit_code, shell, at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    row3.projectId,
-    row3.root,
-    row3.folder,
-    row3.program,
-    row3.subcommand,
-    row3.exitCode,
-    row3.shell,
-    row3.at
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   );
+  return (row3) => {
+    statement.run(
+      row3.projectId,
+      row3.root,
+      row3.folder,
+      row3.program,
+      row3.subcommand,
+      row3.exitCode,
+      row3.shell,
+      row3.at
+    );
+  };
 }
 function pruneShellCapture(db, now) {
   const cutoff = new Date(now.getTime() - TUNING.shellRetentionDays * DAY_MS2).toISOString();
@@ -37389,7 +37392,7 @@ var UNPRINTABLE = new RegExp(
   "[^" + String.fromCharCode(9) + String.fromCharCode(32) + "-" + String.fromCharCode(126) + String.fromCharCode(160) + "-" + String.fromCharCode(65535) + "]"
 );
 var lower = (word) => word.toLowerCase();
-function parseLine2(raw) {
+function parseLine2(raw, checked2) {
   if (raw.length === 0 || raw.length > LINE_MAX_CHARS) return null;
   if (UNPRINTABLE.test(raw) || raw.includes(String.fromCharCode(65533))) return null;
   const fields = raw.split("	");
@@ -37407,8 +37410,12 @@ function parseLine2(raw) {
   if (sub !== "" && NO_SUBCOMMAND_PROGRAMS.includes(lower(program))) return null;
   if (folder2 === "" || folder2.length > FOLDER_MAX_CHARS) return null;
   const kept = sub === "" ? program : `${program} ${sub}`;
-  if (commandName(kept) !== kept) return null;
-  if (looksSecret(kept) || redact(kept).text !== kept) return null;
+  let clean2 = checked2.get(kept);
+  if (clean2 === void 0) {
+    clean2 = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
+    checked2.set(kept, clean2);
+  }
+  if (!clean2) return null;
   return {
     shell,
     seconds: Number(time3),
@@ -37507,12 +37514,14 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
     const highest = (now.getTime() + DAY_MS3) / 1e3;
     let read3 = 0;
     let kept = 0;
+    const checked2 = /* @__PURE__ */ new Map();
+    const insert = shellCaptureWriter(db);
     withTransaction(db, () => {
       for (const text2 of texts) {
         const raw = text2.endsWith("\r") ? text2.slice(0, -1) : text2;
         if (raw === "") continue;
         read3 += 1;
-        const line2 = parseLine2(raw);
+        const line2 = parseLine2(raw, checked2);
         if (line2 === null || line2.seconds < lowest || line2.seconds > highest) continue;
         let verdict3 = verdicts.get(line2.folder);
         if (verdict3 === void 0) {
@@ -37522,7 +37531,7 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
           verdicts.set(line2.folder, verdict3);
         }
         if (verdict3 === null) continue;
-        addShellCapture(db, {
+        insert({
           projectId: verdict3.projectId,
           root: verdict3.root,
           folder: nativeFolder(line2.folder) ?? line2.folder,

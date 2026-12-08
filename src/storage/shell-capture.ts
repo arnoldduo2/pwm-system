@@ -37,6 +37,26 @@ export function addShellCapture(db: BrainDb, row: ShellCaptureRow): void {
     );
 }
 
+/** One prepared insert for many rows, for a reader that adds thousands in a step. */
+export function shellCaptureWriter(db: BrainDb): (row: ShellCaptureRow) => void {
+  const statement = db.sqlite.prepare(
+    `INSERT INTO shell_capture (project_id, root, folder, program, subcommand, exit_code, shell, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  return (row) => {
+    statement.run(
+      row.projectId,
+      row.root,
+      row.folder,
+      row.program,
+      row.subcommand,
+      row.exitCode,
+      row.shell,
+      row.at,
+    );
+  };
+}
+
 /** Remove rows older than the retention; returns how many went. */
 export function pruneShellCapture(db: BrainDb, now: Date): number {
   const cutoff = new Date(now.getTime() - TUNING.shellRetentionDays * DAY_MS).toISOString();
