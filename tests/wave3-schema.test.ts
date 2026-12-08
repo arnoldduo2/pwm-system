@@ -190,8 +190,8 @@ describe("schema 18", () => {
     const before = dump(old, tables);
     old.close();
     const db = openDb(file);
-    expect(MIGRATIONS).toHaveLength(18);
-    expect(schemaVersion(db)).toBe(18);
+    expect(MIGRATIONS).toHaveLength(19);
+    expect(schemaVersion(db)).toBe(19);
     expect(dump(db, tables)).toEqual(before);
     for (const t of NEW_TABLES) expect(count(db, `SELECT COUNT(*) AS n FROM ${t}`)).toBe(0);
     db.close();

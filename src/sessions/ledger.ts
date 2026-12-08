@@ -298,6 +298,16 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
     run(db, "UPDATE constraint_event SET session_id = NULL WHERE session_id = ?", id);
     run(db, "UPDATE skill_outcome SET session_id = NULL WHERE session_id = ?", id);
     run(db, "UPDATE finding_verification SET session_id = NULL WHERE session_id = ?", id);
+    run(db, "UPDATE learn_write SET session_id = NULL WHERE session_id = ?", id);
+    // The proposals a batch grouped stay; only the grouping goes with the session.
+    run(
+      db,
+      `DELETE FROM decision_batch_item WHERE batch_id IN
+         (SELECT id FROM decision_batch WHERE session_id = ?)`,
+      id,
+    );
+    run(db, "DELETE FROM decision_batch WHERE session_id = ?", id);
+    run(db, "DELETE FROM review_state WHERE key = 'weekly_nudge_session' AND value = ?", id);
     run(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });

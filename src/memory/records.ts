@@ -282,6 +282,7 @@ export function forgetMemoryRecords(db: BrainDb, entryIds: readonly string[]): v
          WHERE entry_id IN (${list})`,
         1,
       );
+      drop(`DELETE FROM learn_write WHERE entry_id IN (${list})`, 1);
       drop(`DELETE FROM entry_check WHERE entry_id IN (${list})`, 1);
       drop(`DELETE FROM entry_signal WHERE entry_id IN (${list})`, 1);
       drop(`DELETE FROM entry_depends WHERE entry_id IN (${list}) OR on_entry_id IN (${list})`, 2);

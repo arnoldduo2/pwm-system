@@ -23427,7 +23427,26 @@ var TUNING = {
   /** Under this share of successes: poor. */
   skillPoor: 0.5,
   /** Only this many of the latest runs are judged. */
-  skillWindow: 20
+  skillWindow: 20,
+  // --- Learning from work (wave 4). The first three are owner answers of 2026-12-08. ---
+  /** New unconfirmed facts one session may write. */
+  learnNewPerSession: 5,
+  /** New unconfirmed facts all sessions of the project together may write in a day. */
+  learnNewPerDay: 20,
+  /** Confirmations of existing entries one session may make. */
+  learnBumpPerSession: 20,
+  /** An unconfirmed entry never passes this confidence; only the owner moves it to 5. */
+  learnMaxConfidence: 3,
+  /** The weekly review reminder shows when the last review is older than this. */
+  weeklyNudgeDays: 7,
+  /** Shell commands are kept this long. */
+  shellRetentionDays: 30,
+  /** Lines in the shell digest shown to the agent. */
+  shellDigestLines: 8,
+  /** Most bytes of the spool read in one step. */
+  shellSpoolMaxBytes: 1048576,
+  /** Most decisions in one batch. */
+  batchMax: 15
 };
 
 // src/storage/db.ts
@@ -24212,6 +24231,57 @@ var MIGRATIONS = [
   CREATE INDEX review_entry ON review_item (entry_id, state);
   CREATE INDEX review_feedback ON review_item (feedback_id);
   CREATE INDEX review_proposal ON review_item (proposal_id);
+  `,
+  // v19: learning from work. Five tables beside the entries; nothing that exists is rewritten.
+  // - `shell_capture`: one reduced shell command (program and at most one subcommand word) in an
+  //   allowlisted folder, with its exit code. No arguments, paths or values are ever kept.
+  // - `learn_write`: one write by the session-end pass; "unconfirmed" is computed from it.
+  // - `review_state`: small facts about the weekly review (when it last ran, the session nudged).
+  // - `decision_batch`, `decision_batch_item`: decision proposals grouped for one approval.
+  `
+  CREATE TABLE shell_capture (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT REFERENCES project(id),
+    root TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    program TEXT NOT NULL,
+    subcommand TEXT,
+    exit_code INTEGER NOT NULL,
+    shell TEXT NOT NULL CHECK (shell IN ('powershell', 'bash')),
+    at TEXT NOT NULL
+  );
+  CREATE INDEX shell_capture_project ON shell_capture (project_id, at);
+  CREATE TABLE learn_write (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entry(id),
+    kind TEXT NOT NULL CHECK (kind IN ('new', 'bump', 'conflict')),
+    proposal_id INTEGER REFERENCES proposal(id),
+    session_id TEXT,
+    project_id TEXT,
+    confirmed_at TEXT,
+    undone_at TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX learn_write_session ON learn_write (session_id, at);
+  CREATE INDEX learn_write_entry ON learn_write (entry_id);
+  CREATE TABLE review_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+  CREATE TABLE decision_batch (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project(id),
+    session_id TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE decision_batch_item (
+    batch_id TEXT NOT NULL REFERENCES decision_batch(id),
+    proposal_id INTEGER NOT NULL REFERENCES proposal(id),
+    PRIMARY KEY (batch_id, proposal_id)
+  );
+  CREATE INDEX decision_batch_item_proposal ON decision_batch_item (proposal_id);
   `
 ];
 
@@ -24705,6 +24775,7 @@ function forgetMemoryRecords(db, entryIds) {
          WHERE entry_id IN (${list3})`,
         1
       );
+      drop(`DELETE FROM learn_write WHERE entry_id IN (${list3})`, 1);
       drop(`DELETE FROM entry_check WHERE entry_id IN (${list3})`, 1);
       drop(`DELETE FROM entry_signal WHERE entry_id IN (${list3})`, 1);
       drop(`DELETE FROM entry_depends WHERE entry_id IN (${list3}) OR on_entry_id IN (${list3})`, 2);
@@ -31126,6 +31197,15 @@ function deleteSession(db, id) {
     run2(db, "UPDATE constraint_event SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "UPDATE skill_outcome SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "UPDATE finding_verification SET session_id = NULL WHERE session_id = ?", id);
+    run2(db, "UPDATE learn_write SET session_id = NULL WHERE session_id = ?", id);
+    run2(
+      db,
+      `DELETE FROM decision_batch_item WHERE batch_id IN
+         (SELECT id FROM decision_batch WHERE session_id = ?)`,
+      id
+    );
+    run2(db, "DELETE FROM decision_batch WHERE session_id = ?", id);
+    run2(db, "DELETE FROM review_state WHERE key = 'weekly_nudge_session' AND value = ?", id);
     run2(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
     run2(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
@@ -32562,6 +32642,17 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "approval_ticket", "proposal_id", proposals);
     deleteIn(db, "evidence_reference", "proposal_id", proposals);
     deleteIn(db, "finding_verification", "proposal_id", proposals);
+    deleteIn(db, "decision_batch_item", "proposal_id", proposals);
+    run3(
+      db,
+      `DELETE FROM decision_batch_item WHERE batch_id IN
+         (SELECT id FROM decision_batch WHERE project_id = ?)`,
+      projectId
+    );
+    run3(db, "DELETE FROM decision_batch WHERE project_id = ?", projectId);
+    deleteIn(db, "learn_write", "proposal_id", proposals);
+    run3(db, "DELETE FROM learn_write WHERE project_id = ?", projectId);
+    run3(db, "DELETE FROM shell_capture WHERE project_id = ?", projectId);
     deleteIn(db, "evidence_reference", "entry_id", entries);
     deleteIn(db, "feedback_event", "id", feedback);
     deleteIn(db, "proposal", "id", proposals);

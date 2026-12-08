@@ -76,4 +76,24 @@ export const TUNING = {
   skillPoor: 0.5,
   /** Only this many of the latest runs are judged. */
   skillWindow: 20,
+
+  // --- Learning from work (wave 4). The first three are owner answers of 2026-12-08. ---
+  /** New unconfirmed facts one session may write. */
+  learnNewPerSession: 5,
+  /** New unconfirmed facts all sessions of the project together may write in a day. */
+  learnNewPerDay: 20,
+  /** Confirmations of existing entries one session may make. */
+  learnBumpPerSession: 20,
+  /** An unconfirmed entry never passes this confidence; only the owner moves it to 5. */
+  learnMaxConfidence: 3,
+  /** The weekly review reminder shows when the last review is older than this. */
+  weeklyNudgeDays: 7,
+  /** Shell commands are kept this long. */
+  shellRetentionDays: 30,
+  /** Lines in the shell digest shown to the agent. */
+  shellDigestLines: 8,
+  /** Most bytes of the spool read in one step. */
+  shellSpoolMaxBytes: 1_048_576,
+  /** Most decisions in one batch. */
+  batchMax: 15,
 } as const;

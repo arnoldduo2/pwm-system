@@ -213,6 +213,18 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
     deleteIn(db, "approval_ticket", "proposal_id", proposals);
     deleteIn(db, "evidence_reference", "proposal_id", proposals);
     deleteIn(db, "finding_verification", "proposal_id", proposals);
+    // Wave 4: batches and learning rows point at proposals and entries, so they go first.
+    deleteIn(db, "decision_batch_item", "proposal_id", proposals);
+    run(
+      db,
+      `DELETE FROM decision_batch_item WHERE batch_id IN
+         (SELECT id FROM decision_batch WHERE project_id = ?)`,
+      projectId,
+    );
+    run(db, "DELETE FROM decision_batch WHERE project_id = ?", projectId);
+    deleteIn(db, "learn_write", "proposal_id", proposals);
+    run(db, "DELETE FROM learn_write WHERE project_id = ?", projectId);
+    run(db, "DELETE FROM shell_capture WHERE project_id = ?", projectId);
     deleteIn(db, "evidence_reference", "entry_id", entries);
     deleteIn(db, "feedback_event", "id", feedback);
     deleteIn(db, "proposal", "id", proposals);
