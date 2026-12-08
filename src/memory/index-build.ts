@@ -11,6 +11,7 @@ import { standingFor } from "../learning/standing.js";
 import { INDEX_HEADING, indexFooter, indexLine, inline } from "../render/pack-text.js";
 import { estimateTokens } from "../retrieval/tokens.js";
 import { text, type BrainDb } from "../storage/db.js";
+import { isUnconfirmed } from "../storage/learn-write.js";
 import { entriesOfScope } from "../storage/store.js";
 import { effectiveFor } from "./effective.js";
 import { skillRank, skillRecordOf } from "./skills.js";
@@ -107,7 +108,7 @@ function indexed(db: BrainDb, project: ProjectRecord | null) {
 }
 
 interface Draft {
-  readonly line: { triggers: string[]; ids: string[] };
+  readonly line: { triggers: string[]; ids: string[]; unconfirmed?: true };
   retired: boolean;
   critical: number;
 }
@@ -117,10 +118,19 @@ function drafts(db: BrainDb, project: ProjectRecord | null): Draft[] {
   const all: Draft[] = [];
   const open = new Map<string, Draft>();
   for (const { entry, retired } of indexed(db, project)) {
-    const key = `${String(retired)} ${triggerKey(entry)}`;
+    const waiting = isUnconfirmed(db, entry.id);
+    const key = `${String(retired)} ${String(waiting)} ${triggerKey(entry)}`;
     let draft = open.get(key);
     if (draft === undefined || draft.line.ids.length >= MAX_IDS) {
-      draft = { line: { triggers: shownTriggers(entry), ids: [] }, retired, critical: 0 };
+      draft = {
+        line: {
+          triggers: shownTriggers(entry),
+          ids: [],
+          ...(waiting ? { unconfirmed: true } : {}),
+        },
+        retired,
+        critical: 0,
+      };
       open.set(key, draft);
       all.push(draft);
     }

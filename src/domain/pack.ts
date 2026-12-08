@@ -79,12 +79,16 @@ export interface PackEntry {
   readonly maturity?: "established" | "proven" | "flagged";
   /** True when it has been reported harmful and that is not settled yet. */
   readonly flagged?: boolean;
+  /** Written by the session-end learning pass and not yet confirmed by the owner. */
+  readonly unconfirmed?: true;
 }
 
 /** One line of the memory index: task phrases and the entries they point at. */
 export interface IndexLine {
   readonly triggers: readonly string[];
   readonly ids: readonly string[];
+  /** Every entry on the line is unconfirmed (the line shows "?" before its first phrase). */
+  readonly unconfirmed?: true;
 }
 
 /** One page of the memory index. It holds pointers only. */

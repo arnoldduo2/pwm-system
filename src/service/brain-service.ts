@@ -96,6 +96,7 @@ import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
 import { entriesOfScope, reinstateEntry, winnerBeside } from "../storage/store.js";
+import { isUnconfirmed, unconfirmedIds } from "../storage/learn-write.js";
 import { TUNING } from "../config/tuning.js";
 import {
   countSessionRecords,
@@ -121,6 +122,7 @@ import { MARK_MAX, askFromLines, commitAsk, peek, substantive } from "../session
 import { lastLineId, withoutTypedText } from "../sessions/lines.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { renderCaptureAsk } from "../render/capture-ask.js";
+import { shellDigest } from "../storage/shell-capture.js";
 import {
   excludedArtifactIds,
   listMemoryFiles,
@@ -215,6 +217,8 @@ export interface SearchHit {
   readonly text: string;
   /** Set when the entry has been reported harmful and that is not settled yet. */
   readonly note?: string;
+  /** Written by the session-end learning pass; the owner has not confirmed it. */
+  readonly unconfirmed?: true;
 }
 
 export interface EntryView {
@@ -230,6 +234,8 @@ export interface EntryView {
   readonly decision?: DecisionView;
   /** A skill's record: origin, uses and how they went. */
   readonly record?: SkillRecord;
+  /** Written by the session-end learning pass; the owner has not confirmed it. */
+  readonly unconfirmed?: true;
 }
 
 /** What the next ageing sweep would do to the store as it stands. */
@@ -1011,6 +1017,10 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const now = db.now();
           const standing = standingFor(db, hits, now);
           const effective = effectiveFor(db, hits, standing, now);
+          const waitingIds = unconfirmedIds(
+            db,
+            hits.map((e) => e.id),
+          );
           return hits.map((e) => {
             const low =
               !e.critical && (effective.get(e.id)?.confidence ?? e.confidence) < TUNING.packFloor;
@@ -1018,14 +1028,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               (n): n is string => n !== null,
             );
             const note = notes.length === 0 ? null : notes.join(" ");
+            const waiting = waitingIds.has(e.id);
             return {
               id: e.id,
               type: e.type,
               scope: e.scope,
               projectId: e.projectId,
-              critical: e.critical,
-              text: short(e.text),
+              critical: e.critical && !waiting,
+              text: `${short(e.text)}${waiting ? " (unconfirmed)" : ""}`,
               ...(note === null ? {} : { note }),
+              ...(waiting ? { unconfirmed: true as const } : {}),
             };
           });
         },
@@ -1066,9 +1078,14 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
           const disputedWith = openDisputesOf(db, [entry.id])
             .map((d) => (d.a === entry.id ? d.b : d.a))
             .filter(readable);
+          const waiting = entry.state === "active" && isUnconfirmed(db, entry.id);
+          const shown = waiting
+            ? `(unconfirmed) The session-end learning pass wrote this and the owner has not confirmed it; it counts for at most 3.${note === null ? "" : ` ${note}`}`
+            : note;
           return {
             entry,
-            note,
+            note: shown,
+            ...(waiting ? { unconfirmed: true as const } : {}),
             ...(standing === undefined || standing.maturity === "candidate"
               ? {}
               : { maturity: standing.maturity }),
@@ -1472,7 +1489,12 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             });
             if (hints !== null) {
               const ownerWords = provesOwnerWords(request.host);
-              ask = { reason: renderCaptureAsk(hints, { ownerWords }) };
+              ask = {
+                reason: renderCaptureAsk(hints, {
+                  ownerWords,
+                  digest: shellDigest(db, session.projectId, session.startedAt),
+                }),
+              };
             }
             return;
           }
@@ -1497,7 +1519,14 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
             // Another Stop is at work on this session: the rest is its to judge.
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
             if (lost) return;
-            if (made !== null) ask = { reason: renderCaptureAsk(made.hints) };
+            if (made !== null) {
+              ask = {
+                reason: renderCaptureAsk(made.hints, {
+                  ownerWords: true,
+                  digest: shellDigest(db, session.projectId, session.startedAt),
+                }),
+              };
+            }
             // One task is judged once.
             if (substantive(span.observation)) mayAsk = false;
             if (!span.truncated) return;

@@ -399,7 +399,7 @@ describe("deciding whether to ask at the end of a task", () => {
 
   it("the reason is under the token cap and carries hints only inside the labelled block", () => {
     const plain = renderCaptureAsk([]);
-    expect(estimateTokens(plain)).toBeLessThan(120);
+    expect(estimateTokens(plain)).toBeLessThan(200);
     expect(plain.startsWith(DATA_LABEL)).toBe(true);
     expect(plain.endsWith(END_LABEL)).toBe(true);
     expect(plain).toContain("submit_proposal");

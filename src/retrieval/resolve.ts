@@ -46,6 +46,7 @@ import { noticesFor } from "../learning/board.js";
 import { pendingFrom } from "../memory/decisions.js";
 import { knownRole, roleWords } from "./roles.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
+import { isUnconfirmed } from "../storage/learn-write.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
 import { renderPack } from "../render/pack-text.js";
@@ -242,11 +243,16 @@ function score(
 /** How many entries a role may add. */
 const ROLE_ENTRIES = 3;
 
-function comparing(trackOf: (entry: EntryRecord) => SkillRecord | null) {
+function comparing(
+  trackOf: (entry: EntryRecord) => SkillRecord | null,
+  unconfirmedOf: (entry: EntryRecord) => boolean,
+) {
   return (a: Scored, b: Scored): number =>
     Number(b.strong) - Number(a.strong) ||
     RUNG_ORDER[a.entry.scope] - RUNG_ORDER[b.entry.scope] ||
     b.coverage - a.coverage ||
+    // An entry the owner has not confirmed comes after confirmed ones of an equal match.
+    Number(unconfirmedOf(a.entry)) - Number(unconfirmedOf(b.entry)) ||
     // A skill's record separates equal matches only: a better match still comes first.
     skillRank(trackOf(b.entry)) - skillRank(trackOf(a.entry)) ||
     b.textOverlap - a.textOverlap ||
@@ -255,6 +261,18 @@ function comparing(trackOf: (entry: EntryRecord) => SkillRecord | null) {
     b.tier - a.tier ||
     b.confirmedAt.localeCompare(a.confirmedAt) ||
     a.entry.id.localeCompare(b.entry.id);
+}
+
+/** Which entries the learning pass wrote and the owner has not confirmed, read once per entry. */
+function unconfirmedTracker(db: BrainDb): (entry: EntryRecord) => boolean {
+  const read = new Map<string, boolean>();
+  return (entry) => {
+    const known = read.get(entry.id);
+    if (known !== undefined) return known;
+    const found = isUnconfirmed(db, entry.id);
+    read.set(entry.id, found);
+    return found;
+  };
 }
 
 /** Skill records, read once per pack. */
@@ -634,7 +652,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   const before = effectiveFor(db, candidates, standing, now);
   const suppressed: string[] = [];
   const trackOf = skillTracks(db);
-  const compare = comparing(trackOf);
+  const unconfirmedOf = unconfirmedTracker(db);
+  const compare = comparing(trackOf, unconfirmedOf);
   // Ids of entries trusted too little to offer: traced, never listed as omitted for size.
   const floored: string[] = [];
   const offered = candidates
@@ -912,8 +931,11 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     const sides = links.flatMap((d) =>
       d.a === s.entry.id ? [d.b] : d.b === s.entry.id ? [d.a] : [],
     );
+    const unconfirmed = unconfirmedOf(s.entry);
     const packed: PackEntry = {
       ...toPackEntry(s),
+      // A pack never shows an entry nobody confirmed as critical.
+      ...(unconfirmed ? { unconfirmed: true as const, critical: false } : {}),
       ...summaryOf(trackOf(s.entry)),
       ...datedFrom(s.entry),
       ...(others === undefined ? {} : { otherVariants: others }),

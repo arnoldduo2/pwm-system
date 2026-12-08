@@ -12,6 +12,7 @@ import { indexLine } from "../render/pack-text.js";
 import { persistable } from "../safety/redact.js";
 import { getSessionRecord, recordsOfProject, type SessionRecordInfo } from "../sessions/ledger.js";
 import { text, textOrNull, type BrainDb } from "./db.js";
+import { unconfirmedIds } from "./learn-write.js";
 import { entriesOfScope, getEntry, isInside, listArtifacts, listProjects } from "./store.js";
 
 const BANNER =
@@ -24,6 +25,7 @@ interface Derived {
   readonly standingOf: StandingOf;
   readonly effectiveOf: (entry: EntryRecord) => number | undefined;
   readonly disputesOf: (entry: EntryRecord) => readonly string[];
+  readonly unconfirmed: (entry: EntryRecord) => boolean;
 }
 
 /** One line of track record. Its own bullet, so `brain import` reads the file as before. */
@@ -69,6 +71,10 @@ function entryBlock(e: EntryRecord, derived: Derived, extra: readonly string[]):
       ? []
       : [`- disputed with: ${derived.disputesOf(e).join(", ")}`]),
     ...ruleLines(e),
+    // Its own bullet, so `brain import` reads the file as before and the text stays as stored.
+    ...(derived.unconfirmed(e)
+      ? ["- unconfirmed: written by the session-end learning pass; the owner has not confirmed it"]
+      : []),
     `- triggers: ${e.triggers.join(" | ")}`,
     ...extra,
     ...(e.verify === null ? [] : [`- verify: ${e.verify}`]),
@@ -94,7 +100,12 @@ function section(
     db,
     entries.map((e) => e.id),
   );
+  const waiting = unconfirmedIds(
+    db,
+    entries.map((e) => e.id),
+  );
   const derived: Derived = {
+    unconfirmed: (e) => waiting.has(e.id),
     standingOf: (e) => standing.get(e.id),
     effectiveOf: (e) => effective.get(e.id)?.confidence,
     // Only a side of the same project, or of no project, is named: a file for what is known

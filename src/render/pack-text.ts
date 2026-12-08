@@ -149,7 +149,8 @@ function entryLine(entry: PackEntry): string {
       : ` — other variants for other cases: ${others.slice(0, 5).map(inline).join(", ")}${others.length > 5 ? ` and ${String(others.length - 5)} more` : ""}`;
   const rule = entry.action === undefined ? "" : ` — action: ${ruleWords(entry.action)}`;
   const runs = entry.record === undefined ? "" : ` — ${skillWords(entry.record)}`;
-  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  const waiting = entry.unconfirmed === true ? " (unconfirmed)" : "";
+  return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${waiting}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
 function positionLine(position: ProjectPosition): string {
@@ -313,7 +314,8 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
 export const INDEX_HEADING = "Index (task words -> entry ids; read one with get_entry):";
 
 export function indexLine(line: IndexLine): string {
-  return `${line.triggers.join(" | ")} -> ${line.ids.join(", ")}`;
+  const mark = line.unconfirmed === true ? "? " : "";
+  return `${mark}${line.triggers.join(" | ")} -> ${line.ids.join(", ")}`;
 }
 
 export function indexFooter(demoted: number, critical: number): string {
