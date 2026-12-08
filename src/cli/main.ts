@@ -27,6 +27,7 @@ import {
 } from "../install/hosts.js";
 import { installAntigravity, uninstallAntigravity } from "../install/antigravity.js";
 import { renderDoctor, runDoctor } from "../install/doctor.js";
+import { runObserve } from "./observe.js";
 import { runSetup, setupPaths, validateStorePath } from "../install/setup.js";
 import {
   applyInstall,
@@ -150,6 +151,7 @@ export const CLI_COMMANDS = [
   "pilot",
   "capture",
   "allowlist",
+  "observe",
   "files",
   "grant",
   "grants",
@@ -189,6 +191,8 @@ const VALUE_FLAGS = new Set([
   "page",
   "fixtures",
   "note",
+  "shell",
+  "profile",
 ]);
 const SWITCHES = new Set([
   "yes",
@@ -360,6 +364,10 @@ const HELP = [
   "                                  were approved, against the pass marks; counts only",
   "  brain allowlist show            what the observer may watch (the hand-edited allowlist.json)",
   "  brain allowlist check <path>    whether a folder is inside it, and which root",
+  "  brain observe install|uninstall|status --shell powershell|bash [--profile <file>]",
+  "                                  show, then (at a terminal, after a typed yes) add or remove",
+  "                                  the marked shell-profile block that notes commands run in",
+  "                                  allowlisted folders (program word and exit code only)",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -1375,6 +1383,23 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.err("Usage: brain allowlist show | brain allowlist check <path>");
         return 2;
       }
+      case "observe":
+        return await runObserve(
+          rest[0],
+          { shell: flag("shell"), profile: flag("profile") },
+          {
+            out: (t) => {
+              io.out(t);
+            },
+            err: (t) => {
+              io.err(t);
+            },
+            confirm: (q) => io.confirm(q),
+            interactive: io.interactive,
+            home: io.home,
+            now: io.now,
+          },
+        );
       case "projects":
         io.out(json(service.listProjects()));
         return 0;

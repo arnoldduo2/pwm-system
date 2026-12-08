@@ -88,6 +88,9 @@ const ALLOWED: readonly { readonly prefix: string; readonly why: string }[] = [
   { prefix: "src/cli/", why: "transport; covered by this rule itself" },
   { prefix: "src/sessions/validate.ts", why: "enum constants for tool schemas" },
   { prefix: "src/safety/hash.ts", why: "sha256 of host config files" },
+  { prefix: "src/observer/profile.ts", why: "edits a shell profile file; no store access" },
+  { prefix: "src/observer/shell-snippets.ts", why: "the text of the shell block; no store access" },
+  { prefix: "src/observer/spool-files.ts", why: "the spool and roots files; no store access" },
   { prefix: "src/retrieval/tokens.ts", why: "characters / 4; no store access" },
 ];
 
@@ -408,6 +411,8 @@ const RUN_CALL = "io.run";
 const CLI_EXEMPT: Readonly<Record<string, string>> = {
   help: "prints the usage text only",
   hosts: "prints the host registry only",
+  observe:
+    "edits a shell profile and reads the spool folder only, at a terminal after a typed yes; never opens the store",
   allowlist: "reads and tests paths against the hand-edited allowlist file; never opens the store",
   install:
     "json-merge and printed forms: edit a host's config file only (shown, then --yes); the claude-code form has rows",

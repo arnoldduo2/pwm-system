@@ -108,6 +108,8 @@ export function handleLifecycle(
     );
     // Facts that have faded out are checked once more and archived.
     quietly(() => service.sweepAging());
+    // Shell commands the allowlisted shells noted since last time, if the owner turned that on.
+    quietly(() => service.ingestShell());
     // Like git status: notice new and changed memory files, briefly.
     quietly(() => service.refreshMemoryFiles({ cwd, budgetMs: MEMORY_REFRESH_MS }));
     // The index is a convenience: failing to build it never holds up the session.
@@ -299,6 +301,8 @@ export function handleLifecycle(
     if (reported !== undefined) {
       quietly(() => service.observeSession({ host, hostSessionId, ...reported }));
     }
+    // Shell commands noted so far, so the ask can say what was run.
+    quietly(() => service.ingestShell());
     // The agent's reply to an ask ends in another Stop: never ask while one is in flight, only
     // move past the reply.
     const ask = quietly(() =>
