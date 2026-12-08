@@ -15,10 +15,14 @@ import {
   listLearnWrites,
   newInSession,
   newSince,
+  queuedInSession,
+  queuedSince,
+  writtenBySession,
 } from "../storage/learn-write.js";
 import { audit, getEntry, reviseEntry } from "../storage/store.js";
 import { findSimilar } from "./dedup.js";
-import { decide, insertProposal } from "./proposals.js";
+import { DAILY_CAP } from "../sessions/ledger.js";
+import { decide, insertProposal, proposalsToday } from "./proposals.js";
 import { openItem } from "./review.js";
 
 /**
@@ -111,7 +115,10 @@ function checkItem(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemRes
 }
 
 function capRefusal(db: BrainDb, ctx: PassContext): LearnItemResult | null {
-  if (newInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
+  if (
+    newInSession(db, ctx.session.id) + queuedInSession(db, ctx.session.id) >=
+    TUNING.learnNewPerSession
+  ) {
     return refuse(
       db,
       "cap-session",
@@ -119,14 +126,38 @@ function capRefusal(db: BrainDb, ctx: PassContext): LearnItemResult | null {
     );
   }
   const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1000).toISOString();
-  if (newSince(db, since) >= TUNING.learnNewPerDay) {
+  if (newSince(db, since) + queuedSince(db, since) >= TUNING.learnNewPerDay) {
     return refuse(
       db,
       "cap-day",
       `${String(TUNING.learnNewPerDay)} new facts were added in the last day. Try again tomorrow, or use submit_proposal.`,
     );
   }
+  if (proposalsToday(db, ctx.session.id) >= DAILY_CAP.proposal) {
+    return refuse(
+      db,
+      "cap-proposals",
+      `This session has already made ${String(DAILY_CAP.proposal)} proposals in the last day.`,
+    );
+  }
   return null;
+}
+
+/** Only an ordinary project fact or procedure may be bumped, or disputed, by the pass. */
+function ordinary(entry: {
+  type: string;
+  scope: string;
+  critical: boolean;
+  sensitive: boolean;
+  stability: string;
+}): boolean {
+  return (
+    (entry.type === "fact" || entry.type === "procedure") &&
+    entry.scope === "project" &&
+    !entry.critical &&
+    !entry.sensitive &&
+    entry.stability !== "bedrock"
+  );
 }
 
 function entryPayload(item: LearnItem) {
@@ -245,16 +276,13 @@ function one(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemResult {
   }
 
   const capped = capRefusal(db, ctx);
+  // The caps come first: a queued proposal and a flag are writes too.
+  if (capped !== null) return capped;
 
   if (verdict.kind === "conflict") {
     const old = getEntry(db, verdict.entryId);
     if (old === null) return refuse(db, "gone", "The entry it disagrees with is gone.");
-    const firm =
-      old.type === "decision" ||
-      old.critical ||
-      old.sensitive ||
-      old.stability === "bedrock" ||
-      openDisputesOf(db, [old.id]).length > 0;
+    const firm = !ordinary(old) || openDisputesOf(db, [old.id]).length > 0;
     if (firm) {
       // The old entry stays exactly as it is: not disputed, not hidden. The new text waits.
       const proposalId = proposeNew(db, ctx, item);
@@ -274,7 +302,6 @@ function one(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemResult {
         reason: `This disagrees with ${old.id}, which only the owner may change. It waits as a proposal.`,
       };
     }
-    if (capped !== null) return capped;
     const written = writeNew(db, ctx, item, item.source === "inferred" ? 1 : 2);
     if (!isWritten(written)) return written;
     record(db, ctx, written.entryId, "new", written.proposalId);
@@ -288,7 +315,6 @@ function one(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemResult {
     };
   }
 
-  if (capped !== null) return capped;
   const written = writeNew(
     db,
     ctx,
@@ -305,13 +331,19 @@ function confirm(db: BrainDb, ctx: PassContext, entryId: string): LearnItemResul
   if (entry === null || entry.state !== "active") {
     return refuse(db, "gone", "The entry it restates is gone.");
   }
-  if (
-    entry.type === "decision" ||
-    entry.critical ||
-    entry.sensitive ||
-    openDisputesOf(db, [entry.id]).length > 0
-  ) {
+  if (!ordinary(entry) || openDisputesOf(db, [entry.id]).length > 0) {
     return { outcome: "confirmed", entryId, reason: "left to the owner" };
+  }
+  if (isUnconfirmed(db, entryId)) {
+    // Nobody has confirmed it yet: saying it again does not make it older or surer.
+    return {
+      outcome: "confirmed",
+      entryId,
+      reason: "not yet confirmed by the owner; left as it is",
+    };
+  }
+  if (writtenBySession(db, entryId, ctx.session.id)) {
+    return { outcome: "confirmed", entryId, reason: "written in this session; not counted again" };
   }
   const mine = listLearnWrites(db, { sessionId: ctx.session.id }).some(
     (w) => w.entryId === entryId && w.kind === "new",
@@ -329,8 +361,7 @@ function confirm(db: BrainDb, ctx: PassContext, entryId: string): LearnItemResul
       `This session has already confirmed ${String(TUNING.learnBumpPerSession)} entries.`,
     );
   }
-  const ceiling =
-    entry.source === "inferred" || isUnconfirmed(db, entryId) ? TUNING.learnMaxConfidence : 5;
+  const ceiling = entry.source === "inferred" ? TUNING.learnMaxConfidence : 5;
   const next = Math.min(ceiling, entry.confidence + 1);
   // A new revision also moves "last confirmed" to now, which is what the restatement is for.
   reviseEntry(

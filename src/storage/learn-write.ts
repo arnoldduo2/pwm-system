@@ -113,6 +113,45 @@ export function newSince(db: BrainDb, since: string): number {
   );
 }
 
+/**
+ * Proposals the learning pass queued for the owner (a disagreement with a firm entry) that did
+ * not become a learn_write row. They count against the same caps as written entries.
+ */
+export function queuedInSession(db: BrainDb, sessionId: string): number {
+  return int(
+    db.sqlite
+      .prepare(
+        `SELECT COUNT(*) AS n FROM proposal
+         WHERE session_id = ? AND origin = 'agent' AND payload LIKE '%Session-end learning pass.%'
+           AND id NOT IN (SELECT proposal_id FROM learn_write WHERE proposal_id IS NOT NULL)`,
+      )
+      .get(sessionId) ?? {},
+    "n",
+  );
+}
+
+export function queuedSince(db: BrainDb, since: string): number {
+  return int(
+    db.sqlite
+      .prepare(
+        `SELECT COUNT(*) AS n FROM proposal
+         WHERE origin = 'agent' AND created_at >= ? AND payload LIKE '%Session-end learning pass.%'
+           AND id NOT IN (SELECT proposal_id FROM learn_write WHERE proposal_id IS NOT NULL)`,
+      )
+      .get(since) ?? {},
+    "n",
+  );
+}
+
+/** True when a proposal this session made was applied to the entry. */
+export function writtenBySession(db: BrainDb, entryId: string, sessionId: string): boolean {
+  return (
+    db.sqlite
+      .prepare("SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND session_id = ? LIMIT 1")
+      .get(entryId, sessionId) !== undefined
+  );
+}
+
 export function bumpsInSession(db: BrainDb, sessionId: string): number {
   return int(
     db.sqlite

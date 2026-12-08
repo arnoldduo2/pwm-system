@@ -26263,6 +26263,29 @@ function newSince(db, since) {
     "n"
   );
 }
+function queuedInSession(db, sessionId) {
+  return int2(
+    db.sqlite.prepare(
+      `SELECT COUNT(*) AS n FROM proposal
+         WHERE session_id = ? AND origin = 'agent' AND payload LIKE '%Session-end learning pass.%'
+           AND id NOT IN (SELECT proposal_id FROM learn_write WHERE proposal_id IS NOT NULL)`
+    ).get(sessionId) ?? {},
+    "n"
+  );
+}
+function queuedSince(db, since) {
+  return int2(
+    db.sqlite.prepare(
+      `SELECT COUNT(*) AS n FROM proposal
+         WHERE origin = 'agent' AND created_at >= ? AND payload LIKE '%Session-end learning pass.%'
+           AND id NOT IN (SELECT proposal_id FROM learn_write WHERE proposal_id IS NOT NULL)`
+    ).get(since) ?? {},
+    "n"
+  );
+}
+function writtenBySession(db, entryId, sessionId) {
+  return db.sqlite.prepare("SELECT 1 AS x FROM proposal WHERE result_entry_id = ? AND session_id = ? LIMIT 1").get(entryId, sessionId) !== void 0;
+}
 function bumpsInSession(db, sessionId) {
   return int2(
     db.sqlite.prepare("SELECT COUNT(*) AS n FROM learn_write WHERE session_id = ? AND kind = 'bump'").get(sessionId) ?? {},
@@ -32723,8 +32746,8 @@ function resolveContext(db, request) {
     } else if (sessionRecords.pop() !== void 0) {
     } else if (artifacts.pop() !== void 0) {
     } else {
-      const ordinary = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
-      if (ordinary !== void 0) rejected.push(...ordinary);
+      const ordinary2 = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
+      if (ordinary2 !== void 0) rejected.push(...ordinary2);
       else if (handoffs.pop() !== void 0) {
       } else if (position !== null) {
         position = null;
@@ -36773,7 +36796,7 @@ function checkItem(db, ctx, item) {
   return null;
 }
 function capRefusal(db, ctx) {
-  if (newInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
+  if (newInSession(db, ctx.session.id) + queuedInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
     return refuse(
       db,
       "cap-session",
@@ -36781,14 +36804,24 @@ function capRefusal(db, ctx) {
     );
   }
   const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1e3).toISOString();
-  if (newSince(db, since) >= TUNING.learnNewPerDay) {
+  if (newSince(db, since) + queuedSince(db, since) >= TUNING.learnNewPerDay) {
     return refuse(
       db,
       "cap-day",
       `${String(TUNING.learnNewPerDay)} new facts were added in the last day. Try again tomorrow, or use submit_proposal.`
     );
   }
+  if (proposalsToday(db, ctx.session.id) >= DAILY_CAP.proposal) {
+    return refuse(
+      db,
+      "cap-proposals",
+      `This session has already made ${String(DAILY_CAP.proposal)} proposals in the last day.`
+    );
+  }
   return null;
+}
+function ordinary(entry) {
+  return (entry.type === "fact" || entry.type === "procedure") && entry.scope === "project" && !entry.critical && !entry.sensitive && entry.stability !== "bedrock";
 }
 function entryPayload(item) {
   return {
@@ -36884,10 +36917,11 @@ function one(db, ctx, item) {
     return confirm(db, ctx, verdict3.entryId);
   }
   const capped = capRefusal(db, ctx);
+  if (capped !== null) return capped;
   if (verdict3.kind === "conflict") {
     const old = getEntry(db, verdict3.entryId);
     if (old === null) return refuse(db, "gone", "The entry it disagrees with is gone.");
-    const firm = old.type === "decision" || old.critical || old.sensitive || old.stability === "bedrock" || openDisputesOf(db, [old.id]).length > 0;
+    const firm = !ordinary(old) || openDisputesOf(db, [old.id]).length > 0;
     if (firm) {
       const proposalId = proposeNew(db, ctx, item);
       openItem(db, {
@@ -36906,7 +36940,6 @@ function one(db, ctx, item) {
         reason: `This disagrees with ${old.id}, which only the owner may change. It waits as a proposal.`
       };
     }
-    if (capped !== null) return capped;
     const written2 = writeNew(db, ctx, item, item.source === "inferred" ? 1 : 2);
     if (!isWritten(written2)) return written2;
     record3(db, ctx, written2.entryId, "new", written2.proposalId);
@@ -36919,7 +36952,6 @@ function one(db, ctx, item) {
       reason: `Disagrees with ${old.id}; both are marked disputed until the owner decides.`
     };
   }
-  if (capped !== null) return capped;
   const written = writeNew(
     db,
     ctx,
@@ -36935,8 +36967,18 @@ function confirm(db, ctx, entryId) {
   if (entry === null || entry.state !== "active") {
     return refuse(db, "gone", "The entry it restates is gone.");
   }
-  if (entry.type === "decision" || entry.critical || entry.sensitive || openDisputesOf(db, [entry.id]).length > 0) {
+  if (!ordinary(entry) || openDisputesOf(db, [entry.id]).length > 0) {
     return { outcome: "confirmed", entryId, reason: "left to the owner" };
+  }
+  if (isUnconfirmed(db, entryId)) {
+    return {
+      outcome: "confirmed",
+      entryId,
+      reason: "not yet confirmed by the owner; left as it is"
+    };
+  }
+  if (writtenBySession(db, entryId, ctx.session.id)) {
+    return { outcome: "confirmed", entryId, reason: "written in this session; not counted again" };
   }
   const mine = listLearnWrites(db, { sessionId: ctx.session.id }).some(
     (w) => w.entryId === entryId && w.kind === "new"
@@ -36954,7 +36996,7 @@ function confirm(db, ctx, entryId) {
       `This session has already confirmed ${String(TUNING.learnBumpPerSession)} entries.`
     );
   }
-  const ceiling = entry.source === "inferred" || isUnconfirmed(db, entryId) ? TUNING.learnMaxConfidence : 5;
+  const ceiling = entry.source === "inferred" ? TUNING.learnMaxConfidence : 5;
   const next = Math.min(ceiling, entry.confidence + 1);
   reviseEntry(
     db,
