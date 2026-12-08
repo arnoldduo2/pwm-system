@@ -180,6 +180,8 @@ describe.runIf(POWERSHELL !== null)("the block in Windows PowerShell", () => {
       "git status",
       "Get-Item nonexistent-zz -ErrorAction SilentlyContinue",
       "Get-Date | Out-Null",
+      "mytool zzword",
+      "node scriptname",
       `Set-Location '${l.outside}'`,
       "pnpm test",
       `Set-Location '${l.sibling}'`,
@@ -189,7 +191,12 @@ describe.runIf(POWERSHELL !== null)("the block in Windows PowerShell", () => {
     const summary = rows.map((r) => [r[4], r[5], r[3], r[1], r[0]].map((x) => x ?? "").join("|"));
     expect(summary).toContain("pnpm|test|3|powershell|v1");
     expect(summary).toContain("git|status|128|powershell|v1");
-    expect(summary).toContain("Get-Item|nonexistent-zz|1|powershell|v1");
+    // Only a program with subcommands keeps a word; any other keeps its name alone.
+    expect(summary).toContain("Get-Item||1|powershell|v1");
+    expect(summary.some((x) => x.startsWith("mytool|"))).toBe(true);
+    expect(
+      summary.filter((x) => /mytool\|zzword|node\|scriptname|Get-Item\|nonexistent/.test(x)),
+    ).toEqual([]);
     expect(summary).toContain("Get-Date||0|powershell|v1");
     expect(rows.every((r) => (r[6] ?? "").toLowerCase().startsWith(l.root.toLowerCase()))).toBe(
       true,
@@ -287,6 +294,8 @@ describe.runIf(BASH !== null)("the block in Git Bash", () => {
       "git status",
       "false",
       "true",
+      "mytool zzword",
+      "node scriptname",
       `cd '${posix(l.outside)}'`,
       "pnpm test",
       `cd '${posix(l.sibling)}'`,
@@ -298,6 +307,8 @@ describe.runIf(BASH !== null)("the block in Git Bash", () => {
     expect(summary).toContain("git|status|128|bash|v1");
     expect(summary).toContain("false||1|bash|v1");
     expect(summary).toContain("true||0|bash|v1");
+    expect(summary.some((x) => x.startsWith("mytool|"))).toBe(true);
+    expect(summary.filter((x) => /mytool\|zzword|node\|scriptname/.test(x))).toEqual([]);
     expect(rows.filter((r) => r[4] === "pnpm")).toHaveLength(1);
     expect(rows.every((r) => (r[6] ?? "").toLowerCase().includes("appdev/proj"))).toBe(true);
     expect(out).toContain("PBPROMPT> ");

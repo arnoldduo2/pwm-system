@@ -10,10 +10,10 @@ import { pruneShellCapture, shellCaptureWriter } from "../storage/shell-capture.
 import { projectForPath } from "../storage/store.js";
 import {
   DROPPED_PROGRAMS,
-  NO_SUBCOMMAND_PROGRAMS,
   PROGRAM_PATTERN,
   SPOOL_VERSION,
   SUBCOMMAND_PATTERN,
+  SUBCOMMAND_PROGRAMS,
 } from "./shell-snippets.js";
 import { replaceFile, ROOTS_FILENAME, syncRootsFile } from "./spool-files.js";
 
@@ -100,10 +100,11 @@ function parseLine(raw: string, checked: Map<string, boolean>): Line | null {
   if (!PROGRAM_PATTERN.test(program)) return null;
   if (DROPPED_PROGRAMS.includes(lower(program))) return null;
   if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
-  if (sub !== "" && NO_SUBCOMMAND_PROGRAMS.includes(lower(program))) return null;
+  // Only a listed program keeps a word after its name; an older block may have written one more.
+  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
   if (folder === "" || folder.length > FOLDER_MAX_CHARS) return null;
   // The reduction rule, once more: a program and a subcommand, nothing a secret could hide in.
-  const kept = sub === "" ? program : `${program} ${sub}`;
+  const kept = word === "" ? program : `${program} ${word}`;
   // The checks depend on these words alone, and a spool repeats a few of them thousands of times.
   let clean = checked.get(kept);
   if (clean === undefined) {
@@ -116,7 +117,7 @@ function parseLine(raw: string, checked: Map<string, boolean>): Line | null {
     seconds: Number(time),
     exitCode,
     program,
-    subcommand: sub === "" ? null : sub,
+    subcommand: word === "" ? null : word,
     folder,
   };
 }

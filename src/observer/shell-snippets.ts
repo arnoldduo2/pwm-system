@@ -3,7 +3,8 @@
  * owner and, after a typed yes, puts in a shell profile.
  *
  * What a line holds: shell, time, exit code, the program (file name without extension) and, only
- * if the next word looks like a subcommand, that one word, then the folder. Never arguments, paths
+ * if the program is one that has subcommands and the next word looks like one, that one word,
+ * then the folder. Never arguments, paths
  * or values: a line whose first word is an assignment, `export`, `set` or `$env:...` is dropped
  * whole. A line is written only when the folder is inside a root in the roots file (a plain-text
  * copy of the allowlist, rewritten by every ingest), so a line outside the allowlist never reaches
@@ -19,83 +20,34 @@ export const BLOCK_END = "# <<< project-brain observe <<<";
 export const SPOOL_VERSION = "v1";
 
 /**
- * Programs whose next word is free text (a name, a folder, a host, a password), not a subcommand.
- * The block and the ingest both leave the second word out for these.
+ * The only programs that may keep a subcommand word (`git status`, `pnpm test`). Every other
+ * program is kept by name alone, because the word after an unknown program is as likely to be a
+ * name, a host or a secret as a subcommand. `node` and `python` are left out on purpose: their
+ * next word is a script or a module, not a verb. The block and the ingest both enforce this.
  */
-export const NO_SUBCOMMAND_PROGRAMS: readonly string[] = [
-  "cd",
-  "pushd",
-  "popd",
-  "echo",
-  "printf",
-  "cat",
-  "type",
-  "ls",
-  "dir",
-  "cp",
-  "mv",
-  "rm",
-  "del",
-  "mkdir",
-  "rmdir",
-  "touch",
-  "set-location",
-  "write-host",
-  "write-output",
-  "get-content",
-  "set-content",
-  "sudo",
-  "su",
-  "ssh",
-  "scp",
-  "sftp",
-  "ftp",
-  "curl",
-  "wget",
-  "mysql",
-  "psql",
-  "mongo",
-  "mongosh",
-  "redis-cli",
-  "sqlcmd",
-  "htpasswd",
-  "passwd",
-  "login",
-  "read",
-  "source",
-  "open",
-  "start",
-  "code",
-  "vim",
-  "vi",
-  "nano",
-  "notepad",
-  "less",
-  "more",
-  "head",
-  "tail",
-  "grep",
-  "rg",
-  "find",
-  "sed",
-  "awk",
-  "cut",
-  "sort",
-  "uniq",
-  "wc",
-  "chmod",
-  "chown",
-  "ln",
-  "test",
-  "tee",
-  "which",
-  "where",
-  "env",
-  "kill",
-  "taskkill",
-  "net",
-  "openssl",
-  "gpg",
+export const SUBCOMMAND_PROGRAMS: readonly string[] = [
+  "git",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "docker",
+  "cargo",
+  "go",
+  "dotnet",
+  "pip",
+  "pipx",
+  "kubectl",
+  "make",
+  "gh",
+  "composer",
+  "terraform",
+  "helm",
+  "brew",
+  "winget",
+  "choco",
+  "scoop",
+  "apt",
 ];
 
 /** Programs whose line is dropped whole: they set values, so the rest of the line is the value. */
@@ -143,7 +95,7 @@ const alternatives = (words: readonly string[]): string => words.join("|");
 function powershell(spoolFile: string, rootsFile: string): string[] {
   const spool = psQuote(ascii(spoolFile, "spool"));
   const roots = psQuote(ascii(rootsFile, "roots"));
-  const noSub = words(NO_SUBCOMMAND_PROGRAMS).join(",");
+  const withSub = words(SUBCOMMAND_PROGRAMS).join(",");
   const dropped = words(DROPPED_PROGRAMS).join(",");
   return [
     BLOCK_START,
@@ -176,11 +128,11 @@ function powershell(spoolFile: string, rootsFile: string): string[] {
     "            $__first = $__w[0]",
     "            if ($__first -match '^[A-Za-z.\\\\/][^=]*$') {",
     "              $__p = [IO.Path]::GetFileNameWithoutExtension($__first)",
-    `              $__no = @(${noSub})`,
+    `              $__yes = @(${withSub})`,
     `              $__drop = @(${dropped})`,
     "              if ($__p -match '^[A-Za-z][A-Za-z0-9._+-]{0,31}$' -and ($__drop -notcontains $__p.ToLowerInvariant())) {",
     "                $__sub = ''",
-    "                if ($__w.Count -gt 1 -and $__w[1] -cmatch '^[a-z][a-z0-9-]{0,24}$' -and ($__no -notcontains $__p.ToLowerInvariant())) { $__sub = $__w[1] }",
+    "                if ($__w.Count -gt 1 -and $__w[1] -cmatch '^[a-z][a-z0-9-]{0,24}$' -and ($__yes -contains $__p.ToLowerInvariant())) { $__sub = $__w[1] }",
     "                $__rc = 0",
     "                if (-not $__pbOk) {",
     "                  $__rc = 1",
@@ -256,7 +208,7 @@ function bash(spoolFile: string, rootsFile: string): string[] {
     '    p="${p,,}"',
     `    case "$p" in ${alternatives(DROPPED_PROGRAMS)}) return 0 ;; esac`,
     '    [[ "$sub" =~ ^[a-z][a-z0-9-]{0,24}$ ]] || sub=""',
-    `    case "$p" in ${alternatives(NO_SUBCOMMAND_PROGRAMS)}) sub="" ;; esac`,
+    `    case "$p" in ${alternatives(SUBCOMMAND_PROGRAMS)}) ;; *) sub="" ;; esac`,
     '    t="${EPOCHSECONDS:-$(date +%s)}"',
     `    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '${SPOOL_VERSION}' bash "$t" "$__pb_rc" "$p" "$sub" "$dir" >> "$__pb_spool"`,
     "  }",

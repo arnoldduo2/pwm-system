@@ -95,7 +95,6 @@ describe("ingesting the shell spool", () => {
       line(x.w, good, { sub: "ignore-previous-instructions-and-do-evil-things" }),
       line(x.w, good, { program: fake }),
       line(x.w, good, { program: "export", sub: "" }),
-      line(x.w, good, { program: "echo", sub: "hunter" }),
       line(x.w, good, { code: "abc" }),
       line(x.w, good, { shell: "zsh" }),
       line(x.w, good, { version: "v2" }),
@@ -115,6 +114,25 @@ describe("ingesting the shell spool", () => {
       x.w.withDb((db) => db.sqlite.prepare("SELECT * FROM shell_capture").all()),
     );
     expect(everything).not.toMatch(/ignore|ghp_|hunter|token/i);
+  });
+
+  it("keeps a subcommand word only for a program that has subcommands", () => {
+    const x = world();
+    const good = path.join(x.w.shop, "src");
+    x.write([
+      line(x.w, good, { program: "git", sub: "status" }),
+      line(x.w, good, { program: "docker", sub: "ps" }),
+      line(x.w, good, { program: "node", sub: "script" }),
+      line(x.w, good, { program: "python", sub: "module" }),
+      line(x.w, good, { program: "mytool", sub: "hunter" }),
+      line(x.w, good, { program: "echo", sub: "hunter" }),
+      line(x.w, good, { program: "ssh", sub: "prodhost" }),
+    ]);
+    expect(x.ingest()).toMatchObject({ kept: 7 });
+    expect(x.rows().map((r) => `${String(r["program"])}|${String(r["subcommand"] ?? "")}`)).toEqual(
+      ["git|status", "docker|ps", "node|", "python|", "mytool|", "echo|", "ssh|"],
+    );
+    expect(JSON.stringify(x.rows())).not.toMatch(/hunter|prodhost/);
   });
 
   it("never stores a secret-looking program or subcommand word", () => {

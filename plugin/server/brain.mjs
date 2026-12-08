@@ -37160,80 +37160,29 @@ function shellDigest(db, projectId, sessionStart) {
 var BLOCK_START = "# >>> project-brain observe >>>";
 var BLOCK_END = "# <<< project-brain observe <<<";
 var SPOOL_VERSION = "v1";
-var NO_SUBCOMMAND_PROGRAMS = [
-  "cd",
-  "pushd",
-  "popd",
-  "echo",
-  "printf",
-  "cat",
-  "type",
-  "ls",
-  "dir",
-  "cp",
-  "mv",
-  "rm",
-  "del",
-  "mkdir",
-  "rmdir",
-  "touch",
-  "set-location",
-  "write-host",
-  "write-output",
-  "get-content",
-  "set-content",
-  "sudo",
-  "su",
-  "ssh",
-  "scp",
-  "sftp",
-  "ftp",
-  "curl",
-  "wget",
-  "mysql",
-  "psql",
-  "mongo",
-  "mongosh",
-  "redis-cli",
-  "sqlcmd",
-  "htpasswd",
-  "passwd",
-  "login",
-  "read",
-  "source",
-  "open",
-  "start",
-  "code",
-  "vim",
-  "vi",
-  "nano",
-  "notepad",
-  "less",
-  "more",
-  "head",
-  "tail",
-  "grep",
-  "rg",
-  "find",
-  "sed",
-  "awk",
-  "cut",
-  "sort",
-  "uniq",
-  "wc",
-  "chmod",
-  "chown",
-  "ln",
-  "test",
-  "tee",
-  "which",
-  "where",
-  "env",
-  "kill",
-  "taskkill",
-  "net",
-  "openssl",
-  "gpg"
+var SUBCOMMAND_PROGRAMS = [
+  "git",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "docker",
+  "cargo",
+  "go",
+  "dotnet",
+  "pip",
+  "pipx",
+  "kubectl",
+  "make",
+  "gh",
+  "composer",
+  "terraform",
+  "helm",
+  "brew",
+  "winget",
+  "choco",
+  "scoop",
+  "apt"
 ];
 var DROPPED_PROGRAMS = [
   "export",
@@ -37270,7 +37219,7 @@ var alternatives = (words3) => words3.join("|");
 function powershell(spoolFile, rootsFile) {
   const spool = psQuote(ascii(spoolFile, "spool"));
   const roots = psQuote(ascii(rootsFile, "roots"));
-  const noSub = words2(NO_SUBCOMMAND_PROGRAMS).join(",");
+  const withSub = words2(SUBCOMMAND_PROGRAMS).join(",");
   const dropped = words2(DROPPED_PROGRAMS).join(",");
   return [
     BLOCK_START,
@@ -37303,11 +37252,11 @@ function powershell(spoolFile, rootsFile) {
     "            $__first = $__w[0]",
     "            if ($__first -match '^[A-Za-z.\\\\/][^=]*$') {",
     "              $__p = [IO.Path]::GetFileNameWithoutExtension($__first)",
-    `              $__no = @(${noSub})`,
+    `              $__yes = @(${withSub})`,
     `              $__drop = @(${dropped})`,
     "              if ($__p -match '^[A-Za-z][A-Za-z0-9._+-]{0,31}$' -and ($__drop -notcontains $__p.ToLowerInvariant())) {",
     "                $__sub = ''",
-    "                if ($__w.Count -gt 1 -and $__w[1] -cmatch '^[a-z][a-z0-9-]{0,24}$' -and ($__no -notcontains $__p.ToLowerInvariant())) { $__sub = $__w[1] }",
+    "                if ($__w.Count -gt 1 -and $__w[1] -cmatch '^[a-z][a-z0-9-]{0,24}$' -and ($__yes -contains $__p.ToLowerInvariant())) { $__sub = $__w[1] }",
     "                $__rc = 0",
     "                if (-not $__pbOk) {",
     "                  $__rc = 1",
@@ -37380,7 +37329,7 @@ function bash(spoolFile, rootsFile) {
     '    p="${p,,}"',
     `    case "$p" in ${alternatives(DROPPED_PROGRAMS)}) return 0 ;; esac`,
     '    [[ "$sub" =~ ^[a-z][a-z0-9-]{0,24}$ ]] || sub=""',
-    `    case "$p" in ${alternatives(NO_SUBCOMMAND_PROGRAMS)}) sub="" ;; esac`,
+    `    case "$p" in ${alternatives(SUBCOMMAND_PROGRAMS)}) ;; *) sub="" ;; esac`,
     '    t="${EPOCHSECONDS:-$(date +%s)}"',
     `    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '${SPOOL_VERSION}' bash "$t" "$__pb_rc" "$p" "$sub" "$dir" >> "$__pb_spool"`,
     "  }",
@@ -37484,9 +37433,9 @@ function parseLine2(raw, checked2) {
   if (!PROGRAM_PATTERN.test(program)) return null;
   if (DROPPED_PROGRAMS.includes(lower(program))) return null;
   if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
-  if (sub !== "" && NO_SUBCOMMAND_PROGRAMS.includes(lower(program))) return null;
+  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
   if (folder2 === "" || folder2.length > FOLDER_MAX_CHARS) return null;
-  const kept = sub === "" ? program : `${program} ${sub}`;
+  const kept = word === "" ? program : `${program} ${word}`;
   let clean2 = checked2.get(kept);
   if (clean2 === void 0) {
     clean2 = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
@@ -37498,7 +37447,7 @@ function parseLine2(raw, checked2) {
     seconds: Number(time3),
     exitCode,
     program,
-    subcommand: sub === "" ? null : sub,
+    subcommand: word === "" ? null : word,
     folder: folder2
   };
 }

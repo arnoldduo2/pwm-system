@@ -850,8 +850,10 @@ in merged host configs) is the host's own lookup and is not covered.
   at a terminal; it shows the exact block and the file it goes into, makes a backup copy, and asks for a typed
   yes. The block is marked so `brain observe uninstall` removes only it. The brain never edits a profile by any
   other path, and an agent's shell tool cannot run the install (no terminal).
-- **What a line holds.** The program name, at most one word that looks like a subcommand, the exit code, the time
-  and the folder; never arguments, paths, values or assignments (`export`, `set`, `setx`, `$env:`, `name=value`
+- **What a line holds.** The program name, the exit code, the time and the folder, and one subcommand word only
+  for a program on a short list that has subcommands (git, npm, pnpm, yarn, bun, docker, cargo, go, dotnet, pip,
+  pipx, kubectl, make, gh, composer, terraform, helm, brew, winget, choco, scoop, apt); `node`, `python` and every
+  other program keep their name alone, because the next word may be a name, a host or a secret. Never arguments, paths, values or assignments (`export`, `set`, `setx`, `$env:`, `name=value`
   are dropped whole). A line outside the allowlisted roots is dropped by the block before it reaches disk. The
   spool is a file the block appends to; the brain reads it at session start and at the end of a task, reduces
   every line again, checks the folder against the allowlist, runs the secret check and redaction, and drops
