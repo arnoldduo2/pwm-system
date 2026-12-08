@@ -40,6 +40,7 @@ import {
   type StorePathResult,
 } from "../config/store-path.js";
 import { sameDir } from "../config/store-rules.js";
+import { allowlistDir, insideAllowlist, loadAllowlist } from "../config/allowlist.js";
 import type {
   ArtifactRecord,
   EntryRecord,
@@ -527,6 +528,17 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   const limits = options.limits ?? DEFAULT_LIMITS;
   const continuations = new ContinuationStore<Omitted>();
   const home = options.home ?? os.homedir();
+  /**
+   * Whether the transcript observer may record this session (wave 4). With no allowlist file,
+   * as before. With one, only a session in an allowlisted folder, while `transcripts` is on; with
+   * an unreadable one, nothing. Read afresh each time, so an edit takes effect at once.
+   */
+  function observerMayWatch(folder: string): boolean {
+    const list = loadAllowlist(allowlistDir(home));
+    if (list.state === "absent") return true;
+    if (list.state === "invalid") return false;
+    return list.transcripts && insideAllowlist(list.roots, folder) !== null;
+  }
   /** Folders outside any project where hosts keep plans. More are added with each host adapter. */
   const hostPlanDirs = [path.join(home, ".claude", "plans")];
 
@@ -1405,6 +1417,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         const project = getProject(db, session.projectId);
         const root = project?.roots[0];
         if (root === undefined || projectForPath(db, session.cwd)?.id !== session.projectId) return;
+        if (!observerMayWatch(session.cwd)) return;
         if (request.lines !== undefined) {
           const lines = reportedLines(request.host, request.lines);
           const mark = request.mark ?? lastLineId(lines);

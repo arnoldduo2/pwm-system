@@ -8,6 +8,7 @@ import {
   type StorePathSource,
 } from "../config/store-path.js";
 import { sameDir } from "../config/store-rules.js";
+import { allowlistDir, allowlistFile, loadAllowlist } from "../config/allowlist.js";
 import { NOT_SET_UP, storeChangedNotice } from "../render/pack-text.js";
 import {
   STORE_FILENAME,
@@ -527,6 +528,43 @@ function shimSection(ctx: DoctorContext): DoctorSection {
   }
 }
 
+/** What the observer may watch (wave 4): the hand-edited allowlist, read and never written. */
+function allowlistSection(ctx: DoctorContext): DoctorSection {
+  const dir = allowlistDir(ctx.home);
+  const found = loadAllowlist(dir);
+  const file = allowlistFile(dir);
+  if (found.state === "absent") {
+    return {
+      title: "Observer allowlist",
+      findings: [
+        note(
+          "No allowlist file: shell capture is off, and registered projects are watched by transcript as before.",
+          `to allow observation, write ${file} by hand`,
+        ),
+      ],
+    };
+  }
+  if (found.state === "invalid") {
+    return {
+      title: "Observer allowlist",
+      findings: [
+        problem(
+          `${found.problem}. Nothing is observed until it is fixed.`,
+          `correct ${file}, or delete it to go back to transcript watching only`,
+        ),
+      ],
+    };
+  }
+  return {
+    title: "Observer allowlist",
+    findings: [
+      ok(
+        `${plural(found.roots.length, "root")}; shell capture ${found.shell ? "on" : "off"}; transcript watching ${found.transcripts ? "on" : "off"}.`,
+      ),
+    ],
+  };
+}
+
 /** Build the report. Reads only; writes nothing anywhere. */
 export function runDoctor(ctx: DoctorContext): DoctorReport {
   const store = storeSection(ctx);
@@ -536,6 +574,7 @@ export function runDoctor(ctx: DoctorContext): DoctorReport {
     configSection(ctx, store.configured),
     hostsSection(ctx),
     shimSection(ctx),
+    allowlistSection(ctx),
   ];
   const problems = sections.flatMap((s) => s.findings).filter((f) => f.level === "problem");
   return { sections, problems: problems.length };

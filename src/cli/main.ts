@@ -45,6 +45,12 @@ import type { Handoff } from "../domain/action.js";
 import { adviceOf } from "../render/action-text.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
+import {
+  allowlistDir,
+  allowlistFile,
+  insideAllowlist,
+  loadAllowlist,
+} from "../config/allowlist.js";
 import { MEMORY_ROLES, type MemoryRole, type RefreshResult } from "../domain/memory-files.js";
 import { inline } from "../render/pack-text.js";
 import { renderClassCard } from "../render/pack-text.js";
@@ -143,6 +149,7 @@ export const CLI_COMMANDS = [
   "promote",
   "pilot",
   "capture",
+  "allowlist",
   "files",
   "grant",
   "grants",
@@ -351,6 +358,8 @@ const HELP = [
   "  brain capture report [--project <id>] [--json]",
   "                                  how often the end-of-task ask led to proposals, and how many",
   "                                  were approved, against the pass marks; counts only",
+  "  brain allowlist show            what the observer may watch (the hand-edited allowlist.json)",
+  "  brain allowlist check <path>    whether a folder is inside it, and which root",
   "  brain seed <file.json>          load curated, owner-approved knowledge",
   "  brain export                    write readable Markdown views into the store",
   "",
@@ -1113,7 +1122,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             return 2;
           }
           if (!ownerAtTerminal("brain skill outcome")) return 1;
-          const done = service.ownerSkillOutcome({ entryId: id, outcome: value, note: flag("note") });
+          const done = service.ownerSkillOutcome({
+            entryId: id,
+            outcome: value,
+            note: flag("note"),
+          });
           io.out(json(done));
           return done.outcome === "recorded" ? 0 : 1;
         }
@@ -1314,6 +1327,53 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             : renderCaptureReport(report, flag("project")?.trim() ?? "all projects").join("\n"),
         );
         return 0;
+      }
+      case "allowlist": {
+        // Read-only, and never opens the store: the file is edited by hand.
+        const dir = allowlistDir(io.home);
+        const found = loadAllowlist(dir);
+        if (rest[0] === "show" && rest.length === 1) {
+          if (found.state === "absent") {
+            io.out(
+              `No allowlist file (${allowlistFile(dir)}): shell capture is off; registered projects are watched by transcript as before.`,
+            );
+            return 0;
+          }
+          if (found.state === "invalid") {
+            io.err(
+              `${found.problem}. Nothing is observed until it is fixed (${allowlistFile(dir)}).`,
+            );
+            return 1;
+          }
+          io.out(
+            [
+              `Allowlist ${allowlistFile(dir)}`,
+              `  shell capture: ${found.shell ? "on" : "off"}; transcript watching: ${found.transcripts ? "on" : "off"}`,
+              ...(found.roots.length === 0
+                ? ["  no roots: nothing is observed"]
+                : found.roots.map((r) => `  ${r}`)),
+            ].join("\n"),
+          );
+          return 0;
+        }
+        if (rest[0] === "check" && rest.length === 2 && rest[1] !== undefined) {
+          if (found.state === "absent") {
+            io.out(`No allowlist file: shell capture is off, nothing is allowlisted.`);
+            return 1;
+          }
+          if (found.state === "invalid") {
+            io.err(`${found.problem}. Nothing is observed until it is fixed.`);
+            return 1;
+          }
+          const where = path.resolve(io.cwd, rest[1]);
+          const root = insideAllowlist(found.roots, where);
+          io.out(
+            root === null ? `${where} is not inside the allowlist.` : `${where} is inside ${root}.`,
+          );
+          return root === null ? 1 : 0;
+        }
+        io.err("Usage: brain allowlist show | brain allowlist check <path>");
+        return 2;
       }
       case "projects":
         io.out(json(service.listProjects()));

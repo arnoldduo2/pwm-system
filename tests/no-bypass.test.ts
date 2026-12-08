@@ -408,6 +408,7 @@ const RUN_CALL = "io.run";
 const CLI_EXEMPT: Readonly<Record<string, string>> = {
   help: "prints the usage text only",
   hosts: "prints the host registry only",
+  allowlist: "reads and tests paths against the hand-edited allowlist file; never opens the store",
   install:
     "json-merge and printed forms: edit a host's config file only (shown, then --yes); the claude-code form has rows",
   uninstall:
