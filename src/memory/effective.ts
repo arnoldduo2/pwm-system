@@ -10,6 +10,7 @@ import { gates } from "../domain/action.js";
 import type { EntryRecord } from "../domain/entry.js";
 import type { Standing } from "../domain/learning.js";
 import { int, text, textOrNull, type BrainDb } from "../storage/db.js";
+import { unconfirmedIds } from "../storage/learn-write.js";
 import { heldReports } from "./held.js";
 import type { CheckOutcome, Signal, SignalFact } from "./records.js";
 
@@ -166,23 +167,29 @@ export function effectiveFor(
     }
   }
   const out = new Map<string, Effective>();
+  // The learning rule: an entry the pass wrote and the owner has not confirmed never counts for
+  // more than the cap, whatever signals an agent sent about it.
+  const unconfirmed = unconfirmedIds(db, ids);
   for (const entry of entries) {
     const outcome = fresh.get(entry.id);
     const own = checks.get(entry.id) ?? [];
+    const computed = computeEffective(
+      entry,
+      {
+        checks:
+          outcome === undefined
+            ? own
+            : [...own, { outcome, revision: entry.revision, at: now.toISOString() }],
+        signals: signals.get(entry.id) ?? [],
+        helpfulAt: standing.get(entry.id)?.lastConfirmed ?? entry.lastConfirmed,
+      },
+      now,
+    );
     out.set(
       entry.id,
-      computeEffective(
-        entry,
-        {
-          checks:
-            outcome === undefined
-              ? own
-              : [...own, { outcome, revision: entry.revision, at: now.toISOString() }],
-          signals: signals.get(entry.id) ?? [],
-          helpfulAt: standing.get(entry.id)?.lastConfirmed ?? entry.lastConfirmed,
-        },
-        now,
-      ),
+      unconfirmed.has(entry.id)
+        ? { ...computed, confidence: Math.min(computed.confidence, TUNING.learnMaxConfidence) }
+        : computed,
     );
   }
   return out;

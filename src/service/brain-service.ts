@@ -784,7 +784,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       propose: (request) => learning.submitProposal(request),
     }),
     ...learning,
-    ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent }),
+    ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write, read }),
 
     nudgeEvery(): number {
       return nudge;

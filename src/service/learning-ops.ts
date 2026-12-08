@@ -159,6 +159,7 @@ import {
   projectForPath,
   revisionHistory,
 } from "../storage/store.js";
+import { confirmLearnWrites } from "../storage/learn-write.js";
 import { boundedItem, itemBlock } from "./review-view.js";
 import {
   adoptedSession,
@@ -1831,6 +1832,11 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
             sessionId: null,
             projectId: null,
           });
+          // The owner restating an entry the learning pass wrote, at a terminal, is what makes it
+          // confirmed. Nothing an agent sends does.
+          if (request.signal === "approved-at-review" && confirmLearnWrites(db, entry.id) > 0) {
+            audit(db, "owner", "learn.confirmed", entry.id);
+          }
           return {
             outcome: "recorded" as const,
             confidence: confidenceNow(db, entry),

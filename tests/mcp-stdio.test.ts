@@ -40,6 +40,7 @@ const ORDINARY_TOOLS = [
   "note_activity",
   "park_handoff",
   "propose_decision",
+  "record_learning",
   "register_session",
   "report_checkpoint",
   "report_signal",

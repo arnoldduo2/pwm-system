@@ -64,6 +64,38 @@ export type EvidenceInput = z.output<typeof EvidenceInput>;
 
 const Triggers = z.array(line(120, "A trigger")).min(1).max(8);
 
+/**
+ * The session-end learning pass (wave 4). Deliberately narrow: no scope, critical, sensitive,
+ * stability, project id or entry id. A strict object, so a field that is not here is refused
+ * instead of dropped.
+ */
+export const LEARN_BASES = ["owner-words", "own-action", "repeated-action"] as const;
+export type LearnBasis = (typeof LEARN_BASES)[number];
+export const LEARN_MAX_ITEMS = 5;
+
+export const LearnItem = z.strictObject({
+  type: z.enum(["fact", "procedure"]),
+  text: line(600, "The text"),
+  triggers: Triggers,
+  examples: z.array(line(160, "An example")).max(6).default([]),
+  source: z.enum(["observed", "inferred"]),
+  basis: z.enum(LEARN_BASES),
+  evidence: z.array(EvidenceInput).max(6).default([]),
+});
+export type LearnItem = z.output<typeof LearnItem>;
+
+export const LearnInput = z.strictObject({
+  items: z.array(LearnItem).min(1).max(LEARN_MAX_ITEMS),
+});
+export type LearnInput = z.output<typeof LearnInput>;
+
+export interface LearnItemResult {
+  readonly outcome: "written" | "confirmed" | "queued" | "refused";
+  readonly entryId?: string;
+  readonly proposalId?: number;
+  readonly reason?: string;
+}
+
 /** No scopeKey, source or confidence: the service derives them. */
 export const ProposedEntry = z.object({
   /** Generated at approval when absent. */

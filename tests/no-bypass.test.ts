@@ -376,6 +376,11 @@ const TOOL_ROWS: Readonly<Record<string, Record<string, unknown>>> = {
   report_skill_outcome: { entryId: "e1", outcome: "success" },
   mark_entry: { entryId: "e1", kind: "helpful" },
   report_signal: { entryId: "e1", signal: "unhelpful" },
+  record_learning: {
+    items: [
+      { type: "fact", text: "A fact.", triggers: ["x"], source: "observed", basis: "own-action" },
+    ],
+  },
   get_index: {},
   withdraw_proposal: { id: 1 },
   approve_proposal: { id: 1 },
@@ -508,6 +513,7 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     depends: [{ argv: ["depends", "e1", "e2"], expects: ["addDependency"] }],
     reinstate: [{ argv: ["reinstate", "e1"], expects: ["reinstate"] }],
     aging: [{ argv: ["aging"], expects: ["agingPreview"] }],
+    learned: [{ argv: ["learned"], expects: ["learnedWrites"] }],
     dispute: [{ argv: ["dispute", "e1", "e2"], expects: ["openDispute"] }],
     confirm: [{ argv: ["confirm", "e1"], expects: ["ownerSignal"] }],
     index: [{ argv: ["index"], expects: ["getIndex"] }],

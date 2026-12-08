@@ -157,6 +157,11 @@ const INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   verify_finding: { proposalId: 1, evidence: { kind: "tool", pointer: "ran it" } },
   report_skill_outcome: { entryId: "e1", outcome: "success" },
   report_signal: { entryId: "e1", signal: "unhelpful" },
+  record_learning: {
+    items: [
+      { type: "fact", text: "A fact.", triggers: ["x"], source: "observed", basis: "own-action" },
+    ],
+  },
   get_index: {},
   withdraw_proposal: { id: 1 },
   approve_proposal: { id: 1 },

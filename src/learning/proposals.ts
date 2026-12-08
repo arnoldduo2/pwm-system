@@ -19,6 +19,7 @@ import type {
 } from "../domain/learning.js";
 import { openDispute } from "../memory/records.js";
 import { int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
+import { undoLearnWrites } from "../storage/learn-write.js";
 import {
   NotFoundError,
   archiveEntry,
@@ -272,6 +273,8 @@ export interface ApplyOptions {
   readonly confidence?: number | undefined;
   /** Owner only: the id to give a new entry. */
   readonly entryId?: string | undefined;
+  /** The learning pass only: the entry's source when it is "inferred", which a proposal cannot be. */
+  readonly source?: "inferred" | undefined;
   /** How a conflict with an existing entry was answered. */
   readonly conflict?:
     { readonly mode: "supersede" | "keep-both" | "dispute"; readonly entryId: string } | undefined;
@@ -292,7 +295,7 @@ function entryInput(
     triggers: [...entry.triggers],
     examples: [...entry.examples],
     stability: entry.stability ?? (entry.type === "fact" ? "drift" : "decision"),
-    source: view.sourceClass,
+    source: options.source ?? view.sourceClass,
     confidence: options.confidence ?? (view.sourceClass === "stated" ? 4 : 3),
     critical: entry.critical,
     sensitive: entry.sensitive,
@@ -447,6 +450,7 @@ export interface DecideBy {
   readonly ticketId?: number | undefined;
   readonly confidence?: number | undefined;
   readonly entryId?: string | undefined;
+  readonly source?: "inferred" | undefined;
   readonly onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
   /** False: a rejection is not remembered in the block list. */
   readonly block?: boolean | undefined;
@@ -590,6 +594,7 @@ export function decide(
       actor: by.decidedBy,
       confidence: by.confidence,
       entryId: by.entryId,
+      source: by.source,
       conflict:
         conflict?.entryId == null || by.onConflict === undefined
           ? undefined
@@ -666,6 +671,7 @@ export function undoApproval(db: BrainDb, id: number, actor: string): DecisionRe
     db.sqlite
       .prepare("UPDATE proposal SET undone_at = ? WHERE id = ?")
       .run(db.now().toISOString(), id);
+    undoLearnWrites(db, id);
     audit(db, actor, "proposal.undone", `p${String(id)}`, { entry: result.id });
     return {
       outcome: "undone",

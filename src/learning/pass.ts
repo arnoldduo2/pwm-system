@@ -1,0 +1,350 @@
+import { TUNING } from "../config/tuning.js";
+import type { ProjectRecord } from "../domain/entry.js";
+import type { LearnItem, LearnItemResult } from "../domain/learning.js";
+import { openDispute, openDisputesOf } from "../memory/records.js";
+import { redact } from "../safety/redact.js";
+import { looksSecret } from "../safety/secrets.js";
+import type { SessionInfo } from "../sessions/ledger.js";
+import { getSessionRecord } from "../sessions/ledger.js";
+import { withTransaction, type BrainDb } from "../storage/db.js";
+import {
+  addLearnWrite,
+  bumpedInSession,
+  bumpsInSession,
+  isUnconfirmed,
+  listLearnWrites,
+  newInSession,
+  newSince,
+} from "../storage/learn-write.js";
+import { audit, getEntry, reviseEntry } from "../storage/store.js";
+import { findSimilar } from "./dedup.js";
+import { decide, insertProposal } from "./proposals.js";
+import { openItem } from "./review.js";
+
+/**
+ * The session-end learning pass (wave 4): what `record_learning` does with each item. It never
+ * writes a decision, a critical constraint, an instance or domain entry, a sensitive entry or
+ * anything that replaces another entry, and it never writes into a project the session is not in.
+ * What it writes is an ordinary proposal applied at once by the system, so it has an audit event,
+ * a place in the export and an undo, and a `learn_write` row that keeps it "unconfirmed" until the
+ * owner approves, edits or restates it at a terminal.
+ */
+
+export const ACTOR = "learning-pass";
+
+/** Words that make a statement a decision or a rule, which only a proposal may carry. */
+const DECISION_LIKE = [
+  /\b(?:we|i|the owner|owner)\s+(?:have\s+|had\s+)?(?:decided|agreed|chose|choose|settled on)\b/i,
+  /\b(?:we|i)\s+(?:will|are going to|are going with|'ll)\s+(?:use|go with|adopt|switch)\b/i,
+  /\bdecision\s*[:-]/i,
+  /\b(?:from now on|going forward|henceforth)\b/i,
+  /\b(?:must|shall|should)\s+(?:always|never)\b/i,
+  /\b(?:always|never)\s+(?:use|run|commit|push|delete|add|call|write|do)\b/i,
+  /\b(?:our|the)\s+(?:policy|rule|standard)\s+(?:is|says)\b/i,
+];
+
+/** Pointers to content from outside: they cannot be the ground of a standing fact. */
+const FOREIGN_EVIDENCE: ReadonlySet<string> = new Set(["web", "email", "rag"]);
+
+export interface PassContext {
+  readonly session: SessionInfo;
+  readonly project: ProjectRecord;
+  readonly processId: string | null;
+}
+
+function refuse(db: BrainDb, code: string, reason: string): LearnItemResult {
+  audit(db, ACTOR, "learn.refused", "-", { reason: code });
+  return { outcome: "refused", reason };
+}
+
+function hasSecret(value: string): boolean {
+  return looksSecret(value) || redact(value).report.total > 0;
+}
+
+/** Why the item may not be written at all, or null. */
+function checkItem(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemResult | null {
+  const text = item.text.trim();
+  if (text === "" || text.length > 600) {
+    return refuse(db, "text", "The text is empty or longer than 600 characters.");
+  }
+  if (
+    [text, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+      hasSecret,
+    )
+  ) {
+    return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
+  }
+  if (DECISION_LIKE.some((pattern) => pattern.test(text))) {
+    return refuse(
+      db,
+      "decision",
+      "This reads like a decision or a rule. Those are proposed with submit_proposal or propose_decision, and the owner decides.",
+    );
+  }
+  if (item.evidence.some((e) => FOREIGN_EVIDENCE.has(e.kind))) {
+    return refuse(
+      db,
+      "foreign-evidence",
+      "A fact cannot rest on a web page, an email or retrieved text. Only what the owner said or what you did yourself can be kept.",
+    );
+  }
+  if (item.basis === "owner-words") {
+    const pointed = item.evidence.some(
+      (e) =>
+        e.kind === "session-record" &&
+        getSessionRecord(db, e.pointer)?.info.sessionId === ctx.session.id,
+    );
+    if (item.source !== "observed" || !pointed) {
+      return refuse(
+        db,
+        "basis",
+        'basis "owner-words" needs source "observed" and a pointer to a session record of this session.',
+      );
+    }
+  }
+  return null;
+}
+
+function capRefusal(db: BrainDb, ctx: PassContext): LearnItemResult | null {
+  if (newInSession(db, ctx.session.id) >= TUNING.learnNewPerSession) {
+    return refuse(
+      db,
+      "cap-session",
+      `This session has already added ${String(TUNING.learnNewPerSession)} new facts. The rest stays with the owner: use submit_proposal.`,
+    );
+  }
+  const since = new Date(db.now().getTime() - 24 * 60 * 60 * 1000).toISOString();
+  if (newSince(db, since) >= TUNING.learnNewPerDay) {
+    return refuse(
+      db,
+      "cap-day",
+      `${String(TUNING.learnNewPerDay)} new facts were added in the last day. Try again tomorrow, or use submit_proposal.`,
+    );
+  }
+  return null;
+}
+
+function entryPayload(item: LearnItem) {
+  return {
+    type: item.type,
+    scope: "project" as const,
+    text: item.text.trim(),
+    triggers: item.triggers,
+    examples: item.examples,
+    stability: "drift" as const,
+    critical: false,
+    sensitive: false,
+    verify: null,
+    fits: null,
+    variantOf: null,
+  };
+}
+
+function proposeNew(db: BrainDb, ctx: PassContext, item: LearnItem): number {
+  return insertProposal(db, {
+    projectId: ctx.project.id,
+    kind: "new-entry",
+    payload: { entry: entryPayload(item), reason: "Session-end learning pass." },
+    scope: "project",
+    scopeKey: ctx.project.id,
+    targetEntryId: null,
+    targetRevision: null,
+    // A proposal's source is the owner's word or the agent's own action; "inferred" is the
+    // entry's source only, set when the proposal is applied.
+    sourceClass: "observed",
+    origin: "agent",
+    sessionId: ctx.session.id,
+    processSessionId: ctx.processId,
+    evidence: item.evidence.slice(0, 6),
+  });
+}
+
+function writeNew(
+  db: BrainDb,
+  ctx: PassContext,
+  item: LearnItem,
+  confidence: number,
+): { entryId: string; proposalId: number } | LearnItemResult {
+  const proposalId = proposeNew(db, ctx, item);
+  const result = decide(db, proposalId, "approve", {
+    decidedBy: "system",
+    sessionId: ctx.session.id,
+    reason: "Session-end learning pass.",
+    confidence,
+    ...(item.source === "inferred" ? { source: "inferred" as const } : {}),
+  });
+  if (result.outcome !== "approved") {
+    return refuse(db, "apply", "The entry could not be written.");
+  }
+  return { entryId: result.entry.id, proposalId };
+}
+
+function isWritten(r: { entryId: string; proposalId: number } | LearnItemResult): r is {
+  entryId: string;
+  proposalId: number;
+} {
+  return "proposalId" in r && "entryId" in r && !("outcome" in r);
+}
+
+function record(
+  db: BrainDb,
+  ctx: PassContext,
+  entryId: string,
+  kind: "new" | "bump" | "conflict",
+  proposalId: number | null,
+): void {
+  addLearnWrite(db, {
+    entryId,
+    kind,
+    proposalId,
+    sessionId: ctx.session.id,
+    projectId: ctx.project.id,
+  });
+  audit(db, ACTOR, `learn.${kind}`, entryId, { session: ctx.session.id });
+}
+
+function one(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemResult {
+  const refused = checkItem(db, ctx, item);
+  if (refused !== null) return refused;
+  const text = item.text.trim();
+  const verdict = findSimilar(db, text, {
+    scope: "project",
+    scopeKey: ctx.project.id,
+    project: ctx.project,
+  });
+
+  if (verdict.kind === "blocked") {
+    return refuse(
+      db,
+      "blocked",
+      "This was turned down or removed before. It was not stored again.",
+    );
+  }
+  if (verdict.kind === "open-duplicate") {
+    return {
+      outcome: "refused",
+      proposalId: verdict.proposalId,
+      reason: `The same text is already waiting for review as proposal ${String(verdict.proposalId)}.`,
+    };
+  }
+
+  if (verdict.kind === "duplicate") {
+    if (!verdict.sure) {
+      return refuse(
+        db,
+        "near-duplicate",
+        `This is close to ${verdict.entryId} but not the same. If it adds something, propose a revision with submit_proposal.`,
+      );
+    }
+    return confirm(db, ctx, verdict.entryId);
+  }
+
+  const capped = capRefusal(db, ctx);
+
+  if (verdict.kind === "conflict") {
+    const old = getEntry(db, verdict.entryId);
+    if (old === null) return refuse(db, "gone", "The entry it disagrees with is gone.");
+    const firm =
+      old.type === "decision" ||
+      old.critical ||
+      old.sensitive ||
+      old.stability === "bedrock" ||
+      openDisputesOf(db, [old.id]).length > 0;
+    if (firm) {
+      // The old entry stays exactly as it is: not disputed, not hidden. The new text waits.
+      const proposalId = proposeNew(db, ctx, item);
+      openItem(db, {
+        kind: "flag",
+        reason: "conflict",
+        projectId: ctx.project.id,
+        proposalId,
+        entryId: old.id,
+        raisedSessionId: ctx.session.id,
+        raisedProcessId: ctx.processId,
+      });
+      audit(db, ACTOR, "learn.queued", `p${String(proposalId)}`, { with: old.id });
+      return {
+        outcome: "queued",
+        proposalId,
+        reason: `This disagrees with ${old.id}, which only the owner may change. It waits as a proposal.`,
+      };
+    }
+    if (capped !== null) return capped;
+    const written = writeNew(db, ctx, item, item.source === "inferred" ? 1 : 2);
+    if (!isWritten(written)) return written;
+    record(db, ctx, written.entryId, "new", written.proposalId);
+    openDispute(db, written.entryId, old.id, ACTOR);
+    record(db, ctx, written.entryId, "conflict", written.proposalId);
+    return {
+      outcome: "written",
+      entryId: written.entryId,
+      proposalId: written.proposalId,
+      reason: `Disagrees with ${old.id}; both are marked disputed until the owner decides.`,
+    };
+  }
+
+  if (capped !== null) return capped;
+  const written = writeNew(
+    db,
+    ctx,
+    item,
+    item.source === "inferred" ? 2 : TUNING.learnMaxConfidence,
+  );
+  if (!isWritten(written)) return written;
+  record(db, ctx, written.entryId, "new", written.proposalId);
+  return { outcome: "written", entryId: written.entryId, proposalId: written.proposalId };
+}
+
+function confirm(db: BrainDb, ctx: PassContext, entryId: string): LearnItemResult {
+  const entry = getEntry(db, entryId);
+  if (entry === null || entry.state !== "active") {
+    return refuse(db, "gone", "The entry it restates is gone.");
+  }
+  if (
+    entry.type === "decision" ||
+    entry.critical ||
+    entry.sensitive ||
+    openDisputesOf(db, [entry.id]).length > 0
+  ) {
+    return { outcome: "confirmed", entryId, reason: "left to the owner" };
+  }
+  const mine = listLearnWrites(db, { sessionId: ctx.session.id }).some(
+    (w) => w.entryId === entryId && w.kind === "new",
+  );
+  if (mine) {
+    return { outcome: "confirmed", entryId, reason: "written in this session; not counted again" };
+  }
+  if (bumpedInSession(db, entryId, ctx.session.id)) {
+    return { outcome: "confirmed", entryId, reason: "already counted in this session" };
+  }
+  if (bumpsInSession(db, ctx.session.id) >= TUNING.learnBumpPerSession) {
+    return refuse(
+      db,
+      "cap-bump",
+      `This session has already confirmed ${String(TUNING.learnBumpPerSession)} entries.`,
+    );
+  }
+  const ceiling =
+    entry.source === "inferred" || isUnconfirmed(db, entryId) ? TUNING.learnMaxConfidence : 5;
+  const next = Math.min(ceiling, entry.confidence + 1);
+  // A new revision also moves "last confirmed" to now, which is what the restatement is for.
+  reviseEntry(
+    db,
+    entryId,
+    entry.revision,
+    { confidence: next },
+    "Restated; session-end learning pass.",
+    ACTOR,
+  );
+  record(db, ctx, entryId, "bump", null);
+  return { outcome: "confirmed", entryId };
+}
+
+/** Run the pass over up to five items. Each item stands alone: one refusal does not stop the rest. */
+export function recordLearning(
+  db: BrainDb,
+  ctx: PassContext,
+  items: readonly LearnItem[],
+): LearnItemResult[] {
+  return items.map((item) => withTransaction(db, () => one(db, ctx, item)));
+}

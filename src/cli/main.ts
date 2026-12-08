@@ -152,6 +152,7 @@ export const CLI_COMMANDS = [
   "capture",
   "allowlist",
   "observe",
+  "learned",
   "files",
   "grant",
   "grants",
@@ -164,6 +165,7 @@ export const CLI_COMMANDS = [
 
 const VALUE_FLAGS = new Set([
   "store",
+  "session",
   "cwd",
   "role",
   "evidence",
@@ -196,6 +198,7 @@ const VALUE_FLAGS = new Set([
 ]);
 const SWITCHES = new Set([
   "yes",
+  "week",
   "help",
   "private",
   "supersede",
@@ -340,6 +343,8 @@ const HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
+  "  brain learned [--week] [--session <id>]",
+  "                                  what the session-end learning pass wrote: entry, kind, state",
   "  brain aging                     what the next ageing sweep would archive, and what packs",
   "                                  leave out as too little trusted; changes nothing",
   "  brain reinstate <entry-id>      bring back an archived or replaced entry",
@@ -1662,6 +1667,43 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const question = `Type yes to bring ${id} back into use. It replaces a later version of itself, never an entry that won a dispute against it: `;
         if (!(await confirmed(question))) return 1;
         io.out(json(service.reinstate({ id })));
+        return 0;
+      }
+      case "learned": {
+        // Entry ids of every project, private ones included: for the owner only.
+        if (!ownerAtTerminal("brain learned")) return 1;
+        const session = flag("session");
+        const since = args.switches.has("week")
+          ? new Date(
+              (io.now ?? (() => new Date()))().getTime() - 7 * 24 * 60 * 60 * 1000,
+            ).toISOString()
+          : undefined;
+        const writes = service.learnedWrites({
+          ...(session === undefined ? {} : { sessionId: session }),
+          ...(since === undefined ? {} : { since }),
+        });
+        io.out(
+          json(
+            writes.map((w) => ({
+              id: w.id,
+              entry: w.entryId,
+              kind: w.kind,
+              state:
+                w.undoneAt !== null
+                  ? "undone"
+                  : w.kind === "new"
+                    ? w.confirmedAt === null
+                      ? "unconfirmed"
+                      : "confirmed"
+                    : w.kind === "conflict"
+                      ? "disputed"
+                      : "counted",
+              proposal: w.proposalId,
+              session: w.sessionId,
+              at: w.at,
+            })),
+          ),
+        );
         return 0;
       }
       case "aging":
