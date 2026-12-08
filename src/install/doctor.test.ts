@@ -125,7 +125,7 @@ describe("brain doctor", () => {
     expect(text).toContain("fix: brain backup");
     expect(text).toContain("The kill switch is off.");
     expect(text).toContain(`${w.configFile} names the store ${w.store}.`);
-    expect(text).toContain(`Version 0.1.0-alpha.1, bundle ${w.bundle}`);
+    expect(text).toContain(`Version 0.1.0-alpha.2, bundle ${w.bundle}`);
     expect(text).toContain("claude-code (level B): not installed by brain install.");
     expect(text).toContain("cursor (level A): not registered");
     expect(text).toContain("codex (level A): keeps its own MCP settings");

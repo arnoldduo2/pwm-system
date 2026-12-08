@@ -1,6 +1,6 @@
 {
   "name": "project-brain",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Local memory layer that gives AI agents bounded, task-relevant project context",
   "private": true,
   "type": "module",
