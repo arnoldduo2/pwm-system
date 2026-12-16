@@ -37074,23 +37074,28 @@ function createBootstrapOps(ctx) {
             const id = `boot-${createHash("sha256").update(`${f.projectId}
 ${f.text}`).digest("hex").slice(0, 10)}`;
             if (getEntry(db, id) !== null) return { id, added: false };
-            createEntry(db, {
-              id,
-              type: "fact",
-              scope: "project",
-              scopeKey: f.projectId,
-              text: f.text,
-              triggers: [...f.triggers],
-              examples: [],
-              stability: "drift",
-              critical: false,
-              sensitive: false,
-              verify: null,
-              fits: null,
-              variantOf: null,
-              source: "stated",
-              confidence: 5
-            });
+            createEntry(
+              db,
+              {
+                id,
+                type: "fact",
+                scope: "project",
+                scopeKey: f.projectId,
+                text: f.text,
+                triggers: [...f.triggers],
+                examples: [],
+                stability: "drift",
+                critical: false,
+                sensitive: false,
+                verify: null,
+                fits: null,
+                variantOf: null,
+                source: "stated",
+                confidence: 5
+              },
+              { reason: "Bootstrap fact, approved by the owner at a terminal." }
+            );
+            audit(db, "owner", "bootstrap.fact", id, { project: f.projectId });
             return { id, added: true };
           })
         )

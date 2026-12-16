@@ -495,7 +495,8 @@ folder, each allowlist root, the shell and transcript switches and each fact, an
 answers y to. It refuses a drive root, the user profile, a system folder, a path that does not exist, and a fact
 that looks like a credential or reads as a decision. It adds to what is there and never removes. Facts are
 written as the owner's own words: source `stated`, confidence 5, project scope. The prompt never asks for a
-credential, and the answers file has no place for one.
+credential, and the answers file has no place for one. A bootstrap fact has no per-write undo: it is made directly on the owner's approval, its revision
+history and an audit line say it came from bootstrap, and `brain undo` does not apply to it.
 
 **Honest limits.**
 - The pass trusts the agent's own account of what it did and what the owner said. Code cannot prove that a fact
@@ -505,6 +506,8 @@ credential, and the answers file has no place for one.
   words can still pass as a fact; the limits then keep it unconfirmed, at confidence 3 at most and undoable.
   A plain fact that happens to use one of the words ("never", "rule") is refused too, and is proposed instead.
 - A restatement is matched by words in order (3.6); a reworded fact is a near-duplicate or a new fact.
+- A restatement's bump has no per-write undo either: it is an ordinary new revision of the entry, visible in
+  its history, and only the owner's edit takes it back.
 - Nothing here checks that a fact is true.
 
 ## 4. Planes that are not trusted memory

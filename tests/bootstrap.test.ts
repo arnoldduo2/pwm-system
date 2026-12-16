@@ -99,6 +99,9 @@ describe("brain bootstrap apply", () => {
     expect(fact.source).toBe("stated");
     expect(fact.confidence).toBe(5);
     expect(fact.scope).toBe("project");
+    // The entry's history says where it came from.
+    const history = w.service.getRevisionHistory({ cwd: w.shop, id: idMatch?.[1] ?? "" });
+    expect(history[0]?.reason).toMatch(/bootstrap/i);
     const second = cli(w, ["y", "y", "y", "y", "y", "y"]);
     expect(await runCli(["bootstrap", "apply", file], second.io)).toBe(0);
     expect(w.service.listProjects()).toHaveLength(before + 2);

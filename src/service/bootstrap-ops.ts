@@ -3,7 +3,7 @@ import { isDecisionLike } from "../learning/pass.js";
 import { redact } from "../safety/redact.js";
 import { looksSecret } from "../safety/secrets.js";
 import { withTransaction, type BrainDb } from "../storage/db.js";
-import { createEntry, getEntry, getProject, NotFoundError } from "../storage/store.js";
+import { NotFoundError, audit, createEntry, getEntry, getProject } from "../storage/store.js";
 
 /**
  * Bootstrap (wave 4): what `brain bootstrap apply` needs of the store beyond registering
@@ -47,23 +47,29 @@ export function createBootstrapOps(ctx: BootstrapContext): BootstrapOps {
               throw new NotFoundError(`Project ${f.projectId}`);
             const id = `boot-${createHash("sha256").update(`${f.projectId}\n${f.text}`).digest("hex").slice(0, 10)}`;
             if (getEntry(db, id) !== null) return { id, added: false };
-            createEntry(db, {
-              id,
-              type: "fact",
-              scope: "project",
-              scopeKey: f.projectId,
-              text: f.text,
-              triggers: [...f.triggers],
-              examples: [],
-              stability: "drift",
-              critical: false,
-              sensitive: false,
-              verify: null,
-              fits: null,
-              variantOf: null,
-              source: "stated",
-              confidence: 5,
-            });
+            createEntry(
+              db,
+              {
+                id,
+                type: "fact",
+                scope: "project",
+                scopeKey: f.projectId,
+                text: f.text,
+                triggers: [...f.triggers],
+                examples: [],
+                stability: "drift",
+                critical: false,
+                sensitive: false,
+                verify: null,
+                fits: null,
+                variantOf: null,
+                source: "stated",
+                confidence: 5,
+              },
+              { reason: "Bootstrap fact, approved by the owner at a terminal." },
+            );
+            // There is no learn_write row and so no per-write undo: the audit line is the record.
+            audit(db, "owner", "bootstrap.fact", id, { project: f.projectId });
             return { id, added: true };
           }),
         ),
