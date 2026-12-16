@@ -1,0 +1,7 @@
+{
+  "maxReflexWrong": 0,
+  "maxCheapWithCriticalMiss": 0,
+  "maxRoutineWhereFullShare": 0.1,
+  "exact": "better than always-full",
+  "reflexGiven": "reported, not gated"
+}
