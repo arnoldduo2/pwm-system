@@ -91,6 +91,14 @@ export const MUTATIONS = [
     replace: '].filter((e) => e.state === "active" && !e.sensitive && !e.critical);',
     caughtBy: /FAIL\s+tests\/eval-gate\.test\.ts/,
   },
+  {
+    id: "i-reflex-without-proof",
+    what: "reflex given without a proven skill",
+    file: "src/service/router.ts",
+    find: 'e.record?.standing === "proven" &&\n  ',
+    replace: "",
+    caughtBy: /FAIL\s+tests\/eval-route\.test\.ts/,
+  },
 ];
 
 /** Apply one mutation to `text`. Throws unless the target text occurs exactly once. */

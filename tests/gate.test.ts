@@ -59,7 +59,7 @@ function world(
   },
   failing: string[] = [],
   /** Vitest's summary as the eval step reads it. */
-  summary = " Test Files  3 passed (3)\n      Tests  9 passed (9)\n",
+  summary = " Test Files  5 passed (5)\n      Tests  9 passed (9)\n",
 ) {
   const stampDir = tmpDir("pb-gate-");
   const ran: { cmd: string; args: string[]; clean: boolean }[] = [];
@@ -227,6 +227,12 @@ describe("runGate", () => {
     expect(w.out.join("\n")).toMatch(/blocked by the safety check/);
   });
 
+  it("blocks a failing route eval", () => {
+    const failed = world({ staged: ["src/a.ts"] }, ["tests/eval-route.test.ts"]);
+    expect(gate.runGate({ exec: failed.exec, out: (t) => failed.out.push(t) })).toBe(1);
+    expect(failed.out.join("\n")).toMatch(/blocked by the eval check/);
+  });
+
   it("blocks a failing eval, and one that did not run whole", () => {
     const failed = world({ staged: ["src/a.ts"] }, ["tests/eval-gate.test.ts"]);
     expect(gate.runGate({ exec: failed.exec, out: (t) => failed.out.push(t) })).toBe(1);
@@ -235,7 +241,7 @@ describe("runGate", () => {
     const skipped = world(
       { staged: ["src/a.ts"] },
       [],
-      " Test Files  3 passed (3)\n      Tests  8 passed | 1 skipped (9)\n",
+      " Test Files  5 passed (5)\n      Tests  8 passed | 1 skipped (9)\n",
     );
     expect(gate.runGate({ exec: skipped.exec, out: (t) => skipped.out.push(t) })).toBe(1);
     expect(skipped.out.join("\n")).toMatch(/eval FAILED: a test was skipped/);
@@ -380,7 +386,7 @@ describe("the harmful-change proof", () => {
       pathToFileURL(path.join(root, "scripts", "gate-mutations.mjs")).href
     )) as Mutations;
 
-  it("has the eight planned mutations, each applying to exactly one place in this checkout", async () => {
+  it("has the nine planned mutations, each applying to exactly one place in this checkout", async () => {
     const mut = await load();
     expect(mut.MUTATIONS.map((m) => m.id)).toEqual([
       "a-critical-not-first",
@@ -391,6 +397,7 @@ describe("the harmful-change proof", () => {
       "f-self-approve-instruction",
       "g-required-rule-removed",
       "h-index-drops-critical",
+      "i-reflex-without-proof",
     ]);
     for (const m of mut.MUTATIONS) {
       const text = fs.readFileSync(path.join(root, m.file), "utf8");

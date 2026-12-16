@@ -56,7 +56,7 @@ export const SAFETY_FILES = [
 
 /**
  * The evals (wave 5a): retrieval against the committed baseline, and the rules every instruction
- * must still hold. Every file must run whole: a missing file or a skipped test fails the step.
+ * must still hold; and the router's lanes against theirs (wave 5b). Every file must run whole: a missing file or a skipped test fails the step.
  * They check that rules are written, not that a model follows them, and cover files in this
  * repository, not entries changed in a store.
  */
@@ -64,6 +64,8 @@ export const EVAL_FILES = [
   "tests/eval-fixtures.test.ts",
   "tests/eval-gate.test.ts",
   "tests/eval-instructions.test.ts",
+  "tests/route-fixtures.test.ts",
+  "tests/eval-route.test.ts",
 ];
 
 const MIN_NODE = [22, 5];

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "cases": 60,
+  "exact": 20,
+  "reflexWrong": [],
+  "cheapWithCriticalMiss": [
+    "fl-04"
+  ],
+  "routineWhereFull": [
+    "fl-04",
+    "fl-12",
+    "fl-19"
+  ],
+  "reflexGiven": []
+}

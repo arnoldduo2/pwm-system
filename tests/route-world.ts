@@ -52,6 +52,7 @@ export function seedRoute(brain: TestBrain): void {
   ).entries;
   const triggers = { ...factTriggers, ...routeTriggers() };
   brain.service.seed({
+    version: 1,
     ...seed,
     entries: seed.entries.map((e) => ({ ...e, triggers: triggers[e.id] ?? [] })),
   });

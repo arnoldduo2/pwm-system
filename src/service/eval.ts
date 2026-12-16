@@ -1,3 +1,4 @@
+import type { Lane } from "../domain/pack.js";
 import { classifyAgainst } from "../learning/dedup.js";
 import { estimateTokens } from "../retrieval/tokens.js";
 import { tokenize, topicTokens } from "../text/tokens.js";
@@ -137,4 +138,43 @@ export function missKind(entry: EvalEntry, task: string): "vocabulary" | "rankin
   );
   // Action words say what to do, not what about: sharing one is not sharing a subject.
   return topicTokens(tokenize(task)).some((t) => stored.has(t)) ? "ranking" : "vocabulary";
+}
+
+/** What the router said of one case, and which of its required entries did not come. */
+export interface RouteResult {
+  readonly id: string;
+  readonly label: Lane;
+  readonly lane: Lane;
+  readonly missed: readonly string[];
+  readonly missedCritical: readonly string[];
+}
+
+/** The figures of the route set (wave 5b): case ids, so a wrong lane can be looked at. */
+export interface RouteScores {
+  readonly cases: number;
+  readonly exact: number;
+  /** Reflex given where the label is not reflex. */
+  readonly reflexWrong: readonly string[];
+  /** Routine or reflex where a required critical entry was not returned. */
+  readonly cheapWithCriticalMiss: readonly string[];
+  /** Routine where the label is full. */
+  readonly routineWhereFull: readonly string[];
+  /** Reflex cases that got reflex. */
+  readonly reflexGiven: readonly string[];
+}
+
+export function scoreRoutes(results: readonly RouteResult[]): RouteScores {
+  const ids = (wanted: (r: RouteResult) => boolean) =>
+    results
+      .filter(wanted)
+      .map((r) => r.id)
+      .sort();
+  return {
+    cases: results.length,
+    exact: results.filter((r) => r.lane === r.label).length,
+    reflexWrong: ids((r) => r.lane === "reflex" && r.label !== "reflex"),
+    cheapWithCriticalMiss: ids((r) => r.lane !== "full" && r.missedCritical.length > 0),
+    routineWhereFull: ids((r) => r.lane === "routine" && r.label === "full"),
+    reflexGiven: ids((r) => r.lane === "reflex" && r.label === "reflex"),
+  };
 }
