@@ -1,7 +1,7 @@
 # Vision wave 5a: trace, proof and eval gate
 
 Built 2026-12-16 on branch `wave5a/proof` from `3b6e15f`. Plan:
-`docs/superpowers/plans/2026-12-16-vision-wave5a-proof.md`. Not merged, not pushed, not live.
+`docs/superpowers/plans/2026-12-16-vision-wave5a-proof.md`. Went live later on 2026-12-16 (7a3253f, store schema 20) on the owner's go; not pushed.
 
 ## Result: the success targets are not met
 
@@ -73,3 +73,10 @@ hashed and the fixture test runs inside the gate; a baseline with a missing figu
 - Forbidden entries that are not decisions are not ratcheted (four are served: b038, b041, b045); an entry named
   only in the overflow list counts as retrieved.
 - `prettier --check` fails on 10 files this wave did not touch.
+
+## Recall parked (owner, 2026-12-16)
+
+The recall targets are not met and retrieval stays as measured above. Two word rules reach 54% when on (branch
+`fix/retrieval-recall`, committed off, not merged), two static embedding models fail the bar, and no pack limit or
+ordering meets recall 80% with precision 40% (best found 67%). Details: `embeddings-spike.md`,
+`retrieval-limits-study.md`, and on that branch `retrieval-recall-fix.md`. A stronger ranker was not tried.
