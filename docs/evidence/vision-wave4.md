@@ -134,3 +134,23 @@ an allowlist root and keeps a fact.
 5. Read the decision-wording list in policy 3.12 and in `src/learning/pass.ts`.
 6. Session start with a store of 2,000 entries is about a second; stop with a full spool is under a second.
 7. OpenCode needs reinstalling. The live tree holds the alpha.2 version commit, so the merge is a fast-forward.
+
+## Fixes after the independent review (2026-12-16)
+
+| Item | Commit | What changed |
+| --- | --- | --- |
+| 1-3 | 05f0e0f | Caps count queued proposals and are checked first; only ordinary project facts and procedures are bumped or disputed; restating an unconfirmed or own-session entry changes nothing |
+| 4 | 44a7e2b | Wider wording check on folded text; no commands in procedures; own-action needs an evidence pointer |
+| 5 | 8f9e304 | Only programs with subcommands keep a subcommand word |
+| 7 | 8ef1862 | Capture off or disabled empties the shell roots file at the next hook; 1 MB spool cap in the blocks |
+| 6 | c439140 | Stated in policy 3.12; bootstrap facts carry a revision reason and an audit line |
+| minor | aa2ad78 | Weekly list without a terminal is scoped to the folder; profile file mode kept; wider bootstrap folder refusals |
+
+No per-write undo: a restatement's bump is an ordinary revision of the entry, and a bootstrap fact is made
+directly on the owner's approval. Neither is reached by `brain undo`.
+
+Limits that remain: the roots file is emptied when a hook or an allowlist command runs, not at the instant of
+the change; a shell profile block installed before these fixes would have to be installed again (none was
+installed by this work); the wording and command checks are lists and can be worded around.
+
+The sentences waiting in `tests/fixtures/plugin-prose-reviewed.json` have still not been read by the owner.
