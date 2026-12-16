@@ -69,6 +69,18 @@ describe("the shells stop at the source", () => {
     expect(fs.readFileSync(paths.roots, "utf8")).toContain(w.shop);
   });
 
+  it("allowlist show still answers when the roots file cannot be written", async () => {
+    const w = learningWorld();
+    const paths = setup(w, [w.shop]);
+    fs.rmSync(paths.roots);
+    fs.mkdirSync(paths.roots);
+    const a = cli(w);
+    expect(await runCli(["allowlist", "show"], a.io)).toBe(0);
+    expect(a.out.join("")).toContain(w.shop);
+    const b = cli(w);
+    expect(await runCli(["allowlist", "check", w.shop], b.io)).toBe(0);
+  });
+
   it("removing a root from the allowlist is carried to the roots file by allowlist show and check", async () => {
     const w = learningWorld();
     const paths = setup(w, [w.shop, w.depot]);

@@ -1452,7 +1452,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const dir = allowlistDir(io.home);
         const found = loadAllowlist(dir);
         // A root removed by hand stops being watched by the shells at once, not at the next reading.
-        service.syncShellRoots();
+        try {
+          service.syncShellRoots();
+        } catch {
+          io.err(
+            "The shells' copy of the allowlist could not be updated; the next reading tries again.",
+          );
+        }
         if (rest[0] === "show" && rest.length === 1) {
           if (found.state === "absent") {
             io.out(

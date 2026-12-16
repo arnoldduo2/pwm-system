@@ -409,6 +409,7 @@ describe("deciding whether to ask at the end of a task", () => {
     expect(plain).toContain("6 examples");
     expect(plain).toContain("submit_proposal for each");
     expect(plain).toContain("Never invent");
+    expect(plain).toContain("evidence pointer");
     expect(plain).toMatch(/stated if the owner said it, observed if you did or saw it/);
     expect(plain).toContain("waits for the owner's approval");
     expect(plain).not.toContain("once");

@@ -213,6 +213,19 @@ describe.runIf(POWERSHELL !== null)("the block in Windows PowerShell", () => {
     expect(fs.statSync(l.spool).size).toBe(TUNING.shellSpoolMaxBytes + 10);
   });
 
+  it("a full spool leaves the user's last error alone", () => {
+    const l = lab();
+    fs.writeFileSync(l.spool, "x".repeat(TUNING.shellSpoolMaxBytes + 10));
+    const { out } = runPowerShell(l, psProfile(l), [
+      fns,
+      `Set-Location '${l.inside}'`,
+      "$Error.Clear()",
+      "pnpm test",
+      'Write-Output "FULL=$(@($Error | Where-Object { "$_" -match \'^full$\' }).Count)"',
+    ]);
+    expect(out).toContain("FULL=0");
+  });
+
   it("records nothing once the roots file is empty", () => {
     const l = lab();
     fs.writeFileSync(l.roots, "");

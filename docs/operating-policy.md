@@ -448,9 +448,10 @@ text (Unicode compatibility forms, zero-width and other invisible format charact
 a modal or an imperative (must, shall, should, need to, required, mandatory, forbidden, do not, don't, never,
 always), a policy or rule word, "decided:", "agreed", "chose", "went with", "use X, not Y" and the older
 phrases ("we decided", "from now on"). A refused text is not stored: the agent is told to use
-`propose_decision` (or `submit_proposal`). A `procedure` is words only: a link, a backtick, a pipe into a
-shell, `curl`, `wget`, `&&` or a line that starts with a command is refused. Basis `own-action` needs an
-evidence pointer to what the agent did.
+`propose_decision` (or `submit_proposal`). No fact, procedure or trigger may carry a link, a fetch command
+(`curl`, `wget`, `iex`) or a pipe into a shell. A `procedure` is words only as well: a backtick, `&&` or a
+line that starts with a command is refused too. Bases `own-action` and `repeated-action` need an evidence
+pointer to what the agent did.
 
 **What is written.**
 - A new fact: confidence 3 (observed) or 2 (inferred), stability `drift`, scope `project` of the session's own

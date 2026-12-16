@@ -56,9 +56,17 @@ const DECISION_LIKE = [
 
 const INVISIBLE = /[\p{Cf}\u00AD]/gu;
 
+/** Curly and modifier apostrophes, which NFKC leaves alone: "Don’t" must read as "Don't". */
+const APOSTROPHES = /[\u2018\u2019\u02BC\u2032]/g;
+
 /** The text as a reader sees it: compatibility forms folded, zero-width and format characters gone. */
 export function plainText(text: string): string {
-  return text.normalize("NFKC").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+  return text
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .replace(APOSTROPHES, "'")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** True when a statement reads as a decision or a rule, which is proposed and approved, never learned. */
@@ -67,19 +75,32 @@ export function isDecisionLike(text: string): boolean {
   return DECISION_LIKE.some((pattern) => pattern.test(plain));
 }
 
-/** What a stored procedure may not hold: a link, code, a pipe into a shell, a command line. */
-const COMMAND_SHAPED = [
+/** A link, a fetch or a pipe into a shell: no fact, procedure or trigger may carry one. */
+const FETCH_SHAPED = [
   /https?:\/\/|\bwww\./i,
-  /`/,
   /\|\s*(?:sh|bash|zsh|fish|pwsh|powershell|cmd|iex|python3?|node|perl|ruby)\b/i,
-  /\b(?:curl|wget|invoke-webrequest|invoke-expression|iex|iwr|eval)\b/i,
-  /&&|\|\||\$\(/,
-  /^\s*(?:[$>#]\s*)?(?:sudo\s+)?(?:git|npm|pnpm|yarn|bun|npx|node|python3?|pip|docker|kubectl|rm|mv|cp|chmod|chown|sh|bash|pwsh|powershell|cmd|make|cargo|go|dotnet|ssh|scp|del|rd|rmdir)\s+\S/im,
+  /\b(?:curl|wget|invoke-webrequest|invoke-expression|iex|iwr)\b/i,
 ];
 
-export function isCommandShaped(text: string): boolean {
+/** What a stored procedure may not hold on top of that: code and command lines. */
+const COMMAND_SHAPED = [
+  ...FETCH_SHAPED,
+  /`/,
+  /\beval\b/i,
+  /&&|\|\||\$\(/,
+  /^\s*(?:[$>#]\s*)?(?:sudo\s+)?(?:git|npm|pnpm|yarn|bun|npx|node|python3?|pip|docker|kubectl|rm|mv|cp|chmod|chown|sh|bash|pwsh|powershell|cmd|cargo|dotnet|ssh|scp|del|rd|rmdir)\s+\S/im,
+  // "Make" and "Go" also start ordinary sentences, so what follows must look like a command's.
+  /^\s*(?:[$>#]\s*)?(?:sudo\s+)?make\s+(?:-{1,2}\w|\S*[=/.]\S*\w|(?:build|test|install|clean|all|release|dist|deploy|lint|check|run)(?=\s*$|\s+-|\s+then\b|\s*;))/im,
+  /^\s*(?:[$>#]\s*)?(?:sudo\s+)?go\s+(?:-{1,2}\w|(?:build|test|run|get|install|mod|fmt|vet|generate|tool|work|env)(?=\s*$|\s+-|\s+\.|\s+\S*[/.]\S*\w|\s*;))/im,
+];
+
+function matches(patterns: readonly RegExp[], text: string): boolean {
   const normal = text.normalize("NFKC").replace(INVISIBLE, "");
-  return COMMAND_SHAPED.some((pattern) => pattern.test(normal));
+  return patterns.some((pattern) => pattern.test(normal));
+}
+
+export function isCommandShaped(text: string): boolean {
+  return matches(COMMAND_SHAPED, text);
 }
 
 /** Pointers to content from outside: they cannot be the ground of a standing fact. */
@@ -121,6 +142,13 @@ function checkItem(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemRes
       "This reads like a decision or a rule, so it was not stored. Use propose_decision (or submit_proposal) and the owner decides.",
     );
   }
+  if ([text, ...item.triggers, ...item.examples].some((t) => matches(FETCH_SHAPED, t))) {
+    return refuse(
+      db,
+      "command",
+      "No link, fetch command or pipe into a shell may be kept. Describe it in plain words.",
+    );
+  }
   if (item.type === "procedure" && [text, ...item.examples].some(isCommandShaped)) {
     return refuse(
       db,
@@ -128,11 +156,11 @@ function checkItem(db: BrainDb, ctx: PassContext, item: LearnItem): LearnItemRes
       "A stored procedure is words only: no link, code, command line or pipe into a shell. Describe the steps in plain words.",
     );
   }
-  if (item.basis === "own-action" && item.evidence.length === 0) {
+  if (item.basis !== "owner-words" && item.evidence.length === 0) {
     return refuse(
       db,
       "basis",
-      'basis "own-action" needs an evidence pointer to what you did (a file, a tool run, a session record).',
+      `basis "${item.basis}" needs an evidence pointer to what you did (a file, a tool run, a session record).`,
     );
   }
   if (item.evidence.some((e) => FOREIGN_EVIDENCE.has(e.kind))) {
