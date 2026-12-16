@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "entries": {
+    "tally-skill-release-check": [
+      "just pushed the new version to the yard computer, what should I try",
+      "smoke test Tally after deploying",
+      "how do we know the upgrade didn't break anything for the clerks",
+      "post-release verification on site",
+      "morning after an update and the counter screens are throwing errors",
+      "jobs stuck pending since we upgraded",
+      "sign off tonight's rollout before the gates open",
+      "sanity pass once the latest code is live",
+      "can I tell the manager the new build is safe to use?"
+    ],
+    "tally-skill-restore-drill": [
+      "are our nightly dumps actually usable",
+      "prove we could recover if the office machine died",
+      "test the database backup",
+      "nobody has ever tried loading that dump file",
+      "disaster recovery practice for Tally",
+      "verify last night's copy is complete and not corrupt",
+      "do the figures in the backup match production?",
+      "audit asks for evidence that data can be recovered",
+      "worried the SQL file is truncated"
+    ],
+    "tally-proc-listener-restart": [
+      "weighbridge screen shows no weight",
+      "scale stopped sending numbers to the system",
+      "the reading is frozen at the gate hut",
+      "serial service hung again",
+      "operator says the bridge is dead after a power cut",
+      "how to bounce the process that reads the scale",
+      "trucks queuing because weights don't come through",
+      "someone tripped over the scale cable",
+      "check the scale feed is working again"
+    ],
+    "tally-skill-slow-report": [
+      "stock report takes forever to load",
+      "month-end summary times out",
+      "speed up a sluggish query",
+      "the accountant's export spins for minutes",
+      "page hits max execution time when filtering by date",
+      "should I add an index here?",
+      "run EXPLAIN on the reporting screen",
+      "database is crawling when someone opens reports",
+      "performance got worse as the movements table grew"
+    ],
+    "tally-proc-price-import": [
+      "upload the new prices from Excel",
+      "supplier sent an updated rate sheet",
+      "bulk change what customers are charged from next Monday",
+      "CSV of tariffs needs to go into the system",
+      "wrong amounts on orders after someone loaded the spreadsheet",
+      "schedule a price increase",
+      "how do I publish the revised list without typing every product?",
+      "columns shifted when importing item costs",
+      "annual price review goes live on the first"
+    ],
+    "tally-skill-year-end-rehearsal": [
+      "dry run of closing the financial year",
+      "the accountant wants to shut the books next week",
+      "try the period lock somewhere safe first",
+      "opening balances look wrong after rollover",
+      "trial balance doesn't agree after closing",
+      "can we practise year-end without touching live accounts?",
+      "preparing for the annual close",
+      "testing a change to the balance carry-over logic"
+    ],
+    "scout-skill-test-build": [
+      "need an APK to try before drivers get it",
+      "check the app on the cheap handset",
+      "does offline mode still work in this release?",
+      "pre-release check of the mobile app",
+      "app crashes on 2 GB phones but not in the emulator",
+      "queued deliveries never send after signal returns",
+      "airplane mode round trip test",
+      "cutting a new Android version for the field",
+      "verify the signed package before the closed track"
+    ],
+    "scout-proc-revoke-phone": [
+      "driver left his handset in a taxi",
+      "stolen device can still see the rounds",
+      "log someone out remotely",
+      "an ex-employee still has the app signed in",
+      "move a driver to a new phone",
+      "kill the session on a missing handset",
+      "how do we block a device from the office side?",
+      "sign-in should stop working once reported lost"
+    ],
+    "scout-skill-photo-upload": [
+      "proof of delivery picture stuck as not sent",
+      "image too large error from the server",
+      "one outbox item keeps failing with an attachment",
+      "signature went through but the goods snapshot didn't",
+      "resize before sending isn't happening",
+      "driver says the camera shot never arrived at the office",
+      "413 payload too large from the app",
+      "retry a rejected image",
+      "upload hangs on a weak connection with a big file"
+    ],
+    "scout-proc-battery-drain": [
+      "phone is flat by lunchtime",
+      "drivers complain the app eats power",
+      "GPS still running after they finish for the day",
+      "handset gets hot while on a round",
+      "how often are we polling for position?",
+      "changing the background location interval",
+      "wake locks keeping the device awake overnight",
+      "location icon stays on when the app is closed",
+      "power consumption investigation"
+    ],
+    "scout-skill-add-check-item": [
+      "safety officer wants drivers to inspect the fire extinguisher too",
+      "add a question to the pre-trip inspection",
+      "new field on the walk-around form before departure",
+      "should a cracked windscreen stop the lorry going out?",
+      "extend the roadworthiness list",
+      "drivers must confirm the lights work before leaving",
+      "translation missing on an inspection line",
+      "make a defect prevent the round from starting"
+    ],
+    "led-skill-replay-callback": [
+      "customer paid but the invoice still shows unpaid",
+      "webhook never arrived",
+      "our endpoint was down and we lost provider notifications",
+      "ask the gateway to resend an event",
+      "money left the client's account with nothing in the ledger",
+      "signature verification failed on an incoming notification",
+      "could redelivering the event double-credit them?",
+      "reconcile one transaction the provider shows as successful"
+    ],
+    "led-proc-statement-run": [
+      "time to send the monthly customer statements",
+      "changed the PDF template, is it safe to mail everyone?",
+      "clients received wrong balances last month",
+      "first working day billing mailout",
+      "preview a few before the bulk send",
+      "recent invoices missing from the account summary",
+      "trigger the statement job",
+      "rounding looks off on the printed totals",
+      "how to avoid emailing hundreds of bad PDFs"
+    ],
+    "led-skill-sync-backfill": [
+      "some invoices from Tally never showed up in billing",
+      "gap in the invoice numbers on the billing side",
+      "importer skipped records after an outage",
+      "rewind the sync cursor",
+      "the last-seen marker is ahead of what we actually hold",
+      "re-pull older documents without creating duplicates",
+      "scheduled fetch crashed halfway through a batch",
+      "billing service is out of step with the yard system"
+    ],
+    "led-proc-provider-switch": [
+      "we're changing who processes card payments",
+      "integrate a second gateway alongside the current one",
+      "cut over to a cheaper PSP",
+      "migrate off the old payments company without losing in-flight transactions",
+      "can we turn off the previous webhook endpoint yet?",
+      "add an adapter for the new processor",
+      "parallel run of two payment integrations",
+      "test idempotency against another vendor's sandbox"
+    ],
+    "ppl-proc-new-starter": [
+      "someone joins on Monday, set them up in payroll",
+      "onboard a new hire",
+      "they started mid-month, how much leave do they get?",
+      "create an employee record",
+      "new person was missing from this month's pay",
+      "pro-rata entitlement for a partial month",
+      "who needs to check the details before they get paid?",
+      "assign a salary band to a recruit"
+    ]
+  }
+}
