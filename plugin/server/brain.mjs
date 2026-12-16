@@ -20930,9 +20930,9 @@ var McpServer = class {
   resolveScopeChallenge = (context) => {
     switch (context.request.method) {
       case "tools/call": {
-        const toolName = context.request.params?.name;
-        if (typeof toolName !== "string") return;
-        const tool = this._registeredTools[toolName];
+        const toolName2 = context.request.params?.name;
+        if (typeof toolName2 !== "string") return;
+        const tool = this._registeredTools[toolName2];
         if (tool === void 0 || !tool.enabled) return;
         return tool.scopeChallenge?.(context);
       }
@@ -21016,23 +21016,23 @@ var McpServer = class {
   /**
   * Validates tool input arguments against the tool's input schema.
   */
-  async validateToolInput(tool, args, toolName) {
-    if (this._maxToolInputElements !== void 0 && toolInputElementCount(args, this._maxToolInputElements) > this._maxToolInputElements) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid arguments for tool ${toolName}: arguments contain more than the maximum of ${this._maxToolInputElements} elements`);
+  async validateToolInput(tool, args, toolName2) {
+    if (this._maxToolInputElements !== void 0 && toolInputElementCount(args, this._maxToolInputElements) > this._maxToolInputElements) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid arguments for tool ${toolName2}: arguments contain more than the maximum of ${this._maxToolInputElements} elements`);
     if (!tool.inputSchema) return;
     const parseResult = await validateStandardSchema(tool.inputSchema, args ?? {});
-    if (!parseResult.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Input validation error: Invalid arguments for tool ${toolName}: ${parseResult.error}`);
+    if (!parseResult.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Input validation error: Invalid arguments for tool ${toolName2}: ${parseResult.error}`);
     return parseResult.data;
   }
   /**
   * Validates tool output against the tool's output schema.
   */
-  async validateToolOutput(tool, result, toolName) {
+  async validateToolOutput(tool, result, toolName2) {
     if (!tool.outputSchema) return;
     if (isInputRequiredResult(result)) return;
     if (result.isError) return;
-    if (result.structuredContent === void 0) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Output validation error: Tool ${toolName} has an output schema but no structured content was provided`);
+    if (result.structuredContent === void 0) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Output validation error: Tool ${toolName2} has an output schema but no structured content was provided`);
     const parseResult = await validateStandardSchema(tool.outputSchema, result.structuredContent);
-    if (!parseResult.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Output validation error: Invalid structured content for tool ${toolName}: ${parseResult.error}`);
+    if (!parseResult.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Output validation error: Invalid structured content for tool ${toolName2}: ${parseResult.error}`);
   }
   /**
   * Executes a tool handler.
@@ -23359,7 +23359,7 @@ import path24 from "node:path";
 
 // src/service/brain-service.ts
 import fs22 from "node:fs";
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 import os5 from "node:os";
 import path23 from "node:path";
 
@@ -25080,6 +25080,7 @@ function criticalBeyondProject(db, projectId, links = variantLinks(db)) {
 }
 
 // src/storage/trace.ts
+import crypto3 from "node:crypto";
 var WAIT_MS = 100;
 function briefly(db, work) {
   const before = int2(db.sqlite.prepare("PRAGMA busy_timeout").get() ?? {}, "timeout");
@@ -25094,6 +25095,46 @@ function briefly(db, work) {
     } catch {
     }
   }
+}
+function openTrace(db, owner) {
+  const id = `tr-${crypto3.randomBytes(6).toString("hex")}`;
+  db.sqlite.prepare(
+    `INSERT INTO task_trace (id, session_id, project_id, host, instructions, opened_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    owner.sessionId,
+    owner.projectId,
+    owner.host.slice(0, 40),
+    VERSION,
+    db.now().toISOString()
+  );
+  return id;
+}
+function currentTrace(db, sessionId) {
+  const r = db.sqlite.prepare(
+    "SELECT id FROM task_trace WHERE session_id = ? ORDER BY opened_at DESC, rowid DESC LIMIT 1"
+  ).get(sessionId);
+  return r === void 0 ? null : text(r, "id");
+}
+var bound = /* @__PURE__ */ new WeakMap();
+function bindTrace(db, traceId) {
+  if (traceId === null) bound.delete(db.sqlite);
+  else bound.set(db.sqlite, traceId);
+}
+function boundTrace(db) {
+  return bound.get(db.sqlite) ?? null;
+}
+function noteWrite(db, auditId) {
+  const trace = boundTrace(db);
+  if (trace === null) return;
+  try {
+    traceEvent(db, trace, "write", String(auditId));
+  } catch {
+  }
+}
+function traceEvent(db, traceId, kind, ref, detail2 = {}) {
+  db.sqlite.prepare("INSERT INTO trace_event (trace_id, kind, ref, detail, at) VALUES (?, ?, ?, ?, ?)").run(traceId, kind, ref, JSON.stringify(detail2), db.now().toISOString());
 }
 function deleteSessionTraces(db, sessionIds) {
   const remove = db.sqlite.prepare("DELETE FROM task_trace WHERE session_id = ?");
@@ -25116,11 +25157,14 @@ function forgetWriteEvents(db, subjects) {
   for (const subject of subjects) remove.run(subject);
 }
 function pruneTraces(db, before) {
-  db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
-  db.sqlite.prepare(
-    `DELETE FROM task_trace WHERE opened_at < ?
-         AND id NOT IN (SELECT trace_id FROM trace_event)`
-  ).run(before);
+  try {
+    db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
+    db.sqlite.prepare(
+      `DELETE FROM task_trace WHERE opened_at < ?
+           AND id NOT IN (SELECT trace_id FROM trace_event)`
+    ).run(before);
+  } catch {
+  }
 }
 
 // src/storage/store.ts
@@ -25179,15 +25223,8 @@ function audit(db, actor, kind, subject, detail2 = {}) {
   } catch {
     safe2 = { withheld: "detail looked like it could hold a credential" };
   }
-  run(
-    db,
-    "INSERT INTO audit_event (at, actor, kind, subject, detail) VALUES (?, ?, ?, ?, ?)",
-    iso(db),
-    actor,
-    kind,
-    subject,
-    JSON.stringify(safe2)
-  );
+  const added = db.sqlite.prepare("INSERT INTO audit_event (at, actor, kind, subject, detail) VALUES (?, ?, ?, ?, ?)").run(iso(db), actor, kind, subject, JSON.stringify(safe2));
+  noteWrite(db, added.lastInsertRowid);
 }
 function areaKeys(db, projectId) {
   const sql = "SELECT DISTINCT scope_key FROM entry WHERE scope = 'area' AND project_id = ? ORDER BY scope_key";
@@ -25355,7 +25392,10 @@ function getEntry(db, id) {
 function* relatedEntries(db, id, links, eligible) {
   const near = [...links.neighbours(id)];
   if (near.length === 0) return;
-  db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+  db.sqlite.function(
+    "variant_eligible",
+    (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0
+  );
   const statement = db.sqlite.prepare(`${ENTRY_SELECT}
     WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
       AND e.id IN (SELECT value FROM json_each(?))
@@ -25656,7 +25696,9 @@ function reinstateEntry(db, id, actor = "owner") {
   return withTransaction(db, () => {
     const entry = mustGet(db, id);
     if (entry.state !== "archived" && entry.state !== "superseded") {
-      throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
+      throw new Error(
+        `Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`
+      );
     }
     const head = chainHead(db, entry);
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
@@ -25739,7 +25781,10 @@ function searchEntries(db, query, filter, limit = 60, criticalOnly = false, elig
   const domains = project?.domains ?? [];
   const domainClause = domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
   if (eligible !== void 0) {
-    db.sqlite.function("critical_eligible", (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+    db.sqlite.function(
+      "critical_eligible",
+      (scope, scopeKey, projectId, type) => typeof scope === "string" && typeof scopeKey === "string" && (typeof projectId === "string" || projectId === null) && typeof type === "string" && eligible(scope, scopeKey, projectId, type) ? 1 : 0
+    );
   }
   const sql = `${ENTRY_SELECT}
     JOIN entry_fts f ON f.entry_id = e.id
@@ -32833,7 +32878,7 @@ function resolveContext(db, request) {
     }
   }
   if (request.trace !== false) {
-    addTraceBestEffort(db, {
+    const row3 = addTraceBestEffort(db, {
       projectId: current?.id ?? null,
       lookupProjectId: lookup?.id ?? null,
       sessionId: own2,
@@ -32844,6 +32889,12 @@ function resolveContext(db, request) {
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow
     });
+    const trace = boundTrace(db);
+    if (row3 !== null && trace !== null) {
+      briefly(db, () => {
+        traceEvent(db, trace, "retrieval", String(row3));
+      });
+    }
   }
   return pack;
 }
@@ -33982,6 +34033,7 @@ function adviceOf(check) {
 
 // src/plugins/lifecycle.ts
 var EDIT_TOOLS = /* @__PURE__ */ new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+var isWriteTool = (tool) => EDIT_TOOLS.has(tool) || tool === "ExitPlanMode";
 var OBSERVE_EVERY = 10;
 var MEMORY_REFRESH_MS = 300;
 function asRecord(value) {
@@ -34083,7 +34135,7 @@ function handleLifecycle(service, input, options = {}) {
         );
       }
     }
-    const pack = service.getContext({ task: prompt, cwd, hostSession, channel });
+    const pack = service.getContext({ task: prompt, cwd, hostSession, channel, newTask: true });
     const every = service.nudgeEvery();
     const count = sessionInfo?.promptsSinceRecord ?? 0;
     const nudge = sessionInfo !== null && every > 0 && count > 0 && count % every === 0 ? [
@@ -34111,9 +34163,20 @@ function handleLifecycle(service, input, options = {}) {
       } catch {
       }
     }
+    if (hostSessionId !== void 0 && tool !== void 0 && isWriteTool(tool)) {
+      quietly2(() => {
+        service.traceTool({ host, hostSessionId, cwd, tool, ok: true });
+      });
+    }
     if (file !== void 0) {
       const writer = host === "claude-code" ? {} : { host };
-      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId, ...writer });
+      service.captureHostArtifact({
+        file,
+        cwd,
+        sessionId: hostSessionId,
+        hostSession,
+        ...writer
+      });
     }
     return { kind: "none" };
   }
@@ -34146,6 +34209,13 @@ function handleLifecycle(service, input, options = {}) {
   if (event === "tool-result") {
     const command = str2(asRecord(toolInput), "command");
     if (tool === void 0 || command === void 0) return { kind: "none" };
+    if (hostSessionId !== void 0) {
+      const ok2 = input.failed !== true && input.interrupted !== true && asRecord(toolResponse)["interrupted"] !== true;
+      const ran = isHandoffTool(tool) ? {} : { command };
+      quietly2(() => {
+        service.traceTool({ host, hostSessionId, cwd, tool, ok: ok2, ...ran });
+      });
+    }
     if (!isHandoffTool(tool)) {
       const response = asRecord(toolResponse);
       const report = quietly2(
@@ -35190,8 +35260,8 @@ var TOOL_DANGERS = [
   [/^publish([_-]|$)/, "publish"],
   [/^(pay|buy|purchase)([_-]|$)/, "pay"]
 ];
-function rankTool(toolName) {
-  const parts = toolName.split("__");
+function rankTool(toolName2) {
+  const parts = toolName2.split("__");
   if (OWN_SERVERS.has(parts[1] ?? "")) return { tier: 0, dangers: [] };
   const name = (parts.at(-1) ?? "").toLowerCase();
   const found = TOOL_DANGERS.find(([pattern]) => pattern.test(name));
@@ -37518,6 +37588,30 @@ var UNPRINTABLE = new RegExp(
   "[^" + String.fromCharCode(9) + String.fromCharCode(32) + "-" + String.fromCharCode(126) + String.fromCharCode(160) + "-" + String.fromCharCode(65535) + "]"
 );
 var lower = (word) => word.toLowerCase();
+function keptCommand(program, sub, checked2) {
+  if (!PROGRAM_PATTERN.test(program)) return null;
+  if (DROPPED_PROGRAMS.includes(lower(program))) return null;
+  if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
+  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
+  const kept = word === "" ? program : `${program} ${word}`;
+  let clean2 = checked2?.get(kept);
+  if (clean2 === void 0) {
+    try {
+      clean2 = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
+    } catch {
+      clean2 = false;
+    }
+    checked2?.set(kept, clean2);
+  }
+  return clean2 ? { program, subcommand: word === "" ? null : word } : null;
+}
+function keptFromCommand(command) {
+  const [first = "", second = ""] = (command.trim().split("\n")[0] ?? "").trim().split(/\s+/);
+  if (!/^[A-Za-z.\\/][^=]*$/.test(first)) return null;
+  const base = first.slice(Math.max(first.lastIndexOf("/"), first.lastIndexOf("\\")) + 1);
+  const program = base.replace(/\.[^.]*$/, "");
+  return keptCommand(program, SUBCOMMAND_PATTERN.test(second) ? second : "");
+}
 function parseLine2(raw, checked2) {
   if (raw.length === 0 || raw.length > LINE_MAX_CHARS) return null;
   if (UNPRINTABLE.test(raw) || raw.includes(String.fromCharCode(65533))) return null;
@@ -37530,26 +37624,10 @@ function parseLine2(raw, checked2) {
   if (!/^-?[0-9]{1,10}$/.test(code)) return null;
   const exitCode = Number(code);
   if (exitCode < -2147483648 || exitCode > 2147483647) return null;
-  if (!PROGRAM_PATTERN.test(program)) return null;
-  if (DROPPED_PROGRAMS.includes(lower(program))) return null;
-  if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
-  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
   if (folder2 === "" || folder2.length > FOLDER_MAX_CHARS) return null;
-  const kept = word === "" ? program : `${program} ${word}`;
-  let clean2 = checked2.get(kept);
-  if (clean2 === void 0) {
-    clean2 = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
-    checked2.set(kept, clean2);
-  }
-  if (!clean2) return null;
-  return {
-    shell,
-    seconds: Number(time3),
-    exitCode,
-    program,
-    subcommand: word === "" ? null : word,
-    folder: folder2
-  };
+  const kept = keptCommand(program, sub, checked2);
+  if (kept === null) return null;
+  return { shell, seconds: Number(time3), exitCode, ...kept, folder: folder2 };
 }
 function acquireLock(lock) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -38486,7 +38564,7 @@ import fs21 from "node:fs";
 import path22 from "node:path";
 
 // src/learning/grants.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 var GRANT_ENV = "PROJECT_BRAIN_GRANT";
 var NAME2 = /^[a-z0-9][a-z0-9._-]{0,59}$/;
 function hash(token) {
@@ -38512,7 +38590,7 @@ function createGrant(db, input) {
     if (db.sqlite.prepare("SELECT 1 AS x FROM role_grant WHERE name = ?").get(input.name)) {
       throw new Error(`A grant named ${input.name} already exists. Revoked names are not reused.`);
     }
-    const token = `pbg_${crypto3.randomBytes(32).toString("hex")}`;
+    const token = `pbg_${crypto4.randomBytes(32).toString("hex")}`;
     db.sqlite.prepare(
       "INSERT INTO role_grant (name, role, project_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)"
     ).run(input.name, input.role, input.projectId, hash(token), db.now().toISOString());
@@ -40870,6 +40948,18 @@ function isDisabled(env) {
   return env[DISABLE_ENV]?.trim() === "1";
 }
 var MAX_SEARCH_HITS = 8;
+function actingOf(request) {
+  if (typeof request !== "object" || request === null) return void 0;
+  const r = request;
+  const cwd = typeof r.cwd === "string" ? r.cwd : "";
+  if (r.hostSession !== void 0) {
+    return { cwd, session: r.session, hostSession: r.hostSession };
+  }
+  return typeof r.host === "string" && typeof r.hostSessionId === "string" ? { cwd, hostSession: { host: r.host, id: r.hostSessionId } } : void 0;
+}
+function toolName(tool) {
+  return /^[A-Za-z0-9_.:-]{1,100}$/.test(tool) && !looksSecret(tool) ? tool : "other";
+}
 function short(text2, max = 400) {
   const flat = text2.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}\u2026` : flat;
@@ -40927,7 +41017,7 @@ function createBrainService(options) {
     if (isDisabled(options.env)) throw new BrainDisabledError();
   }
   function taskDigest(task) {
-    return crypto4.createHash("sha256").update(task).digest("hex");
+    return crypto5.createHash("sha256").update(task).digest("hex");
   }
   function continuationBinding(request, cwdProjectId, projectId) {
     return {
@@ -40952,8 +41042,62 @@ function createBrainService(options) {
     );
     return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
   }
+  let acting;
+  function traceSession(db, where) {
+    const host = where.hostSession;
+    if (host === void 0) return null;
+    if (host.host !== "mcp") return sessionIdFor(host.host, host.id);
+    const adopted = adoptedSession(db, where);
+    if (adopted !== null) return adopted.id;
+    const named2 = ownSessionId(where);
+    const session = named2 === null ? null : getSession(db, named2);
+    if (session !== null && session.host !== "mcp" && session.endedAt === null && session.projectId === (projectForPath(db, where.cwd)?.id ?? null)) {
+      return session.id;
+    }
+    return sessionIdFor(host.host, host.id);
+  }
   function open2(file) {
-    return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
+    const db = openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
+    const where = acting;
+    if (where !== void 0) {
+      briefly(db, () => {
+        const session = traceSession(db, where);
+        bindTrace(db, session === null ? null : currentTrace(db, session));
+      });
+    }
+    return db;
+  }
+  function traceTask(db, request) {
+    if (acting === void 0 || request.newTask !== true && boundTrace(db) !== null) return;
+    bindTrace(db, null);
+    bindTrace(
+      db,
+      briefly(db, () => {
+        const session = traceSession(db, request);
+        const host = request.channel?.host ?? request.hostSession?.host;
+        return session === null || host === void 0 ? null : openTrace(db, {
+          sessionId: session,
+          projectId: projectForPath(db, request.cwd)?.id ?? null,
+          host
+        });
+      })
+    );
+  }
+  function tracked(service) {
+    const wrapped2 = Object.entries(service).map(([name, value]) => {
+      if (typeof value !== "function") return [name, value];
+      const call = (...args) => {
+        const previous = acting;
+        acting = actingOf(args[0]);
+        try {
+          return value.apply(service, args);
+        } finally {
+          acting = previous;
+        }
+      };
+      return [name, call];
+    });
+    return Object.fromEntries(wrapped2);
   }
   function read3(work, whenMissing) {
     const store = storeFile();
@@ -41060,7 +41204,7 @@ function createBrainService(options) {
     readPack,
     withContinuation
   });
-  return {
+  return tracked({
     ...createSessionOps(ctx),
     ...createActionOps({
       ...ctx,
@@ -41173,6 +41317,7 @@ function createBrainService(options) {
       };
       return readPack(
         (db) => {
+          traceTask(db, request);
           if (request.hostSession?.host === "mcp") {
             try {
               heartbeat(db, sessionIdFor("mcp", request.hostSession.id), false);
@@ -41543,6 +41688,23 @@ function createBrainService(options) {
         );
       });
     },
+    traceTool(request) {
+      requireEnabled();
+      if (captureOff) return;
+      readIfCurrent((db) => {
+        const trace = boundTrace(db);
+        if (trace === null) return;
+        const kept = request.command === void 0 ? null : keptFromCommand(request.command);
+        briefly(db, () => {
+          traceEvent(db, trace, "tool", null, {
+            tool: toolName(request.tool),
+            ...kept === null ? {} : { program: kept.program },
+            ...kept?.subcommand == null ? {} : { subcommand: kept.subcommand },
+            ok: request.ok
+          });
+        });
+      });
+    },
     captureHostArtifact(request) {
       requireEnabled();
       return read3(
@@ -41766,7 +41928,7 @@ function createBrainService(options) {
     exportMarkdown() {
       return write2((db, storeDir) => exportMarkdown(db, storeDir));
     }
-  };
+  });
 }
 var STORE_FILENAME = DB_FILENAME;
 var STORE_SCHEMA = MIGRATIONS.length;
@@ -43880,7 +44042,7 @@ function mergeAllowlist(configDir, change) {
 }
 
 // src/mcp/server.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 
 // node_modules/.pnpm/@modelcontextprotocol+server@2.4.0/node_modules/@modelcontextprotocol/server/dist/index.mjs
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
@@ -44040,7 +44202,7 @@ function endOnSignals(server, signals, exit) {
     });
   }
 }
-function createMcpServer(service, launchCwd, processSessionId = crypto5.randomUUID(), options = { chatApproval: false }) {
+function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUUID(), options = { chatApproval: false }) {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION });
   const launchHost = options.host !== void 0 && findHost(options.host.trim()) !== void 0 ? options.host.trim() : "unknown";
   const adoptFrom = advertisementOf(launchHost).events["session-start"] === "hook" ? launchHost : void 0;

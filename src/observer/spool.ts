@@ -75,6 +75,53 @@ const UNPRINTABLE = new RegExp(
 
 const lower = (word: string): string => word.toLowerCase();
 
+export interface KeptCommand {
+  readonly program: string;
+  readonly subcommand: string | null;
+}
+
+/**
+ * The reduction rule: a program and at most one subcommand word, nothing a secret could hide in.
+ * Null when nothing of the command may be kept. `checked` remembers the secret checks, which
+ * depend on the words alone.
+ */
+function keptCommand(
+  program: string,
+  sub: string,
+  checked?: Map<string, boolean>,
+): KeptCommand | null {
+  if (!PROGRAM_PATTERN.test(program)) return null;
+  if (DROPPED_PROGRAMS.includes(lower(program))) return null;
+  if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
+  // Only a listed program keeps a word after its name; an older block may have written one more.
+  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
+  const kept = word === "" ? program : `${program} ${word}`;
+  let clean = checked?.get(kept);
+  if (clean === undefined) {
+    try {
+      clean = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
+    } catch {
+      // A word the redactor cannot vouch for is not kept.
+      clean = false;
+    }
+    checked?.set(kept, clean);
+  }
+  return clean ? { program, subcommand: word === "" ? null : word } : null;
+}
+
+/**
+ * A whole command line reduced as a shell block reduces it: the first line's first word without
+ * its folder and extension, and the next word only when it is plainly a subcommand. A line that
+ * opens with an assignment, a quote or an operator keeps nothing.
+ */
+export function keptFromCommand(command: string): KeptCommand | null {
+  const [first = "", second = ""] = (command.trim().split("\n")[0] ?? "").trim().split(/\s+/);
+  if (!/^[A-Za-z.\\/][^=]*$/.test(first)) return null;
+  const base = first.slice(Math.max(first.lastIndexOf("/"), first.lastIndexOf("\\")) + 1);
+  const program = base.replace(/\.[^.]*$/, "");
+  return keptCommand(program, SUBCOMMAND_PATTERN.test(second) ? second : "");
+}
+
 /** The shape of a line, or null when anything about it is not what a shell block writes. */
 function parseLine(raw: string, checked: Map<string, boolean>): Line | null {
   if (raw.length === 0 || raw.length > LINE_MAX_CHARS) return null;
@@ -97,29 +144,11 @@ function parseLine(raw: string, checked: Map<string, boolean>): Line | null {
   if (!/^-?[0-9]{1,10}$/.test(code)) return null;
   const exitCode = Number(code);
   if (exitCode < -2147483648 || exitCode > 2147483647) return null;
-  if (!PROGRAM_PATTERN.test(program)) return null;
-  if (DROPPED_PROGRAMS.includes(lower(program))) return null;
-  if (sub !== "" && !SUBCOMMAND_PATTERN.test(sub)) return null;
-  // Only a listed program keeps a word after its name; an older block may have written one more.
-  const word = sub !== "" && SUBCOMMAND_PROGRAMS.includes(lower(program)) ? sub : "";
   if (folder === "" || folder.length > FOLDER_MAX_CHARS) return null;
-  // The reduction rule, once more: a program and a subcommand, nothing a secret could hide in.
-  const kept = word === "" ? program : `${program} ${word}`;
-  // The checks depend on these words alone, and a spool repeats a few of them thousands of times.
-  let clean = checked.get(kept);
-  if (clean === undefined) {
-    clean = commandName(kept) === kept && !looksSecret(kept) && redact(kept).text === kept;
-    checked.set(kept, clean);
-  }
-  if (!clean) return null;
-  return {
-    shell,
-    seconds: Number(time),
-    exitCode,
-    program,
-    subcommand: word === "" ? null : word,
-    folder,
-  };
+  // The reduction rule, once more. A spool repeats a few commands thousands of times.
+  const kept = keptCommand(program, sub, checked);
+  if (kept === null) return null;
+  return { shell, seconds: Number(time), exitCode, ...kept, folder };
 }
 
 function acquireLock(lock: string): boolean {

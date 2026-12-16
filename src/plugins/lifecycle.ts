@@ -10,6 +10,7 @@ import type { HookInput, HookResult } from "./contract/hook-input.js";
 
 /** Tools whose first use in a task ends the task's "read at start" (pilot measurement). */
 const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+const isWriteTool = (tool: string): boolean => EDIT_TOOLS.has(tool) || tool === "ExitPlanMode";
 /** Every this many prompts, the session's transcript is read and what it did is recorded. */
 const OBSERVE_EVERY = 10;
 /** How long session start may spend reading new or changed memory files; the rest waits. */
@@ -169,7 +170,7 @@ export function handleLifecycle(
         );
       }
     }
-    const pack = service.getContext({ task: prompt, cwd, hostSession, channel });
+    const pack = service.getContext({ task: prompt, cwd, hostSession, channel, newTask: true });
     const every = service.nudgeEvery();
     const count = sessionInfo?.promptsSinceRecord ?? 0;
     const nudge =
@@ -215,9 +216,21 @@ export function handleLifecycle(
         // The measurement is a convenience; the artifact capture below still runs.
       }
     }
+    // Reads are measured above; the trace holds only the tools that write.
+    if (hostSessionId !== undefined && tool !== undefined && isWriteTool(tool)) {
+      quietly(() => {
+        service.traceTool({ host, hostSessionId, cwd, tool, ok: true });
+      });
+    }
     if (file !== undefined) {
       const writer = host === "claude-code" ? {} : { host };
-      service.captureHostArtifact({ file, cwd, sessionId: hostSessionId, ...writer });
+      service.captureHostArtifact({
+        file,
+        cwd,
+        sessionId: hostSessionId,
+        hostSession,
+        ...writer,
+      });
     }
     return { kind: "none" };
   }
@@ -255,6 +268,18 @@ export function handleLifecycle(
   if (event === "tool-result") {
     const command = str(asRecord(toolInput), "command");
     if (tool === undefined || command === undefined) return { kind: "none" };
+    if (hostSessionId !== undefined) {
+      const ok =
+        input.failed !== true &&
+        input.interrupted !== true &&
+        asRecord(toolResponse)["interrupted"] !== true;
+      // A hand-off's command is for the user to run: it has not run.
+      const ran = isHandoffTool(tool) ? {} : { command };
+      // Before anything the result teaches is written, so the trace keeps the order.
+      quietly(() => {
+        service.traceTool({ host, hostSessionId, cwd, tool, ok, ...ran });
+      });
+    }
     if (!isHandoffTool(tool)) {
       // A shell command has run: learn from a refusal, notice a rule that no longer holds.
       const response = asRecord(toolResponse);

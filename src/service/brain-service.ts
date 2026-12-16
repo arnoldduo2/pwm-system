@@ -134,6 +134,16 @@ import {
   type MemoryRole,
   type RefreshResult,
 } from "../artifacts/memory-files.js";
+import { keptFromCommand } from "../observer/spool.js";
+import { looksSecret } from "../safety/secrets.js";
+import {
+  bindTrace,
+  boundTrace,
+  briefly,
+  currentTrace,
+  openTrace,
+  traceEvent,
+} from "../storage/trace.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -142,6 +152,7 @@ import {
   type HostSession,
   type SessionOps,
   adoptedSession,
+  type SessionWhere,
 } from "./session-ops.js";
 
 export interface BrainStatus {
@@ -203,6 +214,8 @@ export interface Where {
 
 export interface ContextRequest extends Where {
   readonly task: string;
+  /** A new task begins (the prompt hook): it gets a trace of its own. Otherwise one is joined. */
+  readonly newTask?: boolean | undefined;
   readonly role?: string | undefined;
   /** A folder inside the project that the task is about. */
   readonly area?: string | undefined;
@@ -392,7 +405,24 @@ export interface BrainService
     sessionId?: string | undefined;
     /** The host whose session wrote it. Default: claude-code, which also has a plans folder. */
     host?: string | undefined;
+    /** That session, so what is tracked lands on its task's trace. */
+    hostSession?: HostSession | undefined;
   }): TrackResult | null;
+
+  /**
+   * Hook: note on the task's trace that a tool ran, keeping its name, the command's program and
+   * subcommand word, and whether it worked. Sub-agents share their parent's session, so they
+   * share its trace. Silent: nothing without a trace, with capture off or on an older store.
+   */
+  traceTool(request: {
+    host: string;
+    hostSessionId: string;
+    cwd: string;
+    tool: string;
+    /** The command a shell tool ran. Only its first words are kept. */
+    command?: string | undefined;
+    ok: boolean;
+  }): void;
 
   // Owner operations, reachable from the CLI only.
   saveProject(input: ProjectInput): ProjectRecord;
@@ -512,6 +542,24 @@ export function isDisabled(env: Readonly<Record<string, string | undefined>>): b
 }
 
 const MAX_SEARCH_HITS = 8;
+
+/** Whose call this is, from its first argument: a session-bearing request, or a hook's. */
+function actingOf(request: unknown): SessionWhere | undefined {
+  if (typeof request !== "object" || request === null) return undefined;
+  const r = request as Partial<SessionWhere> & { host?: unknown; hostSessionId?: unknown };
+  const cwd = typeof r.cwd === "string" ? r.cwd : "";
+  if (r.hostSession !== undefined) {
+    return { cwd, session: r.session, hostSession: r.hostSession };
+  }
+  return typeof r.host === "string" && typeof r.hostSessionId === "string"
+    ? { cwd, hostSession: { host: r.host, id: r.hostSessionId } }
+    : undefined;
+}
+
+/** A tool's name as a host gave it, kept only when it is plainly a name. */
+function toolName(tool: string): string {
+  return /^[A-Za-z0-9_.:-]{1,100}$/.test(tool) && !looksSecret(tool) ? tool : "other";
+}
 
 function short(text: string, max = 400): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -634,8 +682,81 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     return { ...pack, resolution: { ...pack.resolution, continuationHandle: handle } };
   }
 
+  /** The request now being served, so what it writes lands on its task's trace. */
+  let acting: SessionWhere | undefined;
+
+  /**
+   * The session whose trace a request belongs to. For a server process: the host session it was
+   * adopted into; else the open host session of this project that it names; else its own.
+   */
+  function traceSession(db: BrainDb, where: SessionWhere): string | null {
+    const host = where.hostSession;
+    if (host === undefined) return null;
+    if (host.host !== "mcp") return sessionIdFor(host.host, host.id);
+    const adopted = adoptedSession(db, where);
+    if (adopted !== null) return adopted.id;
+    const named = ownSessionId(where);
+    const session = named === null ? null : getSession(db, named);
+    if (
+      session !== null &&
+      session.host !== "mcp" &&
+      session.endedAt === null &&
+      session.projectId === (projectForPath(db, where.cwd)?.id ?? null)
+    ) {
+      return session.id;
+    }
+    return sessionIdFor(host.host, host.id);
+  }
+
   function open(file: string): BrainDb {
-    return openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
+    const db = openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
+    const where = acting;
+    if (where !== undefined) {
+      briefly(db, () => {
+        const session = traceSession(db, where);
+        bindTrace(db, session === null ? null : currentTrace(db, session));
+      });
+    }
+    return db;
+  }
+
+  /** Give this request a trace of its own, or one where its session has none yet. */
+  function traceTask(db: BrainDb, request: ContextRequest): void {
+    if (acting === undefined || (request.newTask !== true && boundTrace(db) !== null)) return;
+    // A new task never adds to the last one's trace, even when its own cannot be opened.
+    bindTrace(db, null);
+    bindTrace(
+      db,
+      briefly(db, () => {
+        const session = traceSession(db, request);
+        const host = request.channel?.host ?? request.hostSession?.host;
+        return session === null || host === undefined
+          ? null
+          : openTrace(db, {
+              sessionId: session,
+              projectId: projectForPath(db, request.cwd)?.id ?? null,
+              host,
+            });
+      }),
+    );
+  }
+
+  /** Every call says whose it is for as long as it runs. All service calls are synchronous. */
+  function tracked(service: BrainService): BrainService {
+    const wrapped = Object.entries(service).map(([name, value]: [string, unknown]) => {
+      if (typeof value !== "function") return [name, value];
+      const call = (...args: unknown[]): unknown => {
+        const previous = acting;
+        acting = actingOf(args[0]);
+        try {
+          return (value as (...a: unknown[]) => unknown).apply(service, args);
+        } finally {
+          acting = previous;
+        }
+      };
+      return [name, call];
+    });
+    return Object.fromEntries(wrapped) as BrainService;
   }
 
   /**
@@ -785,7 +906,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     withContinuation,
   });
 
-  return {
+  return tracked({
     ...createSessionOps(ctx),
     ...createActionOps({
       ...ctx,
@@ -914,6 +1035,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       };
       return readPack(
         (db) => {
+          traceTask(db, request);
           // A registered server process is alive while it asks. A read never registers one.
           // Best effort: a busy store must not cost the agent its context.
           if (request.hostSession?.host === "mcp") {
@@ -1351,6 +1473,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       });
     },
 
+    traceTool(request): void {
+      requireEnabled();
+      if (captureOff) return;
+      // Never the thing that migrates a store, and nothing is made where there is none.
+      readIfCurrent((db) => {
+        const trace = boundTrace(db);
+        if (trace === null) return;
+        const kept = request.command === undefined ? null : keptFromCommand(request.command);
+        briefly(db, () => {
+          traceEvent(db, trace, "tool", null, {
+            tool: toolName(request.tool),
+            ...(kept === null ? {} : { program: kept.program }),
+            ...(kept?.subcommand == null ? {} : { subcommand: kept.subcommand }),
+            ok: request.ok,
+          });
+        });
+      });
+    },
+
     captureHostArtifact(request): TrackResult | null {
       requireEnabled();
       // Never create a store from a hook: with no store there is no project to file under.
@@ -1600,7 +1741,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     exportMarkdown(): ExportResult {
       return write((db, storeDir) => exportMarkdown(db, storeDir));
     },
-  };
+  });
 }
 
 /** The store's file name inside its folder, for setup's messages. */

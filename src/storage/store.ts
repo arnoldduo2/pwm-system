@@ -39,7 +39,7 @@ import {
   type Row,
 } from "./db.js";
 import { criticalRelatives, type VariantLinks } from "./links.js";
-import { briefly, forgetWriteEvents } from "./trace.js";
+import { briefly, forgetWriteEvents, noteWrite } from "./trace.js";
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -118,15 +118,10 @@ export function audit(
   } catch {
     safe = { withheld: "detail looked like it could hold a credential" };
   }
-  run(
-    db,
-    "INSERT INTO audit_event (at, actor, kind, subject, detail) VALUES (?, ?, ?, ?, ?)",
-    iso(db),
-    actor,
-    kind,
-    subject,
-    JSON.stringify(safe),
-  );
+  const added = db.sqlite
+    .prepare("INSERT INTO audit_event (at, actor, kind, subject, detail) VALUES (?, ?, ?, ?, ?)")
+    .run(iso(db), actor, kind, subject, JSON.stringify(safe));
+  noteWrite(db, added.lastInsertRowid);
 }
 
 /** The area keys ("<project id>:<path>") that a project's entries use. */
@@ -330,13 +325,23 @@ export function getEntry(db: BrainDb, id: string): EntryRecord | null {
  * Active approved entries linked to this one as parent or variant, links taken over from what
  * was replaced included. Callers enforce scope and sensitivity.
  */
-export function* relatedEntries(db: BrainDb, id: string, links: VariantLinks, eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean): Generator<EntryRecord> {
+export function* relatedEntries(
+  db: BrainDb,
+  id: string,
+  links: VariantLinks,
+  eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean,
+): Generator<EntryRecord> {
   const near = [...links.neighbours(id)];
   if (near.length === 0) return;
   db.sqlite.function("variant_eligible", (scope, scopeKey, projectId, type) =>
-    typeof scope === "string" && typeof scopeKey === "string" &&
-    (typeof projectId === "string" || projectId === null) && typeof type === "string" &&
-    eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+    typeof scope === "string" &&
+    typeof scopeKey === "string" &&
+    (typeof projectId === "string" || projectId === null) &&
+    typeof type === "string" &&
+    eligible(scope, scopeKey, projectId, type)
+      ? 1
+      : 0,
+  );
   const statement = db.sqlite.prepare(`${ENTRY_SELECT}
     WHERE e.state = 'active' AND r.status = 'approved' AND r.sensitive = 0
       AND e.id IN (SELECT value FROM json_each(?))
@@ -344,7 +349,6 @@ export function* relatedEntries(db: BrainDb, id: string, links: VariantLinks, el
     ORDER BY e.id LIMIT 129`);
   for (const r of statement.iterate(JSON.stringify(near))) yield entryFromRow(db, r);
 }
-
 
 function mustGet(db: BrainDb, id: string): EntryRecord {
   const entry = getEntry(db, id);
@@ -761,7 +765,9 @@ export function reinstateEntry(db: BrainDb, id: string, actor = "owner"): EntryR
   return withTransaction(db, () => {
     const entry = mustGet(db, id);
     if (entry.state !== "archived" && entry.state !== "superseded") {
-      throw new Error(`Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`);
+      throw new Error(
+        `Entry ${id} is ${entry.state}. Only an archived or replaced one comes back.`,
+      );
     }
     const head = chainHead(db, entry);
     run(db, "UPDATE entry SET state = 'active', superseded_by = NULL WHERE id = ?", id);
@@ -875,9 +881,14 @@ export function searchEntries(
     domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
   if (eligible !== undefined) {
     db.sqlite.function("critical_eligible", (scope, scopeKey, projectId, type) =>
-      typeof scope === "string" && typeof scopeKey === "string" &&
-      (typeof projectId === "string" || projectId === null) && typeof type === "string" &&
-      eligible(scope, scopeKey, projectId, type) ? 1 : 0);
+      typeof scope === "string" &&
+      typeof scopeKey === "string" &&
+      (typeof projectId === "string" || projectId === null) &&
+      typeof type === "string" &&
+      eligible(scope, scopeKey, projectId, type)
+        ? 1
+        : 0,
+    );
   }
   const sql = `${ENTRY_SELECT}
     JOIN entry_fts f ON f.entry_id = e.id

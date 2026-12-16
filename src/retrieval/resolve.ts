@@ -41,6 +41,7 @@ import {
   entriesOfScope,
   watermark,
 } from "../storage/store.js";
+import { boundTrace, briefly, traceEvent } from "../storage/trace.js";
 import { skillRank, skillRecordOf, type SkillRecord } from "../memory/skills.js";
 import { noticesFor } from "../learning/board.js";
 import { pendingFrom } from "../memory/decisions.js";
@@ -1193,7 +1194,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
   }
 
   if (request.trace !== false) {
-    addTraceBestEffort(db, {
+    const row = addTraceBestEffort(db, {
       projectId: current?.id ?? null,
       lookupProjectId: lookup?.id ?? null,
       sessionId: own,
@@ -1204,6 +1205,12 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
       tokens: pack.resolution.estimatedTokens,
       overflow: pack.resolution.overflow,
     });
+    const trace = boundTrace(db);
+    if (row !== null && trace !== null) {
+      briefly(db, () => {
+        traceEvent(db, trace, "retrieval", String(row));
+      });
+    }
   }
   return pack;
 }

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { VERSION } from "../config/limits.js";
 import { int, text, type BrainDb } from "./db.js";
 
@@ -67,6 +68,32 @@ export function currentTrace(db: BrainDb, sessionId: string): string | null {
   return r === undefined ? null : text(r, "id");
 }
 
+const bound = new WeakMap<DatabaseSync, string>();
+
+/**
+ * The trace of the request this connection is serving. While one is bound, every audit row the
+ * connection writes is also a `write` event on it. A connection serves one request.
+ */
+export function bindTrace(db: BrainDb, traceId: string | null): void {
+  if (traceId === null) bound.delete(db.sqlite);
+  else bound.set(db.sqlite, traceId);
+}
+
+export function boundTrace(db: BrainDb): string | null {
+  return bound.get(db.sqlite) ?? null;
+}
+
+/** Called by `audit`: a fault here leaves the write and its audit row as they are. */
+export function noteWrite(db: BrainDb, auditId: number | bigint): void {
+  const trace = boundTrace(db);
+  if (trace === null) return;
+  try {
+    traceEvent(db, trace, "write", String(auditId));
+  } catch {
+    // The trace is a record, not part of the write.
+  }
+}
+
 export function traceEvent(
   db: BrainDb,
   traceId: string,
@@ -117,13 +144,20 @@ export function forgetWriteEvents(db: BrainDb, subjects: readonly string[]): voi
   for (const subject of subjects) remove.run(subject);
 }
 
-/** Events older than `before` go, and then every trace that old with nothing left on it. */
+/**
+ * Events older than `before` go, and then every trace that old with nothing left on it. It runs
+ * when a session registers, so a fault is left for the next time rather than raised.
+ */
 export function pruneTraces(db: BrainDb, before: string): void {
-  db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
-  db.sqlite
-    .prepare(
-      `DELETE FROM task_trace WHERE opened_at < ?
-         AND id NOT IN (SELECT trace_id FROM trace_event)`,
-    )
-    .run(before);
+  try {
+    db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
+    db.sqlite
+      .prepare(
+        `DELETE FROM task_trace WHERE opened_at < ?
+           AND id NOT IN (SELECT trace_id FROM trace_event)`,
+      )
+      .run(before);
+  } catch {
+    // Tried again at the next registration.
+  }
 }
