@@ -900,8 +900,9 @@ rules are written, not that a model follows them, covers files in this repositor
 Each prompt's pack is given a lane, recorded on its task trace with fixed reason codes: no task text, entry id or
 entry words. Agents are told nothing; the owner reads it in `brain trace show` and on one line of the weekly review.
 
-- **reflex:** the pack's class is `known`, no task word is left unmatched, and a proven skill matched solidly with
-  nothing wrong on it (flagged, stale, unconfirmed, disputed, failed check, fallback, or takes effect outside).
+- **reflex:** the pack's class is `known`, no task word is left unmatched, no other project is named, and a proven
+  skill matched solidly with nothing wrong on it (flagged, stale, unconfirmed, disputed, failed check, fallback, or
+  takes effect outside). Matching is by words, so "do not <trigger>" can still be reflex.
 - **routine:** a procedure, or a skill not rated poor, matched solidly.
 - **full:** everything else, and always for a novel or related-but-novel task, a lookup, a refused request,
   critical overflow or incomplete variants.

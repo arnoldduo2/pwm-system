@@ -53,11 +53,41 @@ The eval step now also runs the route fixtures and the route gate. All 9 gate mu
 
 - The policy section is 8k; 8i was already the task trace.
 - `tests/trace.test.ts` lists of event kinds now include `route`.
-- Direct matches carry `strong: true` in the pack, so `get_context` output (MCP and CLI) shows it.
+- Packs carry `strong` and `namesProject` for the router. Both are removed where a pack leaves the process
+  (`publicPack`: MCP `get_context` and `get_constraints`, `brain context` and `brain constraints`).
 - Procedures cannot have run records in the store, so the `runs` of the made-up procedures had no effect and a
   procedure is never rated poor.
 - Routine does not exclude a flagged or stale procedure (as the plan's table has it).
 - Recording a route does not stop with capture off; escalation does.
+
+## After the code review
+
+Four fixes, no `TUNING` value or lane rule changed but the one the review asked for:
+
+- `strong` reached agents in MCP and CLI JSON. Removed there, with tests.
+- A task naming another project, a private one's alias included, counted those words as covered and could be
+  reflex. It never is now, also when the project's card is trimmed for size.
+- The gate passed with the reflex branch or the flagged, stale and unconfirmed exclusions removed. The three
+  router test files are now in the safety step (checked by making both changes: each fails them), and
+  `eval-route` fails if the advice line is on while a bar is unmet.
+- `PROVENANCE.md` now says `46d09b2` changed `cases.json` after `a0930d1`; the weekly route count cannot fail
+  the view or the session-start reminder; a doc comment is back above `renderPack`.
+
+The route figures did not change (run `20261216-223544-688661`: exact 20, reflex wrong 0, critical miss 1, routine
+where full 3, reflex given 0), and `baseline.json` is as it was.
+
+Final runs: mutations `20261216-224138-b2738a` (9 of 9 blocked), typecheck `20261216-224519-84056e`, lint
+`20261216-224642-39a6ac`, build `20261216-224518-7ce194`, tests `20261216-224526-3dc24d` (132 files, 2483 passed, 3
+expected failures, 3 skipped).
+
+## Known limits
+
+- "do not <trigger>" can be reflex: the router reads matches, not the sense of a sentence (checked: "do not sweep
+  quays" with a proven skill on "sweep quays" is reflex).
+- With the switch on, "Suggested lane: full" is added even to an empty pack, so a prompt nothing is known about is
+  no longer silent: `tests/hooks.test.ts` fails, as do the tests that assert the line is off. The commit that turns
+  it on has to settle this.
+- With the switch on, `check_action` (MCP and CLI) gains a `raised` field on a hand-up.
 
 ## Not done, not verified
 
@@ -67,4 +97,4 @@ The eval step now also runs the route fixtures and the route gate. All 9 gate mu
 - A rule counts as a surprise even when it is unconfirmed, and even when `check_action` is asked about a command
   that is then not run.
 - Linux, macOS and concurrent processes were not tried.
-- Code review of the branch and the owner checkpoint are still to do.
+- The owner checkpoint is still to do, and the fixes above have not been reviewed again.
