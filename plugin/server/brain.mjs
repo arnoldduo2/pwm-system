@@ -24290,6 +24290,29 @@ var MIGRATIONS = [
     PRIMARY KEY (batch_id, proposal_id)
   );
   CREATE INDEX decision_batch_item_proposal ON decision_batch_item (proposal_id);
+  `,
+  // v20: one trace per task (wave 5a). Two tables beside the others; nothing that exists is
+  // rewritten. A trace holds ids, tool names and a command's first words: no prompt text,
+  // arguments, paths or values. `route` is the router's slot (5b); nothing writes it yet.
+  `
+  CREATE TABLE task_trace (
+    id TEXT PRIMARY KEY,
+    session_id TEXT,
+    project_id TEXT,
+    host TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    opened_at TEXT NOT NULL
+  );
+  CREATE INDEX task_trace_session ON task_trace (session_id, opened_at);
+  CREATE TABLE trace_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trace_id TEXT NOT NULL REFERENCES task_trace(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('retrieval', 'route', 'tool', 'write')),
+    ref TEXT,
+    detail TEXT NOT NULL DEFAULT '{}',
+    at TEXT NOT NULL
+  );
+  CREATE INDEX trace_event_trace ON trace_event (trace_id, id);
   `
 ];
 
@@ -25056,6 +25079,50 @@ function criticalBeyondProject(db, projectId, links = variantLinks(db)) {
   return { ids: found.sort(), tooLarge: false };
 }
 
+// src/storage/trace.ts
+var WAIT_MS = 100;
+function briefly(db, work) {
+  const before = int2(db.sqlite.prepare("PRAGMA busy_timeout").get() ?? {}, "timeout");
+  try {
+    db.sqlite.exec(`PRAGMA busy_timeout = ${String(WAIT_MS)}`);
+    return work();
+  } catch {
+    return null;
+  } finally {
+    try {
+      db.sqlite.exec(`PRAGMA busy_timeout = ${String(before)}`);
+    } catch {
+    }
+  }
+}
+function deleteSessionTraces(db, sessionIds) {
+  const remove = db.sqlite.prepare("DELETE FROM task_trace WHERE session_id = ?");
+  for (const id of sessionIds) remove.run(id);
+}
+function deleteProjectTraces(db, projectId, sessionIds) {
+  db.sqlite.prepare(
+    `DELETE FROM trace_event WHERE kind = 'retrieval' AND ref IN (
+         SELECT CAST(id AS TEXT) FROM retrieval_trace
+         WHERE project_id = ?1 OR lookup_project_id = ?1)`
+  ).run(projectId);
+  db.sqlite.prepare("DELETE FROM task_trace WHERE project_id = ?").run(projectId);
+  deleteSessionTraces(db, sessionIds);
+}
+function forgetWriteEvents(db, subjects) {
+  const remove = db.sqlite.prepare(
+    `DELETE FROM trace_event WHERE kind = 'write' AND ref IN (
+       SELECT CAST(id AS TEXT) FROM audit_event WHERE subject = ?)`
+  );
+  for (const subject of subjects) remove.run(subject);
+}
+function pruneTraces(db, before) {
+  db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
+  db.sqlite.prepare(
+    `DELETE FROM task_trace WHERE opened_at < ?
+         AND id NOT IN (SELECT trace_id FROM trace_event)`
+  ).run(before);
+}
+
 // src/storage/store.ts
 var NotFoundError = class extends Error {
   constructor(what) {
@@ -25531,6 +25598,7 @@ function privacyDelete(db, id, actorType, category, alsoProposals = []) {
       id
     );
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
+    forgetWriteEvents(db, [id, ...[...proposals].map((p) => `p${String(p)}`)]);
     run(
       db,
       "INSERT OR REPLACE INTO tombstone (entry_id, deleted_at, actor_type, category) VALUES (?, ?, ?, ?)",
@@ -25691,10 +25759,11 @@ function countEntries(db) {
   return int2(row(db, "SELECT COUNT(*) AS n FROM entry WHERE state = 'active'") ?? {}, "n");
 }
 function addTrace(db, t) {
-  run(
-    db,
+  const insert = db.sqlite.prepare(
     `INSERT INTO retrieval_trace (at, project_id, lookup_project_id, frame_digest, match_class,
-       selected, rejected, tokens, overflow, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       selected, rejected, tokens, overflow, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const added = insert.run(
     iso(db),
     t.projectId,
     t.lookupProjectId,
@@ -25706,6 +25775,7 @@ function addTrace(db, t) {
     t.overflow ? 1 : 0,
     t.sessionId ?? null
   );
+  return Number(added.lastInsertRowid);
 }
 function artifactFromRow(db, r) {
   const id = text(r, "id");
@@ -25878,17 +25948,7 @@ function entriesOfScope(db, scope, projectId) {
   return found.map((r) => entryFromRow(db, r));
 }
 function addTraceBestEffort(db, t) {
-  const before = int2(row(db, "PRAGMA busy_timeout") ?? {}, "timeout");
-  try {
-    db.sqlite.exec("PRAGMA busy_timeout = 100");
-    addTrace(db, t);
-  } catch {
-  } finally {
-    try {
-      db.sqlite.exec(`PRAGMA busy_timeout = ${String(before)}`);
-    } catch {
-    }
-  }
+  return briefly(db, () => addTrace(db, t));
 }
 
 // src/learning/feedback.ts
@@ -31474,6 +31534,7 @@ function pruneWorkingMemory(db) {
   run2(db, "DELETE FROM checkpoint WHERE created_at < ?", before(KEEP_MS.checkpoint));
   run2(db, "DELETE FROM activity_note WHERE created_at < ?", before(KEEP_MS.activity));
   run2(db, "DELETE FROM retrieval_trace WHERE at < ?", before(KEEP_MS.trace));
+  pruneTraces(db, before(KEEP_MS.trace));
   run2(
     db,
     `DELETE FROM session_file_event WHERE at < ?
@@ -31549,6 +31610,7 @@ function deleteSession(db, id) {
     run2(db, "DELETE FROM decision_batch WHERE session_id = ?", id);
     run2(db, "DELETE FROM review_state WHERE key = 'weekly_nudge_session' AND value = ?", id);
     run2(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
+    deleteSessionTraces(db, [id]);
     run2(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
     return { records: records.length };
@@ -33059,6 +33121,7 @@ function removeInTransaction(db, projectId, dryRun) {
     deleteIn(db, "task_outcome", "session_id", sessions);
     run3(db, "DELETE FROM task_capture WHERE project_id = ?", projectId);
     deleteIn(db, "task_capture", "session_id", sessions);
+    deleteProjectTraces(db, projectId, sessions);
     const traces = run3(
       db,
       "DELETE FROM retrieval_trace WHERE project_id = ? OR lookup_project_id = ?",

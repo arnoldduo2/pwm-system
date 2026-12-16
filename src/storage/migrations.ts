@@ -830,4 +830,27 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX decision_batch_item_proposal ON decision_batch_item (proposal_id);
   `,
+  // v20: one trace per task (wave 5a). Two tables beside the others; nothing that exists is
+  // rewritten. A trace holds ids, tool names and a command's first words: no prompt text,
+  // arguments, paths or values. `route` is the router's slot (5b); nothing writes it yet.
+  `
+  CREATE TABLE task_trace (
+    id TEXT PRIMARY KEY,
+    session_id TEXT,
+    project_id TEXT,
+    host TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    opened_at TEXT NOT NULL
+  );
+  CREATE INDEX task_trace_session ON task_trace (session_id, opened_at);
+  CREATE TABLE trace_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trace_id TEXT NOT NULL REFERENCES task_trace(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('retrieval', 'route', 'tool', 'write')),
+    ref TEXT,
+    detail TEXT NOT NULL DEFAULT '{}',
+    at TEXT NOT NULL
+  );
+  CREATE INDEX trace_event_trace ON trace_event (trace_id, id);
+  `,
 ];

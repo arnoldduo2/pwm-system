@@ -4,6 +4,7 @@ import { addBlock } from "../learning/dedup.js";
 import { forgetMemoryRecords } from "../memory/records.js";
 import { checkpoint, int, text, withTransaction, type BrainDb, type Row } from "./db.js";
 import { audit, NotFoundError } from "./store.js";
+import { deleteProjectTraces } from "./trace.js";
 
 /** What `removeProject` took out of the store, and what it could not reach. */
 export interface RemoveProjectReport {
@@ -280,6 +281,8 @@ function removeInTransaction(db: BrainDb, projectId: string, dryRun: boolean): R
     deleteIn(db, "task_outcome", "session_id", sessions);
     run(db, "DELETE FROM task_capture WHERE project_id = ?", projectId);
     deleteIn(db, "task_capture", "session_id", sessions);
+    // Before the rows they point at go, so no event is left pointing at nothing.
+    deleteProjectTraces(db, projectId, sessions);
     const traces = run(
       db,
       "DELETE FROM retrieval_trace WHERE project_id = ? OR lookup_project_id = ?",

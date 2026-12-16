@@ -1,0 +1,129 @@
+import crypto from "node:crypto";
+import { VERSION } from "../config/limits.js";
+import { int, text, type BrainDb } from "./db.js";
+
+/**
+ * One id over what a task did: what was retrieved, which tools ran and what was written (wave
+ * 5a). A trace holds ids, tool names and a command's first words, never prompt text, arguments,
+ * paths or values. It is a record beside the work: nothing here may fail a hook or a write.
+ */
+
+/** `route` is the router's slot (5b). Nothing writes it yet. */
+export type TraceKind = "retrieval" | "route" | "tool" | "write";
+
+export interface TraceOwner {
+  readonly sessionId: string | null;
+  readonly projectId: string | null;
+  readonly host: string;
+}
+
+/** How long a trace write waits for another writer before it is given up. */
+const WAIT_MS = 100;
+
+/** Run `work` without ever getting in the way: a short wait for a writer, and null on any fault. */
+export function briefly<T>(db: BrainDb, work: () => T): T | null {
+  const before = int(db.sqlite.prepare("PRAGMA busy_timeout").get() ?? {}, "timeout");
+  try {
+    db.sqlite.exec(`PRAGMA busy_timeout = ${String(WAIT_MS)}`);
+    return work();
+  } catch {
+    // The trace is a record, not part of the answer.
+    return null;
+  } finally {
+    try {
+      db.sqlite.exec(`PRAGMA busy_timeout = ${String(before)}`);
+    } catch {
+      // The connection is about to be closed anyway.
+    }
+  }
+}
+
+/** A new trace. Returns its id. */
+export function openTrace(db: BrainDb, owner: TraceOwner): string {
+  const id = `tr-${crypto.randomBytes(6).toString("hex")}`;
+  db.sqlite
+    .prepare(
+      `INSERT INTO task_trace (id, session_id, project_id, host, instructions, opened_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      owner.sessionId,
+      owner.projectId,
+      owner.host.slice(0, 40),
+      VERSION,
+      db.now().toISOString(),
+    );
+  return id;
+}
+
+/** The trace of the task a session is on: the newest one it opened, or null. */
+export function currentTrace(db: BrainDb, sessionId: string): string | null {
+  const r = db.sqlite
+    .prepare(
+      "SELECT id FROM task_trace WHERE session_id = ? ORDER BY opened_at DESC, rowid DESC LIMIT 1",
+    )
+    .get(sessionId);
+  return r === undefined ? null : text(r, "id");
+}
+
+export function traceEvent(
+  db: BrainDb,
+  traceId: string,
+  kind: TraceKind,
+  ref: string | null,
+  detail: Readonly<Record<string, unknown>> = {},
+): void {
+  db.sqlite
+    .prepare("INSERT INTO trace_event (trace_id, kind, ref, detail, at) VALUES (?, ?, ?, ?, ?)")
+    .run(traceId, kind, ref, JSON.stringify(detail), db.now().toISOString());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Removal. Events go with their trace (ON DELETE CASCADE).
+// ---------------------------------------------------------------------------------------------
+
+export function deleteSessionTraces(db: BrainDb, sessionIds: readonly string[]): void {
+  const remove = db.sqlite.prepare("DELETE FROM task_trace WHERE session_id = ?");
+  for (const id of sessionIds) remove.run(id);
+}
+
+/**
+ * A removed project's traces and those of its sessions, and, on other traces, the events that
+ * point at its retrieval rows. Call before those rows are deleted.
+ */
+export function deleteProjectTraces(
+  db: BrainDb,
+  projectId: string,
+  sessionIds: readonly string[],
+): void {
+  db.sqlite
+    .prepare(
+      `DELETE FROM trace_event WHERE kind = 'retrieval' AND ref IN (
+         SELECT CAST(id AS TEXT) FROM retrieval_trace
+         WHERE project_id = ?1 OR lookup_project_id = ?1)`,
+    )
+    .run(projectId);
+  db.sqlite.prepare("DELETE FROM task_trace WHERE project_id = ?").run(projectId);
+  deleteSessionTraces(db, sessionIds);
+}
+
+/** Remove the write events whose audit row is about one of `subjects`. */
+export function forgetWriteEvents(db: BrainDb, subjects: readonly string[]): void {
+  const remove = db.sqlite.prepare(
+    `DELETE FROM trace_event WHERE kind = 'write' AND ref IN (
+       SELECT CAST(id AS TEXT) FROM audit_event WHERE subject = ?)`,
+  );
+  for (const subject of subjects) remove.run(subject);
+}
+
+/** Events older than `before` go, and then every trace that old with nothing left on it. */
+export function pruneTraces(db: BrainDb, before: string): void {
+  db.sqlite.prepare("DELETE FROM trace_event WHERE at < ?").run(before);
+  db.sqlite
+    .prepare(
+      `DELETE FROM task_trace WHERE opened_at < ?
+         AND id NOT IN (SELECT trace_id FROM trace_event)`,
+    )
+    .run(before);
+}

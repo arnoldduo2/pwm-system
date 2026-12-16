@@ -39,6 +39,7 @@ import {
   type Row,
 } from "./db.js";
 import { criticalRelatives, type VariantLinks } from "./links.js";
+import { briefly, forgetWriteEvents } from "./trace.js";
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -673,6 +674,8 @@ export function privacyDelete(
       id,
     );
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
+    // A task's trace keeps no link to what was forgotten. The audit rows stay, emptied.
+    forgetWriteEvents(db, [id, ...[...proposals].map((p) => `p${String(p)}`)]);
     run(
       db,
       "INSERT OR REPLACE INTO tombstone (entry_id, deleted_at, actor_type, category) VALUES (?, ?, ?, ?)",
@@ -913,11 +916,12 @@ export interface TraceInput {
   readonly overflow: boolean;
 }
 
-export function addTrace(db: BrainDb, t: TraceInput): void {
-  run(
-    db,
+export function addTrace(db: BrainDb, t: TraceInput): number {
+  const insert = db.sqlite.prepare(
     `INSERT INTO retrieval_trace (at, project_id, lookup_project_id, frame_digest, match_class,
        selected, rejected, tokens, overflow, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const added = insert.run(
     iso(db),
     t.projectId,
     t.lookupProjectId,
@@ -929,6 +933,7 @@ export function addTrace(db: BrainDb, t: TraceInput): void {
     t.overflow ? 1 : 0,
     t.sessionId ?? null,
   );
+  return Number(added.lastInsertRowid);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1171,20 +1176,9 @@ export function entriesOfScope(db: BrainDb, scope: Scope, projectId?: string): E
 
 /**
  * Record a trace without ever getting in the way of the read it describes: it waits only briefly
- * for another writer and gives up silently if the store is locked or read-only.
+ * for another writer and gives up silently if the store is locked or read-only. Returns the row
+ * it added, or null.
  */
-export function addTraceBestEffort(db: BrainDb, t: TraceInput): void {
-  const before = int(row(db, "PRAGMA busy_timeout") ?? {}, "timeout");
-  try {
-    db.sqlite.exec("PRAGMA busy_timeout = 100");
-    addTrace(db, t);
-  } catch {
-    // The trace is a record, not part of the answer.
-  } finally {
-    try {
-      db.sqlite.exec(`PRAGMA busy_timeout = ${String(before)}`);
-    } catch {
-      // The connection is about to be closed anyway.
-    }
-  }
+export function addTraceBestEffort(db: BrainDb, t: TraceInput): number | null {
+  return briefly(db, () => addTrace(db, t));
 }

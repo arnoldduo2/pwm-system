@@ -2,6 +2,7 @@ import { DAY_MS } from "../config/limits.js";
 import { sha256 } from "../safety/hash.js";
 import { int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
 import { NotFoundError, audit, normalisePath, projectForPath } from "../storage/store.js";
+import { deleteSessionTraces, pruneTraces } from "../storage/trace.js";
 import {
   PayloadRefusedError,
   type CheckpointKind,
@@ -214,6 +215,7 @@ export function pruneWorkingMemory(db: BrainDb): void {
   run(db, "DELETE FROM checkpoint WHERE created_at < ?", before(KEEP_MS.checkpoint));
   run(db, "DELETE FROM activity_note WHERE created_at < ?", before(KEEP_MS.activity));
   run(db, "DELETE FROM retrieval_trace WHERE at < ?", before(KEEP_MS.trace));
+  pruneTraces(db, before(KEEP_MS.trace));
   // Reads behind a recorded task outcome are kept as long as the outcome, so the report stays
   // right for old tasks; the rest expire with the traces.
   run(
@@ -309,6 +311,7 @@ export function deleteSession(db: BrainDb, id: string): { records: number } {
     run(db, "DELETE FROM decision_batch WHERE session_id = ?", id);
     run(db, "DELETE FROM review_state WHERE key = 'weekly_nudge_session' AND value = ?", id);
     run(db, "UPDATE retrieval_trace SET session_id = NULL WHERE session_id = ?", id);
+    deleteSessionTraces(db, [id]);
     run(db, "DELETE FROM session WHERE id = ?", id);
     audit(db, "owner", "session.deleted", id, { records: records.length });
     return { records: records.length };
