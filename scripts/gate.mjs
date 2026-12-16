@@ -52,6 +52,10 @@ export const SAFETY_FILES = [
   "tests/review-temp.test.ts",
   "tests/review-rules.test.ts",
   "tests/review-hostfolder.test.ts",
+  // The router's rules: the lanes, what is recorded and hidden, and the hand-up (wave 5b).
+  "tests/router.test.ts",
+  "tests/route-trace.test.ts",
+  "tests/route-escalate.test.ts",
 ];
 
 /**

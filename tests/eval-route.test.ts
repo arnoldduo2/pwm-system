@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
+import { TUNING } from "../src/config/tuning.js";
 import { scoreRoutes, type RouteResult, type RouteScores } from "../src/service/eval.js";
 import { idsOf } from "../src/service/heldout.js";
 import { route } from "../src/service/router.js";
@@ -78,6 +79,32 @@ function problems(now: Figures, baseline: Figures | null, altered: readonly stri
   return found;
 }
 
+/** The bars of targets.json that these figures do not meet. */
+function unmet(now: Figures, full: number): string[] {
+  const bars = routeJson("targets.json") as {
+    maxReflexWrong: number;
+    maxCheapWithCriticalMiss: number;
+    maxRoutineWhereFullShare: number;
+    exact: string;
+  };
+  // Worded in the file, so a new wording must be read here before it can pass.
+  const exact = bars.exact === "better than always-full" && now.exact > full;
+  return [
+    ...(now.reflexWrong.length <= bars.maxReflexWrong ? [] : ["reflexWrong"]),
+    ...(now.cheapWithCriticalMiss.length <= bars.maxCheapWithCriticalMiss
+      ? []
+      : ["cheapWithCriticalMiss"]),
+    ...(now.routineWhereFull.length / Math.max(1, full) <= bars.maxRoutineWhereFullShare
+      ? []
+      : ["routineWhereFull"]),
+    ...(exact ? [] : ["exact"]),
+  ];
+}
+
+/** Why the advice line may not be on, or nothing. */
+const switchedEarly = (on: boolean, now: Figures, full: number): string[] =>
+  on ? unmet(now, full) : [];
+
 const readBaseline = (file: URL): Figures | null =>
   fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Figures) : null;
 
@@ -145,6 +172,11 @@ describe("the route gate", () => {
     expect(problems(figures, readBaseline(BASELINE), changed(fileText))).toEqual([]);
   });
 
+  it("has the advice line on only if every bar is met", () => {
+    const full = results.filter((r) => r.label === "full").length;
+    expect(switchedEarly(TUNING.routeShown, figures, full)).toEqual([]);
+  });
+
   it("measured every case", () => {
     expect(figures.cases).toBe(routeCases().length);
     expect(figures.cases).toBeGreaterThanOrEqual(60);
@@ -176,6 +208,27 @@ describe("the route gate fails", () => {
   it("when a file of the set has changed", () => {
     const altered = changed((name) => `${fileText(name)}${name === "cases.json" ? " " : ""}`);
     expect(problems(figures, figures, altered)).toEqual(["the set has changed: cases.json"]);
+  });
+
+  it("when the advice line is on and a bar is not met", () => {
+    const met: Figures = {
+      ...figures,
+      exact: 30,
+      reflexWrong: [],
+      cheapWithCriticalMiss: [],
+      routineWhereFull: ["a", "b"],
+    };
+    expect(switchedEarly(true, met, 21)).toEqual([]);
+    const short = { ...met, exact: 21, reflexWrong: ["x"], cheapWithCriticalMiss: ["y"] };
+    expect(switchedEarly(true, short, 21)).toEqual([
+      "reflexWrong",
+      "cheapWithCriticalMiss",
+      "exact",
+    ]);
+    expect(switchedEarly(true, { ...met, routineWhereFull: ["a", "b", "c"] }, 21)).toEqual([
+      "routineWhereFull",
+    ]);
+    expect(switchedEarly(false, short, 21)).toEqual([]);
   });
 
   it("on each thing that got worse", () => {

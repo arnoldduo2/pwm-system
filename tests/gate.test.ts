@@ -146,6 +146,16 @@ describe("which changes get the full run", () => {
     expect(safety?.args).not.toContain("tests/mcp-stdio.test.ts");
   });
 
+  it("runs the router's tests among the safety files", () => {
+    expect(gate.SAFETY_FILES).toEqual(
+      expect.arrayContaining([
+        "tests/router.test.ts",
+        "tests/route-trace.test.ts",
+        "tests/route-escalate.test.ts",
+      ]),
+    );
+  });
+
   it("names only safety and eval files that exist", () => {
     for (const file of [...gate.SAFETY_FILES, ...gate.EVAL_FILES])
       expect(fs.existsSync(path.join(root, file)), file).toBe(true);
