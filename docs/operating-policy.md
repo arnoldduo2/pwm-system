@@ -878,6 +878,23 @@ in merged host configs) is the host's own lookup and is not covered.
   a PowerShell function that wraps a program reports exit code 0, as `$?` does; no process watches files, and
   nothing is read except what these shells and the session's own transcript hold.
 
+## 8i. The task trace (wave 5a)
+
+Each task has one trace id over its retrievals, tool calls and memory writes; `brain trace list` and
+`brain trace show` read it. A trace holds ids and, for a shell command or file write, the tool name, program and
+subcommand word and success. It holds no prompt text, arguments, paths or values, and is pruned after 90 days.
+Limits: the program word is reduced by the rule shell capture uses, so a key-like or folder-like first word can be
+kept; an idle session that does not name itself can have events land on another session's trace in the same folder;
+`trace show` lists what each host does not record, and its causes are hints, not proof.
+
+## 8j. The eval gate (wave 5a)
+
+The commit gate runs the evals: retrieval against `tests/fixtures/eval/baseline.json`, the rules each instruction
+file must still hold, and the hashes of the blind set. It blocks anything worse than the baseline; the baseline is
+rewritten only by hand, with the owner's yes named in the commit message (nothing enforces that). It checks that
+rules are written, not that a model follows them, covers files in this repository only, and is skipped by
+`--no-verify` and fast-forward merges.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1` stops all hooks and retrieval immediately.

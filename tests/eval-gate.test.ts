@@ -143,6 +143,15 @@ function problems(now: Figures, baseline: Figures | null): string[] {
     Object.entries(map).flatMap(([c, ids]) => ids.map((id) => `${c} ${id}`));
   const added = (a: readonly string[], b: readonly string[]) => a.filter((x) => !b.includes(x));
 
+  // A figure that is missing would compare against undefined and pass.
+  for (const [name, set] of Object.entries(baseline.sets)) {
+    for (const key of ["cases", "recall", "tokens", "duplicates"] as const) {
+      if (typeof set[key] !== "number") found.push(`${name}: the baseline has no ${key}`);
+    }
+  }
+  if (Object.keys(baseline.skills).length === 0) found.push("skills: the baseline has none");
+  if (Object.keys(baseline.index).length === 0) found.push("index: the baseline has none");
+
   for (const name of Object.keys(baseline.sets)) {
     if (now.sets[name] === undefined) found.push(`${name}: not measured`);
   }

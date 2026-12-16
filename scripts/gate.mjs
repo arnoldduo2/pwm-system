@@ -60,7 +60,11 @@ export const SAFETY_FILES = [
  * They check that rules are written, not that a model follows them, and cover files in this
  * repository, not entries changed in a store.
  */
-export const EVAL_FILES = ["tests/eval-gate.test.ts", "tests/eval-instructions.test.ts"];
+export const EVAL_FILES = [
+  "tests/eval-fixtures.test.ts",
+  "tests/eval-gate.test.ts",
+  "tests/eval-instructions.test.ts",
+];
 
 const MIN_NODE = [22, 5];
 

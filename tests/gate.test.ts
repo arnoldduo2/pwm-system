@@ -59,7 +59,7 @@ function world(
   },
   failing: string[] = [],
   /** Vitest's summary as the eval step reads it. */
-  summary = " Test Files  2 passed (2)\n      Tests  9 passed (9)\n",
+  summary = " Test Files  3 passed (3)\n      Tests  9 passed (9)\n",
 ) {
   const stampDir = tmpDir("pb-gate-");
   const ran: { cmd: string; args: string[]; clean: boolean }[] = [];
@@ -235,7 +235,7 @@ describe("runGate", () => {
     const skipped = world(
       { staged: ["src/a.ts"] },
       [],
-      " Test Files  2 passed (2)\n      Tests  8 passed | 1 skipped (9)\n",
+      " Test Files  3 passed (3)\n      Tests  8 passed | 1 skipped (9)\n",
     );
     expect(gate.runGate({ exec: skipped.exec, out: (t) => skipped.out.push(t) })).toBe(1);
     expect(skipped.out.join("\n")).toMatch(/eval FAILED: a test was skipped/);

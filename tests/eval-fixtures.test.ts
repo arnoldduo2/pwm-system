@@ -21,6 +21,15 @@ describe("the blind set", () => {
     );
   });
 
+  it("still has the facts, triggers and held-out cases it was measured with", () => {
+    const hashes = json("manifest.json") as Record<string, string>;
+    const sha = (name: string) =>
+      crypto.createHash("sha256").update(file(name).replaceAll("\r\n", "\n")).digest("hex");
+    expect(hashes.facts).toBe(sha("facts.json"));
+    expect(hashes.triggers).toBe(sha("triggers.json"));
+    expect(hashes.heldout).toBe(sha("../benchmark/heldout-cases.json"));
+  });
+
   it("has unique ids that name real entries, and at least 70 cases", () => {
     const ids = facts().entries.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
