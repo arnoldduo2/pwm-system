@@ -3,6 +3,7 @@ import path from "node:path";
 import { STORE_ENV, VERSION } from "../config/limits.js";
 import { defaultUserConfigFile, findDevRepoRoot } from "../config/store-path.js";
 import { ARTIFACT_KINDS, type ArtifactKind } from "../domain/entry.js";
+import { publicPack } from "../domain/pack.js";
 import {
   claudeCodeReceiptFile,
   installClaudeCode,
@@ -1195,11 +1196,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
           area: flag("area"),
           project: flag("project"),
         };
-        io.out(
-          json(
-            command === "context" ? service.getContext(request) : service.getConstraints(request),
-          ),
-        );
+        const pack =
+          command === "context" ? service.getContext(request) : service.getConstraints(request);
+        io.out(json(publicPack(pack)));
         return 0;
       }
       case "check": {

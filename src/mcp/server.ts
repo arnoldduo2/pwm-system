@@ -15,7 +15,7 @@ import {
   foldProposal,
   type ProposalDefaults,
 } from "../domain/learning.js";
-import type { ContextPack } from "../domain/pack.js";
+import { publicPack, type ContextPack } from "../domain/pack.js";
 import { advertisementOf, findHost, sessionAvailability } from "../install/hosts.js";
 import {
   CHECKPOINT_KINDS,
@@ -48,7 +48,8 @@ const GET_CONTEXT_DESCRIPTION = [
 ].join(" ");
 
 /** What a model reads: the first omitted ids and the full count. The continuation has the rest. */
-function bounded(pack: ContextPack): ContextPack {
+function bounded(full: ContextPack): ContextPack {
+  const pack = publicPack(full);
   const omitted = pack.resolution.overflowCritical ?? [];
   if (omitted.length === 0) return pack;
   return {

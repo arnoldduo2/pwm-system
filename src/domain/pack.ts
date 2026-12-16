@@ -272,3 +272,20 @@ export function packHasContent(pack: ContextPack): boolean {
     pack.resolution.variantTraversalIncomplete === true
   );
 }
+
+/**
+ * The pack as it leaves the process (MCP, CLI). What only the router reads is left out: routes are
+ * recorded and agents see nothing of them (owner, 2026-12-16).
+ */
+export function publicPack(pack: ContextPack): ContextPack {
+  const bare = (entry: PackEntry): PackEntry => {
+    const copy: { -readonly [K in keyof PackEntry]: PackEntry[K] } = { ...entry };
+    delete copy.strong;
+    return copy;
+  };
+  return {
+    ...pack,
+    instanceCard: pack.instanceCard.map(bare),
+    subjectKit: pack.subjectKit.map(bare),
+  };
+}

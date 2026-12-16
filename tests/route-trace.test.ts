@@ -1,8 +1,11 @@
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { McpServer } from "@modelcontextprotocol/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runCli } from "../src/cli/main.js";
 import { TUNING } from "../src/config/tuning.js";
-import { estimateTokens } from "../src/retrieval/tokens.js";
+import { createMcpServer } from "../src/mcp/server.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
+import { estimateTokens } from "../src/retrieval/tokens.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 import { cleanup } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
@@ -202,5 +205,62 @@ describe("the advice line", () => {
       expect(claude.fail("pnpm test")).toContain(ADVICE);
       expect(claude.fail("pnpm test")).toBe("");
     });
+  });
+});
+
+describe("what leaves the process", () => {
+  type Handler = (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>;
+
+  /** The registered MCP tools, called as the server would call them. */
+  function tools(w: ReturnType<typeof learningWorld>) {
+    const found = new Map<string, Handler>();
+    const proto = McpServer.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const original = proto["registerTool"];
+    if (original === undefined) throw new Error("McpServer has no registerTool");
+    vi.spyOn(proto, "registerTool").mockImplementation(function (this: unknown, ...args) {
+      found.set(args[0] as string, args[2] as Handler);
+      return original.apply(this, args);
+    });
+    createMcpServer(w.service, w.shop, "routes", { chatApproval: false, host: "claude-code" });
+    vi.restoreAllMocks();
+    return async (name: string, task: string) =>
+      (await found.get(name)?.({ task }))?.content[1]?.text ?? "";
+  }
+
+  const request = (w: ReturnType<typeof learningWorld>) => ({ task: "deploy billing", cwd: w.shop });
+
+  it("carries no match strength from get_context or get_constraints", async () => {
+    const w = learningWorld();
+    // In process the router does read it, or this test would prove nothing.
+    expect(w.service.getContext(request(w)).subjectKit.some((e) => e.strong)).toBe(true);
+    const call = tools(w);
+    const context = await call("get_context", "deploy billing");
+    expect(context).toContain("shop-deploy");
+    expect(context).not.toContain('"strong"');
+    const constraints = await call("get_constraints", "vat rounding");
+    expect(constraints).toContain("shop-vat");
+    expect(constraints).not.toContain('"strong"');
+  });
+
+  it.each(["context", "constraints"])("carries none from brain %s either", async (command) => {
+    const w = learningWorld();
+    const out: string[] = [];
+    await runCli([command, "vat rounding"], {
+      out: (text) => out.push(text),
+      err: (text) => out.push(text),
+      startMcp: () => Promise.resolve(),
+      confirm: () => Promise.resolve(false),
+      readStdin: () => Promise.resolve(""),
+      interactive: false,
+      env: { PROJECT_BRAIN_HOME: w.storeDir },
+      cwd: w.shop,
+      now: w.clock,
+      moduleDir: w.home,
+      bundlePath: path.join(w.home, "brain.mjs"),
+      home: w.home,
+      appData: path.join(w.home, "AppData", "Roaming"),
+    });
+    expect(out.join("\n")).toContain("shop-vat");
+    expect(out.join("\n")).not.toContain('"strong"');
   });
 });

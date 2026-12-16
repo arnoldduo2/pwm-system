@@ -22372,6 +22372,23 @@ function canonicalJson(value) {
   return value === void 0 ? "null" : JSON.stringify(value);
 }
 
+// src/domain/pack.ts
+function packHasContent(pack) {
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.notices?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
+}
+function publicPack(pack) {
+  const bare = (entry) => {
+    const copy = { ...entry };
+    delete copy.strong;
+    return copy;
+  };
+  return {
+    ...pack,
+    instanceCard: pack.instanceCard.map(bare),
+    subjectKit: pack.subjectKit.map(bare)
+  };
+}
+
 // src/install/claude-code.ts
 import fs4 from "node:fs";
 import path4 from "node:path";
@@ -27950,11 +27967,6 @@ function predecessorsOf(db, id) {
       reason: typeof detail2 === "string" ? detail2 : successor?.reason ?? ""
     };
   });
-}
-
-// src/domain/pack.ts
-function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.notices?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
 }
 
 // src/render/pack-text.ts
@@ -44488,7 +44500,8 @@ var GET_CONTEXT_DESCRIPTION = [
   "resolution.continuationHandle until it is complete, then read each id with get_entry before",
   "acting."
 ].join(" ");
-function bounded(pack) {
+function bounded(full) {
+  const pack = publicPack(full);
   const omitted = pack.resolution.overflowCritical ?? [];
   if (omitted.length === 0) return pack;
   return {
@@ -46272,11 +46285,8 @@ ${HELP}`);
           area: flag("area"),
           project: flag("project")
         };
-        io2.out(
-          json(
-            command === "context" ? service.getContext(request) : service.getConstraints(request)
-          )
-        );
+        const pack = command === "context" ? service.getContext(request) : service.getConstraints(request);
+        io2.out(json(publicPack(pack)));
         return 0;
       }
       case "check": {
