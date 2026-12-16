@@ -866,7 +866,7 @@ in merged host configs) is the host's own lookup and is not covered.
   what fails. A spool nobody may read (no allowlist, shell capture off) is deleted unread.
 - **Kept.** Rows in the store for 30 days (`shellRetentionDays`), at most 1 MB of spool read in a step. The end
   of a task may show the agent up to 8 short lines of program words, labelled as data and not instructions.
-- **Off.** `PROJECT_BRAIN_DISABLED=1` and `brain disable` stop ingest; `PROJECT_BRAIN_CAPTURE=off` stops ingest,
+- **Off.** `PROJECT_BRAIN_DISABLED=1` stops ingest; `PROJECT_BRAIN_CAPTURE=off` stops ingest,
   the learning tool and the reminder. In both cases the next hook empties the roots file the shell blocks read,
   so they stop writing at the source (the store is not needed). A root removed from the allowlist is taken out
   of that file by the next `brain allowlist show` or `check`, or the next ingest. Turning the shell switch off
@@ -880,8 +880,8 @@ in merged host configs) is the host's own lookup and is not covered.
 
 ## 9. Kill switch
 
-Setting `PROJECT_BRAIN_DISABLED=1`, or running `brain disable`, stops all hooks and retrieval immediately.
-The store stays on disk untouched. `brain enable` reverses it.
+Setting `PROJECT_BRAIN_DISABLED=1` stops all hooks and retrieval immediately.
+The store stays on disk untouched. Unsetting the variable reverses it.
 
 ## 10. Host installation
 
