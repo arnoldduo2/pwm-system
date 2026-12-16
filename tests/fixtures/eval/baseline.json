@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "sets": {
+    "blind": {
+      "cases": 84,
+      "recall": 0.47619047619047616,
+      "criticalRecall": 0.5625,
+      "precision": 0.5570469798657718,
+      "tokens": 3649,
+      "duplicates": 0,
+      "criticalMisses": {
+        "b017": [
+          "tally-ticket-numbers"
+        ],
+        "b018": [
+          "scout-no-duplicate-delivery"
+        ],
+        "b019": [
+          "tally-gate-pass"
+        ],
+        "b022": [
+          "scout-location"
+        ],
+        "b024": [
+          "tally-locked-period"
+        ],
+        "b025": [
+          "php-prepared-queries"
+        ],
+        "b026": [
+          "php-escape-output",
+          "php-prepared-queries"
+        ],
+        "b033": [
+          "led-ledger-immutable"
+        ],
+        "b034": [
+          "all-no-secrets"
+        ],
+        "b042": [
+          "php-escape-output"
+        ],
+        "b064": [
+          "tally-negative-stock"
+        ],
+        "b076": [
+          "php-prepared-queries"
+        ],
+        "b078": [
+          "scout-no-duplicate-delivery"
+        ]
+      },
+      "wrongDecisions": [
+        "b001",
+        "b004",
+        "b027",
+        "b029",
+        "b030",
+        "b032",
+        "b034",
+        "b047",
+        "b055",
+        "b068",
+        "b071",
+        "b073",
+        "b074",
+        "b075",
+        "b076",
+        "b077",
+        "b078",
+        "b080"
+      ],
+      "leaks": {},
+      "staleServed": {},
+      "hardLeaks": {}
+    },
+    "heldout": {
+      "cases": 60,
+      "recall": 0.7142857142857143,
+      "criticalRecall": 0.75,
+      "precision": 0.5714285714285714,
+      "tokens": 1931,
+      "duplicates": 0,
+      "criticalMisses": {
+        "h-012": [
+          "pwm-immutable"
+        ],
+        "h-013": [
+          "pwm-pack-cap"
+        ],
+        "h-019": [
+          "aios-approvals"
+        ],
+        "h-023": [
+          "bi-propose-only"
+        ],
+        "h-025": [
+          "fx-demo-only"
+        ],
+        "h-032": [
+          "pwm-hook-area"
+        ],
+        "h-040": [
+          "dom-next16"
+        ],
+        "h-052": [
+          "bi-propose-only"
+        ]
+      },
+      "wrongDecisions": [
+        "h-015",
+        "h-018",
+        "h-019",
+        "h-020",
+        "h-055"
+      ],
+      "leaks": {},
+      "staleServed": {},
+      "hardLeaks": {}
+    }
+  },
+  "skills": {
+    "b047": {
+      "tally-skill-recount": 1
+    },
+    "b048": {
+      "led-skill-reconcile": 1
+    },
+    "b049": {
+      "scout-skill-sync": 1
+    }
+  },
+  "index": {
+    "tally": {
+      "page1": [
+        "accounts-double-entry",
+        "accounts-rate-daily",
+        "accounts-reversal",
+        "all-ask-before-delete",
+        "all-no-secrets",
+        "php-escape-output",
+        "php-prepared-queries",
+        "tally-arch-events",
+        "tally-arch-listener",
+        "tally-arch-modules",
+        "tally-arch-no-microservices",
+        "tally-arch-offline-gate",
+        "tally-audit-trail",
+        "tally-backup-nightly",
+        "tally-barcode",
+        "tally-board-polling",
+        "tally-credit-limit",
+        "tally-deploy",
+        "tally-deploy-hours",
+        "tally-dispatch-board",
+        "tally-export-accountant",
+        "tally-gate-pass",
+        "tally-invoice-after-dispatch",
+        "tally-locked-period",
+        "tally-multi-yard",
+        "tally-negative-stock",
+        "tally-price-lists",
+        "tally-price-override",
+        "tally-reports-slow",
+        "tally-seed-demo",
+        "tally-skill-recount",
+        "tally-stack",
+        "tally-stock-append",
+        "tally-ticket-numbers",
+        "tally-ticket-reprint",
+        "tally-ui-big-targets",
+        "tally-ui-confirm-void",
+        "tally-ui-dark-yard",
+        "tally-ui-errors",
+        "tally-ui-keyboard",
+        "tally-ui-sharp",
+        "tally-ui-status-colour",
+        "tally-vat-line",
+        "tally-weighbridge-manual",
+        "weigh-port",
+        "weigh-tare",
+        "weigh-units"
+      ],
+      "lines": 49,
+      "criticalDemoted": 0
+    },
+    "scout": {
+      "page1": [
+        "all-ask-before-delete",
+        "all-backup-first",
+        "all-bash-shell",
+        "all-british-english",
+        "all-currency-two",
+        "all-dates-iso",
+        "all-no-force-push",
+        "all-no-secrets",
+        "all-plain-words",
+        "all-review-before-merge",
+        "all-small-commits",
+        "all-timezone",
+        "scout-android-only",
+        "scout-clock",
+        "scout-crash-reports",
+        "scout-e2e",
+        "scout-emulator",
+        "scout-location",
+        "scout-login-device",
+        "scout-no-duplicate-delivery",
+        "scout-offline-first",
+        "scout-old-phones",
+        "scout-outbox",
+        "scout-photo-size",
+        "scout-pod",
+        "scout-push",
+        "scout-release",
+        "scout-round-order",
+        "scout-signing-key",
+        "scout-skill-sync",
+        "scout-stack",
+        "scout-ui-one-hand",
+        "scout-ui-shona",
+        "scout-vehicle-check",
+        "ts-lint-zero",
+        "ts-pnpm",
+        "ts-strict",
+        "ts-zod-edges"
+      ],
+      "lines": 39,
+      "criticalDemoted": 0
+    },
+    "ledgerline": {
+      "page1": [
+        "all-ask-before-delete",
+        "all-backup-first",
+        "all-bash-shell",
+        "all-british-english",
+        "all-currency-two",
+        "all-dates-iso",
+        "all-no-force-push",
+        "all-no-secrets",
+        "all-plain-words",
+        "all-review-before-merge",
+        "all-small-commits",
+        "all-timezone",
+        "led-alerts",
+        "led-api-version",
+        "led-bank-auto-amount",
+        "led-bank-match",
+        "led-deploy",
+        "led-idempotent-payments",
+        "led-ledger-immutable",
+        "led-numeric",
+        "led-rate-source",
+        "led-reminders",
+        "led-retention",
+        "led-rollback",
+        "led-skill-reconcile",
+        "led-stack",
+        "led-statement-day",
+        "led-statement-pdf",
+        "led-sync-tally",
+        "led-test-provider",
+        "led-timezone-cutoff",
+        "led-unallocated",
+        "led-webhook-signature",
+        "py-logging",
+        "py-pin",
+        "py-pytest",
+        "py-typed",
+        "py-venv"
+      ],
+      "lines": 39,
+      "criticalDemoted": 0
+    },
+    "peoplebook": {
+      "page1": [
+        "all-ask-before-delete",
+        "all-backup-first",
+        "all-bash-shell",
+        "all-british-english",
+        "all-currency-two",
+        "all-dates-iso",
+        "all-no-force-push",
+        "all-no-secrets",
+        "all-plain-words",
+        "all-review-before-merge",
+        "all-small-commits",
+        "all-timezone",
+        "php-composer-lock",
+        "php-config-cache",
+        "php-csrf",
+        "php-escape-output",
+        "php-migrations-only",
+        "php-money-integers",
+        "php-prepared-queries",
+        "php-queue-long-work",
+        "php-strict-types",
+        "php-tests-pest",
+        "ppl-backup",
+        "ppl-export-bank",
+        "ppl-leave-accrual",
+        "ppl-overtime",
+        "ppl-payroll-day",
+        "ppl-payslip",
+        "ppl-salary-private",
+        "ppl-stack",
+        "ppl-tax-tables",
+        "ppl-two-approvers"
+      ],
+      "lines": 33,
+      "criticalDemoted": 0
+    }
+  }
+}

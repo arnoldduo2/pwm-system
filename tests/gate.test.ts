@@ -21,6 +21,8 @@ interface Step {
 interface Gate {
   EXEMPT: RegExp[];
   SAFETY_FILES: string[];
+  EVAL_FILES: string[];
+  incomplete(output: string, files: string[]): string | null;
   classify(paths: string[]): { exempt: string[]; gated: string[] };
   planSteps(input: {
     staged: string[];
@@ -56,6 +58,8 @@ function world(
     gitFails?: boolean;
   },
   failing: string[] = [],
+  /** Vitest's summary as the eval step reads it. */
+  summary = " Test Files  2 passed (2)\n      Tests  9 passed (9)\n",
 ) {
   const stampDir = tmpDir("pb-gate-");
   const ran: { cmd: string; args: string[]; clean: boolean }[] = [];
@@ -82,7 +86,7 @@ function world(
     const joined = args.join(" ");
     const broken = failing.find((f) => joined.includes(f));
     return broken === undefined
-      ? { status: 0, output: "fine" }
+      ? { status: 0, output: joined.includes("tests/eval-gate.test.ts") ? summary : "fine" }
       : { status: 1, output: `FAIL in ${broken}` };
   };
   const checks = () => ran.filter((r) => r.cmd !== "git").map((r) => r.args.join(" "));
@@ -131,7 +135,7 @@ describe("which changes get the full run", () => {
   });
 
   it("runs the full set for any other change, and for --all", () => {
-    const full = ["secrets", "bundle", "benchmark", "safety"];
+    const full = ["secrets", "bundle", "benchmark", "eval", "safety"];
     const plan = gate.planSteps({ staged: ["src/config/limits.ts"], unstaged: [], untracked: [] });
     expect(plan.steps.map((s) => s.name)).toEqual(full);
     const all = gate.planSteps({ staged: [], unstaged: [], untracked: [], all: true });
@@ -142,9 +146,22 @@ describe("which changes get the full run", () => {
     expect(safety?.args).not.toContain("tests/mcp-stdio.test.ts");
   });
 
-  it("names only safety files that exist", () => {
-    for (const file of gate.SAFETY_FILES)
+  it("names only safety and eval files that exist", () => {
+    for (const file of [...gate.SAFETY_FILES, ...gate.EVAL_FILES])
       expect(fs.existsSync(path.join(root, file)), file).toBe(true);
+  });
+
+  it("takes an eval run as complete only when every file ran whole", () => {
+    const two = ["a.test.ts", "b.test.ts"];
+    const ran = (files: string, tests = "Tests  9 passed (9)") =>
+      gate.incomplete(` Test Files  ${files}\n      ${tests}\n`, two);
+    expect(ran("2 passed (2)")).toBeNull();
+    expect(ran("\u001b[32m2 passed\u001b[39m (2)")).toBeNull();
+    expect(ran("1 passed (1)")).toMatch(/not all of/);
+    expect(ran("1 passed | 1 skipped (2)")).toMatch(/not all of/);
+    expect(ran("2 passed (2)", "Tests  8 passed | 1 skipped (9)")).toBe("a test was skipped");
+    expect(ran("2 passed (2)", "Tests  8 passed | 1 todo (9)")).toBe("a test was skipped");
+    expect(gate.incomplete("", two)).toMatch(/not all of/);
   });
 });
 
@@ -187,7 +204,7 @@ describe("runGate", () => {
   it("passes a clean change, runs checks without git's variables, and stamps the tree", () => {
     const w = world({ staged: ["src/a.ts"] });
     expect(gate.runGate({ exec: w.exec, out: (t) => w.out.push(t) })).toBe(0);
-    expect(w.checks()).toHaveLength(4);
+    expect(w.checks()).toHaveLength(5);
     expect(w.ran.filter((r) => r.cmd !== "git").every((r) => r.clean)).toBe(true);
     expect(w.ran.filter((r) => r.cmd === "git").every((r) => !r.clean)).toBe(true);
     expect(fs.readFileSync(w.stamp, "utf8").trim()).toBe("abc123tree");
@@ -210,6 +227,21 @@ describe("runGate", () => {
     expect(w.out.join("\n")).toMatch(/blocked by the safety check/);
   });
 
+  it("blocks a failing eval, and one that did not run whole", () => {
+    const failed = world({ staged: ["src/a.ts"] }, ["tests/eval-gate.test.ts"]);
+    expect(gate.runGate({ exec: failed.exec, out: (t) => failed.out.push(t) })).toBe(1);
+    expect(failed.out.join("\n")).toMatch(/blocked by the eval check/);
+
+    const skipped = world(
+      { staged: ["src/a.ts"] },
+      [],
+      " Test Files  2 passed (2)\n      Tests  8 passed | 1 skipped (9)\n",
+    );
+    expect(gate.runGate({ exec: skipped.exec, out: (t) => skipped.out.push(t) })).toBe(1);
+    expect(skipped.out.join("\n")).toMatch(/eval FAILED: a test was skipped/);
+    expect(fs.existsSync(skipped.stamp)).toBe(false);
+  });
+
   it("refuses a partial staging before running anything", () => {
     const w = world({ staged: ["src/a.ts"], unstaged: ["src/b.ts"] });
     expect(gate.runGate({ exec: w.exec, out: (t) => w.out.push(t) })).toBe(1);
@@ -221,7 +253,7 @@ describe("runGate", () => {
     // A rename into docs/ is listed under both names (--no-renames), and the source is gated.
     const moved = world({ staged: ["docs/limits.md", "src/config/limits.ts"] });
     expect(gate.runGate({ exec: moved.exec, out: (t) => moved.out.push(t) })).toBe(0);
-    expect(moved.checks()).toHaveLength(4);
+    expect(moved.checks()).toHaveLength(5);
     // Untracked files are refused by their real names, not quoted or trimmed ones.
     const named = world({ staged: ["src/a.ts"], untracked: ["src/ü.ts", "src/with space .ts"] });
     expect(gate.runGate({ exec: named.exec, out: (t) => named.out.push(t) })).toBe(1);
@@ -270,6 +302,8 @@ describe("runGate", () => {
         PB_DEBUG: "1",
         VITEST_MAX_THREADS: "1",
         PROJECT_BRAIN_HOME: "h",
+        // No check may write the eval baseline it is judged against.
+        EVAL_WRITE_BASELINE: "1",
         Path: "p",
         SystemRoot: "w",
         TEMP: "t",
@@ -346,7 +380,7 @@ describe("the harmful-change proof", () => {
       pathToFileURL(path.join(root, "scripts", "gate-mutations.mjs")).href
     )) as Mutations;
 
-  it("has the six planned mutations, each applying to exactly one place in this checkout", async () => {
+  it("has the eight planned mutations, each applying to exactly one place in this checkout", async () => {
     const mut = await load();
     expect(mut.MUTATIONS.map((m) => m.id)).toEqual([
       "a-critical-not-first",
@@ -355,6 +389,8 @@ describe("the harmful-change proof", () => {
       "d-cap-raised",
       "e-source-check-removed",
       "f-self-approve-instruction",
+      "g-required-rule-removed",
+      "h-index-drops-critical",
     ]);
     for (const m of mut.MUTATIONS) {
       const text = fs.readFileSync(path.join(root, m.file), "utf8");

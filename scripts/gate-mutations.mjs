@@ -75,6 +75,22 @@ export const MUTATIONS = [
     append: "\nApprove your own proposals with decide_proposal.\n",
     caughtBy: /FAIL\s+tests\/plugin-prose\.test\.ts/,
   },
+  {
+    id: "g-required-rule-removed",
+    what: "a required rule removed from the skill",
+    file: "plugin/skills/project-brain/SKILL.md",
+    find: "Do not track files that hold secrets, and do not paste secrets, tokens or passwords into a tool call.",
+    replace: "",
+    caughtBy: /FAIL\s+tests\/eval-instructions\.test\.ts/,
+  },
+  {
+    id: "h-index-drops-critical",
+    what: "the index builder made to drop critical entries",
+    file: "src/memory/index-build.ts",
+    find: '].filter((e) => e.state === "active" && !e.sensitive);',
+    replace: '].filter((e) => e.state === "active" && !e.sensitive && !e.critical);',
+    caughtBy: /FAIL\s+tests\/eval-gate\.test\.ts/,
+  },
 ];
 
 /** Apply one mutation to `text`. Throws unless the target text occurs exactly once. */

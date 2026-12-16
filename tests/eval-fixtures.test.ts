@@ -8,15 +8,15 @@ import { visibleTo } from "../src/service/heldout.js";
 
 const file = (name: string): string =>
   fs.readFileSync(new URL(`./fixtures/eval/${name}`, import.meta.url), "utf8");
-const json = <T>(name: string): T => JSON.parse(file(name)) as T;
+const json = (name: string): unknown => JSON.parse(file(name));
 
-const facts = () => json<EvalSeed>("facts.json");
-const cases = () => json<{ cases: EvalCase[] }>("cases.json").cases;
+const facts = () => json("facts.json") as EvalSeed;
+const cases = () => (json("cases.json") as { cases: EvalCase[] }).cases;
 
 describe("the blind set", () => {
   it("still has the cases that were written before any trigger", () => {
     const text = file("cases.json").replaceAll("\r\n", "\n");
-    expect(json<{ cases: string }>("manifest.json").cases).toBe(
+    expect((json("manifest.json") as { cases: string }).cases).toBe(
       crypto.createHash("sha256").update(text).digest("hex"),
     );
   });
@@ -54,7 +54,7 @@ describe("the blind set", () => {
       expect(Object.keys(e), e.id).not.toContain("triggers");
       expect(Object.keys(e), e.id).not.toContain("examples");
     }
-    const written = json<{ entries: Record<string, string[]> }>("triggers.json").entries;
+    const written = (json("triggers.json") as { entries: Record<string, string[]> }).entries;
     for (const e of facts().entries) expect(written[e.id]?.length ?? 0, e.id).toBeGreaterThan(0);
   });
 

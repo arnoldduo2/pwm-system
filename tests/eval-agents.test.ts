@@ -47,6 +47,7 @@ async function mcpContext(args: { task: string; cwd: string; role?: string }) {
       XDG_CONFIG_HOME: home,
     },
   });
+  const gone = new Promise((resolve) => child.once("exit", resolve));
   try {
     let buffer = "";
     const waiting = new Map<number, (result: unknown) => void>();
@@ -81,6 +82,8 @@ async function mcpContext(args: { task: string; cwd: string; role?: string }) {
   } finally {
     child.stdin.end();
     child.kill();
+    // Windows keeps the project folder locked until the server, which runs in it, has exited.
+    await gone;
   }
 }
 

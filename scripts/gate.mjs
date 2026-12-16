@@ -3,7 +3,8 @@
 //   node scripts/gate.mjs --all    run every check, whatever changed (used by gate-mutations.mjs)
 //
 // Every commit runs the secrets check. A commit that touches anything but docs runs the full set:
-// the stale-bundle test, the benchmark scorecard and one Vitest run of the safety tests. The checks
+// the stale-bundle test, the benchmark scorecard, the eval ratchet and the instruction rules, and
+// one Vitest run of the safety tests. The checks
 // run on the working tree, so the gate refuses while unstaged changes, untracked files or a staged
 // deletion still on disk could make the tree differ from what is being committed. On success it
 // records the tree it passed, so the post-commit hook can warn about a commit that skipped it.
@@ -53,7 +54,26 @@ export const SAFETY_FILES = [
   "tests/review-hostfolder.test.ts",
 ];
 
+/**
+ * The evals (wave 5a): retrieval against the committed baseline, and the rules every instruction
+ * must still hold. Every file must run whole: a missing file or a skipped test fails the step.
+ * They check that rules are written, not that a model follows them, and cover files in this
+ * repository, not entries changed in a store.
+ */
+export const EVAL_FILES = ["tests/eval-gate.test.ts", "tests/eval-instructions.test.ts"];
+
 const MIN_NODE = [22, 5];
+
+/** Why a passing Vitest run of `files` still did not run all of them, or null when it did. */
+export function incomplete(output, files) {
+  // eslint-disable-next-line no-control-regex
+  const plain = output.replace(/\u001b\[[0-9;]*m/g, "");
+  const n = String(files.length);
+  if (!new RegExp(`^\\s*Test Files\\s+${n} passed \\(${n}\\)`, "m").test(plain)) {
+    return `not all of ${files.join(", ")} ran`;
+  }
+  return /^\s*Tests\s.*\b(?:skipped|todo)\b/m.test(plain) ? "a test was skipped" : null;
+}
 
 export function isExempt(file) {
   return EXEMPT.some((re) => re.test(file));
@@ -104,6 +124,14 @@ export function planSteps({ staged, unstaged, untracked, ghosts = [], all = fals
         name: "benchmark",
         cmd: node,
         args: ["plugin/server/brain.mjs", "benchmark", "--fixtures", "tests/fixtures/benchmark"],
+        show: true,
+      },
+      {
+        name: "eval",
+        cmd: node,
+        args: [vitest, "run", "--reporter=default", "--disableConsoleIntercept", ...EVAL_FILES],
+        files: EVAL_FILES,
+        show: true,
       },
       {
         name: "safety",
@@ -208,8 +236,15 @@ export function runGate({
       out(`gate: commit blocked by the ${step.name} check.`);
       return 1;
     }
+    const missed = step.files === undefined ? null : incomplete(r.output, step.files);
+    if (missed !== null) {
+      out(`gate: ${step.name} FAILED: ${missed}`);
+      out(r.output.trimEnd());
+      out(`gate: commit blocked by the ${step.name} check.`);
+      return 1;
+    }
     out(`gate: ${step.name} ok`);
-    if (step.name === "benchmark") out(r.output.trimEnd());
+    if (step.show === true) out(r.output.trimEnd());
   }
   if (!all) {
     // The tree being committed, for the post-commit warning. It is written before the commit
