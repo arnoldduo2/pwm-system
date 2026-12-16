@@ -37658,7 +37658,7 @@ function itemOf(e, why3, waiting) {
 function ids(db, sql, ...params) {
   return db.sqlite.prepare(sql).all(...params).map((r) => text(r, "id"));
 }
-function weeklyView(db, since) {
+function weeklyView(db, since, only) {
   const entry = (id) => {
     const found = getEntry(db, id);
     return found?.state === "active" ? found : null;
@@ -37741,7 +37741,25 @@ function weeklyView(db, since) {
     projectId: textOrNull(r, "project_id"),
     why: "a proposal nobody has checked yet; see brain review"
   })) : [];
-  return { since, newEntries, decayed, archived, disputed, unverified };
+  const view = { since, newEntries, decayed, archived, disputed, unverified };
+  return only === void 0 ? view : scoped(db, view, only.project);
+}
+function scoped(db, view, project) {
+  const mine = (id) => id === null || id === project;
+  const items = (list3) => list3.filter((i) => mine(i.projectId));
+  const sides = hasTable4(db, "dispute") ? new Map(
+    db.sqlite.prepare("SELECT id, a_id, b_id FROM dispute WHERE closed_at IS NULL").all().map((r) => [`dispute:${String(r["id"])}`, [text(r, "a_id"), text(r, "b_id")]])
+  ) : /* @__PURE__ */ new Map();
+  return {
+    since: view.since,
+    newEntries: items(view.newEntries),
+    decayed: items(view.decayed),
+    archived: items(view.archived),
+    disputed: view.disputed.filter(
+      (i) => (sides.get(i.ref) ?? []).every((id) => mine(getEntry(db, id)?.projectId ?? null))
+    ),
+    unverified: items(view.unverified)
+  };
 }
 function weeklyTotals(view) {
   return {
@@ -37911,9 +37929,13 @@ function createLearningPassOps(ctx) {
       });
       return line2;
     },
-    weeklyReview() {
+    weeklyReview(request) {
       return ctx.read(
-        (db) => weeklyView(db, weeklySince(db)),
+        (db) => weeklyView(
+          db,
+          weeklySince(db),
+          request === void 0 ? void 0 : { project: projectForPath(db, request.cwd)?.id ?? null }
+        ),
         () => EMPTY_WEEK
       );
     },
@@ -38762,9 +38784,9 @@ function boundedItem(detail2) {
   };
 }
 function itemBlock(detail2) {
-  const holds = detail2.blocks === 2 ? "; the entry is out of automatic context until this is settled" : detail2.blocks === 1 ? "; a critical or protected entry" : "";
+  const holds2 = detail2.blocks === 2 ? "; the entry is out of automatic context until this is settled" : detail2.blocks === 1 ? "; a critical or protected entry" : "";
   const lines = [
-    `Review item ${String(detail2.id)}: ${inline(detail2.reason)} (${inline(detail2.kind)}, ${inline(detail2.state)}${detail2.escalation === null ? "" : `, ${inline(detail2.escalation)}`})${holds}.`
+    `Review item ${String(detail2.id)}: ${inline(detail2.reason)} (${inline(detail2.kind)}, ${inline(detail2.state)}${detail2.escalation === null ? "" : `, ${inline(detail2.escalation)}`})${holds2}.`
   ];
   const entry = detail2.entry;
   if (entry !== null) {
@@ -43473,14 +43495,17 @@ function write(profileFile, decoded, after, now) {
   } else {
     fs28.mkdirSync(path29.dirname(profileFile), { recursive: true });
   }
+  let mode = null;
   let backup = null;
   if (decoded.existed) {
+    mode = fs28.statSync(target).mode & 511;
     backup = backupName(profileFile, now);
     let name = backup;
     for (let n = 2; fs28.existsSync(name); n += 1) name = `${backup}-${String(n)}`;
     backup = name;
     try {
       fs28.copyFileSync(target, backup, fs28.constants.COPYFILE_EXCL);
+      fs28.chmodSync(backup, mode);
     } catch {
       throw new ProfileError(
         "A backup copy of the profile could not be made. Nothing was changed."
@@ -43489,7 +43514,8 @@ function write(profileFile, decoded, after, now) {
   }
   const temp = `${target}.project-brain.tmp-${String(process.pid)}`;
   try {
-    fs28.writeFileSync(temp, encode2(decoded, after), { flag: "wx" });
+    fs28.writeFileSync(temp, encode2(decoded, after), { flag: "wx", mode: mode ?? 438 });
+    if (mode !== null) fs28.chmodSync(temp, mode);
     fs28.renameSync(temp, target);
   } catch {
     try {
@@ -43694,23 +43720,36 @@ function systemFolders() {
     "/root"
   ];
 }
+function holds(outer, inner) {
+  const rel = path31.relative(outer, inner);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path31.sep}`) && !path31.isAbsolute(rel);
+}
+function realPath(p) {
+  try {
+    return fs30.realpathSync(p);
+  } catch {
+    return path31.resolve(p);
+  }
+}
+function tooWide(root, folder2, home) {
+  if (same(folder2, home)) return `${root}: that is the user profile itself, which is too wide`;
+  if (holds(folder2, home)) return `${root}: that holds the user profile, which is too wide`;
+  return systemFolders().some((system) => holds(system, folder2)) ? `${root}: that is a system folder` : null;
+}
 function folderRefusal(root, home) {
   const problem2 = rootProblem(root);
   if (problem2 !== null) return problem2;
   const resolved = path31.resolve(root);
-  if (same(resolved, home)) return `${root}: that is the user profile itself, which is too wide`;
-  for (const system of systemFolders()) {
-    const rel = path31.relative(system, resolved);
-    const inside2 = rel === "" || !rel.startsWith("..") && !path31.isAbsolute(rel);
-    if (inside2) return `${root}: that is a system folder`;
-  }
+  const written = tooWide(root, resolved, path31.resolve(home));
+  if (written !== null) return written;
   let stat;
   try {
     stat = fs30.statSync(resolved);
   } catch {
     return `${root}: that path was not found`;
   }
-  return stat.isDirectory() ? null : `${root}: that is not a folder`;
+  if (!stat.isDirectory()) return `${root}: that is not a folder`;
+  return tooWide(root, realPath(resolved), realPath(home));
 }
 function projectIdFor(root, taken) {
   const base = path31.basename(path31.resolve(root)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
@@ -45986,7 +46025,7 @@ ${HELP}`);
       case "review": {
         if (args.switches.has("weekly")) {
           if (!io2.interactive || io2.ask === void 0) {
-            io2.out(json(service.weeklyReview()));
+            io2.out(json(service.weeklyReview({ cwd: io2.cwd })));
             return 0;
           }
           return await walkWeekly(service, io2, io2.ask.bind(io2));

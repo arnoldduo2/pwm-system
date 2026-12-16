@@ -80,27 +80,47 @@ function systemFolders(): string[] {
   ];
 }
 
+/** True when `inner` is `outer` or anywhere under it. */
+function holds(outer: string, inner: string): boolean {
+  const rel = path.relative(outer, inner);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function realPath(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function tooWide(root: string, folder: string, home: string): string | null {
+  if (same(folder, home)) return `${root}: that is the user profile itself, which is too wide`;
+  if (holds(folder, home)) return `${root}: that holds the user profile, which is too wide`;
+  return systemFolders().some((system) => holds(system, folder))
+    ? `${root}: that is a system folder`
+    : null;
+}
+
 /**
  * Why a folder may not be registered or allowlisted, or null. It must be a real folder, and not
- * a whole drive, the user profile itself, or a system folder or anything inside one.
+ * a whole drive, the user profile or a folder that holds it, or a system folder or anything
+ * inside one. Links are followed first, so a junction cannot hide where a folder leads.
  */
 export function folderRefusal(root: string, home: string): string | null {
   const problem = rootProblem(root);
   if (problem !== null) return problem;
   const resolved = path.resolve(root);
-  if (same(resolved, home)) return `${root}: that is the user profile itself, which is too wide`;
-  for (const system of systemFolders()) {
-    const rel = path.relative(system, resolved);
-    const inside = rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-    if (inside) return `${root}: that is a system folder`;
-  }
+  const written = tooWide(root, resolved, path.resolve(home));
+  if (written !== null) return written;
   let stat: fs.Stats;
   try {
     stat = fs.statSync(resolved);
   } catch {
     return `${root}: that path was not found`;
   }
-  return stat.isDirectory() ? null : `${root}: that is not a folder`;
+  if (!stat.isDirectory()) return `${root}: that is not a folder`;
+  return tooWide(root, realPath(resolved), realPath(home));
 }
 
 /** A short project id from a folder name: letters, digits and dashes; made unique among `taken`. */

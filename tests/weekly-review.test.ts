@@ -17,7 +17,16 @@ function learned(w: LearningWorld, text: string, session = "weekly-learner"): st
     cwd: w.shop,
     hostSession: w.mcp(session),
     input: {
-      items: [{ type: "fact", text, triggers, source: "observed", basis: "own-action" }],
+      items: [
+        {
+          type: "fact",
+          text,
+          triggers,
+          source: "observed",
+          basis: "own-action",
+          evidence: [{ kind: "file", pointer: "notes/session.md" }],
+        },
+      ],
     },
   });
   return report.results[0]?.entryId ?? "";

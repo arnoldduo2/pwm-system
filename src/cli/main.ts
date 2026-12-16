@@ -1665,7 +1665,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (args.switches.has("weekly")) {
           // Changing anything needs a person. A shell tool call, or a script, only gets the view.
           if (!io.interactive || io.ask === undefined) {
-            io.out(json(service.weeklyReview()));
+            io.out(json(service.weeklyReview({ cwd: io.cwd })));
             return 0;
           }
           return await walkWeekly(service, io, io.ask.bind(io));

@@ -19,7 +19,7 @@ import { redact } from "../safety/redact.js";
 import { looksSecret } from "../safety/secrets.js";
 import { listLearnWrites, type LearnWrite } from "../storage/learn-write.js";
 import { shellDigest } from "../storage/shell-capture.js";
-import { audit, getProject } from "../storage/store.js";
+import { audit, getProject, projectForPath } from "../storage/store.js";
 import { adoptedSession, type SessionWhere } from "./session-ops.js";
 
 /**
@@ -52,8 +52,11 @@ export interface LearningPassOps {
    * something waits; silent for an old schema, a disabled brain or a folder in no project.
    */
   weeklyNudge(request: { host: string; hostSessionId: string }): string | null;
-  /** The owner, at a terminal: what changed since the last weekly review. */
-  weeklyReview(): WeeklyView;
+  /**
+   * What changed since the last weekly review. The owner at a terminal sees everything; with a
+   * `cwd` (no terminal) only that folder's project and what belongs to no project.
+   */
+  weeklyReview(request?: { cwd: string }): WeeklyView;
   /** The owner approves an entry in the review: source stated, confidence 5, confirmed. */
   weeklyApprove(request: { entryId: string }): { entryId: string; revision: number };
   /** The owner rewrites an entry in the review; the old wording stays in its history. */
@@ -205,9 +208,16 @@ export function createLearningPassOps(ctx: LearningPassContext): LearningPassOps
       return line;
     },
 
-    weeklyReview(): WeeklyView {
+    weeklyReview(request): WeeklyView {
       return ctx.read(
-        (db) => weeklyView(db, weeklySince(db)),
+        (db) =>
+          weeklyView(
+            db,
+            weeklySince(db),
+            request === undefined
+              ? undefined
+              : { project: projectForPath(db, request.cwd)?.id ?? null },
+          ),
         () => EMPTY_WEEK,
       );
     },

@@ -99,7 +99,11 @@ function ids(db: BrainDb, sql: string, ...params: string[]): string[] {
     .map((r) => text(r, "id"));
 }
 
-export function weeklyView(db: BrainDb, since: string): WeeklyView {
+export function weeklyView(
+  db: BrainDb,
+  since: string,
+  only?: { readonly project: string | null },
+): WeeklyView {
   const entry = (id: string): EntryRecord | null => {
     const found = getEntry(db, id);
     return found?.state === "active" ? found : null;
@@ -206,7 +210,32 @@ export function weeklyView(db: BrainDb, since: string): WeeklyView {
         }))
     : [];
 
-  return { since, newEntries, decayed, archived, disputed, unverified };
+  const view = { since, newEntries, decayed, archived, disputed, unverified };
+  return only === undefined ? view : scoped(db, view, only.project);
+}
+
+/** The view without anything of another project: what a reader in this folder may see. */
+function scoped(db: BrainDb, view: WeeklyView, project: string | null): WeeklyView {
+  const mine = (id: string | null) => id === null || id === project;
+  const items = (list: readonly WeeklyItem[]) => list.filter((i) => mine(i.projectId));
+  const sides = hasTable(db, "dispute")
+    ? new Map(
+        db.sqlite
+          .prepare("SELECT id, a_id, b_id FROM dispute WHERE closed_at IS NULL")
+          .all()
+          .map((r) => [`dispute:${String(r["id"])}`, [text(r, "a_id"), text(r, "b_id")]]),
+      )
+    : new Map<string, string[]>();
+  return {
+    since: view.since,
+    newEntries: items(view.newEntries),
+    decayed: items(view.decayed),
+    archived: items(view.archived),
+    disputed: view.disputed.filter((i) =>
+      (sides.get(i.ref) ?? []).every((id) => mine(getEntry(db, id)?.projectId ?? null)),
+    ),
+    unverified: items(view.unverified),
+  };
 }
 
 export function weeklyTotals(view: WeeklyView): { n: number; m: number; others: number } {

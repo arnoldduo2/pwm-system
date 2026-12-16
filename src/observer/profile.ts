@@ -198,14 +198,18 @@ function write(profileFile: string, decoded: Decoded, after: string, now: Date):
   } else {
     fs.mkdirSync(path.dirname(profileFile), { recursive: true });
   }
+  // The rewritten profile and its backup keep the old file's mode: a private profile stays private.
+  let mode: number | null = null;
   let backup: string | null = null;
   if (decoded.existed) {
+    mode = fs.statSync(target).mode & 0o777;
     backup = backupName(profileFile, now);
     let name = backup;
     for (let n = 2; fs.existsSync(name); n += 1) name = `${backup}-${String(n)}`;
     backup = name;
     try {
       fs.copyFileSync(target, backup, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(backup, mode);
     } catch {
       throw new ProfileError(
         "A backup copy of the profile could not be made. Nothing was changed.",
@@ -214,7 +218,9 @@ function write(profileFile: string, decoded: Decoded, after: string, now: Date):
   }
   const temp = `${target}.project-brain.tmp-${String(process.pid)}`;
   try {
-    fs.writeFileSync(temp, encode(decoded, after), { flag: "wx" });
+    fs.writeFileSync(temp, encode(decoded, after), { flag: "wx", mode: mode ?? 0o666 });
+    // The creation mode is cut by the umask, so it is set again.
+    if (mode !== null) fs.chmodSync(temp, mode);
     fs.renameSync(temp, target);
   } catch {
     try {

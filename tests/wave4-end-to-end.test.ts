@@ -357,6 +357,7 @@ describe("wave 4, end to end", () => {
           triggers: ["nightly export manifests"],
           source: "observed",
           basis: "own-action",
+          evidence: [{ kind: "file", pointer: "notes/session.md" }],
         },
       ],
       cwd: w.root,
@@ -384,6 +385,7 @@ describe("wave 4, end to end", () => {
           triggers: ["deploy billing"],
           source: "observed",
           basis: "own-action",
+          evidence: [{ kind: "file", pointer: "notes/session.md" }],
         },
         {
           type: "fact",
@@ -391,6 +393,7 @@ describe("wave 4, end to end", () => {
           triggers: ["nightly export manifests"],
           source: "observed",
           basis: "own-action",
+          evidence: [{ kind: "file", pointer: "notes/session.md" }],
         },
         {
           type: "fact",
@@ -398,6 +401,7 @@ describe("wave 4, end to end", () => {
           triggers: ["ledger format"],
           source: "observed",
           basis: "own-action",
+          evidence: [{ kind: "file", pointer: "notes/session.md" }],
         },
       ],
       cwd: w.root,

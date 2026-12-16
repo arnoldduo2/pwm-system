@@ -478,7 +478,8 @@ no undo of its own: the entry's revision history shows it. `brain confirm` and t
 days): new entries (unconfirmed or newly approved), entries whose effective confidence has dropped, archived
 entries, open disputes and agent proposals nobody has verified. For an entry the owner may approve (source
 `stated`, confidence 5, no longer unconfirmed), edit (a new revision; the old wording stays in the history) or
-delete (archive; `brain reinstate` brings it back). Without a terminal it prints the list and changes nothing.
+delete (archive; `brain reinstate` brings it back). Without a terminal it changes nothing and lists only the
+project of the current folder and what belongs to no project.
 At session start one line says a review is due, once per session, only when more than 7 days have passed since
 the last review (or the store is older than 7 days and never had one) and something waits; it is silent for an
 old schema, a locked store, a disabled brain and `PROJECT_BRAIN_CAPTURE=off`.
@@ -492,7 +493,8 @@ audit event. An agent cannot approve its own batch.
 **Bootstrap.** `docs/bootstrap-prompt.md` and `/project-brain:bootstrap` let an agent interview the owner and
 write one answers file in a temporary folder. `brain bootstrap apply <file>`, at a terminal, shows each project
 folder, each allowlist root, the shell and transcript switches and each fact, and writes only what the owner
-answers y to. It refuses a drive root, the user profile, a system folder, a path that does not exist, and a fact
+answers y to. It refuses a drive root, the user profile or a folder that holds it, a system folder (links followed), a path
+that does not exist, and a fact
 that looks like a credential or reads as a decision. It adds to what is there and never removes. Facts are
 written as the owner's own words: source `stated`, confidence 5, project scope. The prompt never asks for a
 credential, and the answers file has no place for one. A bootstrap fact has no per-write undo: it is made directly on the owner's approval, its revision
