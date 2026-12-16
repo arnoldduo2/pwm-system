@@ -21,7 +21,8 @@ export type Tier = (typeof TIERS)[number];
 
 export interface HeldoutCase {
   readonly id: string;
-  readonly tier: Tier;
+  /** The blind set adds two tiers the held-out report does not break out. */
+  readonly tier: Tier | "wrong-decision" | "role";
   readonly project: string | null;
   readonly task: string;
   readonly mustRetrieve: readonly string[];
