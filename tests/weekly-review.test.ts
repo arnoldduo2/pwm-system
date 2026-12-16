@@ -106,6 +106,16 @@ describe("brain review --weekly at a terminal", () => {
     });
   });
 
+  it("takes the number or first letter of an answer, as brain review does", async () => {
+    for (const typed of ["a", "1"]) {
+      const w = learningWorld();
+      const id = learned(w, MANIFEST);
+      const owner = cli(w, [typed, "s", "s", "s", "s", "s", "s", "s"]);
+      expect(await runCli(["review", "--weekly"], owner.io)).toBe(0);
+      expect(w.service.getEntry({ cwd: w.shop, id }).entry.confidence).toBe(5);
+    }
+  });
+
   it("edit writes a new revision and keeps the old one", async () => {
     const w = learningWorld();
     const id = learned(w, MANIFEST);

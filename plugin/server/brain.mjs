@@ -45306,16 +45306,17 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
           `  ${item.why}${item.source === void 0 ? "" : `; source ${item.source}, confidence ${String(item.confidence ?? 0)}`}`
         );
         const options = actionable ? ["approve", "edit", "delete", "skip", "why", "quit"] : ["skip", "why", "quit"];
-        const answer = (await ask2(`[${options.join("/")}] `)).trim().toLowerCase();
+        const typed = (await ask2(`${menu(options)}: `)).trim();
+        const answer = typed === "" ? "skip" : pick3(typed, options);
+        if (answer === null) {
+          io2.out(`Type one of: ${options.join(", ")}.`);
+          continue;
+        }
         if (answer === "quit") {
           io2.out("Stopped. The review is not marked as finished.");
           return 0;
         }
-        if (answer === "skip" || answer === "") break;
-        if (!options.includes(answer)) {
-          io2.out(`Answer one of: ${options.join(", ")}.`);
-          continue;
-        }
+        if (answer === "skip") break;
         try {
           if (answer === "why") {
             io2.out(json(item.kind === "entry" ? service.why(item.ref) : item));
@@ -45324,12 +45325,12 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
           if (answer === "approve") {
             io2.out(json(service.weeklyApprove({ entryId: item.ref })));
           } else if (answer === "edit") {
-            const typed = (await ask2("New text: ")).trim();
-            if (typed === "") {
+            const text2 = (await ask2("New text: ")).trim();
+            if (text2 === "") {
               io2.out("Nothing typed; left as it is.");
               continue;
             }
-            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: typed })));
+            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: text2 })));
           } else {
             io2.out(json(service.archiveEntry({ id: item.ref })));
           }

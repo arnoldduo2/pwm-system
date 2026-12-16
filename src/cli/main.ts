@@ -843,16 +843,18 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
         const options = actionable
           ? ["approve", "edit", "delete", "skip", "why", "quit"]
           : ["skip", "why", "quit"];
-        const answer = (await ask(`[${options.join("/")}] `)).trim().toLowerCase();
+        const typed = (await ask(`${menu(options)}: `)).trim();
+        // Return alone passes over the item, as "skip" does.
+        const answer = typed === "" ? "skip" : pick(typed, options);
+        if (answer === null) {
+          io.out(`Type one of: ${options.join(", ")}.`);
+          continue;
+        }
         if (answer === "quit") {
           io.out("Stopped. The review is not marked as finished.");
           return 0;
         }
-        if (answer === "skip" || answer === "") break;
-        if (!options.includes(answer)) {
-          io.out(`Answer one of: ${options.join(", ")}.`);
-          continue;
-        }
+        if (answer === "skip") break;
         try {
           if (answer === "why") {
             io.out(json(item.kind === "entry" ? service.why(item.ref) : item));
@@ -861,12 +863,12 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
           if (answer === "approve") {
             io.out(json(service.weeklyApprove({ entryId: item.ref })));
           } else if (answer === "edit") {
-            const typed = (await ask("New text: ")).trim();
-            if (typed === "") {
+            const text = (await ask("New text: ")).trim();
+            if (text === "") {
               io.out("Nothing typed; left as it is.");
               continue;
             }
-            io.out(json(service.weeklyEdit({ entryId: item.ref, text: typed })));
+            io.out(json(service.weeklyEdit({ entryId: item.ref, text })));
           } else {
             io.out(json(service.archiveEntry({ id: item.ref })));
           }
