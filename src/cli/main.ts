@@ -50,6 +50,7 @@ import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
 import { createOpenCodeAdapter } from "../plugins/opencode/adapter.js";
 import type { Handoff } from "../domain/action.js";
+import { traceList, traceReport } from "../render/trace-text.js";
 import { adviceOf } from "../render/action-text.js";
 import { runBenchmark } from "../service/benchmark.js";
 import { pilotListFile, setPiloted } from "../config/pilot-list.js";
@@ -157,6 +158,7 @@ export const CLI_COMMANDS = [
   "import",
   "promote",
   "pilot",
+  "trace",
   "capture",
   "allowlist",
   "observe",
@@ -206,6 +208,8 @@ const VALUE_FLAGS = new Set([
   "note",
   "shell",
   "profile",
+  "limit",
+  "expected",
 ]);
 const SWITCHES = new Set([
   "yes",
@@ -358,6 +362,10 @@ const HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
+  "  brain trace list [--session <id>] [--limit n]",
+  "                                  one line per task: what it retrieved, ran and wrote",
+  "  brain trace show <trace-id> [--expected <entry-id>]",
+  "                                  the timeline of one task and a hint at what went wrong",
   "  brain learned [--week] [--session <id>]",
   "                                  what the session-end learning pass wrote: entry, kind, state",
   "  brain aging                     what the next ageing sweep would archive, and what packs",
@@ -1937,6 +1945,38 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         if (facts.length > 0) done["facts"] = service.applyBootstrapFacts(facts);
         io.out(Object.keys(done).length === 0 ? "Nothing was written." : json(done));
         return refused > 0 ? 1 : 0;
+      }
+      case "trace": {
+        const usage =
+          "brain trace list [--session <id>] [--limit n] | brain trace show <trace-id> [--expected <entry-id>]";
+        const [step, id] = rest;
+        if (step === "list") {
+          const limit = flag("limit");
+          if (limit !== undefined && !/^[1-9]\d{0,2}$/.test(limit)) {
+            io.err("--limit must be a number from 1 to 999.");
+            return 2;
+          }
+          const sessionId = flag("session");
+          const traces = service.listTraces({
+            ...reader,
+            ...(sessionId === undefined ? {} : { sessionId }),
+            ...(limit === undefined ? {} : { limit: Number(limit) }),
+          });
+          io.out(args.switches.has("json") ? json(traces) : traceList(traces));
+          return 0;
+        }
+        if (step !== "show" || id === undefined) {
+          io.err(`Usage: ${usage}`);
+          return 2;
+        }
+        const expected = flag("expected");
+        const report = service.showTrace({
+          ...reader,
+          traceId: id,
+          ...(expected === undefined ? {} : { expected }),
+        });
+        io.out(args.switches.has("json") ? json(report) : traceReport(report));
+        return 0;
       }
       case "learned": {
         // Entry ids of every project, private ones included: for the owner only.

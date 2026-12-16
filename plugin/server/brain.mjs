@@ -717,14 +717,14 @@ function codePointLength(str5) {
   const units = str5.length;
   if (!highSurrogate.test(str5))
     return units;
-  let count = units;
+  let count2 = units;
   for (let i = 0; i < units - 1; i++) {
     if ((str5.charCodeAt(i) & 64512) === 55296 && (str5.charCodeAt(i + 1) & 64512) === 56320) {
-      count--;
+      count2--;
       i++;
     }
   }
-  return count;
+  return count2;
 }
 function getLengthableOrigin(input) {
   if (Array.isArray(input))
@@ -14408,15 +14408,15 @@ var require_resolve = /* @__PURE__ */ __commonJSMin(((exports) => {
     return false;
   }
   function countKeys(schema) {
-    let count = 0;
+    let count2 = 0;
     for (const key in schema) {
       if (key === "$ref") return Infinity;
-      count++;
+      count2++;
       if (SIMPLE_INLINED.has(key)) continue;
-      if (typeof schema[key] == "object") (0, util_1.eachItem)(schema[key], (sch) => count += countKeys(sch));
-      if (count === Infinity) return Infinity;
+      if (typeof schema[key] == "object") (0, util_1.eachItem)(schema[key], (sch) => count2 += countKeys(sch));
+      if (count2 === Infinity) return Infinity;
     }
-    return count;
+    return count2;
   }
   function getFullPath(resolver, id = "", normalize) {
     if (normalize !== false) id = normalizeId(id);
@@ -17369,8 +17369,8 @@ var require_contains = /* @__PURE__ */ __commonJSMin(((exports) => {
       cxt.result(valid, () => cxt.reset());
       function validateItemsWithCount() {
         const schValid = gen.name("_valid");
-        const count = gen.let("count", 0);
-        validateItems(schValid, () => gen.if(schValid, () => checkLimits(count)));
+        const count2 = gen.let("count", 0);
+        validateItems(schValid, () => gen.if(schValid, () => checkLimits(count2)));
       }
       function validateItems(_valid, block) {
         gen.forRange("i", 0, len, (i) => {
@@ -17383,13 +17383,13 @@ var require_contains = /* @__PURE__ */ __commonJSMin(((exports) => {
           block();
         });
       }
-      function checkLimits(count) {
-        gen.code((0, codegen_1._)`${count}++`);
-        if (max === void 0) gen.if((0, codegen_1._)`${count} >= ${min}`, () => gen.assign(valid, true).break());
+      function checkLimits(count2) {
+        gen.code((0, codegen_1._)`${count2}++`);
+        if (max === void 0) gen.if((0, codegen_1._)`${count2} >= ${min}`, () => gen.assign(valid, true).break());
         else {
-          gen.if((0, codegen_1._)`${count} > ${max}`, () => gen.assign(valid, false).break());
+          gen.if((0, codegen_1._)`${count2} > ${max}`, () => gen.assign(valid, false).break());
           if (min === 1) gen.assign(valid, true);
-          else gen.if((0, codegen_1._)`${count} >= ${min}`, () => gen.assign(valid, true));
+          else gen.if((0, codegen_1._)`${count2} >= ${min}`, () => gen.assign(valid, true));
         }
       }
     }
@@ -20841,23 +20841,23 @@ function discoverAdvertisedCapabilities(capabilities) {
   return { ...capabilities };
 }
 function toolInputElementCount(value, max) {
-  let count = 0;
+  let count2 = 0;
   const stack = [value];
   while (stack.length > 0) {
     const node2 = stack.pop();
     if (node2 === null || typeof node2 !== "object") continue;
     if (Array.isArray(node2)) for (const child of node2) {
-      if (++count > max) return count;
+      if (++count2 > max) return count2;
       if (child !== null && typeof child === "object") stack.push(child);
     }
     else for (const key in node2) {
       if (!Object.prototype.hasOwnProperty.call(node2, key)) continue;
-      if (++count > max) return count;
+      if (++count2 > max) return count2;
       const child = node2[key];
       if (child !== null && typeof child === "object") stack.push(child);
     }
   }
-  return count;
+  return count2;
 }
 function resolveMaxToolInputElements(value) {
   if (value === void 0 || value === Infinity) return void 0;
@@ -26260,14 +26260,14 @@ function skillRefusal(db, w) {
   }
   if (w.outcome === "failed" && note2 === "") return "say in a note what failed.";
   if (w.source === "owner" || w.sessionId === null) return null;
-  const count = (sql, ...values) => int2(db.sqlite.prepare(sql).get(...values) ?? {}, "n");
-  const same2 = count(
+  const count2 = (sql, ...values) => int2(db.sqlite.prepare(sql).get(...values) ?? {}, "n");
+  const same2 = count2(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND entry_id = ?",
     w.sessionId,
     w.entryId
   );
   if (same2 >= PER_SKILL) return "this session has reported on this skill often enough.";
-  const today = count(
+  const today = count2(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND at >= ?",
     w.sessionId,
     new Date(db.now().getTime() - DAY_MS).toISOString()
@@ -28054,9 +28054,9 @@ function renderPack(pack, extra = []) {
   }
   const overflow = pack.resolution.overflowCritical ?? [];
   if (overflow.length > 0) {
-    const count = pack.resolution.overflowCriticalCount ?? overflow.length;
+    const count2 = pack.resolution.overflowCriticalCount ?? overflow.length;
     lines.push(
-      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${count > 10 ? ` and ${String(count - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`
+      `Critical constraints that apply but did not fit here: ${overflow.slice(0, 10).map(inline).join(", ")}${count2 > 10 ? ` and ${String(count2 - 10)} more` : ""}. Read an id with get_entry; for the rest, call get_constraints or get_context with this task, then continue_context. Do this before acting.`
     );
   }
   if (pack.instanceCard.length > 0) {
@@ -30291,12 +30291,12 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
     if (last.quoted || last.text !== "in" && last.text !== "esac") return;
     const from2 = piece.words.findIndex((w) => w.quoted || !KEYWORDS.has(w.text));
     if (from2 === -1) return;
-    const count = piece.words.length - from2;
-    if (last.text === "esac" && cases.length > 0 && count === 1) {
+    const count2 = piece.words.length - from2;
+    if (last.text === "esac" && cases.length > 0 && count2 === 1) {
       cases.pop();
       pattern = false;
       piece.words = [];
-    } else if (!pattern && last.text === "in" && count === 3) {
+    } else if (!pattern && last.text === "in" && count2 === 3) {
       const first = piece.words[from2];
       entering = first?.text === "case" && !first.quoted;
     }
@@ -34137,9 +34137,9 @@ function handleLifecycle(service, input, options = {}) {
     }
     const pack = service.getContext({ task: prompt, cwd, hostSession, channel, newTask: true });
     const every = service.nudgeEvery();
-    const count = sessionInfo?.promptsSinceRecord ?? 0;
-    const nudge = sessionInfo !== null && every > 0 && count > 0 && count % every === 0 ? [
-      `This session has gone ${String(count)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${sessionInfo.id}) with what was achieved, decided and left open.`
+    const count2 = sessionInfo?.promptsSinceRecord ?? 0;
+    const nudge = sessionInfo !== null && every > 0 && count2 > 0 && count2 % every === 0 ? [
+      `This session has gone ${String(count2)} prompts without a saved record. At the next natural stopping point, call save_session_record (session: ${sessionInfo.id}) with what was achieved, decided and left open.`
     ] : [];
     const pilot = sessionInfo !== null && provesOwnerWords(host) && isPiloted(cwd, readPilotList(options.home)) ? [
       `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
@@ -35797,12 +35797,12 @@ function linesBefore(file, offset) {
     fs16.closeSync(fd);
   }
 }
-function latestPrompts(file, count) {
+function latestPrompts(file, count2) {
   const found = [];
   const fd = fs16.openSync(file, "r");
   try {
     let end = fs16.fstatSync(fd).size;
-    while (end > 0 && found.length < count) {
+    while (end > 0 && found.length < count2) {
       const start = Math.max(0, end - MAX_READ_BYTES);
       const buffer = Buffer.alloc(end - start);
       fs16.readSync(fd, buffer, 0, buffer.length, start);
@@ -35818,7 +35818,7 @@ function latestPrompts(file, count) {
       found.push(...here.reverse());
       end = first > 0 && start + first < end ? start + first : start;
     }
-    return found.slice(0, count);
+    return found.slice(0, count2);
   } finally {
     fs16.closeSync(fd);
   }
@@ -38161,7 +38161,7 @@ function captureReport(db, projectId) {
      WHERE session_id = ? AND outcome = 'asked' AND (asked_at > ? OR (asked_at = ? AND id > ?))
      ORDER BY asked_at, id LIMIT 1`
   );
-  const count = { open: 0, approved: 0, rejected: 0 };
+  const count2 = { open: 0, approved: 0, rejected: 0 };
   let withProposal = 0;
   let proposals = 0;
   for (const ask2 of asks2) {
@@ -38175,13 +38175,13 @@ function captureReport(db, projectId) {
       const kept = text(row3, "status");
       const status = kept === "approved" && typeof row3["undone_at"] === "string" ? "rejected" : kept;
       if (status === "open" || status === "approved" || status === "rejected") {
-        count[status] += 1;
+        count2[status] += 1;
         proposals += 1;
       }
     }
   }
   const total = asks2.length;
-  const decided = count.approved + count.rejected;
+  const decided = count2.approved + count2.rejected;
   const perAsk = total === 0 ? 0 : proposals / total;
   return {
     eligible: total + saved,
@@ -38189,11 +38189,11 @@ function captureReport(db, projectId) {
     savedWithoutAsk: saved,
     withProposal,
     proposalsPerAsk: perAsk,
-    proposals: count,
+    proposals: count2,
     verdict: {
       enough: total >= CAPTURE_ASKS_NEEDED,
       proposalsPerAskOk: total > 0 && perAsk >= CAPTURE_PROPOSALS_PER_ASK,
-      approvalOk: decided > 0 && count.approved * 2 >= decided
+      approvalOk: decided > 0 && count2.approved * 2 >= decided
     }
   };
 }
@@ -38335,7 +38335,7 @@ function pilotReport(db, projectId, since, options = {}) {
   const sessions = listed.map((s) => {
     const sid = text(s, "id");
     const own2 = packs.filter((p) => textOrNull(p, "session_id") === sid);
-    const count = (sql) => int2(db.sqlite.prepare(sql).get(sid, after) ?? {}, "n");
+    const count2 = (sql) => int2(db.sqlite.prepare(sql).get(sid, after) ?? {}, "n");
     return {
       id: sid,
       host: text(s, "host"),
@@ -38344,10 +38344,10 @@ function pilotReport(db, projectId, since, options = {}) {
       packs: own2.length,
       maxTokens: own2.length === 0 ? 0 : Math.max(...own2.map((p) => int2(p, "tokens"))),
       byClass: tally(own2.map((p) => text(p, "match_class"))),
-      checkpoints: count(
+      checkpoints: count2(
         "SELECT COUNT(*) AS n FROM checkpoint WHERE session_id = ? AND created_at >= ?"
       ),
-      records: count(
+      records: count2(
         "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ? AND created_at >= ? AND trigger <> 'observed'"
       ),
       proposals: proposalCounts(proposals.filter((p) => ownerOf(p) === sid)),
@@ -38557,6 +38557,218 @@ function renderCaptureAsk(hints, options = { ownerWords: true }) {
   const digest = (options.digest ?? []).map(oneLine).filter((d) => d.length > 0);
   if (digest.length > 0) lines.push(DIGEST_HEADING, ...digest);
   return [DATA_LABEL, ...lines, END_LABEL].join("\n");
+}
+
+// src/service/trace-ops.ts
+var DEFAULT_LIMIT = 20;
+function createTraceOps(ctx) {
+  const readable = (db, cwd, projectId) => {
+    try {
+      ctx.assertReadable(db, cwd, projectId);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const shown4 = (db, cwd, id) => {
+    const entry = getEntry(db, id);
+    return entry === null || entry.sensitive || !readable(db, cwd, entry.projectId) ? null : entry;
+  };
+  const troubles = (db, cwd, entry) => {
+    const found = [];
+    if (entry.state === "superseded") {
+      const next = entry.supersededBy;
+      const name = next !== null && shown4(db, cwd, next) !== null ? ` by ${next}` : "";
+      found.push(`is now superseded${name}`);
+    } else if (entry.state !== "active") {
+      found.push(`is now ${entry.state}`);
+    }
+    if (openDisputesOf(db, [entry.id]).length > 0) found.push("is disputed");
+    if (entry.state === "active") {
+      const standing = standingOf(db, entry);
+      if (standing.flagged || standing.suppressed) found.push("is marked harmful");
+    }
+    return found;
+  };
+  const strings2 = (value) => {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  };
+  const retrievalOf = (db, cwd, ref) => {
+    const r = db.sqlite.prepare("SELECT * FROM retrieval_trace WHERE id = ?").get(Number(ref));
+    if (r === void 0) return null;
+    if (!readable(db, cwd, textOrNull(r, "project_id")) || !readable(db, cwd, textOrNull(r, "lookup_project_id"))) {
+      return "hidden";
+    }
+    return {
+      id: int2(r, "id"),
+      matchClass: text(r, "match_class"),
+      selected: strings2(text(r, "selected")),
+      rejected: strings2(text(r, "rejected"))
+    };
+  };
+  const writeText = (db, cwd, ref) => {
+    const r = db.sqlite.prepare("SELECT actor, kind, subject FROM audit_event WHERE id = ?").get(Number(ref));
+    if (r === void 0) return "the audit row is gone";
+    const subject = text(r, "subject");
+    const entry = getEntry(db, subject);
+    if (entry !== null && shown4(db, cwd, subject) === null) return null;
+    const proposal = /^p(\d+)$/.exec(subject)?.[1];
+    const project = proposal === void 0 ? subject : textOrNull(
+      db.sqlite.prepare("SELECT project_id FROM proposal WHERE id = ?").get(Number(proposal)) ?? { project_id: null },
+      "project_id"
+    );
+    if (!readable(db, cwd, project)) return null;
+    return `${text(r, "kind")} ${subject} by ${text(r, "actor")}`;
+  };
+  const toolText = (detail2) => {
+    const d = JSON.parse(detail2);
+    const ok2 = d.ok !== false;
+    const words3 = [d.tool ?? "other", d.program, d.subcommand].filter((w) => w !== void 0);
+    return { text: `${words3.join(" ")}${ok2 ? ", ok" : " failed"}`, ok: ok2 };
+  };
+  const summary2 = (db, r) => {
+    const events = db.sqlite.prepare("SELECT kind, detail FROM trace_event WHERE trace_id = ? ORDER BY id").all(text(r, "id"));
+    const of = (kind) => events.filter((e) => text(e, "kind") === kind);
+    return {
+      id: text(r, "id"),
+      openedAt: text(r, "opened_at"),
+      host: text(r, "host"),
+      sessionId: textOrNull(r, "session_id"),
+      projectId: textOrNull(r, "project_id"),
+      retrievals: of("retrieval").length,
+      tools: of("tool").length,
+      failedTools: of("tool").filter((e) => !toolText(text(e, "detail")).ok).length,
+      writes: of("write").length
+    };
+  };
+  const expectation = (db, cwd, id, retrievals) => {
+    const entry = getEntry(db, id);
+    if (entry === null) return { reason: `${id} is not stored` };
+    ctx.assertReadable(db, cwd, entry.projectId);
+    const served = retrievals.find((r) => r.selected.includes(id));
+    if (served !== void 0) {
+      return { note: `${id} was served by retrieval ${String(served.id)}` };
+    }
+    if (entry.sensitive) return { reason: `${id} is marked sensitive, so it is never served` };
+    const now = troubles(db, cwd, entry);
+    const state = now.length === 0 ? "" : `; it ${now.join(" and ")}`;
+    const left = retrievals.find((r) => r.rejected.includes(id));
+    if (left !== void 0) {
+      return {
+        reason: `${id} was considered and left out by retrieval ${String(left.id)} (${left.matchClass})${state}`
+      };
+    }
+    return { reason: `${id} was never matched by this task${state}` };
+  };
+  return {
+    listTraces(request) {
+      ctx.requireEnabled();
+      return ctx.read(
+        (db) => {
+          const cwd = ctx.sessionCwd(db, request);
+          const limit = request.limit ?? DEFAULT_LIMIT;
+          const wanted = request.sessionId ?? null;
+          const found = [];
+          const all = db.sqlite.prepare(
+            `SELECT * FROM task_trace WHERE ?1 IS NULL OR session_id = ?1
+             ORDER BY opened_at DESC, rowid DESC`
+          );
+          for (const r of all.all(wanted)) {
+            if (found.length >= limit) break;
+            if (readable(db, cwd, textOrNull(r, "project_id"))) found.push(summary2(db, r));
+          }
+          return found;
+        },
+        () => []
+      );
+    },
+    showTrace(request) {
+      ctx.requireEnabled();
+      const unknown2 = () => new NotFoundError(`Trace ${request.traceId}`);
+      return ctx.read(
+        (db) => {
+          const cwd = ctx.sessionCwd(db, request);
+          const trace = db.sqlite.prepare("SELECT * FROM task_trace WHERE id = ?").get(request.traceId);
+          if (trace === void 0) throw unknown2();
+          ctx.assertReadable(db, cwd, textOrNull(trace, "project_id"));
+          let hidden = 0;
+          const steps = [];
+          const retrievals = [];
+          const failed = [];
+          const events = db.sqlite.prepare("SELECT * FROM trace_event WHERE trace_id = ? ORDER BY id").all(request.traceId);
+          for (const e of events) {
+            const at = text(e, "at");
+            const kind = text(e, "kind");
+            const ref = textOrNull(e, "ref") ?? "";
+            let line2;
+            if (kind === "retrieval") {
+              const found = retrievalOf(db, cwd, ref);
+              if (found === "hidden") line2 = null;
+              else if (found === null) line2 = `retrieval ${ref}: the record is gone`;
+              else {
+                retrievals.push(found);
+                const ids3 = found.selected.filter((id) => shown4(db, cwd, id) !== null);
+                hidden += found.selected.length - ids3.length;
+                line2 = `retrieval ${String(found.id)} (${found.matchClass}): served ${ids3.length === 0 ? "nothing" : ids3.join(", ")}; left out ${String(found.rejected.length)}`;
+              }
+            } else if (kind === "tool") {
+              const tool = toolText(text(e, "detail"));
+              if (!tool.ok) failed.push(tool.text);
+              line2 = `tool ${tool.text}`;
+            } else if (kind === "write") {
+              const written = writeText(db, cwd, ref);
+              line2 = written === null ? null : `write ${written}`;
+            } else {
+              line2 = `${kind} ${ref}`.trim();
+            }
+            if (line2 === null) hidden += 1;
+            else steps.push({ at, kind, text: line2 });
+          }
+          const memory = [];
+          const notes = [];
+          for (const id of new Set(retrievals.flatMap((r) => r.selected))) {
+            const entry = shown4(db, cwd, id);
+            if (entry === null) continue;
+            for (const trouble of troubles(db, cwd, entry)) {
+              memory.push(`${id} was served and ${trouble}`);
+            }
+          }
+          if (request.expected !== void 0) {
+            const about = expectation(db, cwd, request.expected, retrievals);
+            if (about.reason !== void 0) memory.unshift(about.reason);
+            if (about.note !== void 0) notes.push(about.note);
+          }
+          const sessionId = textOrNull(trace, "session_id");
+          const session = sessionId === null ? null : getSession(db, sessionId);
+          const host = text(trace, "host");
+          const hostSessionId = session?.hostSessionId ?? null;
+          const cause = memory.length > 0 ? { kind: "memory", reasons: memory } : failed.length > 0 ? { kind: "tool", reasons: failed } : {
+            kind: "prompt-or-model",
+            reasons: [
+              `Nothing served or run explains it. The text is in the transcript of ${host}, host session ${hostSessionId ?? "not on record"}.`
+            ]
+          };
+          return {
+            id: text(trace, "id"),
+            openedAt: text(trace, "opened_at"),
+            host,
+            hostSessionId,
+            sessionId,
+            projectId: textOrNull(trace, "project_id"),
+            instructions: text(trace, "instructions"),
+            steps,
+            cause,
+            notes,
+            hidden
+          };
+        },
+        () => {
+          throw unknown2();
+        }
+      );
+    }
+  };
 }
 
 // src/service/learning-ops.ts
@@ -41214,6 +41426,7 @@ function createBrainService(options) {
     ...learning,
     ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write: write2, read: read3 }),
     ...createBootstrapOps({ write: write2 }),
+    ...createTraceOps(ctx),
     ...createBatchOps({
       requireEnabled,
       write: write2,
@@ -44798,6 +45011,36 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
   return server;
 }
 
+// src/render/trace-text.ts
+var count = (n, word) => `${String(n)} ${word}${n === 1 ? "" : "s"}`;
+function traceList(traces) {
+  if (traces.length === 0) return "No traces.";
+  return traces.map((t) => {
+    const failed = t.failedTools === 0 ? "" : ` (${String(t.failedTools)} failed)`;
+    const retrievals = t.retrievals === 1 ? "1 retrieval" : `${String(t.retrievals)} retrievals`;
+    return `${t.id}  ${t.openedAt}  ${t.host}  ${t.sessionId ?? "-"}  ${t.projectId ?? "-"}  ${retrievals}, ${count(t.tools, "tool")}${failed}, ${count(t.writes, "write")}`;
+  }).join("\n");
+}
+function traceReport(t) {
+  const lines = [
+    `Trace ${t.id}, opened ${t.openedAt}`,
+    `Host ${t.host}, session ${t.sessionId ?? "-"}, project ${t.projectId ?? "-"}, instructions ${t.instructions}`,
+    "",
+    ...t.steps.length === 0 ? ["Nothing was recorded on it."] : t.steps.map((s) => `${s.at}  ${s.text}`)
+  ];
+  if (t.hidden > 0) {
+    lines.push(`${count(t.hidden, "record")} not shown: not readable from this folder.`);
+  }
+  lines.push(
+    "",
+    `Likely cause: ${t.cause.kind === "prompt-or-model" ? "prompt or model" : t.cause.kind}`,
+    ...t.cause.reasons.map((r) => `  ${r}`),
+    ...t.notes.map((n) => `Note: ${n}.`),
+    "These are hints, not proof. Sub-agents work in their parent's session, so their calls are on the same trace."
+  );
+  return lines.join("\n");
+}
+
 // src/service/benchmark.ts
 import fs31 from "node:fs";
 import os7 from "node:os";
@@ -44990,7 +45233,9 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "fixtures",
   "note",
   "shell",
-  "profile"
+  "profile",
+  "limit",
+  "expected"
 ]);
 var SWITCHES = /* @__PURE__ */ new Set([
   "yes",
@@ -45130,6 +45375,10 @@ var HELP = [
   "  brain depends <entry-id> <on-entry-id>",
   "                                  record that one entry rests on another: when that one is a",
   "                                  bedrock fact and changes, this one is checked again",
+  "  brain trace list [--session <id>] [--limit n]",
+  "                                  one line per task: what it retrieved, ran and wrote",
+  "  brain trace show <trace-id> [--expected <entry-id>]",
+  "                                  the timeline of one task and a hint at what went wrong",
   "  brain learned [--week] [--session <id>]",
   "                                  what the session-end learning pass wrote: entry, kind, state",
   "  brain aging                     what the next ageing sweep would archive, and what packs",
@@ -46518,6 +46767,37 @@ ${HELP}`);
         if (facts.length > 0) done["facts"] = service.applyBootstrapFacts(facts);
         io2.out(Object.keys(done).length === 0 ? "Nothing was written." : json(done));
         return refused3 > 0 ? 1 : 0;
+      }
+      case "trace": {
+        const usage = "brain trace list [--session <id>] [--limit n] | brain trace show <trace-id> [--expected <entry-id>]";
+        const [step, id] = rest;
+        if (step === "list") {
+          const limit = flag("limit");
+          if (limit !== void 0 && !/^[1-9]\d{0,2}$/.test(limit)) {
+            io2.err("--limit must be a number from 1 to 999.");
+            return 2;
+          }
+          const sessionId = flag("session");
+          const traces = service.listTraces({
+            ...reader,
+            ...sessionId === void 0 ? {} : { sessionId },
+            ...limit === void 0 ? {} : { limit: Number(limit) }
+          });
+          io2.out(args.switches.has("json") ? json(traces) : traceList(traces));
+          return 0;
+        }
+        if (step !== "show" || id === void 0) {
+          io2.err(`Usage: ${usage}`);
+          return 2;
+        }
+        const expected = flag("expected");
+        const report = service.showTrace({
+          ...reader,
+          traceId: id,
+          ...expected === void 0 ? {} : { expected }
+        });
+        io2.out(args.switches.has("json") ? json(report) : traceReport(report));
+        return 0;
       }
       case "learned": {
         if (!ownerAtTerminal("brain learned")) return 1;

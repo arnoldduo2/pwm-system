@@ -500,6 +500,10 @@ function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
     find: [{ argv: ["find", "shop"], expects: ["findProject"] }],
     projects: [{ argv: ["projects"], expects: ["listProjects"] }],
     pilot: [{ argv: ["pilot", "report", "--project", "p"], expects: ["pilotReport"] }],
+    trace: [
+      { argv: ["trace", "list"], expects: ["listTraces"] },
+      { argv: ["trace", "show", "tr-000000000000"], expects: ["showTrace"] },
+    ],
     capture: [{ argv: ["capture", "report"], expects: ["captureReport"] }],
     files: [
       { argv: ["files", "--project", "p"], expects: ["listMemoryFiles"] },

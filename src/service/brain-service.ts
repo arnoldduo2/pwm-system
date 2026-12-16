@@ -144,6 +144,7 @@ import {
   openTrace,
   traceEvent,
 } from "../storage/trace.js";
+import { createTraceOps, type TraceOps } from "./trace-ops.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -334,7 +335,7 @@ export class AccessDeniedError extends Error {
 
 /** The one application boundary. MCP, CLI and hooks all call this and hold no rules of their own. */
 export interface BrainService
-  extends SessionOps, LearningOps, ActionOps, LearningPassOps, BatchOps, BootstrapOps {
+  extends SessionOps, LearningOps, ActionOps, LearningPassOps, BatchOps, BootstrapOps, TraceOps {
   /** After how many prompts without a saved record the agent is reminded. Zero means never. */
   nudgeEvery(): number;
   /** Whether the kill switch is off. Never touches the store. */
@@ -916,6 +917,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     ...learning,
     ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write, read }),
     ...createBootstrapOps({ write }),
+    ...createTraceOps(ctx),
     ...createBatchOps({
       requireEnabled,
       write,
