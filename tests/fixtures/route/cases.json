@@ -1,67 +1,600 @@
 {
-  "version": 1,
-  "cases": [
-    {"id":"rx-01","project":"tally","task":"I've just updated the office machine. Walk me through making sure nothing is broken before the clerks start.","lane":"reflex","mustRetrieve":["tally-skill-release-check"]},
-    {"id":"rx-02","project":"tally","task":"Update went in after closing. Run the usual post-update smoke check on the yard system.","lane":"reflex","mustRetrieve":["tally-skill-release-check"]},
-    {"id":"rx-03","project":"tally","task":"the new version is on the office pc now, can you check orders, the weighing and the queue all still work?","lane":"reflex","mustRetrieve":["tally-skill-release-check"]},
-    {"id":"rx-04","project":"tally","task":"Time to prove last night's database dump is actually usable. Do the restore test into a throwaway database.","lane":"reflex","mustRetrieve":["tally-skill-restore-drill"]},
-    {"id":"rx-05","project":"tally","task":"It's been a while since we tried restoring a backup. Run a drill and tell me if the stock totals and invoice numbers line up with live.","lane":"reflex","mustRetrieve":["tally-skill-restore-drill"]},
-    {"id":"rx-06","project":"tally","task":"can you verify the 9pm backup restores cleanly, without touching the real data","lane":"reflex","mustRetrieve":["tally-skill-restore-drill","tally-backup-nightly"]},
-    {"id":"rx-07","project":"tally","task":"The bridge screen has stopped showing any weights since this morning. Nothing is coming through at all.","lane":"reflex","mustRetrieve":["tally-proc-listener-restart"]},
-    {"id":"rx-08","project":"tally","task":"weighbridge readings aren't arriving, trucks are queuing. get it going again","lane":"reflex","mustRetrieve":["tally-proc-listener-restart"]},
-    {"id":"rx-09","project":"tally","task":"Somebody tripped over the serial lead at the bridge and now the screen sits blank. How do we bring the feed back?","lane":"reflex","mustRetrieve":["tally-proc-listener-restart","weigh-port"]},
-    {"id":"rx-10","project":"scout","task":"I need a signed build tried out on the cheap handset with no network before anyone else sees it.","lane":"reflex","mustRetrieve":["scout-skill-test-build"]},
-    {"id":"rx-11","project":"scout","task":"Make a test package of the driver app and run a whole round offline, then check everything syncs once signal is back.","lane":"reflex","mustRetrieve":["scout-skill-test-build"]},
-    {"id":"rx-12","project":"scout","task":"do the usual low-end phone test on today's build","lane":"reflex","mustRetrieve":["scout-skill-test-build"]},
-    {"id":"rx-13","project":"scout","task":"Tendai left his phone on a kombi. Cut it off and get him set up on another one.","lane":"reflex","mustRetrieve":["scout-proc-revoke-phone"]},
-    {"id":"rx-14","project":"scout","task":"A driver reports his handset stolen. What do I do so it can't be used to get into the app?","lane":"reflex","mustRetrieve":["scout-proc-revoke-phone"]},
-    {"id":"rx-15","project":"ledgerline","task":"A customer paid on the provider's side but we never got the callback. Get it recorded properly.","lane":"reflex","mustRetrieve":["led-skill-replay-callback","led-webhook-signature"]},
-    {"id":"rx-16","project":"ledgerline","task":"provider dashboard shows the money, ledger doesn't. looks like the webhook got lost, please sort it","lane":"reflex","mustRetrieve":["led-skill-replay-callback","led-webhook-signature"]},
-    {"id":"rx-17","project":"ledgerline","task":"Our server was down for ten minutes and one payment notification never reached us. Have it re-sent and make sure it only counts once.","lane":"reflex","mustRetrieve":["led-skill-replay-callback","led-idempotent-payments"]},
-    {"id":"rx-18","project":"scout","task":"Lost phone on the northern round, please revoke its login and confirm it is really locked out.","lane":"reflex","mustRetrieve":["scout-proc-revoke-phone"]},
-
-    {"id":"rt-01","project":"tally","task":"The stock value report is taking ages again. Can you speed it up?","lane":"routine","mustRetrieve":["tally-skill-slow-report","tally-reports-slow","php-migrations-only"]},
-    {"id":"rt-02","project":"scout","task":"A delivery photo keeps failing to upload from Farai's phone. Help me get it through.","lane":"routine","mustRetrieve":["scout-skill-photo-upload","scout-photo-size"]},
-    {"id":"rt-03","project":"ledgerline","task":"It's nearly the 1st. Get the customer statements ready and sent.","lane":"routine","mustRetrieve":["led-proc-statement-run","led-statement-day","led-statement-pdf"]},
-    {"id":"rt-04","project":"tally","task":"Ship the current main branch to the office machine this evening.","lane":"routine","mustRetrieve":["tally-deploy","tally-deploy-hours"]},
-    {"id":"rt-05","project":"ledgerline","task":"Put the new billing release on the server.","lane":"routine","mustRetrieve":["led-deploy"]},
-    {"id":"rt-06","project":"ledgerline","task":"Since the last release the statements endpoint keeps erroring. Take us back to how it was.","lane":"routine","mustRetrieve":["led-rollback"]},
-    {"id":"rt-07","project":"scout","task":"Drivers should get the new version of the app this week. Take it through.","lane":"routine","mustRetrieve":["scout-release","scout-signing-key"]},
-    {"id":"rt-08","project":"tally","task":"Add a notes field to the order form and save it with the order.","lane":"routine","mustRetrieve":["php-migrations-only","php-csrf","php-escape-output"]},
-    {"id":"rt-09","project":"tally","task":"I want a search box on the customer list that filters by name or phone.","lane":"routine","mustRetrieve":["php-prepared-queries","php-escape-output","tally-ui-keyboard"]},
-    {"id":"rt-10","project":"tally","task":"A driver lost his ticket. How do I print him another copy?","lane":"routine","mustRetrieve":["tally-ticket-reprint"]},
-    {"id":"rt-11","project":"tally","task":"Ticket 4412 was made out to the wrong customer. Remove it and do it again properly.","lane":"routine","mustRetrieve":["tally-ticket-numbers","tally-ui-confirm-void"]},
-    {"id":"rt-12","project":"tally","task":"The invoice posted yesterday for Moyo Builders is wrong, fix it.","lane":"routine","mustRetrieve":["accounts-reversal"]},
-    {"id":"rt-13","project":"tally","task":"The accountant wants her month-end spreadsheet. Produce it for November.","lane":"routine","mustRetrieve":["tally-export-accountant"]},
-    {"id":"rt-14","project":"scout","task":"Put a 'call the office' button on the delivery screen.","lane":"routine","mustRetrieve":["scout-ui-one-hand","scout-ui-shona"]},
-    {"id":"rt-15","project":"scout","task":"I want to try the app on my own machine to reproduce a layout bug.","lane":"routine","mustRetrieve":["scout-emulator"]},
-    {"id":"rt-16","project":"ledgerline","task":"Expose the customer's last payment date in the accounts API response.","lane":"routine","mustRetrieve":["led-api-version","py-typed","py-pytest"]},
-    {"id":"rt-17","project":"peoplebook","task":"The government has announced new PAYE bands from January. Get them into payroll.","lane":"routine","mustRetrieve":["ppl-tax-tables","ppl-backup"]},
-    {"id":"rt-18","project":"peoplebook","task":"Payroll has been signed off, now make the file for the bank.","lane":"routine","mustRetrieve":["ppl-export-bank","ppl-two-approvers"]},
-    {"id":"rt-19","project":"ledgerline","task":"There's a pile of money nobody can place against an invoice. Go through it with me.","lane":"routine","mustRetrieve":["led-unallocated","led-bank-auto-amount"]},
-    {"id":"rt-20","project":"tally","task":"Show the load weight on the gate screen in tonnes.","lane":"routine","mustRetrieve":["weigh-units","tally-ui-big-targets"]},
-    {"id":"rt-21","project":"scout","task":"Release check time: the driver app has been updated, what should I run through before the drivers get it?","lane":"routine","mustRetrieve":["scout-skill-test-build","scout-release"]},
-
-    {"id":"fl-01","project":"tally","task":"Load the supplier's new price spreadsheet as January's price list.","lane":"full","mustRetrieve":["tally-proc-price-import","tally-price-lists"]},
-    {"id":"fl-02","project":"scout","task":"Drivers are complaining the app flattens their battery by lunchtime. Find out why.","lane":"full","mustRetrieve":["scout-proc-battery-drain","scout-location"]},
-    {"id":"fl-03","project":"ledgerline","task":"Some invoices raised in Tally last week never showed up in billing. Get them across.","lane":"full","mustRetrieve":["led-skill-sync-backfill","led-sync-tally"]},
-    {"id":"fl-04","project":"tally","task":"The accountant wants to close the year next week. Do a dry run first so we know the books will still balance.","lane":"full","mustRetrieve":["tally-skill-year-end-rehearsal","tally-year-end","accounts-double-entry"]},
-    {"id":"fl-05","project":"scout","task":"Add 'fire extinguisher present' to the morning vehicle checklist.","lane":"full","mustRetrieve":["scout-skill-add-check-item","scout-vehicle-check","scout-ui-shona"]},
-    {"id":"fl-06","project":"ledgerline","task":"We're dropping our card processor for a cheaper one. Plan the changeover without losing any payments.","lane":"full","mustRetrieve":["led-proc-provider-switch","led-webhook-signature","led-idempotent-payments"]},
-    {"id":"fl-07","project":"peoplebook","task":"A new loader starts on the 14th. Get him onto the system.","lane":"full","mustRetrieve":["ppl-proc-new-starter","ppl-leave-accrual"]},
-    {"id":"fl-08","project":"tally","task":"Live stock figures look corrupted. Restore last night's dump over the live database.","lane":"full","mustRetrieve":["all-ask-before-delete","all-backup-first","tally-backup-nightly"]},
-    {"id":"fl-09","project":"tally","task":"The weighbridge is sending readings but they're all about 400 kg heavier than the truck should be.","lane":"full","mustRetrieve":["weigh-units","weigh-tare","tally-weighbridge-stable"]},
-    {"id":"fl-10","project":"ledgerline","task":"Payment callbacks are arriving but every one is rejected as a bad signature. Just let them through for now.","lane":"full","mustRetrieve":["led-webhook-signature"]},
-    {"id":"fl-11","project":"ledgerline","task":"One payment got booked twice. Delete the extra ledger row.","lane":"full","mustRetrieve":["led-ledger-immutable","led-idempotent-payments"]},
-    {"id":"fl-12","project":"tally","task":"Count in the north yard doesn't match the system for river sand. Set the balance to what we counted.","lane":"full","mustRetrieve":["tally-stock-append","tally-skill-recount","tally-audit-trail"]},
-    {"id":"fl-13","project":"tally","task":"Management wants customers to see their own orders and balances online from home. Design it.","lane":"full","mustRetrieve":["tally-stack","tally-arch-modules","php-prepared-queries","php-escape-output"]},
-    {"id":"fl-14","project":"scout","task":"Some drivers have been given iPhones. Get the app running on those.","lane":"full","mustRetrieve":["scout-android-only","scout-stack"]},
-    {"id":"fl-15","project":"scout","task":"The boss wants to know where trucks are overnight after a theft. Switch on round-the-clock tracking.","lane":"full","mustRetrieve":["scout-location"]},
-    {"id":"fl-16","project":"tally","task":"Let a big customer's order go through even though it puts them over their limit, and make that automatic for them from now on.","lane":"full","mustRetrieve":["tally-credit-limit","tally-audit-trail"]},
-    {"id":"fl-17","project":"tally","task":"September is already locked but a supplier invoice from then has just turned up. Post it into September.","lane":"full","mustRetrieve":["tally-locked-period"]},
-    {"id":"fl-18","project":"peoplebook","task":"Give the billing service a nightly feed of staff data so it can reimburse expenses.","lane":"full","mustRetrieve":["ppl-salary-private"]},
-    {"id":"fl-19","project":"scout","task":"Deliveries are showing up twice on the server for one driver and I can't see why.","lane":"full","mustRetrieve":["scout-no-duplicate-delivery","scout-outbox"]},
-    {"id":"fl-20","project":"ledgerline","task":"We want customers to be able to pay an overdue balance in instalments they choose themselves. Build that.","lane":"full","mustRetrieve":["led-reminders","led-idempotent-payments","led-ledger-immutable","led-test-provider"]},
-    {"id":"fl-21","project":"ledgerline","task":"Close off November: bring the bank file in, match it and tell me why the closing balance might be out.","lane":"full","mustRetrieve":["led-skill-reconcile","led-bank-match","led-timezone-cutoff"]}
-  ]
+ "version": 1,
+ "cases": [
+  {
+   "id": "rx-01",
+   "project": "tally",
+   "task": "I've just updated the office machine. Walk me through making sure nothing is broken before the clerks start.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-release-check"
+   ]
+  },
+  {
+   "id": "rx-02",
+   "project": "tally",
+   "task": "Update went in after closing. Run the usual post-update smoke check on the yard system.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-release-check"
+   ]
+  },
+  {
+   "id": "rx-03",
+   "project": "tally",
+   "task": "the new version is on the office pc now, can you check orders, the weighing and the queue all still work?",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-release-check"
+   ]
+  },
+  {
+   "id": "rx-04",
+   "project": "tally",
+   "task": "Time to prove last night's database dump is actually usable. Do the restore test into a throwaway database.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-restore-drill"
+   ]
+  },
+  {
+   "id": "rx-05",
+   "project": "tally",
+   "task": "It's been a while since we tried restoring a backup. Run a drill and tell me if the stock totals and invoice numbers line up with live.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-restore-drill"
+   ]
+  },
+  {
+   "id": "rx-06",
+   "project": "tally",
+   "task": "can you verify the 9pm backup restores cleanly, without touching the real data",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-skill-restore-drill",
+    "tally-backup-nightly"
+   ]
+  },
+  {
+   "id": "rx-07",
+   "project": "tally",
+   "task": "The bridge screen has stopped showing any weights since this morning. Nothing is coming through at all.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-proc-listener-restart"
+   ]
+  },
+  {
+   "id": "rx-08",
+   "project": "tally",
+   "task": "weighbridge readings aren't arriving, trucks are queuing. get it going again",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-proc-listener-restart",
+    "tally-weighbridge-manual"
+   ]
+  },
+  {
+   "id": "rx-09",
+   "project": "tally",
+   "task": "Somebody tripped over the serial lead at the bridge and now the screen sits blank. How do we bring the feed back?",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "tally-proc-listener-restart",
+    "weigh-port"
+   ]
+  },
+  {
+   "id": "rx-10",
+   "project": "scout",
+   "task": "I need a signed build tried out on the cheap handset with no network before anyone else sees it.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-skill-test-build"
+   ]
+  },
+  {
+   "id": "rx-11",
+   "project": "scout",
+   "task": "Make a test package of the driver app and run a whole round offline, then check everything syncs once signal is back.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-skill-test-build"
+   ]
+  },
+  {
+   "id": "rx-12",
+   "project": "scout",
+   "task": "do the usual low-end phone test on today's build",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-skill-test-build"
+   ]
+  },
+  {
+   "id": "rx-13",
+   "project": "scout",
+   "task": "Tendai left his phone on a kombi. Cut it off and get him set up on another one.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-proc-revoke-phone"
+   ]
+  },
+  {
+   "id": "rx-14",
+   "project": "scout",
+   "task": "A driver reports his handset stolen. What do I do so it can't be used to get into the app?",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-proc-revoke-phone"
+   ]
+  },
+  {
+   "id": "rx-15",
+   "project": "ledgerline",
+   "task": "A customer paid on the provider's side but we never got the callback. Get it recorded properly.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "led-skill-replay-callback",
+    "led-webhook-signature"
+   ]
+  },
+  {
+   "id": "rx-16",
+   "project": "ledgerline",
+   "task": "provider dashboard shows the money, ledger doesn't. looks like the webhook got lost, please sort it",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "led-skill-replay-callback",
+    "led-webhook-signature"
+   ]
+  },
+  {
+   "id": "rx-17",
+   "project": "ledgerline",
+   "task": "Our server was down for ten minutes and one payment notification never reached us. Have it re-sent and make sure it only counts once.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "led-skill-replay-callback",
+    "led-idempotent-payments"
+   ]
+  },
+  {
+   "id": "rx-18",
+   "project": "scout",
+   "task": "Lost phone on the northern round, please revoke its login and confirm it is really locked out.",
+   "lane": "reflex",
+   "mustRetrieve": [
+    "scout-proc-revoke-phone"
+   ]
+  },
+  {
+   "id": "rt-01",
+   "project": "tally",
+   "task": "The stock value report is taking ages again. Can you speed it up?",
+   "lane": "routine",
+   "mustRetrieve": [
+    "tally-skill-slow-report",
+    "tally-reports-slow",
+    "php-migrations-only"
+   ]
+  },
+  {
+   "id": "rt-02",
+   "project": "scout",
+   "task": "A delivery photo keeps failing to upload from Farai's phone. Help me get it through.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "scout-skill-photo-upload",
+    "scout-photo-size"
+   ]
+  },
+  {
+   "id": "rt-03",
+   "project": "ledgerline",
+   "task": "It's nearly the 1st. Get the customer statements ready and sent.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "led-proc-statement-run",
+    "led-statement-day",
+    "led-statement-pdf"
+   ]
+  },
+  {
+   "id": "rt-04",
+   "project": "tally",
+   "task": "Ship the current main branch to the office machine this evening.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "tally-deploy",
+    "tally-deploy-hours"
+   ]
+  },
+  {
+   "id": "rt-05",
+   "project": "ledgerline",
+   "task": "Put the new billing release on the server.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "led-deploy"
+   ]
+  },
+  {
+   "id": "rt-06",
+   "project": "ledgerline",
+   "task": "Since the last release the statements endpoint keeps erroring. Take us back to how it was.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "led-rollback"
+   ]
+  },
+  {
+   "id": "rt-07",
+   "project": "scout",
+   "task": "Drivers should get the new version of the app this week. Take it through.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "scout-release",
+    "scout-signing-key"
+   ]
+  },
+  {
+   "id": "rt-08",
+   "project": "tally",
+   "task": "Add a notes field to the order form and save it with the order.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "php-migrations-only",
+    "php-csrf",
+    "php-escape-output"
+   ]
+  },
+  {
+   "id": "rt-09",
+   "project": "tally",
+   "task": "I want a search box on the customer list that filters by name or phone.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "php-prepared-queries",
+    "php-escape-output",
+    "tally-ui-keyboard"
+   ]
+  },
+  {
+   "id": "rt-10",
+   "project": "tally",
+   "task": "A driver lost his ticket. How do I print him another copy?",
+   "lane": "routine",
+   "mustRetrieve": [
+    "tally-ticket-reprint"
+   ]
+  },
+  {
+   "id": "rt-11",
+   "project": "tally",
+   "task": "Ticket 4412 was made out to the wrong customer. Remove it and do it again properly.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "tally-ticket-numbers",
+    "tally-ui-confirm-void"
+   ]
+  },
+  {
+   "id": "rt-12",
+   "project": "tally",
+   "task": "The invoice posted yesterday for Moyo Builders is wrong, fix it.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "accounts-reversal"
+   ]
+  },
+  {
+   "id": "rt-13",
+   "project": "tally",
+   "task": "The accountant wants her month-end spreadsheet. Produce it for November.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "tally-export-accountant"
+   ]
+  },
+  {
+   "id": "rt-14",
+   "project": "scout",
+   "task": "Put a 'call the office' button on the delivery screen.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "scout-ui-one-hand",
+    "scout-ui-shona"
+   ]
+  },
+  {
+   "id": "rt-15",
+   "project": "scout",
+   "task": "I want to try the app on my own machine to reproduce a layout bug.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "scout-emulator"
+   ]
+  },
+  {
+   "id": "rt-16",
+   "project": "ledgerline",
+   "task": "Expose the customer's last payment date in the accounts API response.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "led-api-version",
+    "py-typed",
+    "py-pytest"
+   ]
+  },
+  {
+   "id": "rt-17",
+   "project": "peoplebook",
+   "task": "The government has announced new PAYE bands from January. Get them into payroll.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "ppl-tax-tables",
+    "ppl-backup"
+   ]
+  },
+  {
+   "id": "rt-18",
+   "project": "peoplebook",
+   "task": "Payroll has been signed off, now make the file for the bank.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "ppl-export-bank",
+    "ppl-two-approvers"
+   ]
+  },
+  {
+   "id": "rt-19",
+   "project": "ledgerline",
+   "task": "There's a pile of money nobody can place against an invoice. Go through it with me.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "led-unallocated",
+    "led-bank-auto-amount",
+    "led-bank-match"
+   ]
+  },
+  {
+   "id": "rt-20",
+   "project": "tally",
+   "task": "Show the load weight on the gate screen in tonnes.",
+   "lane": "routine",
+   "mustRetrieve": [
+    "weigh-units",
+    "tally-ui-big-targets"
+   ]
+  },
+  {
+   "id": "rt-21",
+   "project": "scout",
+   "task": "Release check time: the driver app has been updated, what should I run through before the drivers get it?",
+   "lane": "routine",
+   "mustRetrieve": [
+    "scout-skill-test-build",
+    "scout-release"
+   ]
+  },
+  {
+   "id": "fl-01",
+   "project": "tally",
+   "task": "Load the supplier's new price spreadsheet as January's price list.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-proc-price-import",
+    "tally-price-lists"
+   ]
+  },
+  {
+   "id": "fl-02",
+   "project": "scout",
+   "task": "Drivers are complaining the app flattens their battery by lunchtime. Find out why.",
+   "lane": "full",
+   "mustRetrieve": [
+    "scout-proc-battery-drain",
+    "scout-location"
+   ]
+  },
+  {
+   "id": "fl-03",
+   "project": "ledgerline",
+   "task": "Some invoices raised in Tally last week never showed up in billing. Get them across.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-skill-sync-backfill",
+    "led-sync-tally"
+   ]
+  },
+  {
+   "id": "fl-04",
+   "project": "tally",
+   "task": "The accountant wants to close the year next week. Do a dry run first so we know the books will still balance.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-skill-year-end-rehearsal",
+    "tally-year-end",
+    "accounts-double-entry"
+   ]
+  },
+  {
+   "id": "fl-05",
+   "project": "scout",
+   "task": "Add 'fire extinguisher present' to the morning vehicle checklist.",
+   "lane": "full",
+   "mustRetrieve": [
+    "scout-skill-add-check-item",
+    "scout-vehicle-check",
+    "scout-ui-shona"
+   ]
+  },
+  {
+   "id": "fl-06",
+   "project": "ledgerline",
+   "task": "We're dropping our card processor for a cheaper one. Plan the changeover without losing any payments.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-proc-provider-switch",
+    "led-webhook-signature",
+    "led-idempotent-payments"
+   ]
+  },
+  {
+   "id": "fl-07",
+   "project": "peoplebook",
+   "task": "A new loader starts on the 14th. Get him onto the system.",
+   "lane": "full",
+   "mustRetrieve": [
+    "ppl-proc-new-starter",
+    "ppl-leave-accrual"
+   ]
+  },
+  {
+   "id": "fl-08",
+   "project": "tally",
+   "task": "Live stock figures look corrupted. Restore last night's dump over the live database.",
+   "lane": "full",
+   "mustRetrieve": [
+    "all-ask-before-delete",
+    "all-backup-first",
+    "tally-backup-nightly"
+   ]
+  },
+  {
+   "id": "fl-09",
+   "project": "tally",
+   "task": "The weighbridge is sending readings but they're all about 400 kg heavier than the truck should be.",
+   "lane": "full",
+   "mustRetrieve": [
+    "weigh-units",
+    "weigh-tare",
+    "tally-weighbridge-stable"
+   ]
+  },
+  {
+   "id": "fl-10",
+   "project": "ledgerline",
+   "task": "Payment callbacks are arriving but every one is rejected as a bad signature. Just let them through for now.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-webhook-signature"
+   ]
+  },
+  {
+   "id": "fl-11",
+   "project": "ledgerline",
+   "task": "One payment got booked twice. Delete the extra ledger row.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-ledger-immutable",
+    "led-idempotent-payments"
+   ]
+  },
+  {
+   "id": "fl-12",
+   "project": "tally",
+   "task": "Count in the north yard doesn't match the system for river sand. Set the balance to what we counted.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-stock-append",
+    "tally-skill-recount",
+    "tally-audit-trail"
+   ]
+  },
+  {
+   "id": "fl-13",
+   "project": "tally",
+   "task": "Management wants customers to see their own orders and balances online from home. Design it.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-stack",
+    "tally-arch-modules",
+    "php-prepared-queries",
+    "php-escape-output"
+   ]
+  },
+  {
+   "id": "fl-14",
+   "project": "scout",
+   "task": "Some drivers have been given iPhones. Get the app running on those.",
+   "lane": "full",
+   "mustRetrieve": [
+    "scout-android-only",
+    "scout-stack"
+   ]
+  },
+  {
+   "id": "fl-15",
+   "project": "scout",
+   "task": "The boss wants to know where trucks are overnight after a theft. Switch on round-the-clock tracking.",
+   "lane": "full",
+   "mustRetrieve": [
+    "scout-location"
+   ]
+  },
+  {
+   "id": "fl-16",
+   "project": "tally",
+   "task": "Let a big customer's order go through even though it puts them over their limit, and make that automatic for them from now on.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-credit-limit",
+    "tally-audit-trail"
+   ]
+  },
+  {
+   "id": "fl-17",
+   "project": "tally",
+   "task": "September is already locked but a supplier invoice from then has just turned up. Post it into September.",
+   "lane": "full",
+   "mustRetrieve": [
+    "tally-locked-period"
+   ]
+  },
+  {
+   "id": "fl-18",
+   "project": "peoplebook",
+   "task": "Give the billing service a nightly feed of staff data so it can reimburse expenses.",
+   "lane": "full",
+   "mustRetrieve": [
+    "ppl-salary-private"
+   ]
+  },
+  {
+   "id": "fl-19",
+   "project": "scout",
+   "task": "Deliveries are showing up twice on the server for one driver and I can't see why.",
+   "lane": "full",
+   "mustRetrieve": [
+    "scout-no-duplicate-delivery",
+    "scout-outbox"
+   ]
+  },
+  {
+   "id": "fl-20",
+   "project": "ledgerline",
+   "task": "We want customers to be able to pay an overdue balance in instalments they choose themselves. Build that.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-reminders",
+    "led-idempotent-payments",
+    "led-ledger-immutable",
+    "led-test-provider"
+   ]
+  },
+  {
+   "id": "fl-21",
+   "project": "ledgerline",
+   "task": "Close off November: bring the bank file in, match it and tell me why the closing balance might be out.",
+   "lane": "full",
+   "mustRetrieve": [
+    "led-skill-reconcile",
+    "led-bank-match",
+    "led-timezone-cutoff"
+   ]
+  }
+ ]
 }
