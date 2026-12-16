@@ -38035,7 +38035,11 @@ function weeklyView(db, since, only) {
     projectId: textOrNull(r, "project_id"),
     why: "a proposal nobody has checked yet; see brain review"
   })) : [];
-  const routes = routeLineOf(db, since, only);
+  let routes = null;
+  try {
+    routes = routeLineOf(db, since, only);
+  } catch {
+  }
   const view = {
     since,
     newEntries,

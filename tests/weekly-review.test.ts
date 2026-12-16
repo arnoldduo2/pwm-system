@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
+import { weeklyReminder } from "../src/learning/weekly.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { listLearnWrites } from "../src/storage/learn-write.js";
 import { cleanup, tmpDir } from "./helpers.js";
@@ -93,6 +94,19 @@ describe("the routes of the week", () => {
     const terminal = cli(w, ["quit"]);
     await runCli(["review", "--weekly"], terminal.io);
     expect(terminal.out.join("\n")).toContain(view.routes);
+  });
+
+  it("never break the view or the reminder when the count cannot be read", () => {
+    const w = learningWorld();
+    task(w, "a", "deploy billing", true);
+    w.withDb((db) => {
+      db.sqlite.prepare("UPDATE trace_event SET detail = '{' WHERE kind = 'tool'").run();
+    });
+    const view = w.service.weeklyReview();
+    expect(view.routes).toBeUndefined();
+    w.withDb((db) => {
+      expect(() => weeklyReminder(db, "another-session")).not.toThrow();
+    });
   });
 
   it("are left out when there were none, and count only this folder's for a reader", () => {

@@ -30,5 +30,9 @@ ids.
 - `skills.json` gives run records as `runs: {success, failure}`. The store keeps run records only for
   skills, so the runs written on procedures have no effect when the set is loaded.
 - `triggers.json` covers the entries of `skills.json`. The facts use `../eval/triggers.json`.
-- Nothing here was edited after it was committed. `manifest.json` holds the hashes, with those of the
-  two eval files the set is measured with.
+- `cases.json` was changed once after it was committed: `46d09b2`, after `a0930d1`, added the ids of the
+  union to `mustRetrieve` (`tally-weighbridge-manual` on rx-08, `led-bank-match` on rt-19) and reformatted
+  the file. No task or lane changed. No other file of the set was edited. No route had been measured, and
+  no router written, at that time.
+- `manifest.json` holds the hashes of the files as measured, with those of the two eval files the set is
+  measured with.

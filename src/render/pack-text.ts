@@ -197,7 +197,6 @@ export function handoffLine(h: Handoff): string {
   return `- ${String(h.id)}. ${h.state}: ${command} (${clip(h.reason, 160)})${note}`;
 }
 
-/** Text for a host to inject at task start. Empty when the pack has nothing to say. */
 /** The advice line of a route, fixed words but for the lane. `raised`: after a surprise. */
 export function routeLine(lane: Lane, raised = false): string {
   const say = raised
@@ -207,6 +206,7 @@ export function routeLine(lane: Lane, raised = false): string {
   return `${say} (${advice}).`;
 }
 
+/** Text for a host to inject at task start. Empty when the pack has nothing to say. */
 export function renderPack(pack: ContextPack, extra: readonly string[] = []): string {
   if (!packHasContent(pack)) return extra.length === 0 ? "" : wrap(extra);
   const lines: string[] = [];

@@ -103,7 +103,8 @@ function ids(db: BrainDb, sql: string, ...params: string[]): string[] {
 
 /**
  * The routes of the tasks opened since `since` (wave 5b), by the lane each was first given.
- * Counts only, never a task or an entry.
+ * Counts only, never a task or an entry. Null when they cannot be read: a route never fails the
+ * view, nor the session-start reminder that is read from it.
  */
 function routeLineOf(
   db: BrainDb,
@@ -251,7 +252,12 @@ export function weeklyView(
         }))
     : [];
 
-  const routes = routeLineOf(db, since, only);
+  let routes: string | null = null;
+  try {
+    routes = routeLineOf(db, since, only);
+  } catch {
+    // The line is left out.
+  }
   const view = {
     since,
     newEntries,
