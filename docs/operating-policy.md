@@ -895,6 +895,30 @@ rewritten only by hand, with the owner's yes named in the commit message (nothin
 rules are written, not that a model follows them, covers files in this repository only, and is skipped by
 `--no-verify` and fast-forward merges.
 
+## 8k. The router (wave 5b)
+
+Each prompt's pack is given a lane, recorded on its task trace with fixed reason codes: no task text, entry id or
+entry words. Agents are told nothing; the owner reads it in `brain trace show` and on one line of the weekly review.
+
+- **reflex:** the pack's class is `known`, no task word is left unmatched, and a proven skill matched solidly with
+  nothing wrong on it (flagged, stale, unconfirmed, disputed, failed check, fallback, or takes effect outside).
+- **routine:** a procedure, or a skill not rated poor, matched solidly.
+- **full:** everything else, and always for a novel or related-but-novel task, a lookup, a refused request,
+  critical overflow or incomplete variants.
+
+**Escalation.** A task is handed up one lane, at most once, by a failed shell command, or by a command that matches
+a stored rule the task's retrievals had not returned. It is off while capture is off.
+
+**What a route does not do.** It runs nothing (Project Brain never runs a skill script, owner 2026-11-30), changes
+no model, permission or pre-tool decision, and is not permission to act: rules retrieval missed are missing from it.
+Only Claude Code reports a failed command; on other hosts only an agent's `check_action` can hand a task up. A
+session that reuses one trace (MCP only) records one route. A lane set too high cannot be detected.
+
+**The switch.** `TUNING.routeShown` is off. On, it adds one advice line to the prompt's context and on a hand-up.
+It may be turned on only when every bar in `tests/fixtures/route/targets.json` is met, then with the owner's yes
+after two weeks of recorded routes. The commit gate holds the lanes to `tests/fixtures/route/baseline.json`; it
+does not gate the bars, and nothing enforces the owner's yes.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1` stops all hooks and retrieval immediately.
