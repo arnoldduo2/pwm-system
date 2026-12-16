@@ -1032,6 +1032,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
 
   const exclude = new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
+  // Read before the list is trimmed for size.
+  const namesProject = mentionedProjects.length > 0;
 
   // Classification: what is covered by matched phrases, and what is left over.
   const covered = new Set<string>();
@@ -1125,6 +1127,7 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
         variantTraversalIncomplete,
         variantScanPerformed: hasRelationship,
         unresolved: shownUnresolved,
+        ...(namesProject ? { namesProject: true as const } : {}),
       },
       mentionedProjects: [...mentionedProjects],
       lookup,

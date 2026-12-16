@@ -22382,8 +22382,11 @@ function publicPack(pack) {
     delete copy.strong;
     return copy;
   };
+  const resolution = { ...pack.resolution };
+  delete resolution.namesProject;
   return {
     ...pack,
+    resolution,
     instanceCard: pack.instanceCard.map(bare),
     subjectKit: pack.subjectKit.map(bare)
   };
@@ -32816,6 +32819,7 @@ function resolveContext(db, request) {
   ) : [];
   const exclude = /* @__PURE__ */ new Set([current?.id ?? "", target?.id ?? ""]);
   const mentionedProjects = lookup === null ? mentioned(db, request.task, exclude) : [];
+  const namesProject = mentionedProjects.length > 0;
   const covered = /* @__PURE__ */ new Set();
   for (const s of found) for (const t of s.covered) covered.add(t);
   if (lookup !== null || mentionedProjects.length > 0) {
@@ -32879,7 +32883,8 @@ function resolveContext(db, request) {
         overflowCritical: [...overflowCritical],
         variantTraversalIncomplete,
         variantScanPerformed: hasRelationship,
-        unresolved: shownUnresolved
+        unresolved: shownUnresolved,
+        ...namesProject ? { namesProject: true } : {}
       },
       mentionedProjects: [...mentionedProjects],
       lookup,
@@ -34015,7 +34020,8 @@ function route(pack) {
   if (care.length > 0) return { lane: "full", reasons: care };
   const strong = [...pack.instanceCard, ...pack.subjectKit].filter((e) => e.strong === true);
   const covered = (unresolved?.length ?? 0) <= TUNING.routeReflexMaxUncovered;
-  if (matchClass === "known" && covered && strong.some(sure)) {
+  const elsewhere = pack.resolution.namesProject === true;
+  if (matchClass === "known" && covered && !elsewhere && strong.some(sure)) {
     return { lane: "reflex", reasons: ["proven-skill"] };
   }
   return strong.some(usable2) ? { lane: "routine", reasons: ["strong-match"] } : { lane: "full", reasons: ["no-strong-match"] };

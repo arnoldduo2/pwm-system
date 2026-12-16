@@ -184,6 +184,11 @@ export interface ProjectPointer {
 }
 
 export interface Resolution {
+  /**
+   * The task names another project: those words count as covered, so the router may not choose
+   * reflex. Kept when the directory card is trimmed for size. Read in process only (`publicPack`).
+   */
+  readonly namesProject?: true;
   readonly variantTraversalIncomplete?: boolean;
   readonly variantScanPerformed?: boolean;
   readonly taskFrame: TaskFrame;
@@ -283,8 +288,11 @@ export function publicPack(pack: ContextPack): ContextPack {
     delete copy.strong;
     return copy;
   };
+  const resolution: { -readonly [K in keyof Resolution]: Resolution[K] } = { ...pack.resolution };
+  delete resolution.namesProject;
   return {
     ...pack,
+    resolution,
     instanceCard: pack.instanceCard.map(bare),
     subjectKit: pack.subjectKit.map(bare),
   };

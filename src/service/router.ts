@@ -40,7 +40,9 @@ export function route(pack: ContextPack): Route {
 
   const strong = [...pack.instanceCard, ...pack.subjectKit].filter((e) => e.strong === true);
   const covered = (unresolved?.length ?? 0) <= TUNING.routeReflexMaxUncovered;
-  if (matchClass === "known" && covered && strong.some(sure)) {
+  // Words that name another project count as covered, though nothing stored answers them.
+  const elsewhere = pack.resolution.namesProject === true;
+  if (matchClass === "known" && covered && !elsewhere && strong.some(sure)) {
     return { lane: "reflex", reasons: ["proven-skill"] };
   }
   return strong.some(usable)

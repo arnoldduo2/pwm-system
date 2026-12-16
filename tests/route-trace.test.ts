@@ -3,9 +3,11 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli/main.js";
 import { TUNING } from "../src/config/tuning.js";
+import { publicPack } from "../src/domain/pack.js";
 import { createMcpServer } from "../src/mcp/server.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { estimateTokens } from "../src/retrieval/tokens.js";
+import { route } from "../src/service/router.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 import { cleanup } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
@@ -262,5 +264,62 @@ describe("what leaves the process", () => {
     });
     expect(out.join("\n")).toContain("shop-vat");
     expect(out.join("\n")).not.toContain('"strong"');
+  });
+});
+
+describe("a task that names another project", () => {
+  /** A proven skill in the shop, and a private project known by an alias. */
+  function named() {
+    const w = learningWorld();
+    w.service.seed({
+      version: 1,
+      projects: [
+        {
+          id: "quiet",
+          name: "Quiet",
+          root: w.outside,
+          visibility: "private",
+          aliases: ["nightjar"],
+        },
+      ],
+      entries: [
+        {
+          id: "shop-sweep",
+          scope: "project",
+          scopeKey: "shop",
+          type: "skill",
+          stability: "decision",
+          triggers: ["sweep quays"],
+          fact: "Sweep the quays.",
+        },
+      ],
+    });
+    for (let i = 0; i < 3; i += 1) {
+      w.service.ownerSkillOutcome({ entryId: "shop-sweep", outcome: "success" });
+    }
+    return w;
+  }
+
+  const task = (w: ReturnType<typeof named>, text: string, service = w.service) =>
+    service.getContext({ task: text, cwd: w.shop });
+
+  it("is never reflex, even by a private project's alias", () => {
+    const w = named();
+    expect(route(task(w, "sweep quays")).lane).toBe("reflex");
+    const pack = task(w, "sweep quays nightjar");
+    expect(pack.mentionedProjects?.map((p) => p.id)).toEqual(["quiet"]);
+    expect(route(pack).lane).not.toBe("reflex");
+    expect(JSON.stringify(publicPack(pack))).not.toContain("namesProject");
+  });
+
+  it("stays so when the project's card is trimmed for size", () => {
+    const w = named();
+    // A limit the pack without the card fills exactly.
+    const limit = task(w, "sweep quays").resolution.estimatedTokens;
+    const tight = w.with({ limits: { maxTokens: limit } });
+    const pack = task(w, "sweep quays nightjar", tight);
+    expect(pack.mentionedProjects).toEqual([]);
+    expect(pack.subjectKit.map((e) => e.id)).toContain("shop-sweep");
+    expect(route(pack).lane).not.toBe("reflex");
   });
 });
