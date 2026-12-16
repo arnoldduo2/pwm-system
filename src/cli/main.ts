@@ -1448,9 +1448,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         return 0;
       }
       case "allowlist": {
-        // Read-only, and never opens the store: the file is edited by hand.
+        // Never opens the store; the allowlist is edited by hand.
         const dir = allowlistDir(io.home);
         const found = loadAllowlist(dir);
+        // A root removed by hand stops being watched by the shells at once, not at the next reading.
+        service.syncShellRoots();
         if (rest[0] === "show" && rest.length === 1) {
           if (found.state === "absent") {
             io.out(

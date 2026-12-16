@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TUNING } from "../src/config/tuning.js";
 import { snippetFor } from "../src/observer/shell-snippets.js";
 import { syncRootsFile } from "../src/observer/spool.js";
 import { cleanup, tmpDir } from "./helpers.js";
@@ -205,6 +206,20 @@ describe.runIf(POWERSHELL !== null)("the block in Windows PowerShell", () => {
     expect(out).toContain("OLD[");
   });
 
+  it("stops appending once the spool is at its size cap", () => {
+    const l = lab();
+    fs.writeFileSync(l.spool, "x".repeat(TUNING.shellSpoolMaxBytes + 10));
+    runPowerShell(l, psProfile(l), [fns, `Set-Location '${l.inside}'`, "pnpm test", "git status"]);
+    expect(fs.statSync(l.spool).size).toBe(TUNING.shellSpoolMaxBytes + 10);
+  });
+
+  it("records nothing once the roots file is empty", () => {
+    const l = lab();
+    fs.writeFileSync(l.roots, "");
+    runPowerShell(l, psProfile(l), [fns, `Set-Location '${l.inside}'`, "pnpm test"]);
+    expect(readSpool(l)).toEqual([]);
+  });
+
   it("keeps argument text out of the spool, and drops assignments whole", () => {
     const l = lab();
     runPowerShell(l, psProfile(l), [
@@ -312,6 +327,20 @@ describe.runIf(BASH !== null)("the block in Git Bash", () => {
     expect(rows.filter((r) => r[4] === "pnpm")).toHaveLength(1);
     expect(rows.every((r) => (r[6] ?? "").toLowerCase().includes("appdev/proj"))).toBe(true);
     expect(out).toContain("PBPROMPT> ");
+  });
+
+  it("stops appending once the spool is at its size cap", () => {
+    const l = lab();
+    fs.writeFileSync(l.spool, "x".repeat(TUNING.shellSpoolMaxBytes + 10));
+    runBash(l, bashProfile(l), [fns, `cd '${posix(l.inside)}'`, "pnpm test", "git status"]);
+    expect(fs.statSync(l.spool).size).toBe(TUNING.shellSpoolMaxBytes + 10);
+  });
+
+  it("records nothing once the roots file is empty", () => {
+    const l = lab();
+    fs.writeFileSync(l.roots, "");
+    runBash(l, bashProfile(l), [fns, `cd '${posix(l.inside)}'`, "pnpm test"]);
+    expect(readSpool(l)).toEqual([]);
   });
 
   it("keeps argument text out of the spool, and drops assignments whole", () => {

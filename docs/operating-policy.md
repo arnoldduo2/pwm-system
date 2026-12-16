@@ -861,8 +861,12 @@ in merged host configs) is the host's own lookup and is not covered.
 - **Kept.** Rows in the store for 30 days (`shellRetentionDays`), at most 1 MB of spool read in a step. The end
   of a task may show the agent up to 8 short lines of program words, labelled as data and not instructions.
 - **Off.** `PROJECT_BRAIN_DISABLED=1` and `brain disable` stop ingest; `PROJECT_BRAIN_CAPTURE=off` stops ingest,
-  the learning tool and the reminder. Turning the shell switch off in the allowlist makes the next ingest delete
-  the spool.
+  the learning tool and the reminder. In both cases the next hook empties the roots file the shell blocks read,
+  so they stop writing at the source (the store is not needed). A root removed from the allowlist is taken out
+  of that file by the next `brain allowlist show` or `check`, or the next ingest. Turning the shell switch off
+  in the allowlist makes the next ingest delete the spool. A block adds no line once the spool holds 1 MB.
+  These take effect when a hook or one of those commands runs, not at the instant of the change; capture-off is
+  per process, so a session that still has capture on writes the roots file again.
 - **Not covered.** A shell started without the block records nothing; a tool that replaces `PROMPT_COMMAND` or
   the PowerShell prompt after the block can switch it off (the block checks for itself each time it is sourced);
   a PowerShell function that wraps a program reports exit code 0, as `$?` does; no process watches files, and

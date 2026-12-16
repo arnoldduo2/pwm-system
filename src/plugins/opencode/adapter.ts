@@ -72,6 +72,8 @@ export function createOpenCodeAdapter(
     hookNames: OPENCODE_HOOK_NAMES,
     handle(event: string, rawInput: string): string {
       try {
+        // The kill switch also stops the shell blocks at the source.
+        if (!service.enabled()) service.syncShellRoots();
         if (!service.enabled() || !isOpenCodeEvent(event)) return "";
         const record = asRecord(JSON.parse(rawInput));
         const id = asRecord(record["session"])["id"];

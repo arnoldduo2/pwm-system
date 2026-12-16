@@ -1,4 +1,5 @@
 import { allowlistDir, loadAllowlist } from "../config/allowlist.js";
+import { stopShellCapture, syncRootsFile } from "../observer/spool-files.js";
 import { ingestSpool, spoolPaths, type IngestResult } from "../observer/spool.js";
 import { LearnInput, type LearnItemResult } from "../domain/learning.js";
 import { recordLearning } from "../learning/pass.js";
@@ -33,6 +34,11 @@ export interface LearningPassOps {
    * Project Brain is not set up, is disabled, capture is off, or the store is not current.
    */
   ingestShell(): IngestResult;
+  /**
+   * Keep the roots file the shell blocks read in step: emptied while capture is off or the brain
+   * is disabled, else the allowlist as it is now. Never opens the store.
+   */
+  syncShellRoots(): void;
   /** What was run in this session's project since the session began; at most a few short lines. */
   shellDigest(request: { host: string; hostSessionId: string }): string[];
   /**
@@ -86,9 +92,26 @@ export interface LearningPassContext {
 }
 
 export function createLearningPassOps(ctx: LearningPassContext): LearningPassOps {
+  function syncShellRoots(): void {
+    const configDir = allowlistDir(ctx.home);
+    const roots = spoolPaths(configDir).roots;
+    let off = ctx.captureOff;
+    try {
+      ctx.requireEnabled();
+    } catch {
+      off = true;
+    }
+    if (off) stopShellCapture(roots);
+    else syncRootsFile(loadAllowlist(configDir), roots);
+  }
+
   return {
+    syncShellRoots,
+
     ingestShell(): IngestResult {
       const none = { read: 0, kept: 0, dropped: 0 };
+      // The shells are told first, so they stop writing even though nothing is read.
+      syncShellRoots();
       if (ctx.captureOff) return none;
       ctx.requireEnabled();
       const configDir = allowlistDir(ctx.home);

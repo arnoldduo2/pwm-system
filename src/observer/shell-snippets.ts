@@ -12,6 +12,8 @@
  * or the exit code the owner sees.
  */
 
+import { TUNING } from "../config/tuning.js";
+
 export type ObserveShell = "powershell" | "bash";
 
 export const BLOCK_START = "# >>> project-brain observe >>>";
@@ -139,6 +141,8 @@ function powershell(spoolFile: string, rootsFile: string): string[] {
     "                  $__app = Get-Command $__first -CommandType Application -ErrorAction Ignore | Select-Object -First 1",
     "                  if ($__app -and $__pbCode -is [int] -and $__pbCode -gt 0 -and $__pbCode -lt 256) { $__rc = $__pbCode }",
     "                }",
+    "                $__fi = New-Object IO.FileInfo($__s.Spool)",
+    `                if ($__fi.Exists -and $__fi.Length -ge ${String(TUNING.shellSpoolMaxBytes)}) { throw 'full' }`,
     "                $__t = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()",
     `                $__line = (@('${SPOOL_VERSION}', 'powershell', $__t, $__rc, $__p, $__sub, $__dir) -join [char]9) + [char]10`,
     "                $__dirName = [IO.Path]::GetDirectoryName($__s.Spool)",
@@ -209,6 +213,7 @@ function bash(spoolFile: string, rootsFile: string): string[] {
     `    case "$p" in ${alternatives(DROPPED_PROGRAMS)}) return 0 ;; esac`,
     '    [[ "$sub" =~ ^[a-z][a-z0-9-]{0,24}$ ]] || sub=""',
     `    case "$p" in ${alternatives(SUBCOMMAND_PROGRAMS)}) ;; *) sub="" ;; esac`,
+    `    [ -f "$__pb_spool" ] && [ "$(wc -c < "$__pb_spool")" -ge ${String(TUNING.shellSpoolMaxBytes)} ] && return 0`,
     '    t="${EPOCHSECONDS:-$(date +%s)}"',
     `    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '${SPOOL_VERSION}' bash "$t" "$__pb_rc" "$p" "$sub" "$dir" >> "$__pb_spool"`,
     "  }",

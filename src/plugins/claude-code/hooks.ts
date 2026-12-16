@@ -156,7 +156,11 @@ export function createClaudeCodeAdapter(
     handle(event: string, rawInput: string): string {
       try {
         // Checked without opening the store: the kill switch leaves it completely alone.
-        if (!service.enabled()) return "";
+        if (!service.enabled()) {
+          // The kill switch also stops the shell blocks at the source.
+          service.syncShellRoots();
+          return "";
+        }
         const lifecycleEvent = claudeEvent(event);
         if (lifecycleEvent === null) return "";
         const record = asRecord(rawInput.trim() === "" ? {} : JSON.parse(rawInput));

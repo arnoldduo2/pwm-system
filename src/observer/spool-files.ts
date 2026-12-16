@@ -45,6 +45,18 @@ export function replaceFile(file: string, content: string): void {
 }
 
 /**
+ * Empty the roots copy, so every shell block stops at the source. Used while capture is off or the
+ * brain is disabled. Never creates the file and never throws.
+ */
+export function stopShellCapture(rootsFile: string): void {
+  try {
+    if (fs.statSync(rootsFile).size > 0) replaceFile(rootsFile, "");
+  } catch {
+    // Never written, or not ours to change: there is nothing to stop.
+  }
+}
+
+/**
  * Make the plain-text copy of the allowlist roots that the shell blocks read. Empty (or absent
  * when it never existed) while shell capture may not run, so the shells record nothing.
  */

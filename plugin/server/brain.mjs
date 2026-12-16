@@ -34262,7 +34262,10 @@ function createClaudeCodeAdapter(service, fallbackCwd, options = {}) {
     hookNames: CLAUDE_CODE_HOOK_NAMES,
     handle(event, rawInput) {
       try {
-        if (!service.enabled()) return "";
+        if (!service.enabled()) {
+          service.syncShellRoots();
+          return "";
+        }
         const lifecycleEvent = claudeEvent(event);
         if (lifecycleEvent === null) return "";
         const record4 = asRecord2(rawInput.trim() === "" ? {} : JSON.parse(rawInput));
@@ -34342,6 +34345,7 @@ function createOpenCodeAdapter(service, fallbackCwd, options = {}) {
     hookNames: OPENCODE_HOOK_NAMES,
     handle(event, rawInput) {
       try {
+        if (!service.enabled()) service.syncShellRoots();
         if (!service.enabled() || !isOpenCodeEvent(event)) return "";
         const record4 = asRecord3(JSON.parse(rawInput));
         const id = asRecord3(record4["session"])["id"];
@@ -37095,6 +37099,58 @@ ${f.text}`).digest("hex").slice(0, 10)}`;
   };
 }
 
+// src/observer/spool-files.ts
+import fs19 from "node:fs";
+import path20 from "node:path";
+var SPOOL_FILENAME = "spool.tsv";
+var ROOTS_FILENAME = "roots.txt";
+var LAST_INGEST_FILENAME = "last-ingest.txt";
+function spoolPaths(configDir) {
+  const dir = path20.join(configDir, "observe");
+  return {
+    dir,
+    spool: path20.join(dir, SPOOL_FILENAME),
+    roots: path20.join(dir, ROOTS_FILENAME),
+    lastIngest: path20.join(dir, LAST_INGEST_FILENAME)
+  };
+}
+function shellForms(root) {
+  const forms = [root];
+  const drive = /^([a-zA-Z]):[\\/]+(.*)$/.exec(root);
+  if (process.platform === "win32" && drive !== null) {
+    const letter = (drive[1] ?? "").toLowerCase();
+    const rest = (drive[2] ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
+    forms.push(`/${letter}/${rest}`, `/cygdrive/${letter}/${rest}`, `/mnt/${letter}/${rest}`);
+  }
+  return forms;
+}
+function replaceFile(file, content) {
+  const temp = `${file}.tmp-${String(process.pid)}`;
+  fs19.writeFileSync(temp, content);
+  fs19.renameSync(temp, file);
+}
+function stopShellCapture(rootsFile) {
+  try {
+    if (fs19.statSync(rootsFile).size > 0) replaceFile(rootsFile, "");
+  } catch {
+  }
+}
+function syncRootsFile(allowlist, rootsFile) {
+  const roots = allowlist.state === "ok" && allowlist.shell ? allowlist.roots.flatMap((r) => shellForms(r)) : [];
+  const content = roots.length === 0 ? "" : `${roots.join("\n")}
+`;
+  let current;
+  try {
+    current = fs19.readFileSync(rootsFile, "utf8");
+  } catch {
+    current = null;
+  }
+  if (current === content) return;
+  if (current === null && content === "") return;
+  fs19.mkdirSync(path20.dirname(rootsFile), { recursive: true });
+  replaceFile(rootsFile, content);
+}
+
 // src/observer/spool.ts
 import fs20 from "node:fs";
 import path21 from "node:path";
@@ -37263,6 +37319,8 @@ function powershell(spoolFile, rootsFile) {
     "                  $__app = Get-Command $__first -CommandType Application -ErrorAction Ignore | Select-Object -First 1",
     "                  if ($__app -and $__pbCode -is [int] -and $__pbCode -gt 0 -and $__pbCode -lt 256) { $__rc = $__pbCode }",
     "                }",
+    "                $__fi = New-Object IO.FileInfo($__s.Spool)",
+    `                if ($__fi.Exists -and $__fi.Length -ge ${String(TUNING.shellSpoolMaxBytes)}) { throw 'full' }`,
     "                $__t = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()",
     `                $__line = (@('${SPOOL_VERSION}', 'powershell', $__t, $__rc, $__p, $__sub, $__dir) -join [char]9) + [char]10`,
     "                $__dirName = [IO.Path]::GetDirectoryName($__s.Spool)",
@@ -37330,6 +37388,7 @@ function bash(spoolFile, rootsFile) {
     `    case "$p" in ${alternatives(DROPPED_PROGRAMS)}) return 0 ;; esac`,
     '    [[ "$sub" =~ ^[a-z][a-z0-9-]{0,24}$ ]] || sub=""',
     `    case "$p" in ${alternatives(SUBCOMMAND_PROGRAMS)}) ;; *) sub="" ;; esac`,
+    `    [ -f "$__pb_spool" ] && [ "$(wc -c < "$__pb_spool")" -ge ${String(TUNING.shellSpoolMaxBytes)} ] && return 0`,
     '    t="${EPOCHSECONDS:-$(date +%s)}"',
     `    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '${SPOOL_VERSION}' bash "$t" "$__pb_rc" "$p" "$sub" "$dir" >> "$__pb_spool"`,
     "  }",
@@ -37350,52 +37409,6 @@ function bash(spoolFile, rootsFile) {
 function snippetFor(shell, spoolFile, rootsFile) {
   const lines = shell === "powershell" ? powershell(spoolFile, rootsFile) : bash(spoolFile, rootsFile);
   return lines.join("\n");
-}
-
-// src/observer/spool-files.ts
-import fs19 from "node:fs";
-import path20 from "node:path";
-var SPOOL_FILENAME = "spool.tsv";
-var ROOTS_FILENAME = "roots.txt";
-var LAST_INGEST_FILENAME = "last-ingest.txt";
-function spoolPaths(configDir) {
-  const dir = path20.join(configDir, "observe");
-  return {
-    dir,
-    spool: path20.join(dir, SPOOL_FILENAME),
-    roots: path20.join(dir, ROOTS_FILENAME),
-    lastIngest: path20.join(dir, LAST_INGEST_FILENAME)
-  };
-}
-function shellForms(root) {
-  const forms = [root];
-  const drive = /^([a-zA-Z]):[\\/]+(.*)$/.exec(root);
-  if (process.platform === "win32" && drive !== null) {
-    const letter = (drive[1] ?? "").toLowerCase();
-    const rest = (drive[2] ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
-    forms.push(`/${letter}/${rest}`, `/cygdrive/${letter}/${rest}`, `/mnt/${letter}/${rest}`);
-  }
-  return forms;
-}
-function replaceFile(file, content) {
-  const temp = `${file}.tmp-${String(process.pid)}`;
-  fs19.writeFileSync(temp, content);
-  fs19.renameSync(temp, file);
-}
-function syncRootsFile(allowlist, rootsFile) {
-  const roots = allowlist.state === "ok" && allowlist.shell ? allowlist.roots.flatMap((r) => shellForms(r)) : [];
-  const content = roots.length === 0 ? "" : `${roots.join("\n")}
-`;
-  let current;
-  try {
-    current = fs19.readFileSync(rootsFile, "utf8");
-  } catch {
-    current = null;
-  }
-  if (current === content) return;
-  if (current === null && content === "") return;
-  fs19.mkdirSync(path20.dirname(rootsFile), { recursive: true });
-  replaceFile(rootsFile, content);
 }
 
 // src/observer/spool.ts
@@ -37793,9 +37806,23 @@ var EMPTY_WEEK = {
   unverified: []
 };
 function createLearningPassOps(ctx) {
+  function syncShellRoots() {
+    const configDir = allowlistDir(ctx.home);
+    const roots = spoolPaths(configDir).roots;
+    let off = ctx.captureOff;
+    try {
+      ctx.requireEnabled();
+    } catch {
+      off = true;
+    }
+    if (off) stopShellCapture(roots);
+    else syncRootsFile(loadAllowlist(configDir), roots);
+  }
   return {
+    syncShellRoots,
     ingestShell() {
       const none = { read: 0, kept: 0, dropped: 0 };
+      syncShellRoots();
       if (ctx.captureOff) return none;
       ctx.requireEnabled();
       const configDir = allowlistDir(ctx.home);
@@ -45748,6 +45775,7 @@ ${HELP}`);
       case "allowlist": {
         const dir = allowlistDir(io2.home);
         const found = loadAllowlist(dir);
+        service.syncShellRoots();
         if (rest[0] === "show" && rest.length === 1) {
           if (found.state === "absent") {
             io2.out(
