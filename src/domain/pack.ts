@@ -39,6 +39,23 @@ export interface Notice {
   readonly contradicts: string | null;
 }
 
+/** How much care a task gets (wave 5b). Advice from stored matches: a lane grants nothing. */
+export type Lane = "reflex" | "routine" | "full";
+
+/** Why a lane was chosen, or raised. Fixed words only: no id and no text from a task or entry. */
+export type RouteReason =
+  | "proven-skill"
+  | "strong-match"
+  | "no-strong-match"
+  | "novel"
+  | "related-but-novel"
+  | "lookup"
+  | "refused"
+  | "critical-overflow"
+  | "variants-incomplete"
+  | "tool-failed"
+  | "rule-unexpected";
+
 export interface PackEntry {
   readonly trust?: "approved-knowledge";
   readonly expansion?: { readonly tool: "get_entry"; readonly id: string };
@@ -50,6 +67,8 @@ export interface PackEntry {
   readonly critical: boolean;
   /** Why it was selected, in plain words. */
   readonly why: string;
+  /** Set when the task itself held every word of one of its phrases. */
+  readonly strong?: true;
   /** The project it belongs to, when it is project knowledge. */
   readonly projectId?: string | null;
   /** Set when the fact should be checked before it is relied on. */

@@ -375,6 +375,10 @@ function toPackEntry(s: Scored): PackEntry {
     text: s.entry.text,
     critical: s.entry.critical,
     why: whySelected(s),
+    // Brought in beside another entry, it carries that entry's strength: not its own to show.
+    ...(s.strong && (s.relatedTo ?? s.disputeOf ?? s.replaces ?? s.role) === undefined
+      ? { strong: true as const }
+      : {}),
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     ...(s.entry.action ? { action: s.entry.action } : {}),

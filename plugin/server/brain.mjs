@@ -23454,7 +23454,10 @@ var TUNING = {
   /** Most bytes of the spool read in one step. */
   shellSpoolMaxBytes: 1048576,
   /** Most decisions in one batch. */
-  batchMax: 15
+  batchMax: 15,
+  // --- The router (wave 5b). Changed through the eval gate. ---
+  /** A task with more uncovered words than this is never reflex. */
+  routeReflexMaxUncovered: 0
 };
 
 // src/storage/db.ts
@@ -32281,6 +32284,8 @@ function toPackEntry(s) {
     text: s.entry.text,
     critical: s.entry.critical,
     why: whySelected(s),
+    // Brought in beside another entry, it carries that entry's strength: not its own to show.
+    ...s.strong && (s.relatedTo ?? s.disputeOf ?? s.replaces ?? s.role) === void 0 ? { strong: true } : {},
     projectId: s.entry.projectId,
     verify: s.entry.verify,
     ...s.entry.action ? { action: s.entry.action } : {},

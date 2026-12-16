@@ -96,4 +96,8 @@ export const TUNING = {
   shellSpoolMaxBytes: 1_048_576,
   /** Most decisions in one batch. */
   batchMax: 15,
+
+  // --- The router (wave 5b). Changed through the eval gate. ---
+  /** A task with more uncovered words than this is never reflex. */
+  routeReflexMaxUncovered: 0,
 } as const;
