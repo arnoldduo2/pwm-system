@@ -25146,6 +25146,27 @@ function addRoute(db, traceId, lane, reasons) {
        WHERE NOT EXISTS (SELECT 1 FROM trace_event WHERE trace_id = ?1 AND kind = 'route')`
   ).run(traceId, lane, JSON.stringify({ reasons }), db.now().toISOString());
 }
+function selectedOnTrace(db, traceId) {
+  const rows4 = db.sqlite.prepare(
+    `SELECT s.value AS id FROM trace_event e
+       JOIN retrieval_trace r ON r.id = CAST(e.ref AS INTEGER)
+       JOIN json_each(r.selected) s
+       WHERE e.trace_id = ? AND e.kind = 'retrieval'`
+  ).all(traceId);
+  return new Set(rows4.map((r) => text(r, "id")));
+}
+function raiseRoute(db, traceId, reason2) {
+  const raised = db.sqlite.prepare(
+    `INSERT INTO trace_event (trace_id, kind, ref, detail, at)
+       SELECT ?1, 'route', CASE ref WHEN 'reflex' THEN 'routine' ELSE 'full' END,
+         json_object('from', ref, 'reasons', json_array(?2)), ?3
+       FROM trace_event
+       WHERE trace_id = ?1 AND kind = 'route' AND ref <> 'full'
+         AND (SELECT COUNT(*) FROM trace_event WHERE trace_id = ?1 AND kind = 'route') = 1
+       RETURNING ref`
+  ).get(traceId, reason2, db.now().toISOString());
+  return raised === void 0 ? null : text(raised, "ref");
+}
 function deleteSessionTraces(db, sessionIds) {
   const remove = db.sqlite.prepare("DELETE FROM task_trace WHERE session_id = ?");
   for (const id of sessionIds) remove.run(id);
@@ -36590,6 +36611,9 @@ function createActionOps(ctx) {
           ...request,
           ok: !request.failed && !request.interrupted
         });
+        if (request.failed && !request.interrupted && SHELLS[request.tool] !== void 0) {
+          ctx.toolSurprise(db);
+        }
       };
       try {
         const shell = SHELLS[request.tool];
@@ -36735,6 +36759,10 @@ function createActionOps(ctx) {
                 projectId: projectForPath(db, request.cwd)?.id ?? null
               });
             }
+            ctx.ruleSurprise(
+              db,
+              rules.map((r) => r.ref)
+            );
           });
         }
       } catch {
@@ -41393,6 +41421,19 @@ function createBrainService(options) {
       addRoute(db, trace, chosen.lane, chosen.reasons);
     });
   }
+  function toolSurprise(db) {
+    const trace = boundTrace(db);
+    if (captureOff || trace === null) return null;
+    return briefly(db, () => raiseRoute(db, trace, "tool-failed"));
+  }
+  function ruleSurprise(db, entryIds) {
+    const trace = boundTrace(db);
+    if (captureOff || trace === null || entryIds.length === 0) return null;
+    return briefly(db, () => {
+      const seen = selectedOnTrace(db, trace);
+      return entryIds.every((id) => seen.has(id)) ? null : raiseRoute(db, trace, "rule-unexpected");
+    });
+  }
   function traceRan(db, ran) {
     if (captureOff) return;
     briefly(db, () => {
@@ -41538,6 +41579,8 @@ function createBrainService(options) {
       ...ctx,
       limits,
       traceRan,
+      toolSurprise,
+      ruleSurprise,
       propose: (request) => learning.submitProposal(request)
     }),
     ...learning,

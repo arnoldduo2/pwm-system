@@ -10,6 +10,7 @@ import { DAY_MS, type PackLimits } from "../config/limits.js";
 import { proposedBy } from "../learning/proposals.js";
 import { hasOpenFlag, openItem } from "../learning/review.js";
 import type { ActionCheck, Handoff, Ranked, RuleMatch } from "../domain/action.js";
+import type { Lane } from "../domain/pack.js";
 import { advertisementOf } from "../install/hosts.js";
 import { handoffNotice } from "../render/action-text.js";
 import {
@@ -86,6 +87,10 @@ export interface ActionOpsContext {
     db: BrainDb,
     ran: SessionWhere & { tool: string; command?: string | undefined; ok: boolean },
   ): void;
+  /** A failed command hands the bound trace's task up; the new lane, or null. */
+  toolSurprise(db: BrainDb): Lane | null;
+  /** So does a command rule whose entry the task had not retrieved. */
+  ruleSurprise(db: BrainDb, entryIds: readonly string[]): Lane | null;
   readonly limits: PackLimits;
   requireEnabled(): void;
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
@@ -281,6 +286,10 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
           ...request,
           ok: !request.failed && !request.interrupted,
         });
+        // A command the user stopped is no surprise.
+        if (request.failed && !request.interrupted && SHELLS[request.tool] !== undefined) {
+          ctx.toolSurprise(db);
+        }
       };
       try {
         const shell = SHELLS[request.tool];
@@ -445,6 +454,11 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
                 projectId: projectForPath(db, request.cwd)?.id ?? null,
               });
             }
+            // Recorded beside the check: it changes nothing in the answer.
+            ctx.ruleSurprise(
+              db,
+              rules.map((r) => r.ref),
+            );
           });
         }
       } catch {

@@ -50,7 +50,7 @@ import type {
   RevisionRecord,
 } from "../domain/entry.js";
 import type { Maturity, Standing } from "../domain/learning.js";
-import type { ContextPack, MemoryIndex, ProjectPointer } from "../domain/pack.js";
+import type { ContextPack, Lane, MemoryIndex, ProjectPointer } from "../domain/pack.js";
 import { NOT_SET_UP, badConfigNotice, storeMissingNotice } from "../render/pack-text.js";
 import { areasOf, eligibleFor, packWithoutStore, resolveContext } from "../retrieval/resolve.js";
 import { ContinuationStore, type ContinuationBinding } from "../retrieval/continuation.js";
@@ -138,6 +138,8 @@ import { keptFromCommand } from "../observer/spool.js";
 import { looksSecret } from "../safety/secrets.js";
 import {
   addRoute,
+  raiseRoute,
+  selectedOnTrace,
   bindTrace,
   boundTrace,
   briefly,
@@ -774,6 +776,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     });
   }
 
+  /** A shell command failed: the task goes up one lane. Silent, like every trace write. */
+  function toolSurprise(db: BrainDb): Lane | null {
+    const trace = boundTrace(db);
+    if (captureOff || trace === null) return null;
+    return briefly(db, () => raiseRoute(db, trace, "tool-failed"));
+  }
+
+  /** A command rule fired. It is a surprise when the task had not retrieved one of the entries. */
+  function ruleSurprise(db: BrainDb, entryIds: readonly string[]): Lane | null {
+    const trace = boundTrace(db);
+    if (captureOff || trace === null || entryIds.length === 0) return null;
+    return briefly(db, () => {
+      const seen = selectedOnTrace(db, trace);
+      return entryIds.every((id) => seen.has(id))
+        ? null
+        : raiseRoute(db, trace, "rule-unexpected");
+    });
+  }
+
   /** A tool the host ran, on the trace bound to this connection. Never fails the hook. */
   function traceRan(
     db: BrainDb,
@@ -969,6 +990,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       ...ctx,
       limits,
       traceRan,
+      toolSurprise,
+      ruleSurprise,
       propose: (request) => learning.submitProposal(request),
     }),
     ...learning,

@@ -123,6 +123,39 @@ export function addRoute(
     .run(traceId, lane, JSON.stringify({ reasons }), db.now().toISOString());
 }
 
+/** The entries the trace's retrievals selected. */
+export function selectedOnTrace(db: BrainDb, traceId: string): ReadonlySet<string> {
+  const rows = db.sqlite
+    .prepare(
+      `SELECT s.value AS id FROM trace_event e
+       JOIN retrieval_trace r ON r.id = CAST(e.ref AS INTEGER)
+       JOIN json_each(r.selected) s
+       WHERE e.trace_id = ? AND e.kind = 'retrieval'`,
+    )
+    .all(traceId);
+  return new Set(rows.map((r) => text(r, "id")));
+}
+
+/**
+ * Hand the task up one lane after a surprise, and return the lane it now has. Once a task: a
+ * trace with no route, with two, or already full gets nothing and returns null. One statement,
+ * so two hooks at once cannot both raise it.
+ */
+export function raiseRoute(db: BrainDb, traceId: string, reason: RouteReason): Lane | null {
+  const raised = db.sqlite
+    .prepare(
+      `INSERT INTO trace_event (trace_id, kind, ref, detail, at)
+       SELECT ?1, 'route', CASE ref WHEN 'reflex' THEN 'routine' ELSE 'full' END,
+         json_object('from', ref, 'reasons', json_array(?2)), ?3
+       FROM trace_event
+       WHERE trace_id = ?1 AND kind = 'route' AND ref <> 'full'
+         AND (SELECT COUNT(*) FROM trace_event WHERE trace_id = ?1 AND kind = 'route') = 1
+       RETURNING ref`,
+    )
+    .get(traceId, reason, db.now().toISOString());
+  return raised === undefined ? null : (text(raised, "ref") as Lane);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Removal. Events go with their trace (ON DELETE CASCADE).
 // ---------------------------------------------------------------------------------------------
