@@ -164,6 +164,11 @@ describe("the kind of a miss", () => {
     expect(missKind(ledger, "round the vat on an invoice")).toBe("vocabulary");
   });
 
+  it("does not count an action word as shared vocabulary", () => {
+    const tested = entry("t", "Run the test suite before a release.");
+    expect(missKind(tested, "test the vat rounding")).toBe("vocabulary");
+  });
+
   it("is ranking when a word is shared but the entry did not come", () => {
     expect(missKind(ledger, "change the ledger")).toBe("ranking");
     expect(missKind(ledger, "pick a format")).toBe("ranking");

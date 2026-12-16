@@ -268,16 +268,10 @@ export function handleLifecycle(
   if (event === "tool-result") {
     const command = str(asRecord(toolInput), "command");
     if (tool === undefined || command === undefined) return { kind: "none" };
-    if (hostSessionId !== undefined) {
-      const ok =
-        input.failed !== true &&
-        input.interrupted !== true &&
-        asRecord(toolResponse)["interrupted"] !== true;
-      // A hand-off's command is for the user to run: it has not run.
-      const ran = isHandoffTool(tool) ? {} : { command };
-      // Before anything the result teaches is written, so the trace keeps the order.
+    // A hand-off's command is for the user to run: only that the tool was called is traced.
+    if (isHandoffTool(tool) && hostSessionId !== undefined) {
       quietly(() => {
-        service.traceTool({ host, hostSessionId, cwd, tool, ok, ...ran });
+        service.traceTool({ host, hostSessionId, cwd, tool, ok: input.failed !== true });
       });
     }
     if (!isHandoffTool(tool)) {

@@ -37,7 +37,8 @@ export function traceReport(t: TraceReport): string {
     ...t.cause.reasons.map((r) => `  ${r}`),
     ...t.notes.map((n) => `Note: ${n}.`),
     "These are hints, not proof. Sub-agents work in their parent's session, so their calls are " +
-      "on the same trace.",
+      "on the same trace. A session idle for 30 minutes beside another in the same folder can " +
+      "have its get_context filed on the other's trace unless it names its session.",
   );
   return lines.join("\n");
 }

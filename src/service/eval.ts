@@ -1,6 +1,6 @@
 import { classifyAgainst } from "../learning/dedup.js";
 import { estimateTokens } from "../retrieval/tokens.js";
-import { tokenize } from "../text/tokens.js";
+import { tokenize, topicTokens } from "../text/tokens.js";
 import { metricsOf, outcomeOf, visibleTo, type HeldoutCase, type HeldoutSeed } from "./heldout.js";
 
 /**
@@ -135,5 +135,6 @@ export function missKind(entry: EvalEntry, task: string): "vocabulary" | "rankin
   const stored = new Set(
     tokenize([entry.fact, ...(entry.triggers ?? []), ...(entry.examples ?? [])].join(" ")),
   );
-  return tokenize(task).some((t) => stored.has(t)) ? "ranking" : "vocabulary";
+  // Action words say what to do, not what about: sharing one is not sharing a subject.
+  return topicTokens(tokenize(task)).some((t) => stored.has(t)) ? "ranking" : "vocabulary";
 }

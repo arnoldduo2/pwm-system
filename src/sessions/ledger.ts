@@ -284,7 +284,9 @@ function enforceCap(
  */
 export function deleteSession(db: BrainDb, id: string): { records: number } {
   return withTransaction(db, () => {
-    mustSession(db, id);
+    // A server process that only read has traces and no session row: those can still be removed.
+    const traced = db.sqlite.prepare("SELECT 1 FROM task_trace WHERE session_id = ?").get(id);
+    if (getSession(db, id) === null && traced === undefined) mustSession(db, id);
     const records = rows(db, "SELECT id FROM session_record WHERE session_id = ?", id);
     for (const r of records)
       run(db, "DELETE FROM session_record_fts WHERE record_id = ?", text(r, "id"));

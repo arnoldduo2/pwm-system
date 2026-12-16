@@ -687,15 +687,14 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   let acting: SessionWhere | undefined;
 
   /**
-   * The session whose trace a request belongs to. For a server process: the host session it was
-   * adopted into; else the open host session of this project that it names; else its own.
+   * The session whose trace a request belongs to. For a server process: the open host session
+   * of this project that it names, since that says which one is asking; else the one it was
+   * adopted into; else its own.
    */
   function traceSession(db: BrainDb, where: SessionWhere): string | null {
     const host = where.hostSession;
     if (host === undefined) return null;
     if (host.host !== "mcp") return sessionIdFor(host.host, host.id);
-    const adopted = adoptedSession(db, where);
-    if (adopted !== null) return adopted.id;
     const named = ownSessionId(where);
     const session = named === null ? null : getSession(db, named);
     if (
@@ -706,7 +705,27 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     ) {
       return session.id;
     }
-    return sessionIdFor(host.host, host.id);
+    return adoptedSession(db, where)?.id ?? sessionIdFor(host.host, host.id);
+  }
+
+  /**
+   * Left where a session's newest task could not be given a trace, so that what follows is not
+   * filed on the task before it. A file, not a row: the store may be what could not be written.
+   */
+  const gapFile = (storeDir: string, session: string): string =>
+    path.join(storeDir, "trace-gap", session.replace(/[^A-Za-z0-9-]/g, "_"));
+
+  function markGap(session: string, gap: boolean): void {
+    try {
+      const file = gapFile(path.dirname(storeFile().file), session);
+      if (!gap) fs.rmSync(file, { force: true });
+      else {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "");
+      }
+    } catch {
+      // The trace is a record, not part of the answer.
+    }
   }
 
   function open(file: string): BrainDb {
@@ -715,7 +734,8 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     if (where !== undefined) {
       briefly(db, () => {
         const session = traceSession(db, where);
-        bindTrace(db, session === null ? null : currentTrace(db, session));
+        const gone = session === null || fs.existsSync(gapFile(path.dirname(file), session));
+        bindTrace(db, gone ? null : currentTrace(db, session));
       });
     }
     return db;
@@ -724,22 +744,46 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
   /** Give this request a trace of its own, or one where its session has none yet. */
   function traceTask(db: BrainDb, request: ContextRequest): void {
     if (acting === undefined || (request.newTask !== true && boundTrace(db) !== null)) return;
-    // A new task never adds to the last one's trace, even when its own cannot be opened.
-    bindTrace(db, null);
-    bindTrace(
-      db,
-      briefly(db, () => {
-        const session = traceSession(db, request);
-        const host = request.channel?.host ?? request.hostSession?.host;
-        return session === null || host === undefined
-          ? null
-          : openTrace(db, {
-              sessionId: session,
-              projectId: projectForPath(db, request.cwd)?.id ?? null,
-              host,
-            });
+    const host = request.channel?.host ?? request.hostSession?.host;
+    const session = briefly(db, () => traceSession(db, request));
+    if (session === null || host === undefined) {
+      bindTrace(db, null);
+      return;
+    }
+    const opened = briefly(db, () =>
+      openTrace(db, {
+        sessionId: session,
+        projectId: projectForPath(db, request.cwd)?.id ?? null,
+        host,
       }),
     );
+    // Null unbinds the last task's trace: a new task never adds to it.
+    bindTrace(db, opened);
+    markGap(session, opened === null);
+  }
+
+  /** A tool the host ran, on the trace bound to this connection. Never fails the hook. */
+  function traceRan(
+    db: BrainDb,
+    ran: SessionWhere & { tool: string; command?: string | undefined; ok: boolean },
+  ): void {
+    if (captureOff) return;
+    briefly(db, () => {
+      // A session that runs tools is alive: it is not to be taken for gone and replaced.
+      const session = traceSession(db, ran);
+      if (session !== null) heartbeat(db, session, false);
+    });
+    const trace = boundTrace(db);
+    if (trace === null) return;
+    const kept = ran.command === undefined ? null : keptFromCommand(ran.command);
+    briefly(db, () => {
+      traceEvent(db, trace, "tool", null, {
+        tool: toolName(ran.tool),
+        ...(kept === null ? {} : { program: kept.program }),
+        ...(kept?.subcommand == null ? {} : { subcommand: kept.subcommand }),
+        ok: ran.ok,
+      });
+    });
   }
 
   /** Every call says whose it is for as long as it runs. All service calls are synchronous. */
@@ -912,6 +956,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     ...createActionOps({
       ...ctx,
       limits,
+      traceRan,
       propose: (request) => learning.submitProposal(request),
     }),
     ...learning,
@@ -1477,21 +1522,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
 
     traceTool(request): void {
       requireEnabled();
-      if (captureOff) return;
       // Never the thing that migrates a store, and nothing is made where there is none.
-      readIfCurrent((db) => {
-        const trace = boundTrace(db);
-        if (trace === null) return;
-        const kept = request.command === undefined ? null : keptFromCommand(request.command);
-        briefly(db, () => {
-          traceEvent(db, trace, "tool", null, {
-            tool: toolName(request.tool),
-            ...(kept === null ? {} : { program: kept.program }),
-            ...(kept?.subcommand == null ? {} : { subcommand: kept.subcommand }),
-            ok: request.ok,
+      if (!captureOff) {
+        readIfCurrent((db) => {
+          traceRan(db, {
+            ...request,
+            hostSession: { host: request.host, id: request.hostSessionId },
           });
         });
-      });
+      }
     },
 
     captureHostArtifact(request): TrackResult | null {

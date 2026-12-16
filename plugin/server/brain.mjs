@@ -31630,7 +31630,8 @@ function enforceCap(db, kind, sessionId) {
 }
 function deleteSession(db, id) {
   return withTransaction(db, () => {
-    mustSession(db, id);
+    const traced = db.sqlite.prepare("SELECT 1 FROM task_trace WHERE session_id = ?").get(id);
+    if (getSession(db, id) === null && traced === void 0) mustSession(db, id);
     const records = rows2(db, "SELECT id FROM session_record WHERE session_id = ?", id);
     for (const r of records)
       run2(db, "DELETE FROM session_record_fts WHERE record_id = ?", text(r, "id"));
@@ -34209,11 +34210,9 @@ function handleLifecycle(service, input, options = {}) {
   if (event === "tool-result") {
     const command = str2(asRecord(toolInput), "command");
     if (tool === void 0 || command === void 0) return { kind: "none" };
-    if (hostSessionId !== void 0) {
-      const ok2 = input.failed !== true && input.interrupted !== true && asRecord(toolResponse)["interrupted"] !== true;
-      const ran = isHandoffTool(tool) ? {} : { command };
+    if (isHandoffTool(tool) && hostSessionId !== void 0) {
       quietly2(() => {
-        service.traceTool({ host, hostSessionId, cwd, tool, ok: ok2, ...ran });
+        service.traceTool({ host, hostSessionId, cwd, tool, ok: input.failed !== true });
       });
     }
     if (!isHandoffTool(tool)) {
@@ -36521,12 +36520,13 @@ function createActionOps(ctx) {
       recordSignal(db, { entryId: entry.id, signal: "restated", sessionId, projectId });
     }
   }
-  function onFailure(request, segments) {
+  function onFailure(request, segments, trace) {
     const kind = failureKind(segments, request.error ?? "");
     const segment = kind === null ? null : blamedSegment(segments, kind);
     if (kind === null || segment === null) return null;
     const seen = {};
     ctx.readIfCurrent((db) => {
+      trace(db);
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
@@ -36537,8 +36537,9 @@ function createActionOps(ctx) {
     if (input !== null) ctx.propose({ ...request, input });
     return BLOCKED_ADVICE;
   }
-  function onSuccess(request, segments) {
+  function onSuccess(request, segments, trace) {
     ctx.readIfCurrent((db) => {
+      trace(db);
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const passed = matchingRules(db, project, segments, db.now(), cwd).filter(
@@ -36569,13 +36570,26 @@ function createActionOps(ctx) {
   return {
     reportToolResult(request) {
       ctx.requireEnabled();
-      const shell = SHELLS[request.tool];
-      if (shell === void 0 || request.interrupted) return { context: null };
-      const segments = readCommand(request.command, shell);
-      if (segments.length === 0) return { context: null };
-      if (request.failed) return { context: onFailure(request, segments) };
-      if (!request.background) onSuccess(request, segments);
-      return { context: null };
+      const done = { traced: false };
+      const trace = (db) => {
+        if (done.traced) return;
+        done.traced = true;
+        ctx.traceRan(db, {
+          ...request,
+          ok: !request.failed && !request.interrupted
+        });
+      };
+      try {
+        const shell = SHELLS[request.tool];
+        if (shell === void 0 || request.interrupted) return { context: null };
+        const segments = readCommand(request.command, shell);
+        if (segments.length === 0) return { context: null };
+        if (request.failed) return { context: onFailure(request, segments, trace) };
+        if (!request.background) onSuccess(request, segments, trace);
+        return { context: null };
+      } finally {
+        if (!done.traced) ctx.readIfCurrent(trace);
+      }
     },
     requestHandoff(request) {
       ctx.requireEnabled();
@@ -38560,6 +38574,22 @@ function renderCaptureAsk(hints, options = { ownerWords: true }) {
 }
 
 // src/service/trace-ops.ts
+function notRecorded(host) {
+  const { events } = advertisementOf(host);
+  return [
+    ...events["tool-result"] === "hook" ? [] : ["shell commands"],
+    ...events["artifact-written"] === "hook" ? [] : ["file writes"],
+    "file reads",
+    "tools the hooks do not report"
+  ].join(", ");
+}
+var SUBJECT_TABLES = [
+  [/^handoff\./, "handoff"],
+  [/^artifact\./, "artifact"],
+  [/^session\.record$/, "session_record"],
+  [/^(session|capture)\./, "session"],
+  [/^project\./, "project"]
+];
 var DEFAULT_LIMIT = 20;
 function createTraceOps(ctx) {
   const readable = (db, cwd, projectId) => {
@@ -38607,19 +38637,33 @@ function createTraceOps(ctx) {
       rejected: strings2(text(r, "rejected"))
     };
   };
+  const projectOf = (db, table, id) => {
+    const column = table === "project" ? "id" : "project_id";
+    const r = db.sqlite.prepare(`SELECT ${column} AS p FROM ${table} WHERE id = ?`).get(id);
+    return r === void 0 ? void 0 : textOrNull(r, "p");
+  };
+  const nameable = (db, cwd, kind, subject) => {
+    let table = SUBJECT_TABLES.find(([kinds]) => kinds.test(kind))?.[1];
+    let id = subject;
+    if (table === void 0) {
+      if (subject === "-" || subject === "evidence") return true;
+      const numbered = /^([pr])(\d+)$/.exec(subject);
+      if (getEntry(db, subject) !== null) return shown4(db, cwd, subject) !== null;
+      if (numbered === null) return false;
+      table = numbered[1] === "p" ? "proposal" : "review_item";
+      id = numbered[2] ?? "";
+    }
+    const project = projectOf(db, table, id);
+    return project !== void 0 && readable(db, cwd, project);
+  };
   const writeText = (db, cwd, ref) => {
     const r = db.sqlite.prepare("SELECT actor, kind, subject FROM audit_event WHERE id = ?").get(Number(ref));
     if (r === void 0) return "the audit row is gone";
+    const kind = text(r, "kind");
+    if (kind.startsWith("grant.")) return `${kind} by ${text(r, "actor")}`;
     const subject = text(r, "subject");
-    const entry = getEntry(db, subject);
-    if (entry !== null && shown4(db, cwd, subject) === null) return null;
-    const proposal = /^p(\d+)$/.exec(subject)?.[1];
-    const project = proposal === void 0 ? subject : textOrNull(
-      db.sqlite.prepare("SELECT project_id FROM proposal WHERE id = ?").get(Number(proposal)) ?? { project_id: null },
-      "project_id"
-    );
-    if (!readable(db, cwd, project)) return null;
-    return `${text(r, "kind")} ${subject} by ${text(r, "actor")}`;
+    if (!nameable(db, cwd, kind, subject)) return null;
+    return `${kind} ${subject} by ${text(r, "actor")}`;
   };
   const toolText = (detail2) => {
     const d = JSON.parse(detail2);
@@ -38746,7 +38790,7 @@ function createTraceOps(ctx) {
           const cause = memory.length > 0 ? { kind: "memory", reasons: memory } : failed.length > 0 ? { kind: "tool", reasons: failed } : {
             kind: "prompt-or-model",
             reasons: [
-              `Nothing served or run explains it. The text is in the transcript of ${host}, host session ${hostSessionId ?? "not on record"}.`
+              `Not recorded for ${host}: ${notRecorded(host)}. The text is in the transcript of ${host}, host session ${hostSessionId ?? "not on record"}.`
             ]
           };
           return {
@@ -41259,14 +41303,24 @@ function createBrainService(options) {
     const host = where.hostSession;
     if (host === void 0) return null;
     if (host.host !== "mcp") return sessionIdFor(host.host, host.id);
-    const adopted = adoptedSession(db, where);
-    if (adopted !== null) return adopted.id;
     const named2 = ownSessionId(where);
     const session = named2 === null ? null : getSession(db, named2);
     if (session !== null && session.host !== "mcp" && session.endedAt === null && session.projectId === (projectForPath(db, where.cwd)?.id ?? null)) {
       return session.id;
     }
-    return sessionIdFor(host.host, host.id);
+    return adoptedSession(db, where)?.id ?? sessionIdFor(host.host, host.id);
+  }
+  const gapFile = (storeDir, session) => path23.join(storeDir, "trace-gap", session.replace(/[^A-Za-z0-9-]/g, "_"));
+  function markGap(session, gap) {
+    try {
+      const file = gapFile(path23.dirname(storeFile().file), session);
+      if (!gap) fs22.rmSync(file, { force: true });
+      else {
+        fs22.mkdirSync(path23.dirname(file), { recursive: true });
+        fs22.writeFileSync(file, "");
+      }
+    } catch {
+    }
   }
   function open2(file) {
     const db = openDb(file, { now: options.now, busyTimeoutMs: options.busyTimeoutMs });
@@ -41274,26 +41328,48 @@ function createBrainService(options) {
     if (where !== void 0) {
       briefly(db, () => {
         const session = traceSession(db, where);
-        bindTrace(db, session === null ? null : currentTrace(db, session));
+        const gone = session === null || fs22.existsSync(gapFile(path23.dirname(file), session));
+        bindTrace(db, gone ? null : currentTrace(db, session));
       });
     }
     return db;
   }
   function traceTask(db, request) {
     if (acting === void 0 || request.newTask !== true && boundTrace(db) !== null) return;
-    bindTrace(db, null);
-    bindTrace(
+    const host = request.channel?.host ?? request.hostSession?.host;
+    const session = briefly(db, () => traceSession(db, request));
+    if (session === null || host === void 0) {
+      bindTrace(db, null);
+      return;
+    }
+    const opened = briefly(
       db,
-      briefly(db, () => {
-        const session = traceSession(db, request);
-        const host = request.channel?.host ?? request.hostSession?.host;
-        return session === null || host === void 0 ? null : openTrace(db, {
-          sessionId: session,
-          projectId: projectForPath(db, request.cwd)?.id ?? null,
-          host
-        });
+      () => openTrace(db, {
+        sessionId: session,
+        projectId: projectForPath(db, request.cwd)?.id ?? null,
+        host
       })
     );
+    bindTrace(db, opened);
+    markGap(session, opened === null);
+  }
+  function traceRan(db, ran) {
+    if (captureOff) return;
+    briefly(db, () => {
+      const session = traceSession(db, ran);
+      if (session !== null) heartbeat(db, session, false);
+    });
+    const trace = boundTrace(db);
+    if (trace === null) return;
+    const kept = ran.command === void 0 ? null : keptFromCommand(ran.command);
+    briefly(db, () => {
+      traceEvent(db, trace, "tool", null, {
+        tool: toolName(ran.tool),
+        ...kept === null ? {} : { program: kept.program },
+        ...kept?.subcommand == null ? {} : { subcommand: kept.subcommand },
+        ok: ran.ok
+      });
+    });
   }
   function tracked(service) {
     const wrapped2 = Object.entries(service).map(([name, value]) => {
@@ -41421,6 +41497,7 @@ function createBrainService(options) {
     ...createActionOps({
       ...ctx,
       limits,
+      traceRan,
       propose: (request) => learning.submitProposal(request)
     }),
     ...learning,
@@ -41903,20 +41980,14 @@ function createBrainService(options) {
     },
     traceTool(request) {
       requireEnabled();
-      if (captureOff) return;
-      readIfCurrent((db) => {
-        const trace = boundTrace(db);
-        if (trace === null) return;
-        const kept = request.command === void 0 ? null : keptFromCommand(request.command);
-        briefly(db, () => {
-          traceEvent(db, trace, "tool", null, {
-            tool: toolName(request.tool),
-            ...kept === null ? {} : { program: kept.program },
-            ...kept?.subcommand == null ? {} : { subcommand: kept.subcommand },
-            ok: request.ok
+      if (!captureOff) {
+        readIfCurrent((db) => {
+          traceRan(db, {
+            ...request,
+            hostSession: { host: request.host, id: request.hostSessionId }
           });
         });
-      });
+      }
     },
     captureHostArtifact(request) {
       requireEnabled();
@@ -45036,7 +45107,7 @@ function traceReport(t) {
     `Likely cause: ${t.cause.kind === "prompt-or-model" ? "prompt or model" : t.cause.kind}`,
     ...t.cause.reasons.map((r) => `  ${r}`),
     ...t.notes.map((n) => `Note: ${n}.`),
-    "These are hints, not proof. Sub-agents work in their parent's session, so their calls are on the same trace."
+    "These are hints, not proof. Sub-agents work in their parent's session, so their calls are on the same trace. A session idle for 30 minutes beside another in the same folder can have its get_context filed on the other's trace unless it names its session."
   );
   return lines.join("\n");
 }

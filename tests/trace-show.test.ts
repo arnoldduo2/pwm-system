@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { EntryInput } from "../src/domain/entry.js";
-import { archiveEntry, supersedeEntry } from "../src/storage/store.js";
+import { archiveEntry, createEntry, supersedeEntry } from "../src/storage/store.js";
 import { cleanup, tmpDir } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
 
@@ -67,6 +67,188 @@ function served(then: (w: LearningWorld) => void = () => undefined) {
 }
 
 const cause = (out: string): string => /^Likely cause: (.+)$/m.exec(out)?.[1] ?? "";
+
+/** A shop trace, and rows of another project's to point it at. */
+function crossing() {
+  const { w, id } = served();
+  const at = w.clock().toISOString();
+  w.withDb((db) => {
+    createEntry(
+      db,
+      EntryInput.parse({
+        id: "vault-pin",
+        scope: "project",
+        scopeKey: "vault",
+        type: "fact",
+        stability: "drift",
+        triggers: ["strongroom"],
+        text: "The strongroom opens on the hour.",
+      }),
+    );
+  });
+  const event = (kind: string, ref: number | bigint) => {
+    w.withDb((db) => {
+      db.sqlite
+        .prepare("INSERT INTO trace_event (trace_id, kind, ref, at) VALUES (?, ?, ?, ?)")
+        .run(id, kind, String(ref), at);
+    });
+  };
+  const insert = (sql: string, ...values: (string | number | null)[]) =>
+    w.withDb((db) => db.sqlite.prepare(sql).run(...values).lastInsertRowid);
+  const retrieval = (project: string, lookup: string | null, selected: string[]) => {
+    event(
+      "retrieval",
+      insert(
+        `INSERT INTO retrieval_trace (at, project_id, lookup_project_id, frame_digest, match_class,
+           selected, rejected, tokens, overflow) VALUES (?, ?, ?, 'd', 'crafted', ?, '[]', 1, 0)`,
+        at,
+        project,
+        lookup,
+        JSON.stringify(selected),
+      ),
+    );
+  };
+  const write = (kind: string, subject: string) => {
+    event(
+      "write",
+      insert(
+        "INSERT INTO audit_event (at, actor, kind, subject) VALUES (?, 'agent', ?, ?)",
+        at,
+        kind,
+        subject,
+      ),
+    );
+  };
+  const show = async (...more: string[]) => brain(w, ["trace", "show", id, ...more]);
+  return { w, id, at, insert, retrieval, write, show };
+}
+
+describe("what belongs to a private project, on a trace that does not", () => {
+  it("leaves out a retrieval made for or about it", async () => {
+    const x = crossing();
+    x.retrieval("vault", null, ["shop-ledger"]);
+    x.retrieval("shop", "vault", ["shop-ledger"]);
+    const r = await x.show();
+    expect(r.out).not.toContain("crafted");
+    expect(r.out).toContain("2 records not shown");
+  });
+
+  it("does not name its entry among those served", async () => {
+    const x = crossing();
+    x.retrieval("shop", null, ["vault-pin", "shop-ledger"]);
+    const r = await x.show();
+    expect(r.out).toMatch(/crafted\): served shop-ledger;/);
+    expect(r.out).not.toContain("vault-pin");
+    expect(r.out).toContain("1 record not shown");
+  });
+
+  it("does not name its entry as what replaced a served one", async () => {
+    const x = crossing();
+    x.w.withDb((db) => {
+      db.sqlite
+        .prepare("UPDATE entry SET state = 'superseded', superseded_by = ? WHERE id = ?")
+        .run("vault-pin", "shop-deploy");
+    });
+    const r = await x.show();
+    expect(r.out).toContain("shop-deploy was served and is now superseded");
+    expect(r.out).not.toContain("vault-pin");
+  });
+
+  it("refuses it as the expected entry", async () => {
+    const x = crossing();
+    const r = await x.show("--expected", "vault-pin");
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toMatch(/private/);
+  });
+
+  it("prints no write about anything of its own", async () => {
+    const x = crossing();
+    x.write("entry.revised", "vault-pin");
+    const proposal = x.insert(
+      `INSERT INTO proposal (project_id, kind, payload, scope, scope_key, source_class, origin,
+         content_hash, token_hash, status, created_at)
+       VALUES ('vault', 'new-entry', '{}', 'project', 'vault', 'stated', 'owner', 'h', 't', 'open', ?)`,
+      x.at,
+    );
+    x.write("proposal.conflict", `p${String(proposal)}`);
+    const item = x.insert(
+      `INSERT INTO review_item (kind, reason, project_id, proposal_id, state, created_at)
+       VALUES ('discovery', 'proposal', 'vault', ?, 'open', ?)`,
+      Number(proposal),
+      x.at,
+    );
+    x.write("review.settled", `r${String(item)}`);
+    const handoff = x.insert(
+      `INSERT INTO handoff (project_id, host, command, reason, state, created_at, updated_at)
+       VALUES ('vault', 'h', 'c', 'r', 'open', ?, ?)`,
+      x.at,
+      x.at,
+    );
+    x.write("handoff.requested", String(handoff));
+    x.insert(
+      `INSERT INTO artifact (id, project_id, kind, title, origin_path, status, created_at, updated_at)
+       VALUES ('art-vault', 'vault', 'plan', 't', 'p', 'live', ?, ?)`,
+      x.at,
+      x.at,
+    );
+    x.write("artifact.saved", "art-vault");
+    x.insert(
+      `INSERT INTO session (id, host, host_session_id, project_id, cwd, started_at, last_seen_at)
+       VALUES ('ses-vault', 'h', 'v', 'vault', 'c', ?, ?)`,
+      x.at,
+      x.at,
+    );
+    x.write("session.registered", "ses-vault");
+    x.insert(
+      `INSERT INTO session_record (id, session_id, seq, project_id, trigger, status, title, body,
+         created_at) VALUES ('rec-vault', 'ses-vault', 1, 'vault', 'manual', 'completed', 't', '{}', ?)`,
+      x.at,
+    );
+    x.write("session.record", "rec-vault");
+    x.write("project.saved", "vault");
+    // A subject that leads to no row is not vouched for.
+    x.write("review.escalated", "r999");
+
+    const r = await x.show();
+    expect(r.out).not.toMatch(/ by agent$/m);
+    expect(r.out).not.toMatch(/vault/);
+    expect(r.out).toContain("9 records not shown");
+  });
+
+  it("prints a write about this project's own, and only the kind of an unfamiliar one", async () => {
+    const x = crossing();
+    const handoff = x.insert(
+      `INSERT INTO handoff (project_id, host, command, reason, state, created_at, updated_at)
+       VALUES ('shop', 'h', 'c', 'r', 'open', ?, ?)`,
+      x.at,
+      x.at,
+    );
+    x.write("handoff.requested", String(handoff));
+    x.write("grant.created", "vault-helper");
+    const r = await x.show();
+    expect(r.out).toContain(`write handoff.requested ${String(handoff)} by agent`);
+    expect(r.out).toContain("write grant.created by agent");
+    expect(r.out).not.toContain("vault-helper");
+  });
+});
+
+describe("what a host does not record", () => {
+  it("is said for the host of the trace, instead of that nothing explains it", async () => {
+    const { w, id } = served();
+    const claude = await brain(w, ["trace", "show", id]);
+    expect(claude.out).toContain("Not recorded for claude-code: file reads");
+    expect(claude.out).not.toContain("shell commands");
+    expect(claude.out).not.toContain("Nothing served or run");
+    expect(claude.out).toMatch(/30 minutes/);
+
+    w.withDb((db) => {
+      db.sqlite.prepare("UPDATE task_trace SET host = 'opencode' WHERE id = ?").run(id);
+    });
+    const open = await brain(w, ["trace", "show", id]);
+    expect(open.out).toContain("Not recorded for opencode: shell commands, file reads");
+  });
+});
 
 describe("brain trace list", () => {
   it("lists traces newest first, with counts, and narrows by session and limit", async () => {

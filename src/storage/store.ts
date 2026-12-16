@@ -678,7 +678,8 @@ export function privacyDelete(
       id,
     );
     run(db, "UPDATE entry SET state = 'deleted' WHERE id = ?", id);
-    // A task's trace keeps no link to what was forgotten. The audit rows stay, emptied.
+    // No trace keeps a write about what was forgotten. The audit rows stay, emptied; a past
+    // retrieval keeps the id (never the text), and a trace says the entry is deleted.
     forgetWriteEvents(db, [id, ...[...proposals].map((p) => `p${String(p)}`)]);
     run(
       db,

@@ -61,6 +61,20 @@ function world(extra: Partial<Extract<Allowlist, { state: "ok" }>> = {}) {
 }
 
 describe("ingesting the shell spool", () => {
+  it("drops a line the redactor cannot vouch for and keeps those around it", () => {
+    const x = world();
+    x.write([
+      line(x.w, x.w.shop),
+      line(x.w, x.w.shop, { program: "sk-proj-FAKE0000FAKE0000FAKE0000", sub: "" }),
+      line(x.w, x.w.shop, { program: "git", sub: "status" }),
+    ]);
+    expect(x.ingest()).toEqual({ read: 3, kept: 2, dropped: 1 });
+    expect(x.rows()).toMatchObject([{ program: "pnpm" }, { program: "git" }]);
+    expect(fs.existsSync(x.spool)).toBe(false);
+    expect(fs.existsSync(`${x.spool}.reading`)).toBe(false);
+    expect(fs.existsSync(`${x.spool}.lock`)).toBe(false);
+  });
+
   it("keeps a well-formed line in an allowlisted folder, with its project and root", () => {
     const x = world();
     x.write([line(x.w, path.join(x.w.shop, "src"), { code: "1" })]);

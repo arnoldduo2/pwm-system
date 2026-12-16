@@ -1,10 +1,31 @@
 import type { EntryRecord } from "../domain/entry.js";
+import { advertisementOf } from "../install/hosts.js";
 import { standingOf } from "../learning/standing.js";
 import { openDisputesOf } from "../memory/records.js";
 import { getSession } from "../sessions/ledger.js";
 import { int, text, textOrNull, type BrainDb, type Row } from "../storage/db.js";
 import { getEntry, NotFoundError } from "../storage/store.js";
 import type { Where } from "./brain-service.js";
+
+/** What a host's hooks never report, so that its absence from a trace means nothing. */
+function notRecorded(host: string): string {
+  const { events } = advertisementOf(host);
+  return [
+    ...(events["tool-result"] === "hook" ? [] : ["shell commands"]),
+    ...(events["artifact-written"] === "hook" ? [] : ["file writes"]),
+    "file reads",
+    "tools the hooks do not report",
+  ].join(", ");
+}
+
+/** The table whose row says which project an audit subject belongs to, by kind of audit row. */
+const SUBJECT_TABLES: readonly (readonly [RegExp, string])[] = [
+  [/^handoff\./, "handoff"],
+  [/^artifact\./, "artifact"],
+  [/^session\.record$/, "session_record"],
+  [/^(session|capture)\./, "session"],
+  [/^project\./, "project"],
+];
 
 /**
  * Reading traces back (wave 5a): what a task retrieved, which tools ran and what was written,
@@ -134,27 +155,44 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
     };
   };
 
+  /**
+   * The project of the row an audit subject names: null for one that belongs to no project,
+   * undefined when there is no such row.
+   */
+  const projectOf = (db: BrainDb, table: string, id: string): string | null | undefined => {
+    const column = table === "project" ? "id" : "project_id";
+    const r = db.sqlite.prepare(`SELECT ${column} AS p FROM ${table} WHERE id = ?`).get(id);
+    return r === undefined ? undefined : textOrNull(r, "p");
+  };
+
+  /** Whether an audit subject may be named here: only when its row is readable from here. */
+  const nameable = (db: BrainDb, cwd: string, kind: string, subject: string): boolean => {
+    let table = SUBJECT_TABLES.find(([kinds]) => kinds.test(kind))?.[1];
+    let id = subject;
+    if (table === undefined) {
+      if (subject === "-" || subject === "evidence") return true;
+      const numbered = /^([pr])(\d+)$/.exec(subject);
+      if (getEntry(db, subject) !== null) return shown(db, cwd, subject) !== null;
+      if (numbered === null) return false;
+      table = numbered[1] === "p" ? "proposal" : "review_item";
+      id = numbered[2] ?? "";
+    }
+    const project = projectOf(db, table, id);
+    return project !== undefined && readable(db, cwd, project);
+  };
+
   /** The line of a write, or null when what it is about may not be named here. */
   const writeText = (db: BrainDb, cwd: string, ref: string): string | null => {
     const r = db.sqlite
       .prepare("SELECT actor, kind, subject FROM audit_event WHERE id = ?")
       .get(Number(ref));
     if (r === undefined) return "the audit row is gone";
+    const kind = text(r, "kind");
+    // A grant is named by what the owner called it, which may name a project: the kind will do.
+    if (kind.startsWith("grant.")) return `${kind} by ${text(r, "actor")}`;
     const subject = text(r, "subject");
-    const entry = getEntry(db, subject);
-    if (entry !== null && shown(db, cwd, subject) === null) return null;
-    const proposal = /^p(\d+)$/.exec(subject)?.[1];
-    const project =
-      proposal === undefined
-        ? subject
-        : textOrNull(
-            db.sqlite
-              .prepare("SELECT project_id FROM proposal WHERE id = ?")
-              .get(Number(proposal)) ?? { project_id: null },
-            "project_id",
-          );
-    if (!readable(db, cwd, project)) return null;
-    return `${text(r, "kind")} ${subject} by ${text(r, "actor")}`;
+    if (!nameable(db, cwd, kind, subject)) return null;
+    return `${kind} ${subject} by ${text(r, "actor")}`;
   };
 
   const toolText = (detail: string): { text: string; ok: boolean } => {
@@ -314,8 +352,8 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
                 : {
                     kind: "prompt-or-model",
                     reasons: [
-                      "Nothing served or run explains it. The text is in the transcript of " +
-                        `${host}, host session ${hostSessionId ?? "not on record"}.`,
+                      `Not recorded for ${host}: ${notRecorded(host)}. The text is in the ` +
+                        `transcript of ${host}, host session ${hostSessionId ?? "not on record"}.`,
                     ],
                   };
           return {

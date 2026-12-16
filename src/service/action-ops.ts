@@ -81,6 +81,11 @@ export interface ActionOps {
 }
 
 export interface ActionOpsContext {
+  /** Put a tool the host ran on the trace bound to `db`. */
+  traceRan(
+    db: BrainDb,
+    ran: SessionWhere & { tool: string; command?: string | undefined; ok: boolean },
+  ): void;
   readonly limits: PackLimits;
   requireEnabled(): void;
   read<T>(work: (db: BrainDb, storeDir: string) => T, whenMissing: () => T): T;
@@ -203,7 +208,11 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
     }
   }
 
-  function onFailure(request: ToolReport, segments: readonly Segment[]): string | null {
+  function onFailure(
+    request: ToolReport,
+    segments: readonly Segment[],
+    trace: (db: BrainDb) => void,
+  ): string | null {
     const kind = failureKind(segments, request.error ?? "");
     const segment = kind === null ? null : blamedSegment(segments, kind);
     if (kind === null || segment === null) return null;
@@ -211,6 +220,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
     // one, or none, only the advice is given.
     const seen: { lesson?: object | null } = {};
     ctx.readIfCurrent((db) => {
+      trace(db);
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const rules = matchingRules(db, project, [segment], db.now(), cwd).filter((r) => r.confirmed);
@@ -223,8 +233,13 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
   }
 
   /** A command a rule hands to the user ran fine: the machine may have changed. */
-  function onSuccess(request: ToolReport, segments: readonly Segment[]): void {
+  function onSuccess(
+    request: ToolReport,
+    segments: readonly Segment[],
+    trace: (db: BrainDb) => void,
+  ): void {
     ctx.readIfCurrent((db) => {
+      trace(db);
       const cwd = ctx.sessionCwd(db, request);
       const project = projectForPath(db, cwd);
       const passed = matchingRules(db, project, segments, db.now(), cwd).filter(
@@ -256,13 +271,28 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
   return {
     reportToolResult(request: ToolReport): { context: string | null } {
       ctx.requireEnabled();
-      const shell = SHELLS[request.tool];
-      if (shell === undefined || request.interrupted) return { context: null };
-      const segments = readCommand(request.command, shell);
-      if (segments.length === 0) return { context: null };
-      if (request.failed) return { context: onFailure(request, segments) };
-      if (!request.background) onSuccess(request, segments);
-      return { context: null };
+      // The tool goes on the task's trace over the connection the report opens anyway, and
+      // before anything it teaches is written. Where none is opened, one is opened for this.
+      const done = { traced: false };
+      const trace = (db: BrainDb): void => {
+        if (done.traced) return;
+        done.traced = true;
+        ctx.traceRan(db, {
+          ...request,
+          ok: !request.failed && !request.interrupted,
+        });
+      };
+      try {
+        const shell = SHELLS[request.tool];
+        if (shell === undefined || request.interrupted) return { context: null };
+        const segments = readCommand(request.command, shell);
+        if (segments.length === 0) return { context: null };
+        if (request.failed) return { context: onFailure(request, segments, trace) };
+        if (!request.background) onSuccess(request, segments, trace);
+        return { context: null };
+      } finally {
+        if (!done.traced) ctx.readIfCurrent(trace);
+      }
     },
 
     requestHandoff(request: HandoffAsk): HandoffAnswer {

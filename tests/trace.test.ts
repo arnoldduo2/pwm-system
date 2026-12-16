@@ -303,7 +303,8 @@ describe("the trace never gets in the way", () => {
     const plain = learningWorld();
     const broken = learningWorld();
     broken.withDb((db) => {
-      db.sqlite.exec("DROP TABLE trace_event; DROP TABLE task_trace");
+      // Traces still open and bind; only their events cannot be written.
+      db.sqlite.exec("DROP TABLE trace_event");
     });
     const out = [plain, broken].map((w) => {
       const claude = hooks(w, "s1");
@@ -317,6 +318,111 @@ describe("the trace never gets in the way", () => {
     expect(out[1]).toEqual(out[0]);
     expect(out[0]?.pack).not.toBe("");
     expect(out[0]?.outcomes).toEqual(["written"]);
+  });
+
+  it("keeps a tool's name only when it is plainly a name", () => {
+    const w = learningWorld();
+    const claude = hooks(w, "s1");
+    claude.start();
+    claude.prompt();
+    for (const name of ["run my tool", "ghp_FAKE0000FAKE0000FAKE0000FAKE0000FAKE"]) {
+      claude.send("tool-result", { tool_name: name, tool_input: { command: "ledger" } });
+    }
+    expect(tools(events(w)).map((t) => (t as { tool: string }).tool)).toEqual(["other", "other"]);
+  });
+
+  it("files nothing on the last task's trace when a new one cannot be opened", () => {
+    const w = learningWorld();
+    const claude = hooks(w, "s1");
+    claude.start();
+    claude.prompt();
+    w.withDb((db) => {
+      db.sqlite.exec(
+        "CREATE TRIGGER no_trace BEFORE INSERT ON task_trace BEGIN SELECT RAISE(ABORT, 'x'); END",
+      );
+    });
+    const before = events(w);
+    expect(claude.prompt("ledger format")).not.toBe("");
+    claude.run("git status");
+    claude.wrote("Write", { file_path: path.join(w.shop, "a.ts") });
+    learn(w, "The pier manifest lists amber crates.");
+    expect(events(w)).toEqual(before);
+
+    // The next task that can have a trace gets its own.
+    w.withDb((db) => {
+      db.sqlite.exec("DROP TRIGGER no_trace");
+    });
+    claude.prompt();
+    claude.run("git diff");
+    expect(traceIds(w)).toHaveLength(2);
+    expect(events(w).at(-1)?.trace).toBe(traceIds(w)[1]);
+  });
+
+  it("files nothing on the last task's trace when the store was locked at the prompt", () => {
+    const w = learningWorld();
+    const claude = hooks(w, "s1");
+    claude.start();
+    claude.prompt();
+    const before = events(w);
+    const holder = openDb(path.join(w.storeDir, DB_FILENAME));
+    holder.sqlite.exec("BEGIN IMMEDIATE");
+    try {
+      claude.prompt("ledger format");
+    } finally {
+      holder.sqlite.exec("ROLLBACK");
+      holder.close();
+    }
+    claude.run("git status");
+    expect(events(w)).toEqual(before);
+  });
+
+  it("keeps a session that only runs tools from being taken for gone", () => {
+    const w = learningWorld();
+    const one = hooks(w, "s1");
+    const two = hooks(w, "s2");
+    one.start();
+    one.prompt();
+    w.advance(40 * 60 * 1000);
+    two.start();
+    two.prompt();
+    one.run("git status");
+    w.service.getContext({ task: "vat rounding", cwd: w.shop, hostSession: w.mcp("server-1") });
+    // Both are live now, so the server takes neither.
+    expect(events(w).at(-1)?.session).not.toBe(sid("s2"));
+  });
+
+  it("files get_context on the session it names, not on the only fresh one", () => {
+    const w = learningWorld();
+    const one = hooks(w, "s1");
+    const two = hooks(w, "s2");
+    one.start();
+    one.prompt();
+    w.advance(40 * 60 * 1000);
+    two.start();
+    two.prompt();
+    w.service.getContext({
+      task: "vat rounding",
+      cwd: w.shop,
+      session: sid("s1"),
+      hostSession: w.mcp("server-1"),
+    });
+    const last = events(w).at(-1);
+    expect([last?.kind, last?.session]).toEqual(["retrieval", sid("s1")]);
+  });
+
+  it("lets a session delete remove the traces of a server process with no session row", () => {
+    const w = learningWorld();
+    w.service.getContext({
+      task: "vat rounding",
+      cwd: w.shop,
+      hostSession: { host: "mcp", id: "lone" },
+    });
+    const [only] = events(w);
+    const id = only?.session ?? "";
+    expect(w.service.deleteSession(id)).toEqual({ records: 0 });
+    expect(traceIds(w)).toEqual([]);
+    expect(events(w)).toEqual([]);
+    expect(() => w.service.deleteSession(id)).toThrow(/not found/);
   });
 
   it("does not migrate an older store from a tool hook", () => {
