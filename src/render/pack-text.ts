@@ -1,7 +1,7 @@
 import type { ClassCard } from "../domain/card.js";
 import type { Handoff } from "../domain/action.js";
 import type { SkillSummary } from "../domain/skill.js";
-import type { Notice } from "../domain/pack.js";
+import type { Lane, Notice } from "../domain/pack.js";
 import {
   packHasContent,
   type ContextPack,
@@ -198,6 +198,15 @@ export function handoffLine(h: Handoff): string {
 }
 
 /** Text for a host to inject at task start. Empty when the pack has nothing to say. */
+/** The advice line of a route, fixed words but for the lane. `raised`: after a surprise. */
+export function routeLine(lane: Lane, raised = false): string {
+  const say = raised
+    ? `After a surprise, suggested lane: ${lane}. Do not retry in the same lane`
+    : `Suggested lane: ${lane}`;
+  const advice = "advice from stored matches, not permission; rules may be missing";
+  return `${say} (${advice}).`;
+}
+
 export function renderPack(pack: ContextPack, extra: readonly string[] = []): string {
   if (!packHasContent(pack)) return extra.length === 0 ? "" : wrap(extra);
   const lines: string[] = [];

@@ -1,5 +1,7 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { TUNING } from "../src/config/tuning.js";
+import { estimateTokens } from "../src/retrieval/tokens.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 import { cleanup } from "./helpers.js";
@@ -39,6 +41,10 @@ function hooks(w: LearningWorld, service = w.service) {
   return {
     prompt: (text = PROMPT) => send("user-prompt-submit", { prompt: text }),
     run: (command: string) => send("tool-result", { tool_name: "Bash", tool_input: { command } }),
+    fail: (command: string) =>
+      send("tool-failure", { tool_name: "Bash", tool_input: { command }, error: "exit 1" }),
+    check: (command: string) =>
+      send("pre-tool-check", { tool_name: "Bash", tool_input: { command } }),
   };
 }
 
@@ -135,5 +141,66 @@ describe("the route on a trace", () => {
     const off = hooks(w, w.with({ env: { PROJECT_BRAIN_DISABLED: "1" } }));
     expect(off.prompt()).toBe("");
     expect(events(w)).toEqual([]);
+  });
+});
+
+/** `work` with the advice line switched on, as a commit that turns it on would. */
+function shown<T>(work: () => T): T {
+  const switches = TUNING as { routeShown: boolean };
+  switches.routeShown = true;
+  try {
+    return work();
+  } finally {
+    switches.routeShown = false;
+  }
+}
+
+const ADVICE = "advice from stored matches, not permission; rules may be missing";
+
+describe("the advice line", () => {
+  const session = () => {
+    const w = learningWorld();
+    const claude = hooks(w);
+    return { prompt: claude.prompt(), failed: claude.fail("pnpm test") };
+  };
+
+  it("is off, and then no hook output names a lane", () => {
+    expect(TUNING.routeShown).toBe(false);
+    const off = session();
+    expect(off.prompt).not.toContain(ADVICE);
+    expect(off.prompt.toLowerCase()).not.toContain("lane");
+    expect(off.failed).toBe("");
+  });
+
+  it("when on, adds one line to the prompt's context and says so on a hand-up", () => {
+    const off = session();
+    const on = shown(session);
+    const line = `Suggested lane: routine (${ADVICE}).`;
+    expect(on.prompt.split(line)).toHaveLength(2);
+    // Only that line is added; the session ids and times of the two runs differ elsewhere.
+    expect(on.prompt.split("\n")).toHaveLength(off.prompt.split("\n").length + 1);
+    expect(on.failed).toContain("PostToolUseFailure");
+    expect(on.failed).toContain(
+      `After a surprise, suggested lane: full. Do not retry in the same lane (${ADVICE}).`,
+    );
+  });
+
+  it("leaves the line out where it would not fit the pack's limit", () => {
+    const w = learningWorld();
+    const plain = hooks(w).prompt();
+    // A limit the context fills exactly: one more line would pass it.
+    const tight = w.with({ limits: { maxTokens: estimateTokens(plain) } });
+    const text = shown(() => hooks(w, tight).prompt());
+    expect(text).toContain("Deploy the billing service");
+    expect(text).not.toContain(ADVICE);
+  });
+
+  it("says nothing on a second surprise", () => {
+    shown(() => {
+      const claude = hooks(learningWorld());
+      claude.prompt();
+      expect(claude.fail("pnpm test")).toContain(ADVICE);
+      expect(claude.fail("pnpm test")).toBe("");
+    });
   });
 });

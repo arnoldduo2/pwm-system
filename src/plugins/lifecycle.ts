@@ -1,4 +1,7 @@
-import { renderClassCard, renderSubagentStart } from "../render/pack-text.js";
+import { TUNING } from "../config/tuning.js";
+import type { Lane } from "../domain/pack.js";
+import { renderClassCard, renderSubagentStart, routeLine } from "../render/pack-text.js";
+import { route } from "../service/router.js";
 import { DRAIN_MS, SESSION_END_DRAIN_MS } from "../config/limits.js";
 import { provesOwnerWords } from "../config/host-trust.js";
 import { isPiloted, readPilotList } from "../config/pilot-list.js";
@@ -24,6 +27,12 @@ function str(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
+
+/** A check's or a report's context, with the line that says the task was handed up. */
+const withAdvice = (context: string | null, raised: Lane | undefined): string | null =>
+  raised === undefined
+    ? context
+    : [context, routeLine(raised, true)].filter((line) => line !== null).join("\n");
 
 /** Project Brain's own tool that queues a command for the user. */
 const isHandoffTool = (tool: string): boolean =>
@@ -187,11 +196,13 @@ export function handleLifecycle(
             `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`,
           ]
         : [];
-    const withNudge = renderPack(pack, [...pilot, ...nudge]);
-    // The reminder never pushes the injected text over the size limit.
-    return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens
-      ? { kind: "text", text: withNudge }
-      : { kind: "text", text: renderPack(pack) };
+    // Neither the reminder nor the advice pushes the injected text over the size limit.
+    const fits = (text: string) => estimateTokens(text) <= pack.resolution.limits.maxTokens;
+    const extras = fits(renderPack(pack, [...pilot, ...nudge])) ? [...pilot, ...nudge] : [];
+    const text = renderPack(pack, extras);
+    if (!TUNING.routeShown) return { kind: "text", text };
+    const advised = renderPack(pack, [...extras, routeLine(route(pack).lane)]);
+    return { kind: "text", text: fits(advised) ? advised : text };
   }
 
   if (event === "artifact-written") {
@@ -255,7 +266,9 @@ export function handleLifecycle(
     // The tier is decided before the store is read: a locked store cannot drop an ask.
     if (tool === undefined) return { kind: "none" };
     const check = service.checkAction({ tool, input: toolInput, cwd, hostSession, channel });
-    const { decision, reason, context } = verdictOf(check, permissionMode ?? undefined);
+    const verdict = verdictOf(check, permissionMode ?? undefined);
+    const { decision, reason } = verdict;
+    const context = withAdvice(verdict.context, check.raised);
     if (decision === null && context === null) return { kind: "none" };
     return {
       kind: "tool",
@@ -292,7 +305,7 @@ export function handleLifecycle(
           interrupted: input.interrupted === true || response["interrupted"] === true,
         }),
       );
-      const context = report?.context ?? null;
+      const context = withAdvice(report?.context ?? null, report?.raised);
       if (context === null) return { kind: "none" };
       return { kind: "tool", event: "PostToolUseFailure", context };
     }

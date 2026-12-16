@@ -311,6 +311,18 @@ describe("brain trace show", () => {
     expect(r.out).toMatch(/[Ss]ub-agents/);
   });
 
+  it("prints the lane, its reasons and a hand-up", async () => {
+    const w = learningWorld();
+    const claude = hooks(w);
+    claude.prompt();
+    claude.fail("pnpm test");
+    const [id = ""] = traceIds(w);
+
+    const r = await brain(w, ["trace", "show", id]);
+    expect(r.out).toMatch(/ {2}route routine \(strong-match\)$/m);
+    expect(r.out).toMatch(/ {2}route full, handed up from routine \(tool-failed\)$/m);
+  });
+
   it("points at a tool when a command failed", async () => {
     const w = learningWorld();
     const claude = hooks(w);

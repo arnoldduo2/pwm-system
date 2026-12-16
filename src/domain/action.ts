@@ -1,6 +1,7 @@
 /** Shared shapes of wave 3: what a command does, and how much care it needs. */
 import * as z from "zod/v4";
 import { line } from "../sessions/validate.js";
+import type { Lane } from "./pack.js";
 
 /** 0 reads, 1 changes something the host already shows or asks about, 2 is asked about here. */
 export type Tier = 0 | 1 | 2;
@@ -64,6 +65,8 @@ export interface ActionCheck {
   readonly storeMissing?: true;
   /** The part of the command that matters, safe to show: one line, never a credential. */
   readonly subject: string;
+  /** The lane the task was just handed up to. Set only while the advice line is on. */
+  readonly raised?: Lane;
 }
 
 export const HANDOFF_STATES = ["open", "parked", "done", "cancelled"] as const;

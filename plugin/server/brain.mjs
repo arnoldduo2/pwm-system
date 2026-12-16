@@ -23457,7 +23457,12 @@ var TUNING = {
   batchMax: 15,
   // --- The router (wave 5b). Changed through the eval gate. ---
   /** A task with more uncovered words than this is never reflex. */
-  routeReflexMaxUncovered: 0
+  routeReflexMaxUncovered: 0,
+  /**
+   * The advice line. Off (owner answers of 2026-12-16): routes are recorded and agents see
+   * nothing. Turning it on is a commit through the gate, with the owner's yes.
+   */
+  routeShown: false
 };
 
 // src/storage/db.ts
@@ -28063,6 +28068,11 @@ function handoffLine(h) {
     return `- ${String(h.id)}. ${how}: ${command}${note2}`;
   }
   return `- ${String(h.id)}. ${h.state}: ${command} (${clip2(h.reason, 160)})${note2}`;
+}
+function routeLine(lane, raised = false) {
+  const say = raised ? `After a surprise, suggested lane: ${lane}. Do not retry in the same lane` : `Suggested lane: ${lane}`;
+  const advice = "advice from stored matches, not permission; rules may be missing";
+  return `${say} (${advice}).`;
 }
 function renderPack(pack, extra = []) {
   if (!packHasContent(pack)) return extra.length === 0 ? "" : wrap(extra);
@@ -33979,6 +33989,26 @@ function parseHookInput(raw) {
   }
 }
 
+// src/service/router.ts
+var sure = (e) => e.type === "skill" && e.record?.standing === "proven" && e.flagged !== true && e.stale !== true && e.unconfirmed !== true && e.disputedWith === void 0 && e.disputedUnreadable !== true && e.check !== "failed" && e.fallback === void 0 && e.takesEffect === void 0;
+var usable2 = (e) => (e.type === "procedure" || e.type === "skill") && e.record?.standing !== "poor";
+function route(pack) {
+  const { matchClass, unresolved, overflow, variantTraversalIncomplete } = pack.resolution;
+  const care = [];
+  if (matchClass === "novel" || matchClass === "related-but-novel") care.push(matchClass);
+  if (pack.lookup) care.push("lookup");
+  if (pack.denied) care.push("refused");
+  if (overflow) care.push("critical-overflow");
+  if (variantTraversalIncomplete === true) care.push("variants-incomplete");
+  if (care.length > 0) return { lane: "full", reasons: care };
+  const strong = [...pack.instanceCard, ...pack.subjectKit].filter((e) => e.strong === true);
+  const covered = (unresolved?.length ?? 0) <= TUNING.routeReflexMaxUncovered;
+  if (matchClass === "known" && covered && strong.some(sure)) {
+    return { lane: "reflex", reasons: ["proven-skill"] };
+  }
+  return strong.some(usable2) ? { lane: "routine", reasons: ["strong-match"] } : { lane: "full", reasons: ["no-strong-match"] };
+}
+
 // src/config/host-trust.ts
 var NO_OWNER_WORDS = /* @__PURE__ */ new Set(["opencode"]);
 function provesOwnerWords(host) {
@@ -34077,6 +34107,7 @@ function str2(record4, key) {
   const value = record4[key];
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
+var withAdvice = (context, raised) => raised === void 0 ? context : [context, routeLine(raised, true)].filter((line2) => line2 !== null).join("\n");
 var isHandoffTool = (tool) => /^mcp__(plugin_project-brain_)?project-brain__request_handoff$/.test(tool);
 function writtenFile(tool, toolInput, toolResponse) {
   const input = asRecord(toolInput);
@@ -34178,8 +34209,12 @@ function handleLifecycle(service, input, options = {}) {
     const pilot = sessionInfo !== null && provesOwnerWords(host) && isPiloted(cwd, readPilotList(options.home)) ? [
       `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
     ] : [];
-    const withNudge = renderPack(pack, [...pilot, ...nudge]);
-    return estimateTokens(withNudge) <= pack.resolution.limits.maxTokens ? { kind: "text", text: withNudge } : { kind: "text", text: renderPack(pack) };
+    const fits = (text3) => estimateTokens(text3) <= pack.resolution.limits.maxTokens;
+    const extras = fits(renderPack(pack, [...pilot, ...nudge])) ? [...pilot, ...nudge] : [];
+    const text2 = renderPack(pack, extras);
+    if (!TUNING.routeShown) return { kind: "text", text: text2 };
+    const advised = renderPack(pack, [...extras, routeLine(route(pack).lane)]);
+    return { kind: "text", text: fits(advised) ? advised : text2 };
   }
   if (event === "artifact-written") {
     const read3 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
@@ -34231,7 +34266,9 @@ function handleLifecycle(service, input, options = {}) {
   if (event === "tool-check") {
     if (tool === void 0) return { kind: "none" };
     const check = service.checkAction({ tool, input: toolInput, cwd, hostSession, channel });
-    const { decision, reason: reason2, context } = verdictOf(check, permissionMode ?? void 0);
+    const verdict3 = verdictOf(check, permissionMode ?? void 0);
+    const { decision, reason: reason2 } = verdict3;
+    const context = withAdvice(verdict3.context, check.raised);
     if (decision === null && context === null) return { kind: "none" };
     return {
       kind: "tool",
@@ -34263,7 +34300,7 @@ function handleLifecycle(service, input, options = {}) {
           interrupted: input.interrupted === true || response["interrupted"] === true
         })
       );
-      const context = report?.context ?? null;
+      const context = withAdvice(report?.context ?? null, report?.raised);
       if (context === null) return { kind: "none" };
       return { kind: "tool", event: "PostToolUseFailure", context };
     }
@@ -36604,6 +36641,7 @@ function createActionOps(ctx) {
     reportToolResult(request) {
       ctx.requireEnabled();
       const done = { traced: false };
+      const answer = { context: null };
       const trace = (db) => {
         if (done.traced) return;
         done.traced = true;
@@ -36612,17 +36650,18 @@ function createActionOps(ctx) {
           ok: !request.failed && !request.interrupted
         });
         if (request.failed && !request.interrupted && SHELLS[request.tool] !== void 0) {
-          ctx.toolSurprise(db);
+          const raised = ctx.toolSurprise(db);
+          if (raised !== null && TUNING.routeShown) answer.raised = raised;
         }
       };
       try {
         const shell = SHELLS[request.tool];
-        if (shell === void 0 || request.interrupted) return { context: null };
+        if (shell === void 0 || request.interrupted) return answer;
         const segments = readCommand(request.command, shell);
-        if (segments.length === 0) return { context: null };
-        if (request.failed) return { context: onFailure(request, segments, trace) };
-        if (!request.background) onSuccess(request, segments, trace);
-        return { context: null };
+        if (segments.length === 0) return answer;
+        if (request.failed) answer.context = onFailure(request, segments, trace);
+        else if (!request.background) onSuccess(request, segments, trace);
+        return answer;
       } finally {
         if (!done.traced) ctx.readIfCurrent(trace);
       }
@@ -36734,6 +36773,8 @@ function createActionOps(ctx) {
       let rules = [];
       let storeRead = false;
       let ruled;
+      let raised = null;
+      const handedUp = () => raised === null || !TUNING.routeShown ? {} : { raised };
       try {
         if (segments.length > 0) {
           ctx.readIfCurrent((db) => {
@@ -36759,7 +36800,7 @@ function createActionOps(ctx) {
                 projectId: projectForPath(db, request.cwd)?.id ?? null
               });
             }
-            ctx.ruleSurprise(
+            raised = ctx.ruleSurprise(
               db,
               rules.map((r) => r.ref)
             );
@@ -36771,7 +36812,7 @@ function createActionOps(ctx) {
       try {
         if (!unchecked) {
           const named2 = subject === void 0 ? "" : shown2(subject);
-          return { ...ranked, rules, storeRead, ...missing(gone), subject: named2 };
+          return { ...ranked, rules, storeRead, ...missing(gone), subject: named2, ...handedUp() };
         }
       } catch {
       }
@@ -36781,7 +36822,8 @@ function createActionOps(ctx) {
         rules,
         storeRead,
         ...missing(gone),
-        subject: "(a command that could not be checked)"
+        subject: "(a command that could not be checked)",
+        ...handedUp()
       };
     }
   };
@@ -37872,6 +37914,26 @@ function itemOf(e, why3, waiting) {
 function ids(db, sql, ...params) {
   return db.sqlite.prepare(sql).all(...params).map((r) => text(r, "id"));
 }
+function routeLineOf(db, since, only) {
+  if (!hasTable4(db, "trace_event")) return null;
+  const rows4 = db.sqlite.prepare(
+    `WITH routed AS (
+         SELECT t.id AS trace, MIN(e.id) AS first, COUNT(*) - 1 AS ups
+         FROM trace_event e JOIN task_trace t ON t.id = e.trace_id
+         WHERE e.kind = 'route' AND t.opened_at >= ?1
+           AND (?2 = 0 OR t.project_id IS NULL OR t.project_id = ?3)
+         GROUP BY t.id)
+       SELECT f.ref AS lane, COUNT(*) AS n, SUM(routed.ups) AS ups,
+         SUM(EXISTS (SELECT 1 FROM trace_event x WHERE x.trace_id = routed.trace
+               AND x.kind = 'tool' AND json_extract(x.detail, '$.ok') = 0)) AS failed
+       FROM routed JOIN trace_event f ON f.id = routed.first GROUP BY f.ref`
+  ).all(since, only === void 0 ? 0 : 1, only?.project ?? null);
+  if (rows4.length === 0) return null;
+  const lanes = new Map(rows4.map((r) => [text(r, "lane"), r]));
+  const sum = (column, ...names) => names.reduce((n, name) => n + Number(lanes.get(name)?.[column] ?? 0), 0);
+  const perLane = ["reflex", "routine", "full"].map((lane) => `${lane} ${String(sum("n", lane))}`).join(", ");
+  return `Routes since the last review: ${perLane}; hand-ups ${String(sum("ups", "reflex", "routine", "full"))}; reflex or routine tasks with a failed tool ${String(sum("failed", "reflex", "routine"))}. A lane set too high cannot be detected.`;
+}
 function weeklyView(db, since, only) {
   const entry = (id) => {
     const found = getEntry(db, id);
@@ -37955,7 +38017,16 @@ function weeklyView(db, since, only) {
     projectId: textOrNull(r, "project_id"),
     why: "a proposal nobody has checked yet; see brain review"
   })) : [];
-  const view = { since, newEntries, decayed, archived, disputed, unverified };
+  const routes = routeLineOf(db, since, only);
+  const view = {
+    since,
+    newEntries,
+    decayed,
+    archived,
+    disputed,
+    unverified,
+    ...routes === null ? {} : { routes }
+  };
   return only === void 0 ? view : scoped(db, view, only.project);
 }
 function scoped(db, view, project) {
@@ -37972,7 +38043,9 @@ function scoped(db, view, project) {
     disputed: view.disputed.filter(
       (i) => (sides.get(i.ref) ?? []).every((id) => mine(getEntry(db, id)?.projectId ?? null))
     ),
-    unverified: items(view.unverified)
+    unverified: items(view.unverified),
+    // Counted for this folder already.
+    ...view.routes === void 0 ? {} : { routes: view.routes }
   };
 }
 function weeklyTotals(view) {
@@ -38711,6 +38784,12 @@ function createTraceOps(ctx) {
     const words3 = [d.tool ?? "other", d.program, d.subcommand].filter((w) => w !== void 0);
     return { text: `${words3.join(" ")}${ok2 ? ", ok" : " failed"}`, ok: ok2 };
   };
+  const routeText = (lane, detail2) => {
+    const d = JSON.parse(detail2);
+    const why3 = (d.reasons ?? []).join(", ");
+    const up = d.from === void 0 ? "" : `, handed up from ${d.from}`;
+    return `route ${lane}${up}${why3 === "" ? "" : ` (${why3})`}`;
+  };
   const summary2 = (db, r) => {
     const events = db.sqlite.prepare("SELECT kind, detail FROM trace_event WHERE trace_id = ? ORDER BY id").all(text(r, "id"));
     const of = (kind) => events.filter((e) => text(e, "kind") === kind);
@@ -38804,7 +38883,7 @@ function createTraceOps(ctx) {
               const written = writeText(db, cwd, ref);
               line2 = written === null ? null : `write ${written}`;
             } else {
-              line2 = `${kind} ${ref}`.trim();
+              line2 = routeText(ref, text(e, "detail"));
             }
             if (line2 === null) hidden += 1;
             else steps.push({ at, kind, text: line2 });
@@ -38853,26 +38932,6 @@ function createTraceOps(ctx) {
       );
     }
   };
-}
-
-// src/service/router.ts
-var sure = (e) => e.type === "skill" && e.record?.standing === "proven" && e.flagged !== true && e.stale !== true && e.unconfirmed !== true && e.disputedWith === void 0 && e.disputedUnreadable !== true && e.check !== "failed" && e.fallback === void 0 && e.takesEffect === void 0;
-var usable2 = (e) => (e.type === "procedure" || e.type === "skill") && e.record?.standing !== "poor";
-function route(pack) {
-  const { matchClass, unresolved, overflow, variantTraversalIncomplete } = pack.resolution;
-  const care = [];
-  if (matchClass === "novel" || matchClass === "related-but-novel") care.push(matchClass);
-  if (pack.lookup) care.push("lookup");
-  if (pack.denied) care.push("refused");
-  if (overflow) care.push("critical-overflow");
-  if (variantTraversalIncomplete === true) care.push("variants-incomplete");
-  if (care.length > 0) return { lane: "full", reasons: care };
-  const strong = [...pack.instanceCard, ...pack.subjectKit].filter((e) => e.strong === true);
-  const covered = (unresolved?.length ?? 0) <= TUNING.routeReflexMaxUncovered;
-  if (matchClass === "known" && covered && strong.some(sure)) {
-    return { lane: "reflex", reasons: ["proven-skill"] };
-  }
-  return strong.some(usable2) ? { lane: "routine", reasons: ["strong-match"] } : { lane: "full", reasons: ["no-strong-match"] };
 }
 
 // src/service/learning-ops.ts
@@ -45905,6 +45964,7 @@ function menu(options) {
 }
 async function walkWeekly(service, io2, ask2) {
   const view = service.weeklyReview();
+  if (view.routes !== void 0) io2.out(view.routes);
   const groups = [
     ["New or approved since the last review", view.newEntries, true],
     ["Trust lost with age", view.decayed, true],

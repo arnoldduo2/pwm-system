@@ -207,6 +207,13 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
     return { text: `${words.join(" ")}${ok ? ", ok" : " failed"}`, ok };
   };
 
+  const routeText = (lane: string, detail: string): string => {
+    const d = JSON.parse(detail) as { from?: string; reasons?: string[] };
+    const why = (d.reasons ?? []).join(", ");
+    const up = d.from === undefined ? "" : `, handed up from ${d.from}`;
+    return `route ${lane}${up}${why === "" ? "" : ` (${why})`}`;
+  };
+
   const summary = (db: BrainDb, r: Row): TraceSummary => {
     const events = db.sqlite
       .prepare("SELECT kind, detail FROM trace_event WHERE trace_id = ? ORDER BY id")
@@ -319,7 +326,7 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
               const written = writeText(db, cwd, ref);
               line = written === null ? null : `write ${written}`;
             } else {
-              line = `${kind} ${ref}`.trim();
+              line = routeText(ref, text(e, "detail"));
             }
             if (line === null) hidden += 1;
             else steps.push({ at, kind, text: line });

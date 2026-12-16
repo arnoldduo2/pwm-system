@@ -100,4 +100,9 @@ export const TUNING = {
   // --- The router (wave 5b). Changed through the eval gate. ---
   /** A task with more uncovered words than this is never reflex. */
   routeReflexMaxUncovered: 0,
+  /**
+   * The advice line. Off (owner answers of 2026-12-16): routes are recorded and agents see
+   * nothing. Turning it on is a commit through the gate, with the owner's yes.
+   */
+  routeShown: false as boolean,
 } as const;

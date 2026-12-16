@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { TUNING } from "../src/config/tuning.js";
 import { EntryInput } from "../src/domain/entry.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { createEntry } from "../src/storage/store.js";
@@ -162,5 +163,29 @@ describe("a command rule that fires", () => {
     for (const prompt of ["sweep quays", "deploy billing", "nothing stored covers this"]) {
       expect(answer(prompt), prompt).toBe(plain);
     }
+  });
+});
+
+describe("the advice on a rule that was not expected", () => {
+  it("is added to the check's context only when switched on, and changes no decision", () => {
+    const answer = () => {
+      const claude = hooks(world());
+      claude.prompt();
+      return claude.check();
+    };
+    const off = answer();
+    const switches = TUNING as { routeShown: boolean };
+    switches.routeShown = true;
+    let on: string;
+    try {
+      on = answer();
+    } finally {
+      switches.routeShown = false;
+    }
+    const output = (text: string) =>
+      (JSON.parse(text) as { hookSpecificOutput: Record<string, unknown> }).hookSpecificOutput;
+    expect(off).not.toContain("lane");
+    expect(output(on)["permissionDecision"]).toBe(output(off)["permissionDecision"]);
+    expect(String(output(on)["additionalContext"])).toContain("suggested lane: full");
   });
 });

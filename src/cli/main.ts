@@ -821,6 +821,7 @@ async function walkWeekly(
   ask: (question: string) => Promise<string>,
 ): Promise<number> {
   const view = service.weeklyReview();
+  if (view.routes !== undefined) io.out(view.routes);
   const groups: [string, readonly WeeklyItem[], boolean][] = [
     ["New or approved since the last review", view.newEntries, true],
     ["Trust lost with age", view.decayed, true],

@@ -37,6 +37,8 @@ export interface WeeklyView {
   readonly archived: readonly WeeklyItem[];
   readonly disputed: readonly WeeklyItem[];
   readonly unverified: readonly WeeklyItem[];
+  /** One line on the routes since the last review; left out when there were none. */
+  readonly routes?: string;
 }
 
 function hasTable(db: BrainDb, name: string): boolean {
@@ -97,6 +99,45 @@ function ids(db: BrainDb, sql: string, ...params: string[]): string[] {
     .prepare(sql)
     .all(...params)
     .map((r) => text(r, "id"));
+}
+
+/**
+ * The routes of the tasks opened since `since` (wave 5b), by the lane each was first given.
+ * Counts only, never a task or an entry.
+ */
+function routeLineOf(
+  db: BrainDb,
+  since: string,
+  only?: { readonly project: string | null },
+): string | null {
+  if (!hasTable(db, "trace_event")) return null;
+  const rows = db.sqlite
+    .prepare(
+      `WITH routed AS (
+         SELECT t.id AS trace, MIN(e.id) AS first, COUNT(*) - 1 AS ups
+         FROM trace_event e JOIN task_trace t ON t.id = e.trace_id
+         WHERE e.kind = 'route' AND t.opened_at >= ?1
+           AND (?2 = 0 OR t.project_id IS NULL OR t.project_id = ?3)
+         GROUP BY t.id)
+       SELECT f.ref AS lane, COUNT(*) AS n, SUM(routed.ups) AS ups,
+         SUM(EXISTS (SELECT 1 FROM trace_event x WHERE x.trace_id = routed.trace
+               AND x.kind = 'tool' AND json_extract(x.detail, '$.ok') = 0)) AS failed
+       FROM routed JOIN trace_event f ON f.id = routed.first GROUP BY f.ref`,
+    )
+    .all(since, only === undefined ? 0 : 1, only?.project ?? null);
+  if (rows.length === 0) return null;
+  const lanes = new Map(rows.map((r) => [text(r, "lane"), r]));
+  const sum = (column: string, ...names: string[]) =>
+    names.reduce((n, name) => n + Number(lanes.get(name)?.[column] ?? 0), 0);
+  const perLane = ["reflex", "routine", "full"]
+    .map((lane) => `${lane} ${String(sum("n", lane))}`)
+    .join(", ");
+  return (
+    `Routes since the last review: ${perLane}; ` +
+    `hand-ups ${String(sum("ups", "reflex", "routine", "full"))}; ` +
+    `reflex or routine tasks with a failed tool ${String(sum("failed", "reflex", "routine"))}. ` +
+    "A lane set too high cannot be detected."
+  );
 }
 
 export function weeklyView(
@@ -210,7 +251,16 @@ export function weeklyView(
         }))
     : [];
 
-  const view = { since, newEntries, decayed, archived, disputed, unverified };
+  const routes = routeLineOf(db, since, only);
+  const view = {
+    since,
+    newEntries,
+    decayed,
+    archived,
+    disputed,
+    unverified,
+    ...(routes === null ? {} : { routes }),
+  };
   return only === undefined ? view : scoped(db, view, only.project);
 }
 
@@ -235,6 +285,8 @@ function scoped(db: BrainDb, view: WeeklyView, project: string | null): WeeklyVi
       (sides.get(i.ref) ?? []).every((id) => mine(getEntry(db, id)?.projectId ?? null)),
     ),
     unverified: items(view.unverified),
+    // Counted for this folder already.
+    ...(view.routes === undefined ? {} : { routes: view.routes }),
   };
 }
 

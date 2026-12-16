@@ -7,6 +7,7 @@ import { blamedSegment, classOf, failureKind, type FailureKind } from "../action
 import { operands, readCommand, type Segment } from "../actions/command.js";
 import { rankTool, readRank } from "../actions/tiers.js";
 import { DAY_MS, type PackLimits } from "../config/limits.js";
+import { TUNING } from "../config/tuning.js";
 import { proposedBy } from "../learning/proposals.js";
 import { hasOpenFlag, openItem } from "../learning/review.js";
 import type { ActionCheck, Handoff, Ranked, RuleMatch } from "../domain/action.js";
@@ -74,7 +75,7 @@ export interface ActionOps {
     note?: string | undefined;
   }): Handoff;
   /** Hook: a shell command has run. Learns from a refusal; notes a rule that no longer holds. */
-  reportToolResult(request: ToolReport): { context: string | null };
+  reportToolResult(request: ToolReport): { context: string | null; raised?: Lane };
   /** Hook: what the project is told at session start. */
   startHandoffs(request: { cwd: string }): Handoff[];
   /** Hook: the waiting hand-off for a command just queued here, if there is one. */
@@ -274,11 +275,13 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
   }
 
   return {
-    reportToolResult(request: ToolReport): { context: string | null } {
+    reportToolResult(request: ToolReport): { context: string | null; raised?: Lane } {
       ctx.requireEnabled();
       // The tool goes on the task's trace over the connection the report opens anyway, and
       // before anything it teaches is written. Where none is opened, one is opened for this.
       const done = { traced: false };
+      // Returned as it stands after the `finally`, which may still hand the task up.
+      const answer: { context: string | null; raised?: Lane } = { context: null };
       const trace = (db: BrainDb): void => {
         if (done.traced) return;
         done.traced = true;
@@ -288,17 +291,18 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         });
         // A command the user stopped is no surprise.
         if (request.failed && !request.interrupted && SHELLS[request.tool] !== undefined) {
-          ctx.toolSurprise(db);
+          const raised = ctx.toolSurprise(db);
+          if (raised !== null && TUNING.routeShown) answer.raised = raised;
         }
       };
       try {
         const shell = SHELLS[request.tool];
-        if (shell === undefined || request.interrupted) return { context: null };
+        if (shell === undefined || request.interrupted) return answer;
         const segments = readCommand(request.command, shell);
-        if (segments.length === 0) return { context: null };
-        if (request.failed) return { context: onFailure(request, segments, trace) };
-        if (!request.background) onSuccess(request, segments, trace);
-        return { context: null };
+        if (segments.length === 0) return answer;
+        if (request.failed) answer.context = onFailure(request, segments, trace);
+        else if (!request.background) onSuccess(request, segments, trace);
+        return answer;
       } finally {
         if (!done.traced) ctx.readIfCurrent(trace);
       }
@@ -428,6 +432,9 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       let rules: readonly RuleMatch[] = [];
       let storeRead = false;
       let ruled: Segment | undefined;
+      let raised: Lane | null = null;
+      // Told to the agent only while the advice line is on: otherwise the answer is as before.
+      const handedUp = () => (raised === null || !TUNING.routeShown ? {} : { raised });
       try {
         if (segments.length > 0) {
           ctx.readIfCurrent((db) => {
@@ -455,7 +462,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
               });
             }
             // Recorded beside the check: it changes nothing in the answer.
-            ctx.ruleSurprise(
+            raised = ctx.ruleSurprise(
               db,
               rules.map((r) => r.ref),
             );
@@ -468,7 +475,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
       try {
         if (!unchecked) {
           const named = subject === undefined ? "" : shown(subject);
-          return { ...ranked, rules, storeRead, ...missing(gone), subject: named };
+          return { ...ranked, rules, storeRead, ...missing(gone), subject: named, ...handedUp() };
         }
       } catch {
         // As above: what cannot be put into words is still asked about.
@@ -480,6 +487,7 @@ export function createActionOps(ctx: ActionOpsContext): ActionOps {
         storeRead,
         ...missing(gone),
         subject: "(a command that could not be checked)",
+        ...handedUp(),
       };
     },
   };

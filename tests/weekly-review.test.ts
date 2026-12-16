@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, type CliIo } from "../src/cli/main.js";
+import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { listLearnWrites } from "../src/storage/learn-write.js";
 import { cleanup, tmpDir } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
@@ -63,6 +64,45 @@ function cli(w: LearningWorld, answers: string[] | null) {
 }
 
 const MANIFEST = "The zebra manifest job writes quarry folders after the nightly export.";
+
+/** One prompt, and a failed command after it where `fail` says so. */
+function task(w: LearningWorld, session: string, prompt: string, fail = false, cwd = w.shop) {
+  const adapter = createClaudeCodeAdapter(w.service, cwd, { home: w.home });
+  const send = (event: string, body: Record<string, unknown>) =>
+    adapter.handle(event, JSON.stringify({ session_id: session, cwd, ...body }));
+  send("session-start", { source: "startup" });
+  send("user-prompt-submit", { prompt });
+  if (fail) {
+    send("tool-failure", { tool_name: "Bash", tool_input: { command: "pnpm test" }, error: "1" });
+  }
+}
+
+describe("the routes of the week", () => {
+  const CANNOT = "A lane set too high cannot be detected.";
+
+  it("are one line: per lane, hand-ups and cheap lanes with a failed tool", async () => {
+    const w = learningWorld();
+    task(w, "a", "deploy billing");
+    task(w, "b", "deploy billing", true);
+    task(w, "c", "something nothing stored covers", true);
+    const view = w.service.weeklyReview();
+    expect(view.routes).toBe(
+      "Routes since the last review: reflex 0, routine 2, full 1; hand-ups 1; " +
+        `reflex or routine tasks with a failed tool 1. ${CANNOT}`,
+    );
+    const terminal = cli(w, ["quit"]);
+    await runCli(["review", "--weekly"], terminal.io);
+    expect(terminal.out.join("\n")).toContain(view.routes);
+  });
+
+  it("are left out when there were none, and count only this folder's for a reader", () => {
+    const w = learningWorld();
+    expect(w.service.weeklyReview().routes).toBeUndefined();
+    task(w, "v", "write documentation", false, w.vault);
+    expect(w.service.weeklyReview({ cwd: w.shop }).routes).toBeUndefined();
+    expect(w.service.weeklyReview({ cwd: w.vault }).routes).toContain("full 1");
+  });
+});
 
 describe("the weekly view", () => {
   it("lists the right rows in each group", async () => {
