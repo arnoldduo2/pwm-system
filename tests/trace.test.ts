@@ -105,7 +105,7 @@ describe("one trace per task", () => {
 
     expect(traceIds(w)).toHaveLength(1);
     const rows = events(w);
-    expect(shape(rows)).toEqual(["retrieval", "tool", "write"]);
+    expect(shape(rows)).toEqual(["retrieval", "route", "tool", "write"]);
     expect(rows.every((r) => r.session === sid("s1"))).toBe(true);
     expect(tools(rows)).toEqual([{ tool: "Bash", program: "pnpm", subcommand: "test", ok: true }]);
     w.withDb((db) => {
@@ -144,10 +144,12 @@ describe("one trace per task", () => {
     const rows = events(w);
     expect(rows.filter((r) => r.trace === ids[0]).map((r) => r.kind)).toEqual([
       "retrieval",
+      "route",
       "tool",
     ]);
     expect(rows.filter((r) => r.trace === ids[1]).map((r) => r.kind)).toEqual([
       "retrieval",
+      "route",
       "tool",
       "retrieval",
     ]);
@@ -159,7 +161,7 @@ describe("one trace per task", () => {
     w.service.getContext({ task: "vat rounding", cwd: w.shop, hostSession: server });
     w.service.getContext({ task: "ledger format", cwd: w.shop, hostSession: server });
     expect(traceIds(w)).toHaveLength(1);
-    expect(events(w).map((r) => r.kind)).toEqual(["retrieval", "retrieval"]);
+    expect(events(w).map((r) => r.kind)).toEqual(["retrieval", "route", "retrieval"]);
   });
 
   it("gives no trace to the owner at a terminal or to a caller with no session", () => {

@@ -137,6 +137,7 @@ import {
 import { keptFromCommand } from "../observer/spool.js";
 import { looksSecret } from "../safety/secrets.js";
 import {
+  addRoute,
   bindTrace,
   boundTrace,
   briefly,
@@ -145,6 +146,7 @@ import {
   traceEvent,
 } from "../storage/trace.js";
 import { createTraceOps, type TraceOps } from "./trace-ops.js";
+import { route } from "./router.js";
 import { createLearningOps, type LearningOps } from "./learning-ops.js";
 import { applySeed, type SeedResult } from "./seed.js";
 import {
@@ -762,6 +764,16 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     markGap(session, opened === null);
   }
 
+  /** The lane of the pack's task, on the trace bound to `db`. Never fails the pack. */
+  function traceRoute(db: BrainDb, pack: ContextPack): void {
+    const trace = boundTrace(db);
+    if (trace === null) return;
+    briefly(db, () => {
+      const chosen = route(pack);
+      addRoute(db, trace, chosen.lane, chosen.reasons);
+    });
+  }
+
   /** A tool the host ran, on the trace bound to this connection. Never fails the hook. */
   function traceRan(
     db: BrainDb,
@@ -1092,16 +1104,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
               // The heartbeat is a convenience.
             }
           }
-          return withContinuation(
-            request,
-            resolveContext(db, {
-              ...base,
-              cwd: sessionCwd(db, request),
-              hostCwd: request.cwd,
-              ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
-              passOnHandoffs: request.channel !== undefined && request.channel.via !== "cli",
-            }),
-          );
+          const pack = resolveContext(db, {
+            ...base,
+            cwd: sessionCwd(db, request),
+            hostCwd: request.cwd,
+            ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
+            passOnHandoffs: request.channel !== undefined && request.channel.via !== "cli",
+          });
+          traceRoute(db, pack);
+          return withContinuation(request, pack);
         },
         () => packWithoutStore({ ...base, cwd: request.cwd }),
       );

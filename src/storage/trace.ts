@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { VERSION } from "../config/limits.js";
+import type { Lane, RouteReason } from "../domain/pack.js";
 import { int, text, type BrainDb } from "./db.js";
 
 /**
@@ -9,7 +10,7 @@ import { int, text, type BrainDb } from "./db.js";
  * paths or values. It is a record beside the work: nothing here may fail a hook or a write.
  */
 
-/** `route` is the router's slot (5b). Nothing writes it yet. */
+/** `route`: the lane of the task, in `ref`, with fixed reason words (wave 5b). */
 export type TraceKind = "retrieval" | "route" | "tool" | "write";
 
 export interface TraceOwner {
@@ -104,6 +105,22 @@ export function traceEvent(
   db.sqlite
     .prepare("INSERT INTO trace_event (trace_id, kind, ref, detail, at) VALUES (?, ?, ?, ?, ?)")
     .run(traceId, kind, ref, JSON.stringify(detail), db.now().toISOString());
+}
+
+/** The first route on a trace stands: one that already has a route gets no other. */
+export function addRoute(
+  db: BrainDb,
+  traceId: string,
+  lane: Lane,
+  reasons: readonly RouteReason[],
+): void {
+  db.sqlite
+    .prepare(
+      `INSERT INTO trace_event (trace_id, kind, ref, detail, at)
+       SELECT ?1, 'route', ?2, ?3, ?4
+       WHERE NOT EXISTS (SELECT 1 FROM trace_event WHERE trace_id = ?1 AND kind = 'route')`,
+    )
+    .run(traceId, lane, JSON.stringify({ reasons }), db.now().toISOString());
 }
 
 // ---------------------------------------------------------------------------------------------

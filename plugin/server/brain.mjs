@@ -25139,6 +25139,13 @@ function noteWrite(db, auditId) {
 function traceEvent(db, traceId, kind, ref, detail2 = {}) {
   db.sqlite.prepare("INSERT INTO trace_event (trace_id, kind, ref, detail, at) VALUES (?, ?, ?, ?, ?)").run(traceId, kind, ref, JSON.stringify(detail2), db.now().toISOString());
 }
+function addRoute(db, traceId, lane, reasons) {
+  db.sqlite.prepare(
+    `INSERT INTO trace_event (trace_id, kind, ref, detail, at)
+       SELECT ?1, 'route', ?2, ?3, ?4
+       WHERE NOT EXISTS (SELECT 1 FROM trace_event WHERE trace_id = ?1 AND kind = 'route')`
+  ).run(traceId, lane, JSON.stringify({ reasons }), db.now().toISOString());
+}
 function deleteSessionTraces(db, sessionIds) {
   const remove = db.sqlite.prepare("DELETE FROM task_trace WHERE session_id = ?");
   for (const id of sessionIds) remove.run(id);
@@ -26504,7 +26511,7 @@ function classifyAgainst(input, candidates) {
   const hash2 = contentHash(input);
   const tokens = [...new Set(coreTokens(input))];
   const direction = polarity(input);
-  let sure = null;
+  let sure2 = null;
   let conflict = null;
   let unsure = null;
   let similar = null;
@@ -26519,13 +26526,13 @@ function classifyAgainst(input, candidates) {
     const j = overlap(tokens, other);
     const same2 = polarity(candidate.text) === direction;
     if (same2 && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
-      sure = better(sure, candidate.id, j);
+      sure2 = better(sure2, candidate.id, j);
     } else if (same2 && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
     else if (same2 && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
     else if (!same2 && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
     if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
   }
-  if (sure !== null) return { kind: "duplicate", entryId: sure.id, sure: true };
+  if (sure2 !== null) return { kind: "duplicate", entryId: sure2.id, sure: true };
   if (conflict !== null) return { kind: "conflict", entryId: conflict.id };
   if (unsure !== null) return { kind: "duplicate", entryId: unsure.id, sure: false };
   return { kind: "none", similarTo: similar?.id ?? null };
@@ -38820,6 +38827,26 @@ function createTraceOps(ctx) {
   };
 }
 
+// src/service/router.ts
+var sure = (e) => e.type === "skill" && e.record?.standing === "proven" && e.flagged !== true && e.stale !== true && e.unconfirmed !== true && e.disputedWith === void 0 && e.disputedUnreadable !== true && e.check !== "failed" && e.fallback === void 0 && e.takesEffect === void 0;
+var usable2 = (e) => (e.type === "procedure" || e.type === "skill") && e.record?.standing !== "poor";
+function route(pack) {
+  const { matchClass, unresolved, overflow, variantTraversalIncomplete } = pack.resolution;
+  const care = [];
+  if (matchClass === "novel" || matchClass === "related-but-novel") care.push(matchClass);
+  if (pack.lookup) care.push("lookup");
+  if (pack.denied) care.push("refused");
+  if (overflow) care.push("critical-overflow");
+  if (variantTraversalIncomplete === true) care.push("variants-incomplete");
+  if (care.length > 0) return { lane: "full", reasons: care };
+  const strong = [...pack.instanceCard, ...pack.subjectKit].filter((e) => e.strong === true);
+  const covered = (unresolved?.length ?? 0) <= TUNING.routeReflexMaxUncovered;
+  if (matchClass === "known" && covered && strong.some(sure)) {
+    return { lane: "reflex", reasons: ["proven-skill"] };
+  }
+  return strong.some(usable2) ? { lane: "routine", reasons: ["strong-match"] } : { lane: "full", reasons: ["no-strong-match"] };
+}
+
 // src/service/learning-ops.ts
 import fs21 from "node:fs";
 import path22 from "node:path";
@@ -41358,6 +41385,14 @@ function createBrainService(options) {
     bindTrace(db, opened);
     markGap(session, opened === null);
   }
+  function traceRoute(db, pack) {
+    const trace = boundTrace(db);
+    if (trace === null) return;
+    briefly(db, () => {
+      const chosen = route(pack);
+      addRoute(db, trace, chosen.lane, chosen.reasons);
+    });
+  }
   function traceRan(db, ran) {
     if (captureOff) return;
     briefly(db, () => {
@@ -41619,16 +41654,15 @@ function createBrainService(options) {
             } catch {
             }
           }
-          return withContinuation(
-            request,
-            resolveContext(db, {
-              ...base,
-              cwd: sessionCwd(db, request),
-              hostCwd: request.cwd,
-              ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
-              passOnHandoffs: request.channel !== void 0 && request.channel.via !== "cli"
-            })
-          );
+          const pack = resolveContext(db, {
+            ...base,
+            cwd: sessionCwd(db, request),
+            hostCwd: request.cwd,
+            ownSessionIds: [...base.ownSessionIds, adoptedSession(db, request)?.id ?? ""],
+            passOnHandoffs: request.channel !== void 0 && request.channel.via !== "cli"
+          });
+          traceRoute(db, pack);
+          return withContinuation(request, pack);
         },
         () => packWithoutStore({ ...base, cwd: request.cwd })
       );
