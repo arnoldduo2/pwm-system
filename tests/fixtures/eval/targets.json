@@ -1,0 +1,9 @@
+{
+  "against": "load-all",
+  "maxTokenShare": 0.5,
+  "maxCriticalMisses": 0,
+  "minRecall": 0.8,
+  "maxDuplicates": 0,
+  "maxWrongDecisions": 0,
+  "precision": "reported, not gated"
+}
