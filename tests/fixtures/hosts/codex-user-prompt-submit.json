@@ -1,0 +1,10 @@
+{
+  "session_id": "demo-session-0001",
+  "turn_id": "demo-turn-0001",
+  "transcript_path": "/workspace/demo/rollout.jsonl",
+  "cwd": "/workspace/demo-project",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "demo-model",
+  "permission_mode": "default",
+  "prompt": "deploy the demo service after the release"
+}

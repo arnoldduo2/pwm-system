@@ -1,0 +1,12 @@
+{
+  "session_id": "demo-session-0001",
+  "turn_id": "demo-turn-0001",
+  "transcript_path": "/workspace/demo/rollout.jsonl",
+  "cwd": "/workspace/demo-project",
+  "hook_event_name": "PreToolUse",
+  "model": "demo-model",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": { "command": "echo demo" },
+  "tool_use_id": "demo-call-0001"
+}

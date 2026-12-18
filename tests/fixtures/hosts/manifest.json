@@ -1,0 +1,13 @@
+{
+  "codex": {
+    "session-start": "codex-session-start.json",
+    "task-start": "codex-user-prompt-submit.json",
+    "tool-check": "codex-pre-tool-use-bash.json",
+    "tool-result": "codex-post-tool-use-bash.json"
+  },
+  "antigravity": {
+    "session-start": "antigravity-session-start.json",
+    "task-start": "antigravity-pre-invocation.json",
+    "tool-result": "antigravity-post-tool-use-run-command.json"
+  }
+}

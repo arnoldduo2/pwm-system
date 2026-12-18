@@ -1,0 +1,17 @@
+{
+  "toolCall": {
+    "id": "demo-call-0001",
+    "name": "run_command",
+    "args": { "CommandLine": "echo demo", "WaitMsBeforeAsync": 5000 }
+  },
+  "stepIdx": 3,
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "cwd": "/workspace/demo-project",
+  "conversationId": "00000000-0000-4000-8000-000000000001",
+  "workspacePaths": ["/workspace/demo-project"],
+  "transcriptPath": "/workspace/demo/transcript.jsonl",
+  "artifactDirectoryPath": "/workspace/demo/artifacts",
+  "modelName": "demo-model",
+  "lastUserInput": "deploy the demo service after the release"
+}
