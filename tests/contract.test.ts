@@ -265,6 +265,37 @@ describe("PROJECT_BRAIN_HOST in install entries (B.3)", () => {
   });
 });
 
+describe("Hermes steps", () => {
+  it("print the config path as an open item, never as a fact, and edit nothing", async () => {
+    const home = tmpDir("pb-hermes-home-");
+    const out: string[] = [];
+    const io: CliIo = {
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      readStdin: () => Promise.resolve(""),
+      startMcp: () => Promise.resolve(),
+      confirm: () => Promise.resolve(false),
+      interactive: false,
+      env: {},
+      cwd: home,
+      moduleDir: home,
+      bundlePath: path.join(home, "brain.mjs"),
+      home,
+      appData: path.join(home, "AppData", "Roaming"),
+    };
+    expect(await runCli(["install", "--host", "hermes", "--yes"], io)).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("OPEN ITEM");
+    expect(text).toContain("hermes mcp --help");
+    expect(text).not.toMatch(/Add to ~\/\.hermes/);
+    expect(text).toContain('  project-brain:\n    command: "node"');
+    expect(text).toContain("PROJECT_BRAIN_HOST=hermes");
+    expect(text).toContain("YAML is not edited automatically");
+    expect(text).toContain("Hermes calls get_context itself");
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+});
+
 describe("the advertisement (4.1.1)", () => {
   it("is the single source of the capability booleans", () => {
     const adapter = createClaudeCodeAdapter(testBrain().service, ".");

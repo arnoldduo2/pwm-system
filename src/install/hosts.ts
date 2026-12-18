@@ -73,6 +73,9 @@ function commandLine(entry: McpEntry): string {
     .join(" ");
 }
 
+/** The path the steps used to name for Hermes. Unconfirmed; shown as such. */
+const HERMES_CONFIG_GUESS = "~/.hermes/config.yaml";
+
 /** Facts from each host's docs (docs/discovery-report.md, section 6). None is live-tested yet. */
 export const HOSTS: readonly HostSpec[] = [
   {
@@ -178,14 +181,18 @@ export const HOSTS: readonly HostSpec[] = [
     today: "A",
     method: "manual",
     manualSteps: (entry) => [
-      "Add to ~/.hermes/config.yaml under mcp_servers:",
+      `OPEN ITEM (the owner confirms it): the file Hermes reads its MCP servers from. ${HERMES_CONFIG_GUESS} was a guess and was not found where it was looked for; Hermes keeps its data in %LOCALAPPDATA%\\hermes. Run \`hermes mcp --help\` and use the path it names.`,
+      "Add this under mcp_servers in that file:",
       `  ${SERVER_NAME}:`,
       `    command: "${entry.command}"`,
       `    args: [${entry.args.map((a) => `"${a}"`).join(", ")}]`,
-      `Then check it: hermes mcp test ${SERVER_NAME}`,
+      `Then check it with Hermes's own command (not verified here): hermes mcp test ${SERVER_NAME}`,
     ],
     instructionsFile: "AGENTS.md",
-    notes: ["YAML is not edited automatically: a rewrite would drop its comments."],
+    notes: [
+      "YAML is not edited automatically: a rewrite would drop its comments.",
+      "No hook and no adapter: Hermes calls get_context itself as its pre-task tool.",
+    ],
   },
   {
     id: "opencode",
