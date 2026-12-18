@@ -920,6 +920,39 @@ It may be turned on only when every bar in `tests/fixtures/route/targets.json` i
 after two weeks of recorded routes. The commit gate holds the lanes to `tests/fixtures/route/baseline.json`; it
 does not gate the bars, and nothing enforces the owner's yes.
 
+## 8l. Hosts (wave 5c)
+
+What Project Brain does on each host beyond the MCP server. Every hook below follows the host's documentation and
+a made-up payload fixture (`tests/fixtures/hosts`); no host has been run, so none is advertised yet and every
+host stays at its level (`today` in `src/install/hosts.ts`). A level is raised only by the owner's live check
+(`docs/evidence/vision-wave5c.md`), in its own commit; `tests/host-levels.test.ts` fails if a hook is advertised
+without a fixture or, in the registry, without a recorded "delivered".
+
+| Host | What runs | Print-only (the owner copies it) | Missing |
+| --- | --- | --- | --- |
+| Codex | `brain hook <name> --host codex` for SessionStart, UserPromptSubmit, PreToolUse and PostToolUse, once the owner has added them to `hooks.json` and trusted them in Codex | the `hooks.json` snippet; `brain install --host codex` writes nothing, and `brain doctor` reports a plugin copy Codex imported | session end, artifact capture (`apply_patch` is not in our format), compaction notice, any allow, deny or ask |
+| Antigravity | the plugin's own `hooks.json` (SessionStart, PreInvocation on a turn's first call, PostToolUse on `run_command`), installed with the plugin through `agy` | nothing: GEMINI.md and the skill are unchanged | pre-tool hook (a reply there must carry a decision), stop hook, session end, artifact capture |
+| Hermes | the MCP server only; Hermes calls `get_context` itself as its pre-task tool | the config steps, with the config file path marked an open owner item | every hook; no adapter |
+| Claude Desktop (chat), other MCP-only hosts | the MCP server only | the config entry | every hook; sessions appear only after `register_session` (tested: `tests/mcp-only-sessions.test.ts`) |
+
+**Four safety points.**
+
+1. Hooks of the new adapters only add context. They never answer allow, deny or ask: Codex's `ask` is not supported
+   and Antigravity's decision format is unverified, so a hook's check reason is folded into the context text.
+2. Nothing writes a host's own files. The installers print; Antigravity's plugin goes in through `agy` and its
+   shared `~/.gemini/config/hooks.json` is never touched; Codex's `config.toml` trust entries and `auth.json` are
+   never written or opened (doctor reads only the headers of `config.toml` and the plugin cache of Project Brain).
+3. The project folder comes from the payload, never from the hook process's own folder (Antigravity runs hooks in
+   its plugin folder). With none in the payload nothing is recorded.
+4. A host that has not shown it delivers an event does not claim it: the pack still says "Reduced capability" on
+   Codex and Antigravity until the owner's live check, so no notice promises context that may never arrive.
+
+**Not in this wave** (owner, 2026-12-18). No public-answer cache: nothing is public, every answer comes from a local
+store in about 100 ms and holds private project knowledge, so a cache adds staleness and a place for a private answer
+to leak and saves nothing measurable. No identity pass-through: there is one owner and no second person to identify.
+No `oc8`: it needs its own plan. `NO_OWNER_WORDS` still lists only OpenCode; whether a Codex or Antigravity prompt
+proves the owner said something is unverified, so those hosts are treated as today.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1` stops all hooks and retrieval immediately.
