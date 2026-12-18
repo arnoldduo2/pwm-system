@@ -159,8 +159,8 @@ export const HOSTS: readonly HostSpec[] = [
     ],
     instructionsFile: "GEMINI.md",
     notes: [
-      "A plugin installed with Antigravity's own agy command: the MCP server, the skill and three hooks that only add context.",
-      "No config file is edited. The hooks follow Antigravity's docs and are not live-checked: the host stays level A, so add the snippet.",
+      "A plugin installed with Antigravity's own agy command: the MCP server and the skill.",
+      "No config file is edited. Three context-only hooks are printed, not installed, until a live check: the host stays level A, so add the snippet.",
       "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once.",
     ],
   },
@@ -181,7 +181,7 @@ export const HOSTS: readonly HostSpec[] = [
     today: "A",
     method: "manual",
     manualSteps: (entry) => [
-      `OPEN ITEM (the owner confirms it): the file Hermes reads its MCP servers from. ${HERMES_CONFIG_GUESS} was a guess and was not found where it was looked for; Hermes keeps its data in %LOCALAPPDATA%\\hermes. Run \`hermes mcp --help\` and use the path it names.`,
+      `OPEN ITEM (the owner confirms it): the file Hermes reads its MCP servers from. ${HERMES_CONFIG_GUESS} was a guess and was not found where it was looked for; Hermes may keep its configuration elsewhere on Windows. Run \`hermes mcp --help\` and use the path it names.`,
       "Add this under mcp_servers in that file:",
       `  ${SERVER_NAME}:`,
       `    command: "${entry.command}"`,

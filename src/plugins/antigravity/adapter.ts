@@ -58,7 +58,7 @@ export const ANTIGRAVITY_HOOK_NAMES: Readonly<Partial<Record<LifecycleEvent, str
  * reply or wants `{}` is a live-check item.
  */
 function render(event: AntigravityEvent, result: HookResult): string {
-  if (event === "post-tool-use" || result.kind !== "text") return "";
+  if (event === "post-tool-use" || result.kind !== "text" || result.text.trim() === "") return "";
   return JSON.stringify({
     injectSteps: [
       { systemMessage: { systemMessage: result.text, metadata: { source: "project-brain" } } },

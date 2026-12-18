@@ -149,11 +149,6 @@ const codex: ContractFixture = {
           hostEvent: "user-prompt-submit",
           raw: JSON.stringify({ ...base, prompt: c.prompt ?? "" }),
         };
-      case "tool-check":
-        return {
-          hostEvent: "pre-tool-check",
-          raw: JSON.stringify({ ...base, tool_name: "Bash", tool_input: { command: "rm -rf x" } }),
-        };
       case "tool-result":
         return {
           hostEvent: "tool-result",
@@ -173,7 +168,6 @@ const codex: ContractFixture = {
   launchEnv: { [HOST_ENV]: "codex" },
   rows: "all",
   advertised: false,
-  contextOnlyToolCheck: true,
 };
 
 /** Antigravity's input is its documented hook JSON, with the project in workspacePaths. */

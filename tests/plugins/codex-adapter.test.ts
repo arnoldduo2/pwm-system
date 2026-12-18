@@ -37,14 +37,16 @@ describe("Codex advertisement", () => {
       "artifact-capture",
       "session-tracking",
       "compaction-notice",
+      "action-check",
     ]);
     const adapter = createCodexAdapter(learningWorld().service, ".");
     expect(adapter.capabilities).toEqual(capabilitiesOf(CODEX_ADVERTISEMENT));
     for (const [event, delivery] of Object.entries(CODEX_ADVERTISEMENT.events)) {
-      expect(CODEX_HOOK_NAMES[event as LifecycleEvent] !== undefined, event).toBe(
-        delivery === "hook",
-      );
+      // The pre-tool hook is wired (it adds context) but not claimed: an ask is not seen to work.
+      const claimed = delivery === "hook" || event === "tool-check";
+      expect(CODEX_HOOK_NAMES[event as LifecycleEvent] !== undefined, event).toBe(claimed);
     }
+    expect(CODEX_ADVERTISEMENT.events["tool-check"]).toBe("tool");
   });
 
   it("is not what the registry says yet: the level stays A and packs still say reduced", () => {
@@ -212,5 +214,20 @@ describe("Codex adapter", () => {
       db.sqlite.prepare("SELECT host_session_id AS id FROM session").all(),
     );
     expect(rows).toEqual([{ id: "cx-1" }]);
+  });
+});
+
+describe("Codex folder", () => {
+  it("takes the project only from the payload: with no cwd nothing is recorded", () => {
+    const w = learningWorld();
+    const adapter = createCodexAdapter(w.service, w.shop, { home: w.home });
+    expect(adapter.handle("session-start", JSON.stringify({ session_id: "nocwd" }))).toBe("");
+    expect(
+      adapter.handle(
+        "user-prompt-submit",
+        JSON.stringify({ session_id: "nocwd", prompt: "deploy billing" }),
+      ),
+    ).toBe("");
+    expect(w.service.listSessions({ cwd: w.shop })).toEqual([]);
   });
 });

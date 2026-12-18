@@ -30,7 +30,7 @@ check (`docs/evidence/vision-wave5c.md`, Task 9) is what turns "documented" into
 - Antigravity: `hookEventName` plus `conversationId`, `workspacePaths` and `modelName` (camelCase keys).
   Which of `cwd` and `workspacePaths[0]` names the project is not documented: `cwd` may be the plugin's
   folder, because command hooks run with it as their working folder. The adapter takes `workspacePaths[0]`
-  first. This is a live-check item.
+  only, with no `cwd` fallback, until the live check. Codex's `cwd` is likewise the only source of its folder.
 
 Antigravity's `PreToolUse` shape is documented but has no fixture: nothing here uses it (see the evidence
 note for why).

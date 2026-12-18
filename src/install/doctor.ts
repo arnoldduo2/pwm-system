@@ -463,7 +463,7 @@ function codexFindings(ctx: DoctorContext, label: string): Finding[] {
   if (copy !== null) {
     const trusted =
       found.trustEntries > 0
-        ? ` Codex holds ${plural(found.trustEntries, "trusted hook")} for it, so those hooks run.`
+        ? ` Codex's config.toml has ${plural(found.trustEntries, "hook-trust header")} naming it (only counted; whether those hooks run is shown by the live check).`
         : "";
     out.push(
       note(

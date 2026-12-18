@@ -61,8 +61,6 @@ export interface ContractFixture {
    * made through a tool is filed under a session of its own. Default true.
    */
   readonly advertised?: boolean;
-  /** True where the pre-tool hook only adds context and never asks (Codex, until live-checked). */
-  readonly contextOnlyToolCheck?: boolean;
 }
 
 type Handler = (args: Record<string, unknown>, extra?: unknown) => unknown;
@@ -451,13 +449,8 @@ export function runContract(fixture: ContractFixture): void {
           expect(out).toMatch(/is missing\. Nothing was written/);
         } else if (event === "tool-check" && d.delivery(event) === "hook") {
           // The command sent here is a delete, which is still asked about (owner decision of
-          // 2026-12-04). Never an "allow". A host that is context only says it in words instead.
-          if (fixture.contextOnlyToolCheck === true) {
-            expect(out).toContain('"additionalContext":"Project Brain: ');
-            expect(out).not.toContain("permissionDecision");
-          } else {
-            expect(out).toContain('"permissionDecision":"ask"');
-          }
+          // 2026-12-04). Never an "allow".
+          expect(out).toContain('"permissionDecision":"ask"');
           expect(out).not.toContain("allow");
         } else if (d.delivery(event) === "hook") {
           expect(out, event).toBe("");

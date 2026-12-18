@@ -140,7 +140,7 @@ describe("host payload fixtures", () => {
   });
 
   it("a Codex fixture parses to the same internal input as its neighbours' shape", () => {
-    const start = codexHookInput("session-start", read("codex-session-start.json"), null);
+    const start = codexHookInput("session-start", read("codex-session-start.json"));
     expect(start).toEqual({
       host: "codex",
       event: "session-start",
@@ -149,22 +149,18 @@ describe("host payload fixtures", () => {
       source: "startup",
       permissionMode: "default",
     });
-    const prompt = codexHookInput(
-      "user-prompt-submit",
-      read("codex-user-prompt-submit.json"),
-      null,
-    );
+    const prompt = codexHookInput("user-prompt-submit", read("codex-user-prompt-submit.json"));
     expect(prompt).toMatchObject({
       event: "task-start",
       prompt: "deploy the demo service after the release",
     });
-    const check = codexHookInput("pre-tool-check", read("codex-pre-tool-use-bash.json"), null);
+    const check = codexHookInput("pre-tool-check", read("codex-pre-tool-use-bash.json"));
     expect(check).toMatchObject({
       event: "tool-check",
       tool: "Bash",
       toolInput: { command: "echo demo" },
     });
-    const result = codexHookInput("tool-result", read("codex-post-tool-use-bash.json"), null);
+    const result = codexHookInput("tool-result", read("codex-post-tool-use-bash.json"));
     expect(result).toMatchObject({
       event: "tool-result",
       tool: "Bash",
@@ -197,8 +193,8 @@ describe("host payload fixtures", () => {
 
   it("ignores an unknown field", () => {
     const withExtra = { ...read("codex-user-prompt-submit.json"), unknownKey: { nested: 1 } };
-    expect(codexHookInput("user-prompt-submit", withExtra, null)).toEqual(
-      codexHookInput("user-prompt-submit", read("codex-user-prompt-submit.json"), null),
+    expect(codexHookInput("user-prompt-submit", withExtra)).toEqual(
+      codexHookInput("user-prompt-submit", read("codex-user-prompt-submit.json")),
     );
     const agy = { ...read("antigravity-session-start.json"), unknownKey: [1, 2] };
     expect(antigravityHookInput("session-start", agy)).toEqual(
@@ -208,24 +204,20 @@ describe("host payload fixtures", () => {
 
   it("a missing folder gives null, not a throw", () => {
     const noCwd = without(read("codex-session-start.json"), "cwd");
-    expect(codexHookInput("session-start", noCwd, null)).toBeNull();
-    // Only a folder the caller names is a fallback.
-    expect(codexHookInput("session-start", noCwd, "/workspace/other")?.cwd).toBe(
-      "/workspace/other",
-    );
+    expect(codexHookInput("session-start", noCwd)).toBeNull();
     const agyNone = without(read("antigravity-session-start.json"), "cwd", "workspacePaths");
     expect(antigravityHookInput("session-start", agyNone)).toBeNull();
     for (const raw of ["", "not json", "[]", "42", null, undefined]) {
-      expect(codexHookInput("session-start", raw, null)).toBeNull();
+      expect(codexHookInput("session-start", raw)).toBeNull();
       expect(antigravityHookInput("session-start", raw)).toBeNull();
     }
   });
 
-  it("Antigravity: a model call after the first of a turn adds no task, and cwd is the fallback", () => {
+  it("Antigravity: a model call after the first of a turn adds no task, and cwd is not a fallback", () => {
     const later = { ...read("antigravity-pre-invocation.json"), invocationNum: 3 };
     expect(antigravityHookInput("pre-invocation", later)).toBeNull();
     const onlyCwd = without(read("antigravity-session-start.json"), "workspacePaths");
-    expect(antigravityHookInput("session-start", onlyCwd)?.cwd).toBe("/workspace/demo-project");
+    expect(antigravityHookInput("session-start", onlyCwd)).toBeNull();
   });
 
   it("Antigravity: a tool error is a failure with its text", () => {

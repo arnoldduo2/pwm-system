@@ -44,17 +44,16 @@ function text(record: Json, key: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
-/** `fallbackCwd`: the folder the hook process runs in, used only when the payload names none. */
-export function codexHookInput(
-  event: CodexEvent,
-  raw: unknown,
-  fallbackCwd: string | null,
-): HookInput | null {
+/**
+ * The project folder comes only from the payload's `cwd`. The hook process's own folder is never a
+ * fallback (which folder Codex starts a hook in is not live-checked): with none, nothing happens.
+ */
+export function codexHookInput(event: CodexEvent, raw: unknown): HookInput | null {
   try {
     const value = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
     const record = asRecord(value);
     if (Object.keys(record).length === 0) return null;
-    const cwd = text(record, "cwd") ?? fallbackCwd ?? undefined;
+    const cwd = text(record, "cwd");
     if (cwd === undefined) return null;
     const id = text(record, "session_id");
     return parseHookInput({

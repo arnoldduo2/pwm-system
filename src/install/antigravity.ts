@@ -18,12 +18,12 @@ import { inspectPluginFolder, PLUGIN_NAME, RECORD, type InstallRecord } from "./
  * Antigravity's own config files are never written; `~/.gemini/config/mcp_config.json` is read
  * only to say whether an older install left a `project-brain` entry there.
  *
- * Hooks: the plugin carries a `hooks.json` (Antigravity reads one from the plugin's folder) with three
- * hooks that only add context or audit: SessionStart, PreInvocation and PostToolUse on
- * `run_command`. Their event shapes come from Antigravity's docs and are not live-verified, so the
- * host stays level A and the agent is still told to call `register_session` and `get_context`.
- * Antigravity's shared `~/.gemini/config/hooks.json` (another tool's entry lives there) is never
- * touched: these hooks are the plugin's own.
+ * Hooks: not installed. The owner decided (2026-12-18) that this installer stays print-only for hooks until a
+ * live check shows how Antigravity reads a plugin's `hooks.json`: it prints the file's text (context-only
+ * hooks at SessionStart, PreInvocation and PostToolUse on `run_command`) and writes nothing of it, so the
+ * plugin's files and `install.json` never hold one. The host stays level A and the agent is still told to
+ * call `register_session` and `get_context`. Antigravity's shared `~/.gemini/config/hooks.json` is never
+ * touched.
  */
 
 const HOST = "antigravity";
@@ -155,10 +155,6 @@ export function planAntigravityInstall(request: AntigravityInstallRequest): Anti
     files.set(file, fs.readFileSync(from, "utf8"));
   }
   files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
-  files.set(
-    HOOKS_FILE,
-    antigravityHooksConfig(request.nodePath, antigravityPluginDir(request.home)),
-  );
   const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST);
   if (found.state === "refused") return refuse(`Refusing to replace it. ${found.reason}`);
   if (found.state === "installed") {
@@ -325,8 +321,10 @@ export async function installAntigravity(ctx: AntigravityContext): Promise<Antig
       : `Replaces the installed version ${plan.replaces} with ${plan.record.version}.`,
     `Files: ${[...plan.files.keys()].join(", ")}, ${RECORD}`,
     `Its MCP server runs ${plan.record.node} with the copy of brain.mjs, as ${HOST_ENV}=${HOST}. To upgrade, run this command again.`,
-    `Its hooks (${HOOKS_FILE}, context only) run the same two files at SessionStart, PreInvocation and after each run_command. They add text for the agent and never approve, deny or ask. Antigravity's own shared hooks file is not touched.`,
     `Runs: agy plugin install <a temporary copy of the plugin>`,
+    "",
+    `Hooks (not installed): the plugin carries none. After the live check in docs/evidence/vision-wave5c.md, save this as ${HOOKS_FILE} in ${plan.dir}. It adds context at SessionStart, PreInvocation and after each run_command, and never approves, denies or asks. The shape (a group named after the plugin, the timeout unit) follows Antigravity's docs and has not been seen working:`,
+    antigravityHooksConfig(plan.record.node, plan.dir).trimEnd(),
   );
   if (plan.legacy) lines.push(LEGACY_NOTICE(ctx.home));
   if (!ctx.yes) {

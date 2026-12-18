@@ -32,9 +32,10 @@ function text(record: Json, key: string): string | undefined {
 }
 
 /**
- * The project folder. Command hooks run with the plugin's folder as their working folder, so the
- * process's own folder is never a fallback: only the payload names the project. `workspacePaths[0]`
- * first, then `cwd`; which of the two is the project is a live-check item.
+ * The project folder: `workspacePaths[0]` only. Command hooks run with the plugin's folder as their
+ * working folder and the payload's `cwd` may be that folder, so neither it nor the process's own
+ * folder is a fallback until the live check shows what `cwd` holds. With no workspace path, nothing
+ * happens.
  */
 function projectFolder(record: Json): string | undefined {
   const paths = record["workspacePaths"];
@@ -42,7 +43,7 @@ function projectFolder(record: Json): string | undefined {
     const first: unknown = paths[0];
     if (typeof first === "string" && first.trim() !== "") return first;
   }
-  return text(record, "cwd");
+  return undefined;
 }
 
 /** The shell tool's name in Antigravity; Project Brain's rules call every shell tool "Bash". */

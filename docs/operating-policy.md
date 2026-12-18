@@ -930,8 +930,8 @@ without a fixture or, in the registry, without a recorded "delivered".
 
 | Host | What runs | Print-only (the owner copies it) | Missing |
 | --- | --- | --- | --- |
-| Codex | `brain hook <name> --host codex` for SessionStart, UserPromptSubmit, PreToolUse and PostToolUse, once the owner has added them to `hooks.json` and trusted them in Codex | the `hooks.json` snippet; `brain install --host codex` writes nothing, and `brain doctor` reports a plugin copy Codex imported | session end, artifact capture (`apply_patch` is not in our format), compaction notice, any allow, deny or ask |
-| Antigravity | the plugin's own `hooks.json` (SessionStart, PreInvocation on a turn's first call, PostToolUse on `run_command`), installed with the plugin through `agy` | nothing: GEMINI.md and the skill are unchanged | pre-tool hook (a reply there must carry a decision), stop hook, session end, artifact capture |
+| Codex | `brain hook <name> --host codex` for SessionStart, UserPromptSubmit, PreToolUse and PostToolUse, once the owner has added them to `hooks.json` and trusted them in Codex; the pre-tool check stays advertised as a tool, not a hook, until an ask is seen to work | the `hooks.json` snippet; `brain install --host codex` writes nothing, and `brain doctor` reports a plugin copy Codex imported | session end, artifact capture (`apply_patch` is not in our format), compaction notice, any allow, deny or ask |
+| Antigravity | nothing yet: the installer puts the MCP server and skill in through `agy` and installs no hook (owner, 2026-12-18) | the `hooks.json` text (SessionStart, PreInvocation on a turn's first call, PostToolUse on `run_command`), for the owner to save after the live check; GEMINI.md and the skill are unchanged | pre-tool hook (a reply there must carry a decision), stop hook, session end, artifact capture |
 | Hermes | the MCP server only; Hermes calls `get_context` itself as its pre-task tool | the config steps, with the config file path marked an open owner item | every hook; no adapter |
 | Claude Desktop (chat), other MCP-only hosts | the MCP server only | the config entry | every hook; sessions appear only after `register_session` (tested: `tests/mcp-only-sessions.test.ts`) |
 
@@ -939,11 +939,14 @@ without a fixture or, in the registry, without a recorded "delivered".
 
 1. Hooks of the new adapters only add context. They never answer allow, deny or ask: Codex's `ask` is not supported
    and Antigravity's decision format is unverified, so a hook's check reason is folded into the context text.
-2. Nothing writes a host's own files. The installers print; Antigravity's plugin goes in through `agy` and its
-   shared `~/.gemini/config/hooks.json` is never touched; Codex's `config.toml` trust entries and `auth.json` are
-   never written or opened (doctor reads only the headers of `config.toml` and the plugin cache of Project Brain).
-3. The project folder comes from the payload, never from the hook process's own folder (Antigravity runs hooks in
-   its plugin folder). With none in the payload nothing is recorded.
+2. Nothing writes a host's own files. The installers print (the Codex install does not echo the owner's own
+   `hooks.json`, only whether it exists); Antigravity's plugin goes in through `agy` without hooks and its shared
+   `~/.gemini/config/hooks.json` is never touched; Codex's `config.toml` trust entries and `auth.json` are never
+   written, and `auth.json` is never opened. Doctor only counts hook-trust headers in `config.toml` in bounded
+   chunks, keeps no content, and reads the plugin cache of Project Brain.
+3. The project folder comes from the payload alone, never from the hook process's own folder (Antigravity runs
+   hooks in its plugin folder): Codex's `cwd`, Antigravity's `workspacePaths[0]` and no `cwd` fallback until the live
+   check. With none, nothing is recorded. A hook with no text to add prints nothing.
 4. A host that has not shown it delivers an event does not claim it: the pack still says "Reduced capability" on
    Codex and Antigravity until the owner's live check, so no notice promises context that may never arrive.
 

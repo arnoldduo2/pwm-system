@@ -34,8 +34,14 @@ function recordedChecks(text: string): { host: string; event: string; outcome: s
 }
 
 const recorded = recordedChecks(fs.existsSync(EVIDENCE) ? fs.readFileSync(EVIDENCE, "utf8") : "");
+/**
+ * What a recorded row must say to raise an event to `hook`. Context delivered is enough for every event
+ * but the pre-tool check: that one is advertised as a hook only when an ask (or a deny) was seen to reach
+ * the user, because a hook that only adds context does not stand in for the check.
+ */
+const needed = (event: string): string => (event === "tool-check" ? "ask observed" : "delivered");
 const delivered = (host: string, event: string): boolean =>
-  recorded.some((r) => r.host === host && r.event === event && r.outcome === "delivered");
+  recorded.some((r) => r.host === host && r.event === event && r.outcome === needed(event));
 
 /** The hook events of an advertisement that have no fixture. */
 function withoutFixture(ad: CapabilityAdvertisement): string[] {
@@ -99,12 +105,28 @@ describe("a hook is advertised only with a fixture", () => {
     }
   });
 
+  it("a context-only 'delivered' row cannot raise the pre-tool check", () => {
+    const rows = [{ host: "codex", event: "tool-check", outcome: "delivered" }];
+    const claims = (list: typeof rows) =>
+      list.some(
+        (r) => r.host === "codex" && r.event === "tool-check" && r.outcome === needed(r.event),
+      );
+    expect(claims(rows)).toBe(false);
+    expect(claims([{ host: "codex", event: "tool-check", outcome: "ask observed" }])).toBe(true);
+    // Until one is recorded, neither the adapter nor the registry says hook for it.
+    if (!delivered("codex", "tool-check")) {
+      expect(CODEX_ADVERTISEMENT.events["tool-check"]).not.toBe("hook");
+      expect(advertisementOf("codex").events["tool-check"]).not.toBe("hook");
+    }
+  });
+
   it("every recorded check names a real event and an allowed outcome", () => {
     for (const r of recorded) {
-      expect(LIFECYCLE_EVENTS as readonly string[], r.event).toContain(r.event);
-      expect(["delivered", "not delivered", "unknown"], `${r.host} ${r.event}`).toContain(
-        r.outcome,
-      );
+      expect(LIFECYCLE_EVENTS, r.event).toContain(r.event);
+      expect(
+        ["delivered", "ask observed", "not delivered", "unknown"],
+        `${r.host} ${r.event}`,
+      ).toContain(r.outcome);
     }
   });
 });

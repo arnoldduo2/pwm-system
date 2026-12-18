@@ -26,11 +26,11 @@ opened) and the code; the live behaviour of every host is **unverified**.
 
 | Item | Original | Today | What it really needs | Verdict |
 | --- | --- | --- | --- | --- |
-| Codex (6.5) | slice 6.5 | Level A: MCP by `codex mcp add`, no adapter. But `~/.codex/config.toml` holds trust entries for `project-brain@project-brain` hooks (session start and end, prompt, pre and post tool, pre-compact) and `~/.codex/plugins/cache/project-brain/` holds a copy of our Claude plugin: Codex seems to have imported it | Own adapter and host id; a hooks snippet the owner pastes; a check of what already runs. The copy's `.mcp.json` sets `PROJECT_BRAIN_HOST=claude-code` and `PROJECT_BRAIN_CHAT_APPROVAL=claude-code-hook`, so in Codex it may call itself Claude Code and register the chat approval tools with no hook that prompts first (policy 3.7) | Do first. It is also a safety question |
+| Codex (6.5) | slice 6.5 | Level A: MCP by `codex mcp add`, no adapter. But Codex's `config.toml` holds hook-trust entries naming our Claude plugin, and its plugin cache holds a copy of that plugin: Codex seems to have imported it | Own adapter and host id; a hooks snippet the owner pastes; a check of what already runs. The copy's `.mcp.json` sets `PROJECT_BRAIN_HOST=claude-code` and `PROJECT_BRAIN_CHAT_APPROVAL=claude-code-hook`, so in Codex it may call itself Claude Code and register the chat approval tools with no hook that prompts first (policy 3.7) | Do first. It is also a safety question |
 | Antigravity (6.5) | slice 6.5 | Level A: plugin with skill and MCP; agent must call `register_session` and `get_context` itself. `~/.gemini/config/hooks.json` shows it has hook events (SessionStart, PreInvocation, PostInvocation, Stop, PreToolUse on `run_command`, PostToolUse); another tool's gate already uses it | Adapter; hooks delivered by the plugin if `agy` supports that, else a printed snippet. Never rewrite its shared `hooks.json`. Payload shapes are not live-verified (the installer says so) | Do second |
 | Desktop cross-session (6.6) | slice 6.6 | Claude Code (CLI and Code tab) already registers sessions and shows other sessions. Desktop chat is MCP-only. `session-ops.ts` adopts sessions only from hook hosts | A check, and probably an instruction line: does an MCP-only host's `register_session` appear in `brain sessions`? | A test and a live check, small |
-| Hermes (6.5) | slice 6.5, `Tab 1.md` | Level A. The installer says `~/.hermes/config.yaml`; that file is not on this machine. Hermes data is in `%LOCALAPPDATA%\hermes` (an empty `hooks` folder, `skills`, `SOUL.md`) | The MCP tool is the pre-task call the original asks for, so no adapter. Fix the config path in the printed steps once the owner says where Hermes reads it | Documentation and a live check only |
-| oc8 (6.7) | slice 6.7 | Not started. Found at `D:\APPDEV\Agents\bi\engine\oc8-src`. oc8 dials MCP servers itself over the network, through its own guards; the brain's server is stdio | An HTTP transport (a listener, with authentication), a store that is not this one (its users are a business's, not the owner), the approval and audit mapping, an external-model disclosure (policy 7). A security surface larger than all the rest together | Cut from 5c; own plan |
+| Hermes (6.5) | slice 6.5, `Tab 1.md` | Level A. The installer says `~/.hermes/config.yaml`; that file was not found where it was looked for, and Hermes appears to keep its data elsewhere on Windows | The MCP tool is the pre-task call the original asks for, so no adapter. Fix the config path in the printed steps once the owner says where Hermes reads it | Documentation and a live check only |
+| oc8 (6.7) | slice 6.7 | Not started. A separate project (oc8). oc8 dials MCP servers itself over the network, through its own guards; the brain's server is stdio | An HTTP transport (a listener, with authentication), a store that is not this one (its users are a business's, not the owner), the approval and audit mapping, an external-model disclosure (policy 7). A security surface larger than all the rest together | Cut from 5c; own plan |
 | Public-answer cache (6.3) | slice 6.3 | None | Nothing is public: every answer comes from a local store in about 100 ms, and its content is private project knowledge. A cache adds staleness and a place a private answer could leak, and saves nothing measurable. The idea came from a business assistant calling paid APIs | Cut, with a reason |
 | Identity pass-through (6.4) | slice 6.4 | None; the store has one owner | A person to pass: only oc8 has one | Cut with oc8 |
 
@@ -45,16 +45,16 @@ lanes, both unchanged); writing any host's config file without the owner's yes.
 
 ## Global constraints
 
-- Worktree `D:\APPDEV\Agents\pwm-system-wave5c`, branch `wave5c/hosts`, from the tip of `phase/P0-discovery`. Never
+- Worktree the wave 5c worktree, branch `wave5c/hosts`, from the tip of `phase/P0-discovery`. Never
   build in the main checkout (it goes live at once and can migrate the real store). Never push.
-- Nothing from this branch touches `C:\Users\user\.project-brain`. Tests use temp stores and a temp home; anything
+- Nothing from this branch touches the live store folder. Tests use temp stores and a temp home; anything
   run by hand sets `PROJECT_BRAIN_HOME`, `USERPROFILE`, `HOME`, `XDG_CONFIG_HOME` and `LOCALAPPDATA` to a fresh temp
   folder. Tests never read `~/.codex`, `~/.gemini` or Hermes's folder.
 - The repo is public. Fixtures are made up. A captured host payload is reduced to its key names and made-up values
   before it is committed; no real project name, path, prompt or note enters a fixture, a doc or an evidence file.
   Nothing is sent to another service: no host check uses a network call of ours, and no pack text goes to a host
   outside the owner's own session (policy 7 already says a cloud host's model sees the pack).
-- Every build, typecheck, lint and test runs through `C:/Users/user/.agentrun/agentrun run -- <command>`.
+- Every build, typecheck, lint and test runs through `agentrun run -- <command>` (the installed agentrun).
 - Each task: one implementer, then `Code Reviewer` on that task's diff; findings fixed before the next.
 - Existing eval, benchmark and route baselines do not change. If one fails, stop and report.
 - Host docs change; look them up at build time (Context7 or the host's docs), do not trust this plan's event names.
@@ -211,8 +211,8 @@ No test can start Codex or Antigravity. The check, for each host:
 | B | You remove the imported copy before anything is built |
 | C | Leave it and accept that Codex may call itself Claude Code |
 
-**3. Where does Hermes read its MCP servers?** `~/.hermes/config.yaml` is not on this machine; its data is in
-`%LOCALAPPDATA%\hermes`. A (recommended): you tell me the path or run `hermes mcp --help` and paste the line. B: keep
+**3. Where does Hermes read its MCP servers?** `~/.hermes/config.yaml` was not found where it was looked for, and
+Hermes appears to keep its data elsewhere on Windows. A (recommended): you tell me the path or run `hermes mcp --help` and paste the line. B: keep
 the current wording and mark it unverified.
 
 **4. Command check on Codex and Antigravity.**
@@ -227,7 +227,7 @@ the current wording and mark it unverified.
 project; one reduced payload capture per host feeds Task 1. B: no capture, fixtures from docs only, levels stay A
 until you have run the checks.
 
-**6. oc8, for later.** Confirm `D:\APPDEV\Agents\bi\engine\oc8-src` is the project, and that its memory must be a
+**6. oc8, for later.** Confirm which project oc8 is, and that its memory must be a
 separate store from this one. A (recommended): yes to both. B: it may read the owner's store read-only (not
 recommended: it would hold the owner's private notes next to business users).
 

@@ -27,7 +27,10 @@ export const CODEX_ADVERTISEMENT: CapabilityAdvertisement = {
     checkpoint: "tool",
     "artifact-written": "none",
     "approval-prompt": "none",
-    "tool-check": "hook",
+    // The hook runs and adds context, but Codex rejects an ask, so what a rule asks about is not
+    // seen to reach the user: the advertisement says "tool" (the agent's own check_action) until an
+    // ask is observed in the live check (docs/evidence/vision-wave5c.md).
+    "tool-check": "tool",
     "tool-result": "hook",
     "subagent-start": "none",
     "task-end": "none",
@@ -66,7 +69,7 @@ function render(event: CodexEvent, result: HookResult): string {
     JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: text } });
   switch (result.kind) {
     case "text":
-      return context(result.text);
+      return result.text.trim() === "" ? "" : context(result.text);
     case "tool": {
       const lines = [
         result.context,
@@ -92,7 +95,7 @@ function render(event: CodexEvent, result: HookResult): string {
  */
 export function createCodexAdapter(
   service: BrainService,
-  fallbackCwd: string,
+  _fallbackCwd: string,
   options: { home?: string | undefined } = {},
 ): HostAdapter {
   return {
@@ -107,7 +110,7 @@ export function createCodexAdapter(
           return "";
         }
         if (!isCodexEvent(event)) return "";
-        const input = codexHookInput(event, rawInput, fallbackCwd);
+        const input = codexHookInput(event, rawInput);
         if (input === null) return "";
         return render(event, handleLifecycle(service, input, options));
       } catch {

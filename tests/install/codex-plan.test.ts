@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli, type CliIo } from "../../src/cli/main.js";
-import { codexHooksSnippet, mergeCodexHooks } from "../../src/install/codex.js";
+import { codexHooksSnippet } from "../../src/install/codex.js";
 import { renderDoctor, runDoctor } from "../../src/install/doctor.js";
 import { sha256 } from "../../src/safety/hash.js";
 import { cleanup, repoRoot, tmpDir } from "../helpers.js";
@@ -116,8 +116,9 @@ describe("brain install --host codex", () => {
       expect(text).toContain('"SessionStart"');
       expect(text).toContain("hook session-start --host codex");
       expect(text).toContain("Codex then asks you to trust each hook");
-      // The Stop entry of another tool is in the merged preview, untouched.
-      expect(text).toContain("other-tool");
+      // The owner's own hooks.json is not echoed: only that it exists, and to merge by hand.
+      expect(text).not.toContain("other-tool");
+      expect(text).toContain("already exists: merge only the groups above into your file");
       expect(snapshot(w.home)).toEqual(before);
     }
     const out: string[] = [];
@@ -130,6 +131,11 @@ describe("brain install --host codex", () => {
     const w = codexWorld({ plant: true });
     const opened: string[] = [];
     const real = fs.readFileSync;
+    const realOpen = fs.openSync;
+    vi.spyOn(fs, "openSync").mockImplementation((file: fs.PathLike, ...rest: unknown[]) => {
+      opened.push(String(file));
+      return (realOpen as (...a: unknown[]) => number)(file, ...rest);
+    });
     vi.spyOn(fs, "readFileSync").mockImplementation(((
       file: fs.PathOrFileDescriptor,
       ...rest: unknown[]
@@ -168,40 +174,14 @@ describe("the Codex hooks snippet", () => {
       }
     }
   });
-
-  it("merges without changing another entry, and a second merge changes nothing", () => {
-    const mine = codexHooksSnippet(node, bundle);
-    const other = {
-      description: "kept",
-      hooks: {
-        SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "other" }] }],
-        Stop: [{ hooks: [{ type: "command", command: "keep-me" }] }],
-      },
-    };
-    const first = mergeCodexHooks(other, mine) as typeof other & {
-      hooks: Record<string, unknown[]>;
-    };
-    expect(first.description).toBe("kept");
-    expect(first.hooks["Stop"]).toEqual(other.hooks.Stop);
-    expect(first.hooks["SessionStart"][0]).toEqual(other.hooks.SessionStart[0]);
-    expect(first.hooks["SessionStart"]).toHaveLength(2);
-    expect(mergeCodexHooks(first, mine)).toEqual(first);
-    // The input was not changed.
-    expect(other.hooks.SessionStart).toHaveLength(1);
-    expect(Object.keys((mergeCodexHooks({}, mine) as { hooks: object }).hooks)).toContain(
-      "PostToolUse",
-    );
-    expect(mergeCodexHooks([], mine)).toBeNull();
-    expect(mergeCodexHooks({ hooks: [] }, mine)).toBeNull();
-    expect(mergeCodexHooks({ hooks: { SessionStart: "x" } }, mine)).toBeNull();
-  });
 });
 
 describe("brain doctor and Codex", () => {
   it("finds a planted copy of the Claude plugin and says what it would do", () => {
     const text = doctorText(codexWorld({ plant: true }).home);
     expect(text).toContain("a copy of the Claude Code plugin is in Codex's plugin cache");
-    expect(text).toContain("2 trusted hooks");
+    expect(text).toContain("2 hook-trust headers naming it (only counted");
+    expect(text).not.toContain("so those hooks run");
     expect(text).toContain("names itself claude-code");
     expect(text).toContain("registers the chat approval tools");
     expect(text).toContain("remove it in Codex's own plugin settings");
@@ -227,6 +207,22 @@ describe("brain doctor and Codex", () => {
     const report = doctorText(gone.home);
     expect(report).toContain("PROBLEM");
     expect(report).toContain("missing.mjs");
+  });
+
+  it("counts trust headers in a large config.toml in chunks, and keeps no content", () => {
+    const w = codexWorld({ plant: true });
+    const file = path.join(w.codex, "config.toml");
+    const header = (n: number) =>
+      `[hooks.state."project-brain@project-brain:/x:stop:${String(n)}"]\n`;
+    // Headers on both sides of chunk boundaries, one very long line, and filler between.
+    const filler = "# filler line of the owner\n".repeat(5000);
+    fs.writeFileSync(
+      file,
+      [header(1), filler, "x".repeat(5000), "\n", header(2), filler, header(3)].join(""),
+    );
+    const text = doctorText(w.home);
+    expect(text).toContain("3 hook-trust headers naming it");
+    expect(text).not.toContain("filler line");
   });
 
   it("writes nothing", () => {

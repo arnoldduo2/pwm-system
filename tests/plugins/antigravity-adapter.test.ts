@@ -190,3 +190,13 @@ describe("Antigravity adapter", () => {
     expect(hosts).toEqual([{ host: "antigravity", id: "ag-cli" }]);
   });
 });
+
+describe("Antigravity folder", () => {
+  it("needs workspacePaths: a cwd alone, even the project's, records nothing", () => {
+    const w = learningWorld();
+    const adapter = createAntigravityAdapter(w.service, w.shop, { home: w.home });
+    const raw = JSON.stringify({ conversationId: "cwd-only", cwd: w.shop });
+    expect(adapter.handle("session-start", raw)).toBe("");
+    expect(w.service.listSessions({ cwd: w.shop })).toEqual([]);
+  });
+});

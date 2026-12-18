@@ -34704,8 +34704,8 @@ var HOSTS = [
     ],
     instructionsFile: "GEMINI.md",
     notes: [
-      "A plugin installed with Antigravity's own agy command: the MCP server, the skill and three hooks that only add context.",
-      "No config file is edited. The hooks follow Antigravity's docs and are not live-checked: the host stays level A, so add the snippet.",
+      "A plugin installed with Antigravity's own agy command: the MCP server and the skill.",
+      "No config file is edited. Three context-only hooks are printed, not installed, until a live check: the host stays level A, so add the snippet.",
       "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."
     ]
   },
@@ -34726,7 +34726,7 @@ var HOSTS = [
     today: "A",
     method: "manual",
     manualSteps: (entry) => [
-      `OPEN ITEM (the owner confirms it): the file Hermes reads its MCP servers from. ${HERMES_CONFIG_GUESS} was a guess and was not found where it was looked for; Hermes keeps its data in %LOCALAPPDATA%\\hermes. Run \`hermes mcp --help\` and use the path it names.`,
+      `OPEN ITEM (the owner confirms it): the file Hermes reads its MCP servers from. ${HERMES_CONFIG_GUESS} was a guess and was not found where it was looked for; Hermes may keep its configuration elsewhere on Windows. Run \`hermes mcp --help\` and use the path it names.`,
       "Add this under mcp_servers in that file:",
       `  ${SERVER_NAME}:`,
       `    command: "${entry.command}"`,
@@ -42784,10 +42784,6 @@ function planAntigravityInstall(request) {
     files.set(file, fs24.readFileSync(from, "utf8"));
   }
   files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
-  files.set(
-    HOOKS_FILE,
-    antigravityHooksConfig(request.nodePath, antigravityPluginDir(request.home))
-  );
   const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST3);
   if (found.state === "refused") return refuse3(`Refusing to replace it. ${found.reason}`);
   if (found.state === "installed") {
@@ -42884,8 +42880,10 @@ async function installAntigravity(ctx) {
     plan2.replaces === null ? "A new install." : `Replaces the installed version ${plan2.replaces} with ${plan2.record.version}.`,
     `Files: ${[...plan2.files.keys()].join(", ")}, ${RECORD}`,
     `Its MCP server runs ${plan2.record.node} with the copy of brain.mjs, as ${HOST_ENV}=${HOST3}. To upgrade, run this command again.`,
-    `Its hooks (${HOOKS_FILE}, context only) run the same two files at SessionStart, PreInvocation and after each run_command. They add text for the agent and never approve, deny or ask. Antigravity's own shared hooks file is not touched.`,
-    `Runs: agy plugin install <a temporary copy of the plugin>`
+    `Runs: agy plugin install <a temporary copy of the plugin>`,
+    "",
+    `Hooks (not installed): the plugin carries none. After the live check in docs/evidence/vision-wave5c.md, save this as ${HOOKS_FILE} in ${plan2.dir}. It adds context at SessionStart, PreInvocation and after each run_command, and never approves, denies or asks. The shape (a group named after the plugin, the timeout unit) follows Antigravity's docs and has not been seen working:`,
+    antigravityHooksConfig(plan2.record.node, plan2.dir).trimEnd()
   );
   if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
   if (!ctx.yes) {
@@ -43022,34 +43020,6 @@ function isOurs(group) {
     return typeof command === "string" && OURS.test(command);
   });
 }
-function mergeCodexHooks(existing, snippet) {
-  if (!isRecord2(existing)) return null;
-  const current = existing["hooks"];
-  if (current !== void 0 && !isRecord2(current)) return null;
-  const ours = snippet["hooks"];
-  const hooks = { ...current };
-  for (const [event, groups] of Object.entries(ours)) {
-    const there = hooks[event];
-    if (there !== void 0 && !Array.isArray(there)) return null;
-    const kept = there ?? [];
-    hooks[event] = [...kept.filter((group) => !isOurs(group)), ...groups];
-  }
-  return { ...existing, hooks };
-}
-function readText(file) {
-  try {
-    return fs25.readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
-}
-function mergedOrNull(text4, snippet) {
-  try {
-    return mergeCodexHooks(JSON.parse(text4), snippet);
-  } catch {
-    return null;
-  }
-}
 function codexPlanLines(request) {
   const file = path26.join(codexHome(request.home, request.env), "hooks.json");
   const snippet = codexHooksSnippet(request.nodePath, request.bundlePath);
@@ -43059,12 +43029,9 @@ function codexPlanLines(request) {
     "Trust one only if it shows exactly these two paths. They add context to Codex; they never approve or block anything.",
     JSON.stringify(snippet, null, 2)
   ];
-  const existing = readText(file);
-  if (existing !== null) {
-    const merged = mergedOrNull(existing, snippet);
+  if (fs25.existsSync(file)) {
     lines.push(
-      merged === null ? `${file} exists but is not a hooks file this tool understands: merge the hooks by hand.` : `${file} exists. Merged with yours (every other entry unchanged; nothing was written):
-${JSON.stringify(merged, null, 2)}`
+      `${file} already exists: merge only the groups above into your file (keep every entry that is there). Nothing was written.`
     );
   }
   lines.push(
@@ -43106,14 +43073,37 @@ function readObject(file) {
     return null;
   }
 }
+var TRUST_HEADER = /^\s*\[hooks\.state\..*project-brain@project-brain/;
+var CHUNK6 = 64 * 1024;
+var MAX_SCANNED = 2 * 1024 * 1024;
 function countTrustEntries(file) {
-  let text4;
+  let fd;
   try {
-    text4 = fs25.readFileSync(file, "utf8");
+    fd = fs25.openSync(file, "r");
   } catch {
     return 0;
   }
-  return text4.split(/\r?\n/).filter((line2) => /^\s*\[hooks\.state\..*project-brain@project-brain/.test(line2)).length;
+  try {
+    const buffer = Buffer.alloc(CHUNK6);
+    let count2 = 0;
+    let carry = "";
+    let scanned = 0;
+    while (scanned < MAX_SCANNED) {
+      const got = fs25.readSync(fd, buffer, 0, CHUNK6, null);
+      if (got === 0) break;
+      scanned += got;
+      const lines = (carry + buffer.toString("utf8", 0, got)).split(/\r?\n/);
+      carry = lines.pop() ?? "";
+      if (carry.length > 1024) carry = "";
+      for (const line2 of lines) if (TRUST_HEADER.test(line2)) count2 += 1;
+    }
+    if (TRUST_HEADER.test(carry)) count2 += 1;
+    return count2;
+  } catch {
+    return 0;
+  } finally {
+    fs25.closeSync(fd);
+  }
 }
 function inspectCodex(home, env) {
   const root = codexHome(home, env);
@@ -44142,7 +44132,7 @@ function codexFindings(ctx, label) {
   const out = [];
   const copy = found.imported;
   if (copy !== null) {
-    const trusted3 = found.trustEntries > 0 ? ` Codex holds ${plural(found.trustEntries, "trusted hook")} for it, so those hooks run.` : "";
+    const trusted3 = found.trustEntries > 0 ? ` Codex's config.toml has ${plural(found.trustEntries, "hook-trust header")} naming it (only counted; whether those hooks run is shown by the live check).` : "";
     out.push(
       note(
         `${label}: a copy of the Claude Code plugin is in Codex's plugin cache (${copy.dir}).${trusted3}`,
@@ -45559,7 +45549,7 @@ function projectFolder(record4) {
     const first = paths[0];
     if (typeof first === "string" && first.trim() !== "") return first;
   }
-  return text2(record4, "cwd");
+  return void 0;
 }
 var SHELL_TOOL = "run_command";
 function antigravityHookInput(event, raw) {
@@ -45628,7 +45618,7 @@ var ANTIGRAVITY_HOOK_NAMES = {
   "tool-result": "PostToolUse"
 };
 function render(event, result) {
-  if (event === "post-tool-use" || result.kind !== "text") return "";
+  if (event === "post-tool-use" || result.kind !== "text" || result.text.trim() === "") return "";
   return JSON.stringify({
     injectSteps: [
       { systemMessage: { systemMessage: result.text, metadata: { source: "project-brain" } } }
@@ -45680,12 +45670,12 @@ function text3(record4, key) {
   const value = record4[key];
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
-function codexHookInput(event, raw, fallbackCwd) {
+function codexHookInput(event, raw) {
   try {
     const value = typeof raw === "string" ? JSON.parse(raw) : raw;
     const record4 = asRecord6(value);
     if (Object.keys(record4).length === 0) return null;
-    const cwd = text3(record4, "cwd") ?? fallbackCwd ?? void 0;
+    const cwd = text3(record4, "cwd");
     if (cwd === void 0) return null;
     const id = text3(record4, "session_id");
     return parseHookInput({
@@ -45716,7 +45706,10 @@ var CODEX_ADVERTISEMENT = {
     checkpoint: "tool",
     "artifact-written": "none",
     "approval-prompt": "none",
-    "tool-check": "hook",
+    // The hook runs and adds context, but Codex rejects an ask, so what a rule asks about is not
+    // seen to reach the user: the advertisement says "tool" (the agent's own check_action) until an
+    // ask is observed in the live check (docs/evidence/vision-wave5c.md).
+    "tool-check": "tool",
     "tool-result": "hook",
     "subagent-start": "none",
     "task-end": "none",
@@ -45741,7 +45734,7 @@ function render2(event, result) {
   const context = (text4) => JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: text4 } });
   switch (result.kind) {
     case "text":
-      return context(result.text);
+      return result.text.trim() === "" ? "" : context(result.text);
     case "tool": {
       const lines = [
         result.context,
@@ -45757,7 +45750,7 @@ function render2(event, result) {
       return "";
   }
 }
-function createCodexAdapter(service, fallbackCwd, options = {}) {
+function createCodexAdapter(service, _fallbackCwd, options = {}) {
   return {
     hostId: CODEX_HOST,
     advertisement: CODEX_ADVERTISEMENT,
@@ -45770,7 +45763,7 @@ function createCodexAdapter(service, fallbackCwd, options = {}) {
           return "";
         }
         if (!isCodexEvent(event)) return "";
-        const input = codexHookInput(event, rawInput, fallbackCwd);
+        const input = codexHookInput(event, rawInput);
         if (input === null) return "";
         return render2(event, handleLifecycle(service, input, options));
       } catch {

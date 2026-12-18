@@ -78,43 +78,6 @@ function isOurs(group: unknown): boolean {
   });
 }
 
-/**
- * `existing` with our four hook groups added to its `hooks`: any group of ours already there is
- * replaced, every other entry is left exactly as it was. Null when `existing` is not an object
- * with an object (or no) `hooks`, so a file we do not understand is never rewritten in the
- * owner's view either.
- */
-export function mergeCodexHooks(existing: unknown, snippet: Json): Json | null {
-  if (!isRecord(existing)) return null;
-  const current = existing["hooks"];
-  if (current !== undefined && !isRecord(current)) return null;
-  const ours = snippet["hooks"] as Record<string, unknown[]>;
-  const hooks: Record<string, unknown> = { ...current };
-  for (const [event, groups] of Object.entries(ours)) {
-    const there: unknown = hooks[event];
-    if (there !== undefined && !Array.isArray(there)) return null;
-    const kept = (there as unknown[] | undefined) ?? [];
-    hooks[event] = [...kept.filter((group) => !isOurs(group)), ...groups];
-  }
-  return { ...existing, hooks };
-}
-
-function readText(file: string): string | null {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
-}
-
-function mergedOrNull(text: string, snippet: Json): Json | null {
-  try {
-    return mergeCodexHooks(JSON.parse(text) as unknown, snippet);
-  } catch {
-    return null;
-  }
-}
-
 export interface CodexPlanRequest {
   readonly home: string;
   readonly env: Env;
@@ -132,13 +95,11 @@ export function codexPlanLines(request: CodexPlanRequest): string[] {
     "Trust one only if it shows exactly these two paths. They add context to Codex; they never approve or block anything.",
     JSON.stringify(snippet, null, 2),
   ];
-  const existing = readText(file);
-  if (existing !== null) {
-    const merged = mergedOrNull(existing, snippet);
+  // The owner's own hooks.json is never read into this output: it may hold commands and paths of other
+  // tools. Only whether it exists is said.
+  if (fs.existsSync(file)) {
     lines.push(
-      merged === null
-        ? `${file} exists but is not a hooks file this tool understands: merge the hooks by hand.`
-        : `${file} exists. Merged with yours (every other entry unchanged; nothing was written):\n${JSON.stringify(merged, null, 2)}`,
+      `${file} already exists: merge only the groups above into your file (keep every entry that is there). Nothing was written.`,
     );
   }
   lines.push(
@@ -161,7 +122,7 @@ export interface CodexInspection {
     /** The copy carries hooks of its own. */
     readonly hasHooks: boolean;
   } | null;
-  /** Hook-trust entries in config.toml for the imported copy: how many, never their content. */
+  /** Hook-trust table headers in config.toml that name the imported copy: counted, never read as settings. */
   readonly trustEntries: number;
   /** Our hooks in hooks.json: where they start, or why there are none. */
   readonly hooks:
@@ -212,17 +173,44 @@ function readObject(file: string): Json | null {
   }
 }
 
-/** How many hook-trust tables name our imported plugin. Only the table headers are matched. */
+const TRUST_HEADER = /^\s*\[hooks\.state\..*project-brain@project-brain/;
+const CHUNK = 64 * 1024;
+const MAX_SCANNED = 2 * 1024 * 1024;
+
+/**
+ * How many hook-trust table headers name our imported plugin. It reads the file in chunks, at most
+ * 2 MiB, one line at a time, and keeps only the count: the file holds the owner's trust entries and
+ * other settings, none of which are held or shown.
+ */
 function countTrustEntries(file: string): number {
-  let text: string;
+  let fd: number;
   try {
-    text = fs.readFileSync(file, "utf8");
+    fd = fs.openSync(file, "r");
   } catch {
     return 0;
   }
-  return text
-    .split(/\r?\n/)
-    .filter((line) => /^\s*\[hooks\.state\..*project-brain@project-brain/.test(line)).length;
+  try {
+    const buffer = Buffer.alloc(CHUNK);
+    let count = 0;
+    let carry = "";
+    let scanned = 0;
+    while (scanned < MAX_SCANNED) {
+      const got = fs.readSync(fd, buffer, 0, CHUNK, null);
+      if (got === 0) break;
+      scanned += got;
+      const lines = (carry + buffer.toString("utf8", 0, got)).split(/\r?\n/);
+      carry = lines.pop() ?? "";
+      // A header is short: a longer carried piece is not one, so it is not kept growing.
+      if (carry.length > 1024) carry = "";
+      for (const line of lines) if (TRUST_HEADER.test(line)) count += 1;
+    }
+    if (TRUST_HEADER.test(carry)) count += 1;
+    return count;
+  } catch {
+    return 0;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /**
