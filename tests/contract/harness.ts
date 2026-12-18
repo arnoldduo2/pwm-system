@@ -84,7 +84,10 @@ const HOOK_BUSY_TIMEOUT_MS = 500;
 const PRODUCTION_BUSY_TIMEOUT_MS = 5000;
 
 /** The tools a server registers, captured as it registers them. No production seam needed. */
-function captureTools(build: () => McpServer): { server: McpServer; tools: Map<string, Captured> } {
+export function captureTools(build: () => McpServer): {
+  server: McpServer;
+  tools: Map<string, Captured>;
+} {
   const tools = new Map<string, Captured>();
   const proto = McpServer.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
   const original = proto["registerTool"];
