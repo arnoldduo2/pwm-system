@@ -16444,7 +16444,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
     }
     errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
       if (!errors || errors.length === 0) return "No errors";
-      return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
+      return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text4, msg) => text4 + separator + msg);
     }
     $dataMetaSchema(metaSchema, keywordsJsonPointers) {
       const rules = this.RULES.all;
@@ -21749,8 +21749,8 @@ function nonEmpty(value) {
   return trimmed === void 0 || trimmed === "" ? void 0 : trimmed;
 }
 function readJson(file) {
-  const text3 = fs2.readFileSync(file, "utf8");
-  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+  const text4 = fs2.readFileSync(file, "utf8");
+  return JSON.parse(text4.charCodeAt(0) === 65279 ? text4.slice(1) : text4);
 }
 function stringField(value, key) {
   if (typeof value !== "object" || value === null) return void 0;
@@ -21917,8 +21917,8 @@ var NAMED_PATTERNS = [
 var PATTERNS = NAMED_PATTERNS.map((p) => p.pattern);
 var PIECE = 600;
 var OVERLAP = 200;
-function* pieces(text3) {
-  for (const line2 of text3.split(/\r?\n/)) {
+function* pieces(text4) {
+  for (const line2 of text4.split(/\r?\n/)) {
     if (line2.length <= PIECE) {
       yield line2;
       continue;
@@ -21926,25 +21926,25 @@ function* pieces(text3) {
     for (let at = 0; at < line2.length; at += PIECE - OVERLAP) yield line2.slice(at, at + PIECE);
   }
 }
-function looksSecret(text3) {
-  for (const piece of pieces(text3)) {
+function looksSecret(text4) {
+  for (const piece of pieces(text4)) {
     if (PATTERNS.some((pattern) => pattern.test(piece))) return true;
   }
   return false;
 }
 function decodeText(bytes) {
-  let text3;
+  let text4;
   if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) {
-    text3 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
+    text4 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
   } else if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) {
-    text3 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
+    text4 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
   } else {
-    text3 = bytes.toString("utf8");
-    if (text3.charCodeAt(0) === 65279) text3 = text3.slice(1);
+    text4 = bytes.toString("utf8");
+    if (text4.charCodeAt(0) === 65279) text4 = text4.slice(1);
   }
   const NUL = String.fromCharCode(0);
   const REPLACEMENT = String.fromCharCode(65533);
-  return text3.includes(NUL) || text3.includes(REPLACEMENT) ? null : text3;
+  return text4.includes(NUL) || text4.includes(REPLACEMENT) ? null : text4;
 }
 
 // src/safety/text.ts
@@ -21954,8 +21954,8 @@ var PayloadRefusedError = class extends Error {
     this.name = "PayloadRefusedError";
   }
 };
-function plain(text3) {
-  return text3.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
+function plain(text4) {
+  return text4.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
 }
 
 // src/safety/redact.ts
@@ -21995,9 +21995,9 @@ function isUncertainRun(run5) {
   if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
   return true;
 }
-function countUncertain(text3) {
+function countUncertain(text4) {
   let found = 0;
-  for (const word of text3.split(/\s+/)) {
+  for (const word of text4.split(/\s+/)) {
     if (word.length < 32) continue;
     if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
     for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
@@ -22026,11 +22026,11 @@ function redactPiece(piece, counts) {
   });
   return out;
 }
-function process3(text3) {
+function process3(text4) {
   const counts = {};
   const lines = [];
   let uncertain = 0;
-  for (const line2 of text3.split(/(\r?\n)/)) {
+  for (const line2 of text4.split(/(\r?\n)/)) {
     if (line2 === "\n" || line2 === "\r\n") {
       lines.push(line2);
       continue;
@@ -22050,11 +22050,11 @@ function process3(text3) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return { text: lines.join(""), report: { total, counts, uncertain } };
 }
-function scan(text3) {
-  return process3(text3).report;
+function scan(text4) {
+  return process3(text4).report;
 }
-function redact(text3) {
-  const result = process3(text3);
+function redact(text4) {
+  const result = process3(text4);
   if (result.report.uncertain > 0) {
     throw new PayloadRefusedError(
       "it contains a long random-looking value that could be a credential. Describe it without the value."
@@ -22143,13 +22143,13 @@ var LIMITS = {
 };
 var ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
 var ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
-function looksLikeTranscript(text3) {
-  const lines = text3.split(/\r?\n/);
+function looksLikeTranscript(text4) {
+  const lines = text4.split(/\r?\n/);
   if (lines.some((l) => ASKER_LINE.test(l)) && lines.some((l) => ANSWERER_LINE.test(l))) {
     return true;
   }
-  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text3)) return true;
-  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text3)) return true;
+  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text4)) return true;
+  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text4)) return true;
   return false;
 }
 function line(max, what) {
@@ -22402,26 +22402,26 @@ import path3 from "node:path";
 
 // src/safety/hash.ts
 import crypto2 from "node:crypto";
-function sha256(text3) {
-  return crypto2.createHash("sha256").update(text3, "utf8").digest("hex");
+function sha256(text4) {
+  return crypto2.createHash("sha256").update(text4, "utf8").digest("hex");
 }
 
 // src/install/write-config.ts
 function isObject2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseConfig(text3) {
-  if (text3 === null || text3.trim() === "") return {};
+function parseConfig(text4) {
+  if (text4 === null || text4.trim() === "") return {};
   let parsed;
   try {
-    parsed = JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+    parsed = JSON.parse(text4.charCodeAt(0) === 65279 ? text4.slice(1) : text4);
   } catch {
     return "The config file is not plain JSON (it may contain comments). It was left untouched; add the server by hand.";
   }
   return isObject2(parsed) ? parsed : "The config file does not hold a JSON object. It was left untouched.";
 }
-function indentOf(text3) {
-  const match = /^([ \t]+)\S/m.exec(text3 ?? "");
+function indentOf(text4) {
+  const match = /^([ \t]+)\S/m.exec(text4 ?? "");
   return match?.[1] ?? "  ";
 }
 function serialise(config2, indent2) {
@@ -22522,8 +22522,8 @@ function backupPath(file) {
 function receiptPath(file) {
   return `${file}.project-brain.receipt.json`;
 }
-function hashOf(text3) {
-  return sha256(text3);
+function hashOf(text4) {
+  return sha256(text4);
 }
 function readReceipt(file) {
   try {
@@ -22554,7 +22554,7 @@ function renameWithRetry(from, to) {
     }
   }
 }
-function writeAtomic(file, text3) {
+function writeAtomic(file, text4) {
   const exists = fs3.existsSync(file);
   const target = exists ? fs3.realpathSync(file) : file;
   fs3.mkdirSync(path3.dirname(target), { recursive: true });
@@ -22562,7 +22562,7 @@ function writeAtomic(file, text3) {
   try {
     const fd = fs3.openSync(tmp, "w");
     try {
-      fs3.writeFileSync(fd, text3, "utf8");
+      fs3.writeFileSync(fd, text4, "utf8");
       fs3.fsyncSync(fd);
     } finally {
       fs3.closeSync(fd);
@@ -22660,7 +22660,7 @@ function makeRunner(deps) {
   return (file, args, options) => new Promise((resolve) => {
     const out = [];
     const err = [];
-    const text3 = (chunks) => Buffer.concat(chunks).toString("utf8");
+    const text4 = (chunks) => Buffer.concat(chunks).toString("utf8");
     let child;
     try {
       const plan2 = spawnPlan(file, args, deps.platform, deps.comSpec);
@@ -22694,18 +22694,18 @@ function makeRunner(deps) {
       child.kill();
       finish({
         code: null,
-        stdout: text3(out),
-        stderr: text3(err),
+        stdout: text4(out),
+        stderr: text4(err),
         error: `timed out after ${String(Math.round(options.timeoutMs / 1e3))} s; the process and its children were stopped`
       });
     }, options.timeoutMs);
     child.stdout?.on("data", (chunk) => out.push(Buffer.from(chunk)));
     child.stderr?.on("data", (chunk) => err.push(Buffer.from(chunk)));
     child.on("error", (e) => {
-      finish({ code: null, stdout: text3(out), stderr: text3(err), error: e.message });
+      finish({ code: null, stdout: text4(out), stderr: text4(err), error: e.message });
     });
     child.on("close", (code) => {
-      finish({ code, stdout: text3(out), stderr: text3(err) });
+      finish({ code, stdout: text4(out), stderr: text4(err) });
     });
   });
 }
@@ -22714,8 +22714,8 @@ var PLUGIN_MANIFEST = "plugin/.claude-plugin/plugin.json";
 function isObject3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseJsonText(text3) {
-  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+function parseJsonText(text4) {
+  return JSON.parse(text4.charCodeAt(0) === 65279 ? text4.slice(1) : text4);
 }
 function readJsonFile(file) {
   return parseJsonText(fs4.readFileSync(file, "utf8"));
@@ -22752,8 +22752,8 @@ function readIdentity(repoRoot) {
 }
 function marketplaceSources(repoRoot) {
   const directory = path4.resolve(repoRoot);
-  const forward3 = directory.replaceAll("\\", "/");
-  return { git: forward3.startsWith("/") ? `file://${forward3}` : `file:///${forward3}`, directory };
+  const forward4 = directory.replaceAll("\\", "/");
+  return { git: forward4.startsWith("/") ? `file://${forward4}` : `file:///${forward4}`, directory };
 }
 function sourceKey(value) {
   return value.trim().replaceAll("\\", "/").replace(/\/+$/, "").replace(/\.git$/i, "").toLowerCase();
@@ -22856,8 +22856,8 @@ function showCommand(args) {
 }
 function pathKey(file, platform) {
   const resolved = (platform === "win32" ? path4.win32 : path4.posix).resolve(file);
-  const forward3 = resolved.replaceAll("\\", "/").replace(/\/+$/, "");
-  return platform === "win32" ? forward3.toLowerCase() : forward3;
+  const forward4 = resolved.replaceAll("\\", "/").replace(/\/+$/, "");
+  return platform === "win32" ? forward4.toLowerCase() : forward4;
 }
 function isInside(file, dir, platform) {
   const f = pathKey(file, platform);
@@ -24867,11 +24867,11 @@ function stem(word) {
 function isStopword(word) {
   return STOPWORDS.has(word);
 }
-function words(text3) {
-  return text3.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+function words(text4) {
+  return text4.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 }
-function tokenize(text3) {
-  return words(text3).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
+function tokenize(text4) {
+  return words(text4).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
 }
 function isActionWord(token) {
   return ACTION_WORDS2.has(token);
@@ -27988,11 +27988,11 @@ function storeChangedNotice(from, to) {
 function wrap(lines) {
   return [DATA_LABEL, ...lines, END_LABEL].join("\n");
 }
-function inline(text3) {
-  return text3.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
+function inline(text4) {
+  return text4.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
 }
-function clip2(text3, max) {
-  const safe2 = inline(text3);
+function clip2(text4, max) {
+  const safe2 = inline(text4);
   return safe2.length > max ? `${safe2.slice(0, max - 1)}\u2026` : safe2;
 }
 var MAX_MISSING = 3;
@@ -28376,8 +28376,8 @@ function renderDecisionPrompt(view, action) {
 }
 
 // src/retrieval/tokens.ts
-function estimateTokens(text3) {
-  return Math.ceil(text3.length / 4);
+function estimateTokens(text4) {
+  return Math.ceil(text4.length / 4);
 }
 
 // src/retrieval/class-card.ts
@@ -28547,8 +28547,8 @@ function guessKind(file, title) {
   if (/report|review|walkthrough|evidence/.test(name)) return "report";
   return "other";
 }
-function guessPhase(text3) {
-  const match = /\bphase[\s_-]*(\d+)\b/i.exec(text3) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text3) ?? /\bP(\d+)\b/.exec(text3);
+function guessPhase(text4) {
+  const match = /\bphase[\s_-]*(\d+)\b/i.exec(text4) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text4) ?? /\bP(\d+)\b/.exec(text4);
   return match?.[1] === void 0 ? null : `Phase ${match[1].toUpperCase()}`;
 }
 function snapshotPath(storeDir, projectId, id, hash2, ext) {
@@ -29840,9 +29840,9 @@ function projectPosition(db, project) {
       continue;
     }
     const counts = raw === null ? null : countTaskStatuses(raw);
-    const text3 = counts === null ? NOT_COUNTED : sentence(counts);
-    if (text3 === null) continue;
-    return { artifactId: list3.artifactId, changedAt: live.stat.mtime.toISOString(), text: text3 };
+    const text4 = counts === null ? NOT_COUNTED : sentence(counts);
+    if (text4 === null) continue;
+    return { artifactId: list3.artifactId, changedAt: live.stat.mtime.toISOString(), text: text4 };
   }
   const somethingThere = rows4.some(
     (r) => (r.role === "status" || r.role === "tasks") && liveFile(db, project, r.path) !== null
@@ -30270,13 +30270,13 @@ var ESCAPES = {
   '"': '"'
 };
 function ansiQuoted(src, from) {
-  let text3 = "";
+  let text4 = "";
   let i = from;
   while (i < src.length) {
     const c = src.charAt(i);
-    if (c === "'") return { text: text3, end: i + 1 };
+    if (c === "'") return { text: text4, end: i + 1 };
     if (c !== "\\") {
-      text3 += c;
+      text4 += c;
       i += 1;
       continue;
     }
@@ -30285,15 +30285,15 @@ function ansiQuoted(src, from) {
     );
     if (code === null) {
       const next = src.charAt(i + 1);
-      text3 += ESCAPES[next] ?? `\\${next}`;
+      text4 += ESCAPES[next] ?? `\\${next}`;
       i += 2;
     } else {
       const hex = code[1] ?? code[2];
-      text3 += String.fromCharCode(parseInt(hex ?? code[3] ?? "0", hex === void 0 ? 8 : 16));
+      text4 += String.fromCharCode(parseInt(hex ?? code[3] ?? "0", hex === void 0 ? 8 : 16));
       i += 1 + code[0].length;
     }
   }
-  return { text: text3, end: -1 };
+  return { text: text4, end: -1 };
 }
 function lex(src, shell, from, closer, nesting, out, arithmetic = false, comments = true) {
   let piece = { words: [], start: from, end: from };
@@ -30317,9 +30317,9 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   const building = () => word;
   const bare = () => !quoted2;
   const headed = () => entering;
-  const add = (text3, isQuoted = false) => {
+  const add = (text4, isQuoted = false) => {
     if (isQuoted && !quoted2) quoteAt = word?.length ?? 0;
-    word = (word ?? "") + text3;
+    word = (word ?? "") + text4;
     quoted2 ||= isQuoted;
   };
   const endWord = () => {
@@ -30751,15 +30751,15 @@ var UNIX_WRAPPERS = /* @__PURE__ */ new Set([
 var CLUSTERED = /* @__PURE__ */ new Set(["sudo", "doas"]);
 function skipOptions(words3, program) {
   const values = WRAPPER_VALUES[program] ?? [];
-  const takes = (text3) => values.includes(text3) || CLUSTERED.has(program) && /^-[A-Za-z]{2,}$/.test(text3) && values.includes(`-${text3.slice(-1)}`);
+  const takes = (text4) => values.includes(text4) || CLUSTERED.has(program) && /^-[A-Za-z]{2,}$/.test(text4) && values.includes(`-${text4.slice(-1)}`);
   let i = 1;
   while (i < words3.length) {
-    const text3 = words3[i]?.text ?? "";
-    if (program === "env" && /^[A-Za-z_]\w*=/.test(text3)) i += 1;
-    else if (text3 === "--") {
+    const text4 = words3[i]?.text ?? "";
+    if (program === "env" && /^[A-Za-z_]\w*=/.test(text4)) i += 1;
+    else if (text4 === "--") {
       i += 1;
       break;
-    } else if (text3.startsWith("-")) i += takes(text3) ? 2 : 1;
+    } else if (text4.startsWith("-")) i += takes(text4) ? 2 : 1;
     else break;
   }
   return words3.slice(program === "timeout" ? i + 1 : i);
@@ -30775,9 +30775,9 @@ function wrapped(words3, program, dialect) {
 }
 function splitString(words3) {
   for (let i = 1; i < words3.length; i += 1) {
-    const text3 = words3[i]?.text ?? "";
-    if (!text3.startsWith("-") && !/^[A-Za-z_]\w*=/.test(text3)) return null;
-    const found = /^(?:--split-string(?:=(.*))?|-[A-Za-z0-9]*?S(.*))$/s.exec(text3);
+    const text4 = words3[i]?.text ?? "";
+    if (!text4.startsWith("-") && !/^[A-Za-z_]\w*=/.test(text4)) return null;
+    const found = /^(?:--split-string(?:=(.*))?|-[A-Za-z0-9]*?S(.*))$/s.exec(text4);
     if (found === null) continue;
     const attached = found[1] ?? found[2] ?? "";
     const rest = words3.slice(i + 1).map((w) => w.text);
@@ -30800,16 +30800,16 @@ function folderOnly(head) {
 }
 function unknowable(head, ctx) {
   if (head.made === true) return true;
-  const text3 = head.text;
+  const text4 = head.text;
   if (ctx.dialect === "powershell") {
-    if (text3.startsWith("$")) return ctx.called;
+    if (text4.startsWith("$")) return ctx.called;
     return head.substituted;
   }
-  if (head.substituted || text3.includes("``")) return true;
+  if (head.substituted || text4.includes("``")) return true;
   if (ctx.data) return false;
-  if (ctx.dialect === "cmd") return /[$%^!]/.test(text3);
-  if (text3.includes("$") && folderOnly(head)) return false;
-  return text3.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text3);
+  if (ctx.dialect === "cmd") return /[$%^!]/.test(text4);
+  if (text4.includes("$") && folderOnly(head)) return false;
+  return text4.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text4);
 }
 function unwrap(given, ctx) {
   let words3 = [...given];
@@ -30829,7 +30829,7 @@ function unwrap(given, ctx) {
   });
   const emit = (program, opaque) => [segment(program, opaque)];
   const deep = () => wrappers.length >= MAX_WRAPPERS;
-  const script = (text3, inner, wrapper) => deep() ? [UNREAD] : read(text3, inner, [...wrappers, wrapper]);
+  const script = (text4, inner, wrapper) => deep() ? [UNREAD] : read(text4, inner, [...wrappers, wrapper]);
   let called = ctx.called;
   const fed = ctx.piped || ctx.herestring || ctx.input !== void 0;
   const fedShell = (program, inner) => [
@@ -30849,8 +30849,8 @@ function unwrap(given, ctx) {
       continue;
     }
     if (dialect === "cmd" && head.text.startsWith("@")) {
-      const text3 = head.text.replace(/^@+/, "");
-      words3 = text3 === "" ? words3.slice(1) : [{ ...head, text: text3 }, ...words3.slice(1)];
+      const text4 = head.text.replace(/^@+/, "");
+      words3 = text4 === "" ? words3.slice(1) : [{ ...head, text: text4 }, ...words3.slice(1)];
       continue;
     }
     if (dialect === "powershell" && head.text.startsWith("$") && !head.substituted) {
@@ -30909,9 +30909,9 @@ function unwrap(given, ctx) {
     }
     if (SHELL_PROGRAMS.has(program)) {
       const at = args.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
-      const text3 = at === -1 ? void 0 : args.slice(at + 1).find((w) => !/^-/.test(w.text))?.text;
+      const text4 = at === -1 ? void 0 : args.slice(at + 1).find((w) => !/^-/.test(w.text))?.text;
       const added = wrappers.includes("xargs");
-      if (text3 !== void 0) return made(program, script(text3, "bash", program), !added);
+      if (text4 !== void 0) return made(program, script(text4, "bash", program), !added);
       const fromInput = args.some((w) => w.text === "-s" || w.text === "-") || args.every((w) => w.text.startsWith("-"));
       if (added || fed && fromInput) return fedShell(program, "bash");
       return emit(program, false);
@@ -30952,8 +30952,8 @@ function unwrap(given, ctx) {
       const at = args.findIndex((w) => switches.test(w.text));
       if (at === -1) return fed ? [segment(program, false, true)] : emit(program, false);
       const first = switches.exec(args[at]?.text ?? "")?.[1] ?? "";
-      const text3 = [first, joined(args.slice(at + 1))].join(" ").trim();
-      return script(text3, "cmd", "cmd");
+      const text4 = [first, joined(args.slice(at + 1))].join(" ").trim();
+      return script(text4, "cmd", "cmd");
     }
     if (dialect === "bash" && program === "trap") {
       const given2 = args.filter((w) => w.text !== "--");
@@ -30970,9 +30970,9 @@ function unwrap(given, ctx) {
       if (at === -1) return fed ? fedShell(program, "bash") : emit(program, false);
       const found = option.exec(args[at]?.text ?? "");
       const attached = found?.[1] ?? found?.[2] ?? "";
-      const text3 = attached === "" ? args[at + 1]?.text ?? "" : attached;
-      if (VARIABLE_ONLY.test(text3)) return [segment(program, false, true)];
-      return script(text3, "bash", "su");
+      const text4 = attached === "" ? args[at + 1]?.text ?? "" : attached;
+      if (VARIABLE_ONLY.test(text4)) return [segment(program, false, true)];
+      return script(text4, "bash", "su");
     }
     if (dialect === "bash" && (program === "flock" || program === "chroot")) {
       const values = program === "flock" ? ["-w", "-E", "--timeout", "--conflict-exit-code"] : [];
@@ -31030,18 +31030,18 @@ function unwrap(given, ctx) {
       let inner = dialect;
       let i = 1;
       while (i < agent.length) {
-        const text3 = agent[i]?.text ?? "";
-        if (text3 === "--shell") {
+        const text4 = agent[i]?.text ?? "";
+        if (text4 === "--shell") {
           inner = agent[i + 1]?.text === "powershell" ? "powershell" : "bash";
           i += 2;
-        } else if (text3 === "-c") {
+        } else if (text4 === "-c") {
           return script(agent[i + 1]?.text ?? "", inner, "agentrun");
-        } else if (text3 === "--") {
+        } else if (text4 === "--") {
           i += 1;
           break;
-        } else if (/^--(timeout|stall|label|cwd|name|max-output)$/.test(text3)) {
+        } else if (/^--(timeout|stall|label|cwd|name|max-output)$/.test(text4)) {
           i += 2;
-        } else if (text3.startsWith("-")) {
+        } else if (text4.startsWith("-")) {
           i += 1;
         } else break;
       }
@@ -31058,10 +31058,10 @@ function unwrap(given, ctx) {
 function operandsAfter(args, values) {
   let i = 0;
   while (i < args.length) {
-    const text3 = args[i]?.text ?? "";
-    if (text3 === "--") return args.slice(i + 1);
-    if (!text3.startsWith("-")) break;
-    i += values.includes(text3) ? 2 : 1;
+    const text4 = args[i]?.text ?? "";
+    if (text4 === "--") return args.slice(i + 1);
+    if (!text4.startsWith("-")) break;
+    i += values.includes(text4) ? 2 : 1;
   }
   return args.slice(i);
 }
@@ -31149,12 +31149,12 @@ function agentrunArgs(program, args) {
   const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
   return at === -1 ? null : args.slice(at + 1);
 }
-function read(text3, dialect, wrappers) {
+function read(text4, dialect, wrappers) {
   const pieces2 = [];
   const shell = dialect === "bash" ? "bash" : "powershell";
-  lex(text3, shell, 0, null, 0, pieces2, false, dialect !== "cmd");
+  lex(text4, shell, 0, null, 0, pieces2, false, dialect !== "cmd");
   return pieces2.flatMap((p) => {
-    const raw = text3.slice(p.start, p.end).trim();
+    const raw = text4.slice(p.start, p.end).trim();
     const found = unwrap(p.words, {
       dialect,
       raw,
@@ -31172,11 +31172,11 @@ function read(text3, dialect, wrappers) {
   });
 }
 function readCommand(command, shell) {
-  let text3 = command.slice(0, MAX_COMMAND_CHARS).replaceAll("\r\n", "\n");
+  let text4 = command.slice(0, MAX_COMMAND_CHARS).replaceAll("\r\n", "\n");
   if (shell === "powershell") {
-    text3 = text3.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
+    text4 = text4.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
   }
-  const segments = read(text3, shell, []);
+  const segments = read(text4, shell, []);
   const kept = segments.slice(0, MAX_SEGMENTS);
   const cut2 = command.length > MAX_COMMAND_CHARS || segments.length > MAX_SEGMENTS;
   return cut2 ? [...kept, UNREAD] : kept;
@@ -32009,8 +32009,8 @@ var SESSION_TUNING = {
   /** How many past records of a project are considered. */
   recordWindow: 200
 };
-function shared(task, text3) {
-  return new Set(tokenize(text3).filter((t) => task.has(t))).size;
+function shared(task, text4) {
+  return new Set(tokenize(text4).filter((t) => task.has(t))).size;
 }
 function topicSet(taskTokens) {
   return new Set(topicTokens([...taskTokens]));
@@ -32065,8 +32065,8 @@ function otherLiveSessions(db, project, ownSessionId2, limit) {
   }
   return items;
 }
-function numbers(text3) {
-  return (text3.match(/\d+/g) ?? []).map(Number);
+function numbers(text4) {
+  return (text4.match(/\d+/g) ?? []).map(Number);
 }
 function spanCovers(span, asked) {
   const found = numbers(span);
@@ -32162,18 +32162,18 @@ function clean(value) {
   return trimmed === "" ? "unknown" : trimmed;
 }
 function buildTaskFrame(input) {
-  const text3 = input.task.trim();
-  const raw = words(text3);
+  const text4 = input.task.trim();
+  const raw = words(text4);
   const goal = raw.find((w) => isActionWord(stem(w)));
-  const topical = new Set(topicTokens(tokenize(text3)));
+  const topical = new Set(topicTokens(tokenize(text4)));
   const object2 = raw.filter((w) => topical.has(stem(w)) && !isActionWord(stem(w))).slice(0, 4);
-  const named2 = PATH_LIKE.exec(text3)?.[0];
+  const named2 = PATH_LIKE.exec(text4)?.[0];
   return {
     goal: clean(goal),
     object: clean(object2.join(" ")),
     area: clean(input.area ?? named2),
     role: clean(input.role),
-    text: text3
+    text: text4
   };
 }
 
@@ -34048,8 +34048,8 @@ var DANGER_WORDS = {
   pay: "spend money",
   "system-install": "change the system"
 };
-function clip3(text3, max) {
-  return text3.length <= max ? text3 : `${text3.slice(0, max - 3)}...`;
+function clip3(text4, max) {
+  return text4.length <= max ? text4 : `${text4.slice(0, max - 3)}...`;
 }
 function why(check) {
   if (check.dangers.length > 0) {
@@ -34060,10 +34060,10 @@ function why(check) {
   return rule === void 0 ? "" : `constraint ${rule.ref} says ${ACTION_WORDS[rule.action]}`;
 }
 function ruleLine(rule) {
-  const text3 = clip3(inline(rule.text), MAX_TEXT_CHARS);
+  const text4 = clip3(inline(rule.text), MAX_TEXT_CHARS);
   const instead = rule.instead === null ? "" : ` Instead: ${clip3(inline(rule.instead), MAX_INSTEAD_CHARS)}`;
   const review = rule.underReview === true ? " (under review)" : "";
-  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text3}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text3}${instead}`;
+  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text4}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text4}${instead}`;
 }
 function rulesBlock(rules) {
   if (rules.length === 0) return null;
@@ -34227,12 +34227,12 @@ function handleLifecycle(service, input, options = {}) {
     const pilot = sessionInfo !== null && provesOwnerWords(host) && isPiloted(cwd, readPilotList(options.home)) ? [
       `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
     ] : [];
-    const fits = (text4) => estimateTokens(text4) <= pack.resolution.limits.maxTokens;
+    const fits = (text5) => estimateTokens(text5) <= pack.resolution.limits.maxTokens;
     const extras = fits(renderPack(pack, [...pilot, ...nudge])) ? [...pilot, ...nudge] : [];
-    const text3 = renderPack(pack, extras);
-    if (!TUNING.routeShown) return { kind: "text", text: text3 };
+    const text4 = renderPack(pack, extras);
+    if (!TUNING.routeShown) return { kind: "text", text: text4 };
     const advised = renderPack(pack, [...extras, routeLine(route(pack).lane)]);
-    return { kind: "text", text: fits(advised) ? advised : text3 };
+    return { kind: "text", text: fits(advised) ? advised : text4 };
   }
   if (event === "artifact-written") {
     const read3 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
@@ -34570,7 +34570,7 @@ function createOpenCodeAdapter(service, fallbackCwd, options = {}) {
         const record4 = asRecord3(JSON.parse(rawInput));
         const id = asRecord3(record4["session"])["id"];
         if (typeof id !== "string" || id.trim() === "") return "";
-        const text3 = (key) => {
+        const text4 = (key) => {
           const value = record4[key];
           return typeof value === "string" && value.trim() !== "" ? value : void 0;
         };
@@ -34578,13 +34578,13 @@ function createOpenCodeAdapter(service, fallbackCwd, options = {}) {
           host: HOST2,
           event,
           session: { host: HOST2, id },
-          cwd: text3("cwd") ?? fallbackCwd,
-          prompt: text3("prompt"),
-          tool: text3("tool"),
+          cwd: text4("cwd") ?? fallbackCwd,
+          prompt: text4("prompt"),
+          tool: text4("tool"),
           toolInput: record4["toolInput"],
           lines: record4["lines"],
-          mark: text3("mark"),
-          source: text3("source")
+          mark: text4("mark"),
+          source: text4("source")
         });
         if (input === null) return "";
         const result = handleLifecycle(service, input, options);
@@ -34703,8 +34703,8 @@ var HOSTS = [
     ],
     instructionsFile: "GEMINI.md",
     notes: [
-      "A plugin installed with Antigravity's own agy command: the MCP server and the skill, no hooks.",
-      "No config file is edited. Nothing tells Project Brain when a session starts: add the snippet.",
+      "A plugin installed with Antigravity's own agy command: the MCP server, the skill and three hooks that only add context.",
+      "No config file is edited. The hooks follow Antigravity's docs and are not live-checked: the host stays level A, so add the snippet.",
       "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once."
     ]
   },
@@ -34954,8 +34954,8 @@ function classOf(segment, kind) {
     (c) => c.kind === kind && c.commands.some((command) => matches(segment, command))
   );
   if (found === void 0) return null;
-  const { id, commands, text: text3, instead } = found;
-  return { id, commands, text: text3, instead };
+  const { id, commands, text: text4, instead } = found;
+  return { id, commands, text: text4, instead };
 }
 function blamedSegment(segments, kind) {
   const able = segments.filter(teaches);
@@ -35513,8 +35513,8 @@ var MORE_SECRETS = [
   /\b(mysql|mariadb|psql|sshpass)\b.*\s-p\S{2,}/i,
   /\b(password|passwd|pwd|passphrase|secret|token|api[ -]?key|pin)(\s+is\s+|\s*[=:]\s*)\S+/i
 ];
-function cut(text3, max) {
-  return text3.length > max ? `${text3.slice(0, max - 3)}...` : text3;
+function cut(text4, max) {
+  return text4.length > max ? `${text4.slice(0, max - 3)}...` : text4;
 }
 function cleanLine(value, max) {
   const first = plain(value).replace(/\r/g, "").split("\n").find((l) => l.trim() !== "") ?? "";
@@ -36014,8 +36014,8 @@ function ownerRules(o, max = 3) {
     choices.length > 0 ? max - 1 : max
   );
   return [
-    ...words3.map((text3) => ({ kind: "words", text: text3 })),
-    ...choices.slice(Math.max(0, choices.length - Math.max(0, max - words3.length))).map((text3) => ({ kind: "choice", text: text3 }))
+    ...words3.map((text4) => ({ kind: "words", text: text4 })),
+    ...choices.slice(Math.max(0, choices.length - Math.max(0, max - words3.length))).map((text4) => ({ kind: "choice", text: text4 }))
   ];
 }
 function commitAsk(db, session, span, mayAsk = true, lost = () => void 0) {
@@ -36542,7 +36542,7 @@ function commandOf(input) {
   const command = input["command"];
   return typeof command === "string" ? command : "";
 }
-var safe = (text3) => isClean(scan(plain(text3)));
+var safe = (text4) => isClean(scan(plain(text4)));
 function shown2(segment) {
   if (segment.raw.trim() === "") return "(a part of the command that was not read)";
   const whole = inline(segment.raw);
@@ -36559,12 +36559,12 @@ function lesson(segment, kind, inProject) {
     sourceClass: "observed",
     reason: kind === "permission" ? "A command was refused here for lack of rights." : "A command needed a person at a terminal here."
   };
-  const entry = (scope, text4, commands, instead) => ({
+  const entry = (scope, text5, commands, instead) => ({
     ...common,
     entry: {
       type: "constraint",
       scope,
-      text: text4,
+      text: text5,
       triggers: commands.slice(0, 8),
       stability: "drift",
       action: { action: "hand-off", commands, instead }
@@ -36573,8 +36573,8 @@ function lesson(segment, kind, inProject) {
   if (known !== null) return entry("instance", known.text, known.commands, known.instead);
   const name = programWords(segment);
   if (name === null || !inProject) return null;
-  const text3 = kind === "permission" ? `Running "${name}" fails here for lack of rights.` : `Running "${name}" needs a person at a terminal here.`;
-  return entry("project", text3, [name], "Give the user the exact command with request_handoff.");
+  const text4 = kind === "permission" ? `Running "${name}" fails here for lack of rights.` : `Running "${name}" needs a person at a terminal here.`;
+  return entry("project", text4, [name], "Give the user the exact command with request_handoff.");
 }
 function programWords(segment) {
   const program = segment.words[0] ?? "";
@@ -37002,11 +37002,11 @@ var DECISION_LIKE = [
 ];
 var INVISIBLE = /[\p{Cf}\u00AD]/gu;
 var APOSTROPHES = /[\u2018\u2019\u02BC\u2032]/g;
-function plainText(text3) {
-  return text3.normalize("NFKC").replace(INVISIBLE, "").replace(APOSTROPHES, "'").replace(/\s+/g, " ").trim();
+function plainText(text4) {
+  return text4.normalize("NFKC").replace(INVISIBLE, "").replace(APOSTROPHES, "'").replace(/\s+/g, " ").trim();
 }
-function isDecisionLike(text3) {
-  const plain2 = plainText(text3);
+function isDecisionLike(text4) {
+  const plain2 = plainText(text4);
   return DECISION_LIKE.some((pattern) => pattern.test(plain2));
 }
 var FETCH_SHAPED = [
@@ -37024,12 +37024,12 @@ var COMMAND_SHAPED = [
   /^\s*(?:[$>#]\s*)?(?:sudo\s+)?make\s+(?:-{1,2}\w|\S*[=/.]\S*\w|(?:build|test|install|clean|all|release|dist|deploy|lint|check|run)(?=\s*$|\s+-|\s+then\b|\s*;))/im,
   /^\s*(?:[$>#]\s*)?(?:sudo\s+)?go\s+(?:-{1,2}\w|(?:build|test|run|get|install|mod|fmt|vet|generate|tool|work|env)(?=\s*$|\s+-|\s+\.|\s+\S*[/.]\S*\w|\s*;))/im
 ];
-function matches2(patterns, text3) {
-  const normal = text3.normalize("NFKC").replace(INVISIBLE, "");
+function matches2(patterns, text4) {
+  const normal = text4.normalize("NFKC").replace(INVISIBLE, "");
   return patterns.some((pattern) => pattern.test(normal));
 }
-function isCommandShaped(text3) {
-  return matches2(COMMAND_SHAPED, text3);
+function isCommandShaped(text4) {
+  return matches2(COMMAND_SHAPED, text4);
 }
 var FOREIGN_EVIDENCE = /* @__PURE__ */ new Set(["web", "email", "rag"]);
 function refuse(db, code, reason2) {
@@ -37040,31 +37040,31 @@ function hasSecret(value) {
   return looksSecret(value) || redact(value).report.total > 0;
 }
 function checkItem(db, ctx, item) {
-  const text3 = item.text.trim();
-  if (text3 === "" || text3.length > 600) {
+  const text4 = item.text.trim();
+  if (text4 === "" || text4.length > 600) {
     return refuse(db, "text", "The text is empty or longer than 600 characters.");
   }
-  const plain2 = plainText(text3);
-  if ([text3, plain2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+  const plain2 = plainText(text4);
+  if ([text4, plain2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
     hasSecret
   )) {
     return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
   }
-  if (isDecisionLike(text3) || item.examples.some(isDecisionLike)) {
+  if (isDecisionLike(text4) || item.examples.some(isDecisionLike)) {
     return refuse(
       db,
       "decision",
       "This reads like a decision or a rule, so it was not stored. Use propose_decision (or submit_proposal) and the owner decides."
     );
   }
-  if ([text3, ...item.triggers, ...item.examples].some((t) => matches2(FETCH_SHAPED, t))) {
+  if ([text4, ...item.triggers, ...item.examples].some((t) => matches2(FETCH_SHAPED, t))) {
     return refuse(
       db,
       "command",
       "No link, fetch command or pipe into a shell may be kept. Describe it in plain words."
     );
   }
-  if (item.type === "procedure" && [text3, ...item.examples].some(isCommandShaped)) {
+  if (item.type === "procedure" && [text4, ...item.examples].some(isCommandShaped)) {
     return refuse(
       db,
       "command",
@@ -37190,8 +37190,8 @@ function record3(db, ctx, entryId, kind, proposalId) {
 function one(db, ctx, item) {
   const refused3 = checkItem(db, ctx, item);
   if (refused3 !== null) return refused3;
-  const text3 = item.text.trim();
-  const verdict3 = findSimilar(db, text3, {
+  const text4 = item.text.trim();
+  const verdict3 = findSimilar(db, text4, {
     scope: "project",
     scopeKey: ctx.project.id,
     project: ctx.project
@@ -37320,11 +37320,11 @@ function recordLearning(db, ctx, items) {
 // src/service/bootstrap-ops.ts
 function createBootstrapOps(ctx) {
   return {
-    checkBootstrapFact(text3) {
-      if (looksSecret(text3) || redact(text3).report.total > 0) {
+    checkBootstrapFact(text4) {
+      if (looksSecret(text4) || redact(text4).report.total > 0) {
         return "it looks like it holds a credential";
       }
-      if (isDecisionLike(text3)) {
+      if (isDecisionLike(text4)) {
         return "it reads as a decision or a rule; decisions go through the phase-zero batch";
       }
       return null;
@@ -37835,8 +37835,8 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
     const checked2 = /* @__PURE__ */ new Map();
     const insert = shellCaptureWriter(db);
     withTransaction(db, () => {
-      for (const text3 of texts) {
-        const raw = text3.endsWith("\r") ? text3.slice(0, -1) : text3;
+      for (const text4 of texts) {
+        const raw = text4.endsWith("\r") ? text4.slice(0, -1) : text4;
         if (raw === "") continue;
         read3 += 1;
         const line2 = parseLine2(raw, checked2);
@@ -41357,8 +41357,8 @@ function actingOf(request) {
 function toolName(tool) {
   return /^[A-Za-z0-9_.:-]{1,100}$/.test(tool) && !looksSecret(tool) ? tool : "other";
 }
-function short(text3, max = 400) {
-  const flat = text3.replace(/\s+/g, " ").trim();
+function short(text4, max = 400) {
+  const flat = text4.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}\u2026` : flat;
 }
 function asPointer(project) {
@@ -42496,10 +42496,10 @@ function opencodePluginDir(home, env) {
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseRecord(text3, host) {
+function parseRecord(text4, host) {
   let value;
   try {
-    value = JSON.parse(text3);
+    value = JSON.parse(text4);
   } catch {
     return null;
   }
@@ -42703,6 +42703,8 @@ import path25 from "node:path";
 var HOST3 = "antigravity";
 var STATIC_FILES = ["plugin.json", `skills/${PLUGIN_NAME}/SKILL.md`];
 var MCP_CONFIG = "mcp_config.json";
+var HOOKS_FILE = "hooks.json";
+var HOOK_TIMEOUT_SECONDS = 10;
 var INSTALL_TRIES = 5;
 var RETRY_WAIT_MS = 2e3;
 function antigravityConfigDir(home) {
@@ -42737,6 +42739,25 @@ function legacyMcpEntry(home) {
   return typeof servers === "object" && servers !== null && Object.hasOwn(servers, SERVER_NAME);
 }
 var LEGACY_NOTICE = (home) => `Note: ${antigravityMcpConfigFile(home)} also registers a "${SERVER_NAME}" server, left by an older install. With the plugin it would run twice: remove that entry yourself (agy mcp remove ${SERVER_NAME}, or Antigravity's MCP settings). It was not changed.`;
+var forward = (file) => file.replaceAll("\\", "/");
+function antigravityHooksConfig(nodePath, pluginDir) {
+  const run5 = (event) => `"${forward(nodePath)}" "${forward(path25.join(pluginDir, "brain.mjs"))}" hook ${event} --host ${HOST3}`;
+  const command = (event) => ({
+    type: "command",
+    command: run5(event),
+    timeout: HOOK_TIMEOUT_SECONDS
+  });
+  const config2 = {
+    [SERVER_NAME]: {
+      enabled: true,
+      SessionStart: [command("session-start")],
+      PreInvocation: [command("pre-invocation")],
+      PostToolUse: [{ matcher: "run_command", hooks: [command("post-tool-use")] }]
+    }
+  };
+  return `${JSON.stringify(config2, null, 2)}
+`;
+}
 function planAntigravityInstall(request) {
   const refuse3 = (reason2) => ({ ok: false, reason: reason2 });
   const bundle = path25.resolve(request.bundlePath);
@@ -42758,6 +42779,10 @@ function planAntigravityInstall(request) {
     files.set(file, fs24.readFileSync(from, "utf8"));
   }
   files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
+  files.set(
+    HOOKS_FILE,
+    antigravityHooksConfig(request.nodePath, antigravityPluginDir(request.home))
+  );
   const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST3);
   if (found.state === "refused") return refuse3(`Refusing to replace it. ${found.reason}`);
   if (found.state === "installed") {
@@ -42854,6 +42879,7 @@ async function installAntigravity(ctx) {
     plan2.replaces === null ? "A new install." : `Replaces the installed version ${plan2.replaces} with ${plan2.record.version}.`,
     `Files: ${[...plan2.files.keys()].join(", ")}, ${RECORD}`,
     `Its MCP server runs ${plan2.record.node} with the copy of brain.mjs, as ${HOST_ENV}=${HOST3}. To upgrade, run this command again.`,
+    `Its hooks (${HOOKS_FILE}, context only) run the same two files at SessionStart, PreInvocation and after each run_command. They add text for the agent and never approve, deny or ask. Antigravity's own shared hooks file is not touched.`,
     `Runs: agy plugin install <a temporary copy of the plugin>`
   );
   if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
@@ -42958,9 +42984,9 @@ function codexHome(home, env) {
   const set = env["CODEX_HOME"];
   return set !== void 0 && path26.isAbsolute(set) ? set : path26.join(home, ".codex");
 }
-var forward = (file) => file.replaceAll("\\", "/");
+var forward2 = (file) => file.replaceAll("\\", "/");
 function codexHooksSnippet(nodePath, bundlePath) {
-  const run5 = (name) => `"${forward(nodePath)}" "${forward(bundlePath)}" hook ${name} --host codex`;
+  const run5 = (name) => `"${forward2(nodePath)}" "${forward2(bundlePath)}" hook ${name} --host codex`;
   const hooks = {};
   for (const { event, name, matcher } of HOOKS) {
     hooks[event] = [
@@ -43012,9 +43038,9 @@ function readText(file) {
     return null;
   }
 }
-function mergedOrNull(text3, snippet) {
+function mergedOrNull(text4, snippet) {
   try {
-    return mergeCodexHooks(JSON.parse(text3), snippet);
+    return mergeCodexHooks(JSON.parse(text4), snippet);
   } catch {
     return null;
   }
@@ -43068,21 +43094,21 @@ function findFiles(dir, name) {
 }
 function readObject(file) {
   try {
-    const text3 = fs25.readFileSync(file, "utf8");
-    const parsed = JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+    const text4 = fs25.readFileSync(file, "utf8");
+    const parsed = JSON.parse(text4.charCodeAt(0) === 65279 ? text4.slice(1) : text4);
     return isRecord2(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 function countTrustEntries(file) {
-  let text3;
+  let text4;
   try {
-    text3 = fs25.readFileSync(file, "utf8");
+    text4 = fs25.readFileSync(file, "utf8");
   } catch {
     return 0;
   }
-  return text3.split(/\r?\n/).filter((line2) => /^\s*\[hooks\.state\..*project-brain@project-brain/.test(line2)).length;
+  return text4.split(/\r?\n/).filter((line2) => /^\s*\[hooks\.state\..*project-brain@project-brain/.test(line2)).length;
 }
 function inspectCodex(home, env) {
   const root = codexHome(home, env);
@@ -43168,7 +43194,7 @@ function shimFiles(dir, nodePath, bundlePath) {
       };
     }
   }
-  const forward3 = (p) => p.replaceAll("\\", "/");
+  const forward4 = (p) => p.replaceAll("\\", "/");
   const cmd = [
     "@echo off",
     `rem ${SHIM_MARKER}. ${REMOVE_HINT}`,
@@ -43178,7 +43204,7 @@ function shimFiles(dir, nodePath, bundlePath) {
   const sh = [
     "#!/bin/sh",
     `# ${SHIM_MARKER}. ${REMOVE_HINT}`,
-    `exec "${forward3(nodePath)}" "${forward3(bundlePath)}" "$@"`,
+    `exec "${forward4(nodePath)}" "${forward4(bundlePath)}" "$@"`,
     ""
   ].join("\n");
   return {
@@ -43189,8 +43215,8 @@ function shimFiles(dir, nodePath, bundlePath) {
     ]
   };
 }
-function literal2(text3) {
-  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function literal2(text4) {
+  return text4.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 var QUOTED_PATH = '"[^"%!^&|<>$`\\r\\n]+"';
 var SHAPES = {
@@ -43201,8 +43227,8 @@ var SHAPES = {
     `^#!/bin/sh\\n# ${literal2(`${SHIM_MARKER}. ${REMOVE_HINT}`)}\\nexec ${QUOTED_PATH} ${QUOTED_PATH} "\\$@"\\n$`
   )
 };
-function hasShimShape(file, text3) {
-  return SHAPES[path27.basename(file)]?.test(text3) ?? false;
+function hasShimShape(file, text4) {
+  return SHAPES[path27.basename(file)]?.test(text4) ?? false;
 }
 function shimState(files) {
   const texts = files.map((f) => fs26.existsSync(f.path) ? fs26.readFileSync(f.path, "utf8") : null);
@@ -43251,12 +43277,12 @@ function removeShim(files, receiptFile) {
   const kept = [];
   for (const file of files) {
     if (!fs26.existsSync(file.path)) continue;
-    const text3 = fs26.readFileSync(file.path, "utf8");
+    const text4 = fs26.readFileSync(file.path, "utf8");
     const recorded = hashes.get(path27.resolve(file.path).toLowerCase());
-    if (text3 === file.text && recorded === sha256(text3)) {
+    if (text4 === file.text && recorded === sha256(text4)) {
       fs26.rmSync(file.path, { force: true });
       removed2.push(file.path);
-    } else if (text3 !== file.text) {
+    } else if (text4 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
     } else {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
@@ -43421,15 +43447,15 @@ function earlierSetupEvidence(home, configFile) {
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
 }
-function indent(text3, by) {
-  return text3.trimEnd().split(/\r?\n/).map((line2) => `${by}${line2}`);
+function indent(text4, by) {
+  return text4.trimEnd().split(/\r?\n/).map((line2) => `${by}${line2}`);
 }
 function describePlan(plan2, schema = STORE_SCHEMA) {
   const lines = ["This will:"];
   let n = 0;
-  const step = (text3) => {
+  const step = (text4) => {
     n += 1;
-    lines.push(`  ${String(n)}. ${text3}`);
+    lines.push(`  ${String(n)}. ${text4}`);
   };
   if (plan2.devBackup !== null) {
     step(
@@ -43791,9 +43817,9 @@ Nothing was written.`);
 }
 
 // src/install/doctor.ts
-var ok = (text3) => ({ level: "ok", text: text3 });
-var note = (text3, fix) => ({ level: "note", text: text3, fix });
-var problem = (text3, fix) => ({ level: "problem", text: text3, fix });
+var ok = (text4) => ({ level: "ok", text: text4 });
+var note = (text4, fix) => ({ level: "note", text: text4, fix });
+var problem = (text4, fix) => ({ level: "problem", text: text4, fix });
 var SOURCE2 = {
   flag: "from --store",
   env: `from ${STORE_ENV}`,
@@ -43955,8 +43981,8 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text3 = fs28.readFileSync(file, "utf8");
-  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
+  const text4 = fs28.readFileSync(file, "utf8");
+  return JSON.parse(text4.charCodeAt(0) === 65279 ? text4.slice(1) : text4);
 }
 function objectAt(value, key) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
@@ -44102,8 +44128,8 @@ function pluginFindings(ctx, label, found, install2) {
     return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
   }
   const proof = "Files match; delivery is proven only by the live check, not here.";
-  const text3 = `${label}: plugin ${record4.version} installed at ${dir}. ${proof}`;
-  return [record4.version === VERSION ? ok(text3) : note(text3, install2)];
+  const text4 = `${label}: plugin ${record4.version} installed at ${dir}. ${proof}`;
+  return [record4.version === VERSION ? ok(text4) : note(text4, install2)];
 }
 function codexFindings(ctx, label) {
   const found = inspectCodex(ctx.home, ctx.env);
@@ -44194,9 +44220,9 @@ function hostsSection(ctx) {
 }
 function shimTarget(file) {
   if (!fs28.existsSync(file)) return null;
-  const text3 = fs28.readFileSync(file, "utf8");
-  if (!text3.includes(SHIM_MARKER)) return null;
-  return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text3)?.[1] ?? null;
+  const text4 = fs28.readFileSync(file, "utf8");
+  if (!text4.includes(SHIM_MARKER)) return null;
+  return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text4)?.[1] ?? null;
 }
 function shimSection(ctx) {
   const dir = shimFolder(ctx.appData);
@@ -44340,31 +44366,31 @@ function decode2(bytes, existed, shell) {
     );
   }
   const body = bytes.subarray(markLength);
-  let text3;
+  let text4;
   if (encoding === "utf16le") {
     if (body.length % 2 !== 0)
       throw new ProfileError("The profile is damaged. Nothing was changed.");
-    text3 = body.toString("utf16le");
+    text4 = body.toString("utf16le");
   } else if (encoding === "utf16be") {
     if (body.length % 2 !== 0)
       throw new ProfileError("The profile is damaged. Nothing was changed.");
-    text3 = swap16(body).toString("utf16le");
+    text4 = swap16(body).toString("utf16le");
   } else {
-    text3 = body.toString("latin1");
+    text4 = body.toString("latin1");
   }
-  const crlf = (text3.match(/\r\n/g) ?? []).length;
-  const lf = (text3.match(/(?<!\r)\n/g) ?? []).length;
+  const crlf = (text4.match(/\r\n/g) ?? []).length;
+  const lf = (text4.match(/(?<!\r)\n/g) ?? []).length;
   const eol = crlf === 0 && lf === 0 ? shell === "powershell" ? "\r\n" : "\n" : crlf > lf ? "\r\n" : "\n";
-  return { encoding, mark: Buffer.from(bytes.subarray(0, markLength)), text: text3, eol, existed };
+  return { encoding, mark: Buffer.from(bytes.subarray(0, markLength)), text: text4, eol, existed };
 }
-function encode2(decoded, text3) {
+function encode2(decoded, text4) {
   if (decoded.encoding === "utf16le") {
-    return Buffer.concat([decoded.mark, Buffer.from(text3, "utf16le")]);
+    return Buffer.concat([decoded.mark, Buffer.from(text4, "utf16le")]);
   }
   if (decoded.encoding === "utf16be") {
-    return Buffer.concat([decoded.mark, swap16(Buffer.from(text3, "utf16le"))]);
+    return Buffer.concat([decoded.mark, swap16(Buffer.from(text4, "utf16le"))]);
   }
-  return Buffer.concat([decoded.mark, Buffer.from(text3, "latin1")]);
+  return Buffer.concat([decoded.mark, Buffer.from(text4, "latin1")]);
 }
 function read2(file, shell) {
   let bytes;
@@ -44378,9 +44404,9 @@ function read2(file, shell) {
   }
   return decode2(bytes, true, shell);
 }
-function findBlock(text3) {
-  const starts = [...text3.matchAll(new RegExp(`^${escapeRegex2(BLOCK_START)}[ \\t]*\\r?$`, "gm"))];
-  const ends = [...text3.matchAll(new RegExp(`^${escapeRegex2(BLOCK_END)}[ \\t]*\\r?$`, "gm"))];
+function findBlock(text4) {
+  const starts = [...text4.matchAll(new RegExp(`^${escapeRegex2(BLOCK_START)}[ \\t]*\\r?$`, "gm"))];
+  const ends = [...text4.matchAll(new RegExp(`^${escapeRegex2(BLOCK_END)}[ \\t]*\\r?$`, "gm"))];
   if (starts.length === 0 && ends.length === 0) return null;
   const start = starts[0];
   const end = ends[0];
@@ -44395,14 +44421,14 @@ function findBlock(text3) {
     );
   }
   let to = end.index + end[0].length;
-  if (text3[to] === "\n") to += 1;
+  if (text4[to] === "\n") to += 1;
   return { from: start.index, to };
 }
 function escapeRegex2(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function withEol(text3, eol) {
-  return text3.replaceAll("\r\n", "\n").replaceAll("\n", eol);
+function withEol(text4, eol) {
+  return text4.replaceAll("\r\n", "\n").replaceAll("\n", eol);
 }
 function installed(decoded, snippet) {
   const block = withEol(snippet, decoded.eol);
@@ -44741,12 +44767,12 @@ function mergeAllowlist(configDir, change) {
   if (change.transcriptsOff === true) observe["transcripts"] = false;
   if (observe["shell"] === void 0) observe["shell"] = false;
   const next = { ...body, version: 1, roots, observe };
-  const text3 = `${JSON.stringify(next, null, 2)}
+  const text4 = `${JSON.stringify(next, null, 2)}
 `;
-  if (found.state === "ok" && text3 === `${JSON.stringify(body, null, 2)}
+  if (found.state === "ok" && text4 === `${JSON.stringify(body, null, 2)}
 `) return { added };
   fs31.mkdirSync(configDir, { recursive: true });
-  replaceFile(file, text3);
+  replaceFile(file, text4);
   const paths = spoolPaths(configDir);
   fs31.mkdirSync(paths.dir, { recursive: true });
   syncRootsFile(loadAllowlist(configDir), paths.roots);
@@ -44789,11 +44815,11 @@ function bounded(full) {
   };
 }
 function reply(value, isError = false) {
-  const text3 = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const text4 = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return {
     content: [
       { type: "text", text: DATA_NOTE },
-      { type: "text", text: text3 }
+      { type: "text", text: text4 }
     ],
     ...isError ? { isError: true } : {}
   };
@@ -45511,6 +45537,122 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
   return server;
 }
 
+// src/plugins/antigravity/payload.ts
+var ANTIGRAVITY_EVENTS = ["session-start", "pre-invocation", "post-tool-use"];
+var ANTIGRAVITY_HOST = "antigravity";
+var isAntigravityEvent = (event) => ANTIGRAVITY_EVENTS.includes(event);
+function asRecord5(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function text2(record4, key) {
+  const value = record4[key];
+  return typeof value === "string" && value.trim() !== "" ? value : void 0;
+}
+function projectFolder(record4) {
+  const paths = record4["workspacePaths"];
+  if (Array.isArray(paths)) {
+    const first = paths[0];
+    if (typeof first === "string" && first.trim() !== "") return first;
+  }
+  return text2(record4, "cwd");
+}
+var SHELL_TOOL = "run_command";
+function antigravityHookInput(event, raw) {
+  try {
+    const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const record4 = asRecord5(value);
+    const cwd = projectFolder(record4);
+    const id = text2(record4, "conversationId");
+    if (cwd === void 0) return null;
+    const base = {
+      host: ANTIGRAVITY_HOST,
+      cwd,
+      session: id === void 0 ? void 0 : { host: ANTIGRAVITY_HOST, id }
+    };
+    const lifecycle = (name) => ({ ...base, event: name });
+    switch (event) {
+      case "session-start":
+        return parseHookInput(lifecycle("session-start"));
+      case "pre-invocation": {
+        if (record4["invocationNum"] !== 0) return null;
+        const prompt = text2(record4, "lastUserInput");
+        return prompt === void 0 ? null : parseHookInput({ ...lifecycle("task-start"), prompt });
+      }
+      case "post-tool-use": {
+        const call = asRecord5(record4["toolCall"]);
+        const name = text2(call, "name");
+        if (name === void 0) return null;
+        const args = asRecord5(call["args"]);
+        const command = text2(args, "CommandLine");
+        const error2 = text2(record4, "error");
+        return parseHookInput({
+          ...lifecycle("tool-result"),
+          tool: name === SHELL_TOOL ? "Bash" : name,
+          toolInput: command === void 0 ? args : { command },
+          failed: error2 !== void 0,
+          error: error2
+        });
+      }
+    }
+  } catch {
+    return null;
+  }
+}
+
+// src/plugins/antigravity/adapter.ts
+var ANTIGRAVITY_ADVERTISEMENT = {
+  hostId: ANTIGRAVITY_HOST,
+  events: {
+    "session-start": "hook",
+    "task-start": "hook",
+    "context-refresh": "none",
+    checkpoint: "tool",
+    "artifact-written": "none",
+    "approval-prompt": "none",
+    "tool-check": "tool",
+    "tool-result": "hook",
+    "subagent-start": "none",
+    "task-end": "none",
+    "session-close": "none",
+    command: "none"
+  }
+};
+var ANTIGRAVITY_HOOK_NAMES = {
+  "session-start": "SessionStart",
+  "task-start": "PreInvocation",
+  "tool-result": "PostToolUse"
+};
+function render(event, result) {
+  if (event === "post-tool-use" || result.kind !== "text") return "";
+  return JSON.stringify({
+    injectSteps: [
+      { systemMessage: { systemMessage: result.text, metadata: { source: "project-brain" } } }
+    ]
+  });
+}
+function createAntigravityAdapter(service, _fallbackCwd, options = {}) {
+  return {
+    hostId: ANTIGRAVITY_HOST,
+    advertisement: ANTIGRAVITY_ADVERTISEMENT,
+    capabilities: capabilitiesOf(ANTIGRAVITY_ADVERTISEMENT),
+    hookNames: ANTIGRAVITY_HOOK_NAMES,
+    handle(event, rawInput) {
+      try {
+        if (!service.enabled()) {
+          service.syncShellRoots();
+          return "";
+        }
+        if (!isAntigravityEvent(event)) return "";
+        const input = antigravityHookInput(event, rawInput);
+        if (input === null) return "";
+        return render(event, handleLifecycle(service, input, options));
+      } catch {
+        return "";
+      }
+    }
+  };
+}
+
 // src/plugins/codex/payload.ts
 var CODEX_EVENTS = [
   "session-start",
@@ -45526,33 +45668,33 @@ var LIFECYCLE = {
   "tool-result": "tool-result"
 };
 var isCodexEvent = (event) => CODEX_EVENTS.includes(event);
-function asRecord5(value) {
+function asRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
-function text2(record4, key) {
+function text3(record4, key) {
   const value = record4[key];
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
 function codexHookInput(event, raw, fallbackCwd) {
   try {
     const value = typeof raw === "string" ? JSON.parse(raw) : raw;
-    const record4 = asRecord5(value);
+    const record4 = asRecord6(value);
     if (Object.keys(record4).length === 0) return null;
-    const cwd = text2(record4, "cwd") ?? fallbackCwd ?? void 0;
+    const cwd = text3(record4, "cwd") ?? fallbackCwd ?? void 0;
     if (cwd === void 0) return null;
-    const id = text2(record4, "session_id");
+    const id = text3(record4, "session_id");
     return parseHookInput({
       host: CODEX_HOST,
       event: LIFECYCLE[event],
       session: id === void 0 ? void 0 : { host: CODEX_HOST, id },
       cwd,
-      prompt: text2(record4, "prompt"),
-      tool: text2(record4, "tool_name"),
+      prompt: text3(record4, "prompt"),
+      tool: text3(record4, "tool_name"),
       toolInput: record4["tool_input"],
       toolResponse: record4["tool_response"],
-      source: text2(record4, "source"),
-      permissionMode: text2(record4, "permission_mode"),
-      agentType: text2(record4, "agent_type")
+      source: text3(record4, "source"),
+      permissionMode: text3(record4, "permission_mode"),
+      agentType: text3(record4, "agent_type")
     });
   } catch {
     return null;
@@ -45589,9 +45731,9 @@ var HOOK_NAME = {
   "pre-tool-check": "PreToolUse",
   "tool-result": "PostToolUse"
 };
-function render(event, result) {
+function render2(event, result) {
   const name = HOOK_NAME[event];
-  const context = (text3) => JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: text3 } });
+  const context = (text4) => JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: text4 } });
   switch (result.kind) {
     case "text":
       return context(result.text);
@@ -45625,7 +45767,7 @@ function createCodexAdapter(service, fallbackCwd, options = {}) {
         if (!isCodexEvent(event)) return "";
         const input = codexHookInput(event, rawInput, fallbackCwd);
         if (input === null) return "";
-        return render(event, handleLifecycle(service, input, options));
+        return render2(event, handleLifecycle(service, input, options));
       } catch {
         return "";
       }
@@ -46074,7 +46216,7 @@ function handoffList(waiting) {
 function json(value) {
   return JSON.stringify(value, null, 2);
 }
-function forward2(file) {
+function forward3(file) {
   return file.replaceAll("\\", "/");
 }
 function hostList() {
@@ -46087,10 +46229,10 @@ function hostList() {
   ].join("\n");
 }
 function mcpEntry(io2, store, host) {
-  const base = { command: "node", args: [forward2(io2.bundlePath), "mcp"] };
+  const base = { command: "node", args: [forward3(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward2(path34.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward3(path34.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -46434,12 +46576,12 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
           if (answer === "approve") {
             io2.out(json(service.weeklyApprove({ entryId: item.ref })));
           } else if (answer === "edit") {
-            const text3 = (await ask2("New text: ")).trim();
-            if (text3 === "") {
+            const text4 = (await ask2("New text: ")).trim();
+            if (text4 === "") {
               io2.out("Nothing typed; left as it is.");
               continue;
             }
-            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: text3 })));
+            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: text4 })));
           } else {
             io2.out(json(service.archiveEntry({ id: item.ref })));
           }
@@ -46587,11 +46729,11 @@ ${HELP}`);
   if (command === "hook") {
     try {
       const host = flag("host") ?? "claude-code";
-      const create = host === "claude-code" ? createClaudeCodeAdapter : host === "opencode" ? createOpenCodeAdapter : host === "codex" ? createCodexAdapter : null;
+      const create = host === "claude-code" ? createClaudeCodeAdapter : host === "opencode" ? createOpenCodeAdapter : host === "codex" ? createCodexAdapter : host === "antigravity" ? createAntigravityAdapter : null;
       if (create === null) return 0;
       const adapter = create(service, cwd, { home: io2.home });
-      const text3 = adapter.handle(rest[0] ?? "", await io2.readStdin());
-      if (text3 !== "") io2.out(text3);
+      const text4 = adapter.handle(rest[0] ?? "", await io2.readStdin());
+      if (text4 !== "") io2.out(text4);
     } catch {
     }
     return 0;
@@ -47739,9 +47881,9 @@ var run4 = makeRunner({
 });
 var self = fileURLToPath(import.meta.url);
 var io = {
-  out: (text3) => process.stdout.write(`${text3}
+  out: (text4) => process.stdout.write(`${text4}
 `),
-  err: (text3) => process.stderr.write(`${text3}
+  err: (text4) => process.stderr.write(`${text4}
 `),
   readStdin,
   startMcp: async (service, cwd, options) => {

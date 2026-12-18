@@ -156,8 +156,8 @@ export const HOSTS: readonly HostSpec[] = [
     ],
     instructionsFile: "GEMINI.md",
     notes: [
-      "A plugin installed with Antigravity's own agy command: the MCP server and the skill, no hooks.",
-      "No config file is edited. Nothing tells Project Brain when a session starts: add the snippet.",
+      "A plugin installed with Antigravity's own agy command: the MCP server, the skill and three hooks that only add context.",
+      "No config file is edited. The hooks follow Antigravity's docs and are not live-checked: the host stays level A, so add the snippet.",
       "Shares ~/.gemini/GEMINI.md with Gemini CLI: add the instructions snippet once.",
     ],
   },

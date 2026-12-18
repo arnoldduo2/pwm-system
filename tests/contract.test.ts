@@ -22,6 +22,7 @@ import {
   reducedNotice,
 } from "../src/plugins/contract/host-adapter.js";
 import { createMcpOnlyAdapter, mcpOnlyAdvertisement } from "../src/plugins/mcp-only/adapter.js";
+import { createAntigravityAdapter } from "../src/plugins/antigravity/adapter.js";
 import { createCodexAdapter } from "../src/plugins/codex/adapter.js";
 import { createOpenCodeAdapter } from "../src/plugins/opencode/adapter.js";
 import { DATA_LABEL, NOT_SET_UP, renderPack } from "../src/render/pack-text.js";
@@ -175,6 +176,44 @@ const codex: ContractFixture = {
   contextOnlyToolCheck: true,
 };
 
+/** Antigravity's input is its documented hook JSON, with the project in workspacePaths. */
+const antigravity: ContractFixture = {
+  name: "Antigravity (plugin hooks, not yet advertised)",
+  make: (service, cwd) => createAntigravityAdapter(service, cwd),
+  input: (event, c) => {
+    const base = { conversationId: c.sessionId, cwd: c.cwd, workspacePaths: [c.cwd] };
+    switch (event) {
+      case "session-start":
+        return { hostEvent: "session-start", raw: JSON.stringify(base) };
+      case "task-start":
+        return {
+          hostEvent: "pre-invocation",
+          raw: JSON.stringify({ ...base, invocationNum: 0, lastUserInput: c.prompt ?? "" }),
+        };
+      case "tool-result":
+        return {
+          hostEvent: "post-tool-use",
+          raw: JSON.stringify({
+            ...base,
+            toolCall: { name: "run_command", args: { CommandLine: "echo x" } },
+          }),
+        };
+      default:
+        return null;
+    }
+  },
+  unwrap: (output) => {
+    if (output === "") return "";
+    const body = JSON.parse(output) as {
+      injectSteps?: { systemMessage?: { systemMessage?: string } }[];
+    };
+    return body.injectSteps?.[0]?.systemMessage?.systemMessage ?? output;
+  },
+  launchEnv: { [HOST_ENV]: "antigravity" },
+  rows: "all",
+  advertised: false,
+};
+
 const mcpOnly: ContractFixture = {
   name: "MCP-only (Codex CLI)",
   make: () => createMcpOnlyAdapter("codex"),
@@ -186,6 +225,7 @@ const mcpOnly: ContractFixture = {
 runContract(claudeCode);
 runContract(openCode);
 runContract(codex);
+runContract(antigravity);
 runContract(mcpOnly);
 
 describe("PROJECT_BRAIN_HOST in install entries (B.3)", () => {

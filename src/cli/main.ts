@@ -50,6 +50,7 @@ import {
 } from "../install/write-config.js";
 import { CHAT_APPROVAL_ENV, CHAT_APPROVAL_VALUE, type McpOptions } from "../mcp/server.js";
 import { createClaudeCodeAdapter } from "../plugins/claude-code/hooks.js";
+import { createAntigravityAdapter } from "../plugins/antigravity/adapter.js";
 import { createCodexAdapter } from "../plugins/codex/adapter.js";
 import { createOpenCodeAdapter } from "../plugins/opencode/adapter.js";
 import type { Handoff } from "../domain/action.js";
@@ -1098,7 +1099,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             ? createOpenCodeAdapter
             : host === "codex"
               ? createCodexAdapter
-              : null;
+              : host === "antigravity"
+                ? createAntigravityAdapter
+                : null;
       if (create === null) return 0;
       const adapter = create(service, cwd, { home: io.home });
       const text = adapter.handle(rest[0] ?? "", await io.readStdin());

@@ -18,14 +18,20 @@ import { inspectPluginFolder, PLUGIN_NAME, RECORD, type InstallRecord } from "./
  * Antigravity's own config files are never written; `~/.gemini/config/mcp_config.json` is read
  * only to say whether an older install left a `project-brain` entry there.
  *
- * No hooks: Antigravity's event contracts are not live-verified, so the host stays level A and
- * the agent is told to call `register_session` and `get_context` itself.
+ * Hooks: the plugin carries a `hooks.json` (Antigravity reads one from the plugin's folder) with three
+ * hooks that only add context or audit: SessionStart, PreInvocation and PostToolUse on
+ * `run_command`. Their event shapes come from Antigravity's docs and are not live-verified, so the
+ * host stays level A and the agent is still told to call `register_session` and `get_context`.
+ * Antigravity's shared `~/.gemini/config/hooks.json` (another tool's entry lives there) is never
+ * touched: these hooks are the plugin's own.
  */
 
 const HOST = "antigravity";
 /** Files copied from `plugin/antigravity/`; brain.mjs comes from the bundle itself. */
 const STATIC_FILES = ["plugin.json", `skills/${PLUGIN_NAME}/SKILL.md`] as const;
 const MCP_CONFIG = "mcp_config.json";
+const HOOKS_FILE = "hooks.json";
+const HOOK_TIMEOUT_SECONDS = 10;
 /**
  * `agy` renames folders into place, and Windows often reports one busy ("Access is denied")
  * while Antigravity or a scanner looks at it: seen live, it took up to three tries.
@@ -80,6 +86,34 @@ export function legacyMcpEntry(home: string): boolean {
 export const LEGACY_NOTICE = (home: string): string =>
   `Note: ${antigravityMcpConfigFile(home)} also registers a "${SERVER_NAME}" server, left by an older install. With the plugin it would run twice: remove that entry yourself (agy mcp remove ${SERVER_NAME}, or Antigravity's MCP settings). It was not changed.`;
 
+const forward = (file: string): string => file.replaceAll("\\", "/");
+
+/**
+ * The plugin's hooks: each runs one fixed command, the recorded Node and the plugin's own copy of
+ * brain.mjs by absolute path (never `./brain.mjs`, which would depend on the working folder). No
+ * pre-tool hook: its reply must carry a `decision`, and nothing here answers one until a live
+ * check shows what Antigravity does with it. The commands are quoted; whether Antigravity runs
+ * them through a shell is not documented, so the live check says whether they start.
+ */
+export function antigravityHooksConfig(nodePath: string, pluginDir: string): string {
+  const run = (event: string): string =>
+    `"${forward(nodePath)}" "${forward(path.join(pluginDir, "brain.mjs"))}" hook ${event} --host ${HOST}`;
+  const command = (event: string) => ({
+    type: "command",
+    command: run(event),
+    timeout: HOOK_TIMEOUT_SECONDS,
+  });
+  const config = {
+    [SERVER_NAME]: {
+      enabled: true,
+      SessionStart: [command("session-start")],
+      PreInvocation: [command("pre-invocation")],
+      PostToolUse: [{ matcher: "run_command", hooks: [command("post-tool-use")] }],
+    },
+  };
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
 export interface AntigravityInstallRequest {
   readonly home: string;
   /** The brain.mjs being run: the plugin's files are found beside it. */
@@ -121,6 +155,10 @@ export function planAntigravityInstall(request: AntigravityInstallRequest): Anti
     files.set(file, fs.readFileSync(from, "utf8"));
   }
   files.set(MCP_CONFIG, antigravityMcpConfig(request.nodePath));
+  files.set(
+    HOOKS_FILE,
+    antigravityHooksConfig(request.nodePath, antigravityPluginDir(request.home)),
+  );
   const found = inspectPluginFolder(antigravityPluginDir(request.home), HOST);
   if (found.state === "refused") return refuse(`Refusing to replace it. ${found.reason}`);
   if (found.state === "installed") {
@@ -287,6 +325,7 @@ export async function installAntigravity(ctx: AntigravityContext): Promise<Antig
       : `Replaces the installed version ${plan.replaces} with ${plan.record.version}.`,
     `Files: ${[...plan.files.keys()].join(", ")}, ${RECORD}`,
     `Its MCP server runs ${plan.record.node} with the copy of brain.mjs, as ${HOST_ENV}=${HOST}. To upgrade, run this command again.`,
+    `Its hooks (${HOOKS_FILE}, context only) run the same two files at SessionStart, PreInvocation and after each run_command. They add text for the agent and never approve, deny or ask. Antigravity's own shared hooks file is not touched.`,
     `Runs: agy plugin install <a temporary copy of the plugin>`,
   );
   if (plan.legacy) lines.push(LEGACY_NOTICE(ctx.home));

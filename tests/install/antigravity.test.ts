@@ -18,7 +18,13 @@ import { fakeAgy } from "./fake-agy.js";
 afterEach(cleanup);
 
 const bundlePath = path.join(repoRoot, "plugin", "server", "brain.mjs");
-const FILES = ["brain.mjs", "mcp_config.json", "plugin.json", "skills/project-brain/SKILL.md"];
+const FILES = [
+  "brain.mjs",
+  "hooks.json",
+  "mcp_config.json",
+  "plugin.json",
+  "skills/project-brain/SKILL.md",
+];
 const windows = process.platform === "win32";
 
 function harness(overrides: Partial<CliIo> = {}, agy: Parameters<typeof fakeAgy>[1] = {}) {
@@ -132,7 +138,7 @@ describe("brain install --host antigravity", () => {
     await h.run("install", "--yes");
     expect(await h.run("install", "--yes"), h.text()).toBe(0);
     expect(h.text()).toMatch(/Replaces the installed version/);
-    expect(listing(h.dir)).toHaveLength(5);
+    expect(listing(h.dir)).toHaveLength(6);
   });
 
   it("says when agy cannot be found, and writes nothing", async () => {
@@ -236,6 +242,46 @@ describe("brain install --host antigravity", () => {
     expect(h.text()).not.toContain("SECRET-VALUE");
     expect(await h.run("uninstall", "--yes"), h.text()).toBe(0);
     expect(fs.readFileSync(file, "utf8")).toBe(body);
+  });
+
+  it("carries three context-only hooks of its own, and never touches Antigravity's shared hooks file", async () => {
+    if (!windows) return;
+    const h = harness();
+    // Another tool's entry in the shared file, made up.
+    const shared = path.join(h.home, ".gemini", "config", "hooks.json");
+    fs.mkdirSync(path.dirname(shared), { recursive: true });
+    const other = '{"other-tool":{"enabled":true,"Stop":[{"type":"command","command":"x"}]}}';
+    fs.writeFileSync(shared, other);
+    expect(await h.run("install"), h.text()).toBe(0);
+    expect(h.text()).toContain("Its hooks (hooks.json, context only)");
+    expect(await h.run("install", "--yes"), h.text()).toBe(0);
+    expect(fs.readFileSync(shared, "utf8")).toBe(other);
+    const hooks = JSON.parse(fs.readFileSync(path.join(h.dir, "hooks.json"), "utf8")) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const group = hooks["project-brain"] ?? {};
+    // No pre-tool hook, no stop hook: nothing here answers a decision.
+    expect(Object.keys(group).sort()).toEqual([
+      "PostToolUse",
+      "PreInvocation",
+      "SessionStart",
+      "enabled",
+    ]);
+    const commands = JSON.stringify(group).match(/"command":"((?:[^"\\]|\\.)*)"/g) ?? [];
+    expect(commands).toHaveLength(3);
+    const brain = path.join(h.dir, "brain.mjs").replaceAll("\\", "/");
+    for (const command of commands) {
+      // The recorded Node and the plugin's copy of brain.mjs, both absolute, and the host.
+      expect(command).toContain(
+        `\\"${process.execPath.replaceAll("\\", "/")}\\" \\"${brain}\\" hook `,
+      );
+      expect(command).toMatch(/ --host antigravity"$/);
+    }
+    // Uninstall removes only what is recorded, hooks.json included, and the shared file stays.
+    expect(await h.run("uninstall", "--yes"), h.text()).toBe(0);
+    expect(fs.existsSync(h.dir)).toBe(false);
+    expect(fs.readFileSync(shared, "utf8")).toBe(other);
   });
 
   it("takes no --config or --store", async () => {
