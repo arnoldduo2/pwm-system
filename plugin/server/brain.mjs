@@ -16444,7 +16444,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
     }
     errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
       if (!errors || errors.length === 0) return "No errors";
-      return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
+      return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
     }
     $dataMetaSchema(metaSchema, keywordsJsonPointers) {
       const rules = this.RULES.all;
@@ -21749,8 +21749,8 @@ function nonEmpty(value) {
   return trimmed === void 0 || trimmed === "" ? void 0 : trimmed;
 }
 function readJson(file) {
-  const text2 = fs2.readFileSync(file, "utf8");
-  return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
+  const text3 = fs2.readFileSync(file, "utf8");
+  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
 }
 function stringField(value, key) {
   if (typeof value !== "object" || value === null) return void 0;
@@ -21917,8 +21917,8 @@ var NAMED_PATTERNS = [
 var PATTERNS = NAMED_PATTERNS.map((p) => p.pattern);
 var PIECE = 600;
 var OVERLAP = 200;
-function* pieces(text2) {
-  for (const line2 of text2.split(/\r?\n/)) {
+function* pieces(text3) {
+  for (const line2 of text3.split(/\r?\n/)) {
     if (line2.length <= PIECE) {
       yield line2;
       continue;
@@ -21926,25 +21926,25 @@ function* pieces(text2) {
     for (let at = 0; at < line2.length; at += PIECE - OVERLAP) yield line2.slice(at, at + PIECE);
   }
 }
-function looksSecret(text2) {
-  for (const piece of pieces(text2)) {
+function looksSecret(text3) {
+  for (const piece of pieces(text3)) {
     if (PATTERNS.some((pattern) => pattern.test(piece))) return true;
   }
   return false;
 }
 function decodeText(bytes) {
-  let text2;
+  let text3;
   if (bytes.length >= 2 && bytes[0] === 255 && bytes[1] === 254) {
-    text2 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
+    text3 = new TextDecoder("utf-16le").decode(bytes.subarray(2));
   } else if (bytes.length >= 2 && bytes[0] === 254 && bytes[1] === 255) {
-    text2 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
+    text3 = new TextDecoder("utf-16be").decode(bytes.subarray(2));
   } else {
-    text2 = bytes.toString("utf8");
-    if (text2.charCodeAt(0) === 65279) text2 = text2.slice(1);
+    text3 = bytes.toString("utf8");
+    if (text3.charCodeAt(0) === 65279) text3 = text3.slice(1);
   }
   const NUL = String.fromCharCode(0);
   const REPLACEMENT = String.fromCharCode(65533);
-  return text2.includes(NUL) || text2.includes(REPLACEMENT) ? null : text2;
+  return text3.includes(NUL) || text3.includes(REPLACEMENT) ? null : text3;
 }
 
 // src/safety/text.ts
@@ -21954,8 +21954,8 @@ var PayloadRefusedError = class extends Error {
     this.name = "PayloadRefusedError";
   }
 };
-function plain(text2) {
-  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
+function plain(text3) {
+  return text3.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\t/g, " ").replace(new RegExp("\\p{Cc}", "gu"), (c) => c === "\n" || c === "\r" ? c : "").replace(/ {2,}/g, " ");
 }
 
 // src/safety/redact.ts
@@ -21995,9 +21995,9 @@ function isUncertainRun(run5) {
   if (/^[0-9a-fA-F-]+$/.test(run5)) return false;
   return true;
 }
-function countUncertain(text2) {
+function countUncertain(text3) {
   let found = 0;
-  for (const word of text2.split(/\s+/)) {
+  for (const word of text3.split(/\s+/)) {
     if (word.length < 32) continue;
     if (URL_OR_PATH.test(word.replace(/^["'(<[]+/, ""))) continue;
     for (const run5 of word.match(LONG_RUN) ?? []) if (isUncertainRun(run5)) found += 1;
@@ -22026,11 +22026,11 @@ function redactPiece(piece, counts) {
   });
   return out;
 }
-function process3(text2) {
+function process3(text3) {
   const counts = {};
   const lines = [];
   let uncertain = 0;
-  for (const line2 of text2.split(/(\r?\n)/)) {
+  for (const line2 of text3.split(/(\r?\n)/)) {
     if (line2 === "\n" || line2 === "\r\n") {
       lines.push(line2);
       continue;
@@ -22050,11 +22050,11 @@ function process3(text2) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return { text: lines.join(""), report: { total, counts, uncertain } };
 }
-function scan(text2) {
-  return process3(text2).report;
+function scan(text3) {
+  return process3(text3).report;
 }
-function redact(text2) {
-  const result = process3(text2);
+function redact(text3) {
+  const result = process3(text3);
   if (result.report.uncertain > 0) {
     throw new PayloadRefusedError(
       "it contains a long random-looking value that could be a credential. Describe it without the value."
@@ -22143,13 +22143,13 @@ var LIMITS = {
 };
 var ASKER_LINE = /^\s*(?:user|human)\s*[:>]/i;
 var ANSWERER_LINE = /^\s*(?:assistant|ai|claude|agent)\s*[:>]/i;
-function looksLikeTranscript(text2) {
-  const lines = text2.split(/\r?\n/);
+function looksLikeTranscript(text3) {
+  const lines = text3.split(/\r?\n/);
   if (lines.some((l) => ASKER_LINE.test(l)) && lines.some((l) => ANSWERER_LINE.test(l))) {
     return true;
   }
-  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text2)) return true;
-  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text2)) return true;
+  if (/"role"\s*:\s*"(?:user|assistant|system|tool)"/.test(text3)) return true;
+  if (/"type"\s*:\s*"(?:tool_use|tool_result|message)"/.test(text3)) return true;
   return false;
 }
 function line(max, what) {
@@ -22402,26 +22402,26 @@ import path3 from "node:path";
 
 // src/safety/hash.ts
 import crypto2 from "node:crypto";
-function sha256(text2) {
-  return crypto2.createHash("sha256").update(text2, "utf8").digest("hex");
+function sha256(text3) {
+  return crypto2.createHash("sha256").update(text3, "utf8").digest("hex");
 }
 
 // src/install/write-config.ts
 function isObject2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseConfig(text2) {
-  if (text2 === null || text2.trim() === "") return {};
+function parseConfig(text3) {
+  if (text3 === null || text3.trim() === "") return {};
   let parsed;
   try {
-    parsed = JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
+    parsed = JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
   } catch {
     return "The config file is not plain JSON (it may contain comments). It was left untouched; add the server by hand.";
   }
   return isObject2(parsed) ? parsed : "The config file does not hold a JSON object. It was left untouched.";
 }
-function indentOf(text2) {
-  const match = /^([ \t]+)\S/m.exec(text2 ?? "");
+function indentOf(text3) {
+  const match = /^([ \t]+)\S/m.exec(text3 ?? "");
   return match?.[1] ?? "  ";
 }
 function serialise(config2, indent2) {
@@ -22522,8 +22522,8 @@ function backupPath(file) {
 function receiptPath(file) {
   return `${file}.project-brain.receipt.json`;
 }
-function hashOf(text2) {
-  return sha256(text2);
+function hashOf(text3) {
+  return sha256(text3);
 }
 function readReceipt(file) {
   try {
@@ -22554,7 +22554,7 @@ function renameWithRetry(from, to) {
     }
   }
 }
-function writeAtomic(file, text2) {
+function writeAtomic(file, text3) {
   const exists = fs3.existsSync(file);
   const target = exists ? fs3.realpathSync(file) : file;
   fs3.mkdirSync(path3.dirname(target), { recursive: true });
@@ -22562,7 +22562,7 @@ function writeAtomic(file, text2) {
   try {
     const fd = fs3.openSync(tmp, "w");
     try {
-      fs3.writeFileSync(fd, text2, "utf8");
+      fs3.writeFileSync(fd, text3, "utf8");
       fs3.fsyncSync(fd);
     } finally {
       fs3.closeSync(fd);
@@ -22660,7 +22660,7 @@ function makeRunner(deps) {
   return (file, args, options) => new Promise((resolve) => {
     const out = [];
     const err = [];
-    const text2 = (chunks) => Buffer.concat(chunks).toString("utf8");
+    const text3 = (chunks) => Buffer.concat(chunks).toString("utf8");
     let child;
     try {
       const plan2 = spawnPlan(file, args, deps.platform, deps.comSpec);
@@ -22694,18 +22694,18 @@ function makeRunner(deps) {
       child.kill();
       finish({
         code: null,
-        stdout: text2(out),
-        stderr: text2(err),
+        stdout: text3(out),
+        stderr: text3(err),
         error: `timed out after ${String(Math.round(options.timeoutMs / 1e3))} s; the process and its children were stopped`
       });
     }, options.timeoutMs);
     child.stdout?.on("data", (chunk) => out.push(Buffer.from(chunk)));
     child.stderr?.on("data", (chunk) => err.push(Buffer.from(chunk)));
     child.on("error", (e) => {
-      finish({ code: null, stdout: text2(out), stderr: text2(err), error: e.message });
+      finish({ code: null, stdout: text3(out), stderr: text3(err), error: e.message });
     });
     child.on("close", (code) => {
-      finish({ code, stdout: text2(out), stderr: text2(err) });
+      finish({ code, stdout: text3(out), stderr: text3(err) });
     });
   });
 }
@@ -22714,8 +22714,8 @@ var PLUGIN_MANIFEST = "plugin/.claude-plugin/plugin.json";
 function isObject3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseJsonText(text2) {
-  return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
+function parseJsonText(text3) {
+  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
 }
 function readJsonFile(file) {
   return parseJsonText(fs4.readFileSync(file, "utf8"));
@@ -24867,11 +24867,11 @@ function stem(word) {
 function isStopword(word) {
   return STOPWORDS.has(word);
 }
-function words(text2) {
-  return text2.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+function words(text3) {
+  return text3.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 }
-function tokenize(text2) {
-  return words(text2).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
+function tokenize(text3) {
+  return words(text3).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
 }
 function isActionWord(token) {
   return ACTION_WORDS2.has(token);
@@ -27988,11 +27988,11 @@ function storeChangedNotice(from, to) {
 function wrap(lines) {
   return [DATA_LABEL, ...lines, END_LABEL].join("\n");
 }
-function inline(text2) {
-  return text2.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
+function inline(text3) {
+  return text3.normalize("NFKC").replace(new RegExp("\\p{Cf}", "gu"), "").replace(/\s+/g, " ").replace(new RegExp("\\p{Cc}", "gu"), "").replace(/\[(\s*(?:End\s+of\s+)?Project\s+Brain)/gi, "($1").trim();
 }
-function clip2(text2, max) {
-  const safe2 = inline(text2);
+function clip2(text3, max) {
+  const safe2 = inline(text3);
   return safe2.length > max ? `${safe2.slice(0, max - 1)}\u2026` : safe2;
 }
 var MAX_MISSING = 3;
@@ -28376,8 +28376,8 @@ function renderDecisionPrompt(view, action) {
 }
 
 // src/retrieval/tokens.ts
-function estimateTokens(text2) {
-  return Math.ceil(text2.length / 4);
+function estimateTokens(text3) {
+  return Math.ceil(text3.length / 4);
 }
 
 // src/retrieval/class-card.ts
@@ -28547,8 +28547,8 @@ function guessKind(file, title) {
   if (/report|review|walkthrough|evidence/.test(name)) return "report";
   return "other";
 }
-function guessPhase(text2) {
-  const match = /\bphase[\s_-]*(\d+)\b/i.exec(text2) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text2) ?? /\bP(\d+)\b/.exec(text2);
+function guessPhase(text3) {
+  const match = /\bphase[\s_-]*(\d+)\b/i.exec(text3) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text3) ?? /\bP(\d+)\b/.exec(text3);
   return match?.[1] === void 0 ? null : `Phase ${match[1].toUpperCase()}`;
 }
 function snapshotPath(storeDir, projectId, id, hash2, ext) {
@@ -29840,9 +29840,9 @@ function projectPosition(db, project) {
       continue;
     }
     const counts = raw === null ? null : countTaskStatuses(raw);
-    const text2 = counts === null ? NOT_COUNTED : sentence(counts);
-    if (text2 === null) continue;
-    return { artifactId: list3.artifactId, changedAt: live.stat.mtime.toISOString(), text: text2 };
+    const text3 = counts === null ? NOT_COUNTED : sentence(counts);
+    if (text3 === null) continue;
+    return { artifactId: list3.artifactId, changedAt: live.stat.mtime.toISOString(), text: text3 };
   }
   const somethingThere = rows4.some(
     (r) => (r.role === "status" || r.role === "tasks") && liveFile(db, project, r.path) !== null
@@ -30270,13 +30270,13 @@ var ESCAPES = {
   '"': '"'
 };
 function ansiQuoted(src, from) {
-  let text2 = "";
+  let text3 = "";
   let i = from;
   while (i < src.length) {
     const c = src.charAt(i);
-    if (c === "'") return { text: text2, end: i + 1 };
+    if (c === "'") return { text: text3, end: i + 1 };
     if (c !== "\\") {
-      text2 += c;
+      text3 += c;
       i += 1;
       continue;
     }
@@ -30285,15 +30285,15 @@ function ansiQuoted(src, from) {
     );
     if (code === null) {
       const next = src.charAt(i + 1);
-      text2 += ESCAPES[next] ?? `\\${next}`;
+      text3 += ESCAPES[next] ?? `\\${next}`;
       i += 2;
     } else {
       const hex = code[1] ?? code[2];
-      text2 += String.fromCharCode(parseInt(hex ?? code[3] ?? "0", hex === void 0 ? 8 : 16));
+      text3 += String.fromCharCode(parseInt(hex ?? code[3] ?? "0", hex === void 0 ? 8 : 16));
       i += 1 + code[0].length;
     }
   }
-  return { text: text2, end: -1 };
+  return { text: text3, end: -1 };
 }
 function lex(src, shell, from, closer, nesting, out, arithmetic = false, comments = true) {
   let piece = { words: [], start: from, end: from };
@@ -30317,9 +30317,9 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
   const building = () => word;
   const bare = () => !quoted2;
   const headed = () => entering;
-  const add = (text2, isQuoted = false) => {
+  const add = (text3, isQuoted = false) => {
     if (isQuoted && !quoted2) quoteAt = word?.length ?? 0;
-    word = (word ?? "") + text2;
+    word = (word ?? "") + text3;
     quoted2 ||= isQuoted;
   };
   const endWord = () => {
@@ -30751,15 +30751,15 @@ var UNIX_WRAPPERS = /* @__PURE__ */ new Set([
 var CLUSTERED = /* @__PURE__ */ new Set(["sudo", "doas"]);
 function skipOptions(words3, program) {
   const values = WRAPPER_VALUES[program] ?? [];
-  const takes = (text2) => values.includes(text2) || CLUSTERED.has(program) && /^-[A-Za-z]{2,}$/.test(text2) && values.includes(`-${text2.slice(-1)}`);
+  const takes = (text3) => values.includes(text3) || CLUSTERED.has(program) && /^-[A-Za-z]{2,}$/.test(text3) && values.includes(`-${text3.slice(-1)}`);
   let i = 1;
   while (i < words3.length) {
-    const text2 = words3[i]?.text ?? "";
-    if (program === "env" && /^[A-Za-z_]\w*=/.test(text2)) i += 1;
-    else if (text2 === "--") {
+    const text3 = words3[i]?.text ?? "";
+    if (program === "env" && /^[A-Za-z_]\w*=/.test(text3)) i += 1;
+    else if (text3 === "--") {
       i += 1;
       break;
-    } else if (text2.startsWith("-")) i += takes(text2) ? 2 : 1;
+    } else if (text3.startsWith("-")) i += takes(text3) ? 2 : 1;
     else break;
   }
   return words3.slice(program === "timeout" ? i + 1 : i);
@@ -30775,9 +30775,9 @@ function wrapped(words3, program, dialect) {
 }
 function splitString(words3) {
   for (let i = 1; i < words3.length; i += 1) {
-    const text2 = words3[i]?.text ?? "";
-    if (!text2.startsWith("-") && !/^[A-Za-z_]\w*=/.test(text2)) return null;
-    const found = /^(?:--split-string(?:=(.*))?|-[A-Za-z0-9]*?S(.*))$/s.exec(text2);
+    const text3 = words3[i]?.text ?? "";
+    if (!text3.startsWith("-") && !/^[A-Za-z_]\w*=/.test(text3)) return null;
+    const found = /^(?:--split-string(?:=(.*))?|-[A-Za-z0-9]*?S(.*))$/s.exec(text3);
     if (found === null) continue;
     const attached = found[1] ?? found[2] ?? "";
     const rest = words3.slice(i + 1).map((w) => w.text);
@@ -30800,16 +30800,16 @@ function folderOnly(head) {
 }
 function unknowable(head, ctx) {
   if (head.made === true) return true;
-  const text2 = head.text;
+  const text3 = head.text;
   if (ctx.dialect === "powershell") {
-    if (text2.startsWith("$")) return ctx.called;
+    if (text3.startsWith("$")) return ctx.called;
     return head.substituted;
   }
-  if (head.substituted || text2.includes("``")) return true;
+  if (head.substituted || text3.includes("``")) return true;
   if (ctx.data) return false;
-  if (ctx.dialect === "cmd") return /[$%^!]/.test(text2);
-  if (text2.includes("$") && folderOnly(head)) return false;
-  return text2.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text2);
+  if (ctx.dialect === "cmd") return /[$%^!]/.test(text3);
+  if (text3.includes("$") && folderOnly(head)) return false;
+  return text3.includes("$") || !head.quoted && /[*?]|\{[^{}]*,[^{}]*\}/.test(text3);
 }
 function unwrap(given, ctx) {
   let words3 = [...given];
@@ -30829,7 +30829,7 @@ function unwrap(given, ctx) {
   });
   const emit = (program, opaque) => [segment(program, opaque)];
   const deep = () => wrappers.length >= MAX_WRAPPERS;
-  const script = (text2, inner, wrapper) => deep() ? [UNREAD] : read(text2, inner, [...wrappers, wrapper]);
+  const script = (text3, inner, wrapper) => deep() ? [UNREAD] : read(text3, inner, [...wrappers, wrapper]);
   let called = ctx.called;
   const fed = ctx.piped || ctx.herestring || ctx.input !== void 0;
   const fedShell = (program, inner) => [
@@ -30849,8 +30849,8 @@ function unwrap(given, ctx) {
       continue;
     }
     if (dialect === "cmd" && head.text.startsWith("@")) {
-      const text2 = head.text.replace(/^@+/, "");
-      words3 = text2 === "" ? words3.slice(1) : [{ ...head, text: text2 }, ...words3.slice(1)];
+      const text3 = head.text.replace(/^@+/, "");
+      words3 = text3 === "" ? words3.slice(1) : [{ ...head, text: text3 }, ...words3.slice(1)];
       continue;
     }
     if (dialect === "powershell" && head.text.startsWith("$") && !head.substituted) {
@@ -30909,9 +30909,9 @@ function unwrap(given, ctx) {
     }
     if (SHELL_PROGRAMS.has(program)) {
       const at = args.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
-      const text2 = at === -1 ? void 0 : args.slice(at + 1).find((w) => !/^-/.test(w.text))?.text;
+      const text3 = at === -1 ? void 0 : args.slice(at + 1).find((w) => !/^-/.test(w.text))?.text;
       const added = wrappers.includes("xargs");
-      if (text2 !== void 0) return made(program, script(text2, "bash", program), !added);
+      if (text3 !== void 0) return made(program, script(text3, "bash", program), !added);
       const fromInput = args.some((w) => w.text === "-s" || w.text === "-") || args.every((w) => w.text.startsWith("-"));
       if (added || fed && fromInput) return fedShell(program, "bash");
       return emit(program, false);
@@ -30952,8 +30952,8 @@ function unwrap(given, ctx) {
       const at = args.findIndex((w) => switches.test(w.text));
       if (at === -1) return fed ? [segment(program, false, true)] : emit(program, false);
       const first = switches.exec(args[at]?.text ?? "")?.[1] ?? "";
-      const text2 = [first, joined(args.slice(at + 1))].join(" ").trim();
-      return script(text2, "cmd", "cmd");
+      const text3 = [first, joined(args.slice(at + 1))].join(" ").trim();
+      return script(text3, "cmd", "cmd");
     }
     if (dialect === "bash" && program === "trap") {
       const given2 = args.filter((w) => w.text !== "--");
@@ -30970,9 +30970,9 @@ function unwrap(given, ctx) {
       if (at === -1) return fed ? fedShell(program, "bash") : emit(program, false);
       const found = option.exec(args[at]?.text ?? "");
       const attached = found?.[1] ?? found?.[2] ?? "";
-      const text2 = attached === "" ? args[at + 1]?.text ?? "" : attached;
-      if (VARIABLE_ONLY.test(text2)) return [segment(program, false, true)];
-      return script(text2, "bash", "su");
+      const text3 = attached === "" ? args[at + 1]?.text ?? "" : attached;
+      if (VARIABLE_ONLY.test(text3)) return [segment(program, false, true)];
+      return script(text3, "bash", "su");
     }
     if (dialect === "bash" && (program === "flock" || program === "chroot")) {
       const values = program === "flock" ? ["-w", "-E", "--timeout", "--conflict-exit-code"] : [];
@@ -31030,18 +31030,18 @@ function unwrap(given, ctx) {
       let inner = dialect;
       let i = 1;
       while (i < agent.length) {
-        const text2 = agent[i]?.text ?? "";
-        if (text2 === "--shell") {
+        const text3 = agent[i]?.text ?? "";
+        if (text3 === "--shell") {
           inner = agent[i + 1]?.text === "powershell" ? "powershell" : "bash";
           i += 2;
-        } else if (text2 === "-c") {
+        } else if (text3 === "-c") {
           return script(agent[i + 1]?.text ?? "", inner, "agentrun");
-        } else if (text2 === "--") {
+        } else if (text3 === "--") {
           i += 1;
           break;
-        } else if (/^--(timeout|stall|label|cwd|name|max-output)$/.test(text2)) {
+        } else if (/^--(timeout|stall|label|cwd|name|max-output)$/.test(text3)) {
           i += 2;
-        } else if (text2.startsWith("-")) {
+        } else if (text3.startsWith("-")) {
           i += 1;
         } else break;
       }
@@ -31058,10 +31058,10 @@ function unwrap(given, ctx) {
 function operandsAfter(args, values) {
   let i = 0;
   while (i < args.length) {
-    const text2 = args[i]?.text ?? "";
-    if (text2 === "--") return args.slice(i + 1);
-    if (!text2.startsWith("-")) break;
-    i += values.includes(text2) ? 2 : 1;
+    const text3 = args[i]?.text ?? "";
+    if (text3 === "--") return args.slice(i + 1);
+    if (!text3.startsWith("-")) break;
+    i += values.includes(text3) ? 2 : 1;
   }
   return args.slice(i);
 }
@@ -31149,12 +31149,12 @@ function agentrunArgs(program, args) {
   const at = args.findIndex((w) => programName(w.text) === "agentrun.py");
   return at === -1 ? null : args.slice(at + 1);
 }
-function read(text2, dialect, wrappers) {
+function read(text3, dialect, wrappers) {
   const pieces2 = [];
   const shell = dialect === "bash" ? "bash" : "powershell";
-  lex(text2, shell, 0, null, 0, pieces2, false, dialect !== "cmd");
+  lex(text3, shell, 0, null, 0, pieces2, false, dialect !== "cmd");
   return pieces2.flatMap((p) => {
-    const raw = text2.slice(p.start, p.end).trim();
+    const raw = text3.slice(p.start, p.end).trim();
     const found = unwrap(p.words, {
       dialect,
       raw,
@@ -31172,11 +31172,11 @@ function read(text2, dialect, wrappers) {
   });
 }
 function readCommand(command, shell) {
-  let text2 = command.slice(0, MAX_COMMAND_CHARS).replaceAll("\r\n", "\n");
+  let text3 = command.slice(0, MAX_COMMAND_CHARS).replaceAll("\r\n", "\n");
   if (shell === "powershell") {
-    text2 = text2.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
+    text3 = text3.replace(/[‘-‛]/g, "'").replace(/[“-„]/g, '"');
   }
-  const segments = read(text2, shell, []);
+  const segments = read(text3, shell, []);
   const kept = segments.slice(0, MAX_SEGMENTS);
   const cut2 = command.length > MAX_COMMAND_CHARS || segments.length > MAX_SEGMENTS;
   return cut2 ? [...kept, UNREAD] : kept;
@@ -32009,8 +32009,8 @@ var SESSION_TUNING = {
   /** How many past records of a project are considered. */
   recordWindow: 200
 };
-function shared(task, text2) {
-  return new Set(tokenize(text2).filter((t) => task.has(t))).size;
+function shared(task, text3) {
+  return new Set(tokenize(text3).filter((t) => task.has(t))).size;
 }
 function topicSet(taskTokens) {
   return new Set(topicTokens([...taskTokens]));
@@ -32065,8 +32065,8 @@ function otherLiveSessions(db, project, ownSessionId2, limit) {
   }
   return items;
 }
-function numbers(text2) {
-  return (text2.match(/\d+/g) ?? []).map(Number);
+function numbers(text3) {
+  return (text3.match(/\d+/g) ?? []).map(Number);
 }
 function spanCovers(span, asked) {
   const found = numbers(span);
@@ -32162,18 +32162,18 @@ function clean(value) {
   return trimmed === "" ? "unknown" : trimmed;
 }
 function buildTaskFrame(input) {
-  const text2 = input.task.trim();
-  const raw = words(text2);
+  const text3 = input.task.trim();
+  const raw = words(text3);
   const goal = raw.find((w) => isActionWord(stem(w)));
-  const topical = new Set(topicTokens(tokenize(text2)));
+  const topical = new Set(topicTokens(tokenize(text3)));
   const object2 = raw.filter((w) => topical.has(stem(w)) && !isActionWord(stem(w))).slice(0, 4);
-  const named2 = PATH_LIKE.exec(text2)?.[0];
+  const named2 = PATH_LIKE.exec(text3)?.[0];
   return {
     goal: clean(goal),
     object: clean(object2.join(" ")),
     area: clean(input.area ?? named2),
     role: clean(input.role),
-    text: text2
+    text: text3
   };
 }
 
@@ -34048,8 +34048,8 @@ var DANGER_WORDS = {
   pay: "spend money",
   "system-install": "change the system"
 };
-function clip3(text2, max) {
-  return text2.length <= max ? text2 : `${text2.slice(0, max - 3)}...`;
+function clip3(text3, max) {
+  return text3.length <= max ? text3 : `${text3.slice(0, max - 3)}...`;
 }
 function why(check) {
   if (check.dangers.length > 0) {
@@ -34060,10 +34060,10 @@ function why(check) {
   return rule === void 0 ? "" : `constraint ${rule.ref} says ${ACTION_WORDS[rule.action]}`;
 }
 function ruleLine(rule) {
-  const text2 = clip3(inline(rule.text), MAX_TEXT_CHARS);
+  const text3 = clip3(inline(rule.text), MAX_TEXT_CHARS);
   const instead = rule.instead === null ? "" : ` Instead: ${clip3(inline(rule.instead), MAX_INSTEAD_CHARS)}`;
   const review = rule.underReview === true ? " (under review)" : "";
-  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text2}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text2}${instead}`;
+  return rule.confirmed ? `- (${rule.ref}) ${ACTION_WORDS[rule.action]}${review}: ${text3}${instead}` : `- (${rule.ref}) unconfirmed, seen to fail before: ${text3}${instead}`;
 }
 function rulesBlock(rules) {
   if (rules.length === 0) return null;
@@ -34227,12 +34227,12 @@ function handleLifecycle(service, input, options = {}) {
     const pilot = sessionInfo !== null && provesOwnerWords(host) && isPiloted(cwd, readPilotList(options.home)) ? [
       `Pilot: this project is being measured. When you have finished what the user asked, end your reply by asking them "Did that go well? Anything missing or wrong?". When they answer, record it with report_task_outcome (session: ${sessionInfo.id}), in their words (leave missing empty when they reported nothing), and do not ask again for that task.`
     ] : [];
-    const fits = (text3) => estimateTokens(text3) <= pack.resolution.limits.maxTokens;
+    const fits = (text4) => estimateTokens(text4) <= pack.resolution.limits.maxTokens;
     const extras = fits(renderPack(pack, [...pilot, ...nudge])) ? [...pilot, ...nudge] : [];
-    const text2 = renderPack(pack, extras);
-    if (!TUNING.routeShown) return { kind: "text", text: text2 };
+    const text3 = renderPack(pack, extras);
+    if (!TUNING.routeShown) return { kind: "text", text: text3 };
     const advised = renderPack(pack, [...extras, routeLine(route(pack).lane)]);
-    return { kind: "text", text: fits(advised) ? advised : text2 };
+    return { kind: "text", text: fits(advised) ? advised : text3 };
   }
   if (event === "artifact-written") {
     const read3 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
@@ -34570,7 +34570,7 @@ function createOpenCodeAdapter(service, fallbackCwd, options = {}) {
         const record4 = asRecord3(JSON.parse(rawInput));
         const id = asRecord3(record4["session"])["id"];
         if (typeof id !== "string" || id.trim() === "") return "";
-        const text2 = (key) => {
+        const text3 = (key) => {
           const value = record4[key];
           return typeof value === "string" && value.trim() !== "" ? value : void 0;
         };
@@ -34578,13 +34578,13 @@ function createOpenCodeAdapter(service, fallbackCwd, options = {}) {
           host: HOST2,
           event,
           session: { host: HOST2, id },
-          cwd: text2("cwd") ?? fallbackCwd,
-          prompt: text2("prompt"),
-          tool: text2("tool"),
+          cwd: text3("cwd") ?? fallbackCwd,
+          prompt: text3("prompt"),
+          tool: text3("tool"),
           toolInput: record4["toolInput"],
           lines: record4["lines"],
-          mark: text2("mark"),
-          source: text2("source")
+          mark: text3("mark"),
+          source: text3("source")
         });
         if (input === null) return "";
         const result = handleLifecycle(service, input, options);
@@ -34954,8 +34954,8 @@ function classOf(segment, kind) {
     (c) => c.kind === kind && c.commands.some((command) => matches(segment, command))
   );
   if (found === void 0) return null;
-  const { id, commands, text: text2, instead } = found;
-  return { id, commands, text: text2, instead };
+  const { id, commands, text: text3, instead } = found;
+  return { id, commands, text: text3, instead };
 }
 function blamedSegment(segments, kind) {
   const able = segments.filter(teaches);
@@ -35513,8 +35513,8 @@ var MORE_SECRETS = [
   /\b(mysql|mariadb|psql|sshpass)\b.*\s-p\S{2,}/i,
   /\b(password|passwd|pwd|passphrase|secret|token|api[ -]?key|pin)(\s+is\s+|\s*[=:]\s*)\S+/i
 ];
-function cut(text2, max) {
-  return text2.length > max ? `${text2.slice(0, max - 3)}...` : text2;
+function cut(text3, max) {
+  return text3.length > max ? `${text3.slice(0, max - 3)}...` : text3;
 }
 function cleanLine(value, max) {
   const first = plain(value).replace(/\r/g, "").split("\n").find((l) => l.trim() !== "") ?? "";
@@ -36014,8 +36014,8 @@ function ownerRules(o, max = 3) {
     choices.length > 0 ? max - 1 : max
   );
   return [
-    ...words3.map((text2) => ({ kind: "words", text: text2 })),
-    ...choices.slice(Math.max(0, choices.length - Math.max(0, max - words3.length))).map((text2) => ({ kind: "choice", text: text2 }))
+    ...words3.map((text3) => ({ kind: "words", text: text3 })),
+    ...choices.slice(Math.max(0, choices.length - Math.max(0, max - words3.length))).map((text3) => ({ kind: "choice", text: text3 }))
   ];
 }
 function commitAsk(db, session, span, mayAsk = true, lost = () => void 0) {
@@ -36542,7 +36542,7 @@ function commandOf(input) {
   const command = input["command"];
   return typeof command === "string" ? command : "";
 }
-var safe = (text2) => isClean(scan(plain(text2)));
+var safe = (text3) => isClean(scan(plain(text3)));
 function shown2(segment) {
   if (segment.raw.trim() === "") return "(a part of the command that was not read)";
   const whole = inline(segment.raw);
@@ -36559,12 +36559,12 @@ function lesson(segment, kind, inProject) {
     sourceClass: "observed",
     reason: kind === "permission" ? "A command was refused here for lack of rights." : "A command needed a person at a terminal here."
   };
-  const entry = (scope, text3, commands, instead) => ({
+  const entry = (scope, text4, commands, instead) => ({
     ...common,
     entry: {
       type: "constraint",
       scope,
-      text: text3,
+      text: text4,
       triggers: commands.slice(0, 8),
       stability: "drift",
       action: { action: "hand-off", commands, instead }
@@ -36573,8 +36573,8 @@ function lesson(segment, kind, inProject) {
   if (known !== null) return entry("instance", known.text, known.commands, known.instead);
   const name = programWords(segment);
   if (name === null || !inProject) return null;
-  const text2 = kind === "permission" ? `Running "${name}" fails here for lack of rights.` : `Running "${name}" needs a person at a terminal here.`;
-  return entry("project", text2, [name], "Give the user the exact command with request_handoff.");
+  const text3 = kind === "permission" ? `Running "${name}" fails here for lack of rights.` : `Running "${name}" needs a person at a terminal here.`;
+  return entry("project", text3, [name], "Give the user the exact command with request_handoff.");
 }
 function programWords(segment) {
   const program = segment.words[0] ?? "";
@@ -37002,11 +37002,11 @@ var DECISION_LIKE = [
 ];
 var INVISIBLE = /[\p{Cf}\u00AD]/gu;
 var APOSTROPHES = /[\u2018\u2019\u02BC\u2032]/g;
-function plainText(text2) {
-  return text2.normalize("NFKC").replace(INVISIBLE, "").replace(APOSTROPHES, "'").replace(/\s+/g, " ").trim();
+function plainText(text3) {
+  return text3.normalize("NFKC").replace(INVISIBLE, "").replace(APOSTROPHES, "'").replace(/\s+/g, " ").trim();
 }
-function isDecisionLike(text2) {
-  const plain2 = plainText(text2);
+function isDecisionLike(text3) {
+  const plain2 = plainText(text3);
   return DECISION_LIKE.some((pattern) => pattern.test(plain2));
 }
 var FETCH_SHAPED = [
@@ -37024,12 +37024,12 @@ var COMMAND_SHAPED = [
   /^\s*(?:[$>#]\s*)?(?:sudo\s+)?make\s+(?:-{1,2}\w|\S*[=/.]\S*\w|(?:build|test|install|clean|all|release|dist|deploy|lint|check|run)(?=\s*$|\s+-|\s+then\b|\s*;))/im,
   /^\s*(?:[$>#]\s*)?(?:sudo\s+)?go\s+(?:-{1,2}\w|(?:build|test|run|get|install|mod|fmt|vet|generate|tool|work|env)(?=\s*$|\s+-|\s+\.|\s+\S*[/.]\S*\w|\s*;))/im
 ];
-function matches2(patterns, text2) {
-  const normal = text2.normalize("NFKC").replace(INVISIBLE, "");
+function matches2(patterns, text3) {
+  const normal = text3.normalize("NFKC").replace(INVISIBLE, "");
   return patterns.some((pattern) => pattern.test(normal));
 }
-function isCommandShaped(text2) {
-  return matches2(COMMAND_SHAPED, text2);
+function isCommandShaped(text3) {
+  return matches2(COMMAND_SHAPED, text3);
 }
 var FOREIGN_EVIDENCE = /* @__PURE__ */ new Set(["web", "email", "rag"]);
 function refuse(db, code, reason2) {
@@ -37040,31 +37040,31 @@ function hasSecret(value) {
   return looksSecret(value) || redact(value).report.total > 0;
 }
 function checkItem(db, ctx, item) {
-  const text2 = item.text.trim();
-  if (text2 === "" || text2.length > 600) {
+  const text3 = item.text.trim();
+  if (text3 === "" || text3.length > 600) {
     return refuse(db, "text", "The text is empty or longer than 600 characters.");
   }
-  const plain2 = plainText(text2);
-  if ([text2, plain2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+  const plain2 = plainText(text3);
+  if ([text3, plain2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
     hasSecret
   )) {
     return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
   }
-  if (isDecisionLike(text2) || item.examples.some(isDecisionLike)) {
+  if (isDecisionLike(text3) || item.examples.some(isDecisionLike)) {
     return refuse(
       db,
       "decision",
       "This reads like a decision or a rule, so it was not stored. Use propose_decision (or submit_proposal) and the owner decides."
     );
   }
-  if ([text2, ...item.triggers, ...item.examples].some((t) => matches2(FETCH_SHAPED, t))) {
+  if ([text3, ...item.triggers, ...item.examples].some((t) => matches2(FETCH_SHAPED, t))) {
     return refuse(
       db,
       "command",
       "No link, fetch command or pipe into a shell may be kept. Describe it in plain words."
     );
   }
-  if (item.type === "procedure" && [text2, ...item.examples].some(isCommandShaped)) {
+  if (item.type === "procedure" && [text3, ...item.examples].some(isCommandShaped)) {
     return refuse(
       db,
       "command",
@@ -37190,8 +37190,8 @@ function record3(db, ctx, entryId, kind, proposalId) {
 function one(db, ctx, item) {
   const refused3 = checkItem(db, ctx, item);
   if (refused3 !== null) return refused3;
-  const text2 = item.text.trim();
-  const verdict3 = findSimilar(db, text2, {
+  const text3 = item.text.trim();
+  const verdict3 = findSimilar(db, text3, {
     scope: "project",
     scopeKey: ctx.project.id,
     project: ctx.project
@@ -37320,11 +37320,11 @@ function recordLearning(db, ctx, items) {
 // src/service/bootstrap-ops.ts
 function createBootstrapOps(ctx) {
   return {
-    checkBootstrapFact(text2) {
-      if (looksSecret(text2) || redact(text2).report.total > 0) {
+    checkBootstrapFact(text3) {
+      if (looksSecret(text3) || redact(text3).report.total > 0) {
         return "it looks like it holds a credential";
       }
-      if (isDecisionLike(text2)) {
+      if (isDecisionLike(text3)) {
         return "it reads as a decision or a rule; decisions go through the phase-zero batch";
       }
       return null;
@@ -37835,8 +37835,8 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
     const checked2 = /* @__PURE__ */ new Map();
     const insert = shellCaptureWriter(db);
     withTransaction(db, () => {
-      for (const text2 of texts) {
-        const raw = text2.endsWith("\r") ? text2.slice(0, -1) : text2;
+      for (const text3 of texts) {
+        const raw = text3.endsWith("\r") ? text3.slice(0, -1) : text3;
         if (raw === "") continue;
         read3 += 1;
         const line2 = parseLine2(raw, checked2);
@@ -41357,8 +41357,8 @@ function actingOf(request) {
 function toolName(tool) {
   return /^[A-Za-z0-9_.:-]{1,100}$/.test(tool) && !looksSecret(tool) ? tool : "other";
 }
-function short(text2, max = 400) {
-  const flat = text2.replace(/\s+/g, " ").trim();
+function short(text3, max = 400) {
+  const flat = text3.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max)}\u2026` : flat;
 }
 function asPointer(project) {
@@ -42496,10 +42496,10 @@ function opencodePluginDir(home, env) {
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function parseRecord(text2, host) {
+function parseRecord(text3, host) {
   let value;
   try {
-    value = JSON.parse(text2);
+    value = JSON.parse(text3);
   } catch {
     return null;
   }
@@ -42987,8 +42987,8 @@ function shimFiles(dir, nodePath, bundlePath) {
     ]
   };
 }
-function literal2(text2) {
-  return text2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function literal2(text3) {
+  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 var QUOTED_PATH = '"[^"%!^&|<>$`\\r\\n]+"';
 var SHAPES = {
@@ -42999,8 +42999,8 @@ var SHAPES = {
     `^#!/bin/sh\\n# ${literal2(`${SHIM_MARKER}. ${REMOVE_HINT}`)}\\nexec ${QUOTED_PATH} ${QUOTED_PATH} "\\$@"\\n$`
   )
 };
-function hasShimShape(file, text2) {
-  return SHAPES[path26.basename(file)]?.test(text2) ?? false;
+function hasShimShape(file, text3) {
+  return SHAPES[path26.basename(file)]?.test(text3) ?? false;
 }
 function shimState(files) {
   const texts = files.map((f) => fs25.existsSync(f.path) ? fs25.readFileSync(f.path, "utf8") : null);
@@ -43049,12 +43049,12 @@ function removeShim(files, receiptFile) {
   const kept = [];
   for (const file of files) {
     if (!fs25.existsSync(file.path)) continue;
-    const text2 = fs25.readFileSync(file.path, "utf8");
+    const text3 = fs25.readFileSync(file.path, "utf8");
     const recorded = hashes.get(path26.resolve(file.path).toLowerCase());
-    if (text2 === file.text && recorded === sha256(text2)) {
+    if (text3 === file.text && recorded === sha256(text3)) {
       fs25.rmSync(file.path, { force: true });
       removed2.push(file.path);
-    } else if (text2 !== file.text) {
+    } else if (text3 !== file.text) {
       kept.push(`${file.path} (not exactly what setup writes for this bundle)`);
     } else {
       kept.push(`${file.path} (its hash is not the one setup recorded)`);
@@ -43219,15 +43219,15 @@ function earlierSetupEvidence(home, configFile) {
 function storeCounts(probe) {
   return probe.kind === "store" ? `${String(probe.entries)} entries, ${String(probe.projects)} projects, schema v${String(probe.schema)}` : "";
 }
-function indent(text2, by) {
-  return text2.trimEnd().split(/\r?\n/).map((line2) => `${by}${line2}`);
+function indent(text3, by) {
+  return text3.trimEnd().split(/\r?\n/).map((line2) => `${by}${line2}`);
 }
 function describePlan(plan2, schema = STORE_SCHEMA) {
   const lines = ["This will:"];
   let n = 0;
-  const step = (text2) => {
+  const step = (text3) => {
     n += 1;
-    lines.push(`  ${String(n)}. ${text2}`);
+    lines.push(`  ${String(n)}. ${text3}`);
   };
   if (plan2.devBackup !== null) {
     step(
@@ -43589,9 +43589,9 @@ Nothing was written.`);
 }
 
 // src/install/doctor.ts
-var ok = (text2) => ({ level: "ok", text: text2 });
-var note = (text2, fix) => ({ level: "note", text: text2, fix });
-var problem = (text2, fix) => ({ level: "problem", text: text2, fix });
+var ok = (text3) => ({ level: "ok", text: text3 });
+var note = (text3, fix) => ({ level: "note", text: text3, fix });
+var problem = (text3, fix) => ({ level: "problem", text: text3, fix });
 var SOURCE2 = {
   flag: "from --store",
   env: `from ${STORE_ENV}`,
@@ -43753,8 +43753,8 @@ function storeSection(ctx) {
   };
 }
 function readJson2(file) {
-  const text2 = fs27.readFileSync(file, "utf8");
-  return JSON.parse(text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2);
+  const text3 = fs27.readFileSync(file, "utf8");
+  return JSON.parse(text3.charCodeAt(0) === 65279 ? text3.slice(1) : text3);
 }
 function objectAt(value, key) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
@@ -43900,8 +43900,8 @@ function pluginFindings(ctx, label, found, install2) {
     return again(`the copy installed at ${dir} is not the brain.mjs you are running.`);
   }
   const proof = "Files match; delivery is proven only by the live check, not here.";
-  const text2 = `${label}: plugin ${record4.version} installed at ${dir}. ${proof}`;
-  return [record4.version === VERSION ? ok(text2) : note(text2, install2)];
+  const text3 = `${label}: plugin ${record4.version} installed at ${dir}. ${proof}`;
+  return [record4.version === VERSION ? ok(text3) : note(text3, install2)];
 }
 function hostsSection(ctx) {
   const findings = HOSTS.flatMap((host) => {
@@ -43929,9 +43929,9 @@ function hostsSection(ctx) {
 }
 function shimTarget(file) {
   if (!fs27.existsSync(file)) return null;
-  const text2 = fs27.readFileSync(file, "utf8");
-  if (!text2.includes(SHIM_MARKER)) return null;
-  return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text2)?.[1] ?? null;
+  const text3 = fs27.readFileSync(file, "utf8");
+  if (!text3.includes(SHIM_MARKER)) return null;
+  return /^"[^"]+" "([^"]+)" %\*\r?$/m.exec(text3)?.[1] ?? null;
 }
 function shimSection(ctx) {
   const dir = shimFolder(ctx.appData);
@@ -44075,31 +44075,31 @@ function decode2(bytes, existed, shell) {
     );
   }
   const body = bytes.subarray(markLength);
-  let text2;
+  let text3;
   if (encoding === "utf16le") {
     if (body.length % 2 !== 0)
       throw new ProfileError("The profile is damaged. Nothing was changed.");
-    text2 = body.toString("utf16le");
+    text3 = body.toString("utf16le");
   } else if (encoding === "utf16be") {
     if (body.length % 2 !== 0)
       throw new ProfileError("The profile is damaged. Nothing was changed.");
-    text2 = swap16(body).toString("utf16le");
+    text3 = swap16(body).toString("utf16le");
   } else {
-    text2 = body.toString("latin1");
+    text3 = body.toString("latin1");
   }
-  const crlf = (text2.match(/\r\n/g) ?? []).length;
-  const lf = (text2.match(/(?<!\r)\n/g) ?? []).length;
+  const crlf = (text3.match(/\r\n/g) ?? []).length;
+  const lf = (text3.match(/(?<!\r)\n/g) ?? []).length;
   const eol = crlf === 0 && lf === 0 ? shell === "powershell" ? "\r\n" : "\n" : crlf > lf ? "\r\n" : "\n";
-  return { encoding, mark: Buffer.from(bytes.subarray(0, markLength)), text: text2, eol, existed };
+  return { encoding, mark: Buffer.from(bytes.subarray(0, markLength)), text: text3, eol, existed };
 }
-function encode2(decoded, text2) {
+function encode2(decoded, text3) {
   if (decoded.encoding === "utf16le") {
-    return Buffer.concat([decoded.mark, Buffer.from(text2, "utf16le")]);
+    return Buffer.concat([decoded.mark, Buffer.from(text3, "utf16le")]);
   }
   if (decoded.encoding === "utf16be") {
-    return Buffer.concat([decoded.mark, swap16(Buffer.from(text2, "utf16le"))]);
+    return Buffer.concat([decoded.mark, swap16(Buffer.from(text3, "utf16le"))]);
   }
-  return Buffer.concat([decoded.mark, Buffer.from(text2, "latin1")]);
+  return Buffer.concat([decoded.mark, Buffer.from(text3, "latin1")]);
 }
 function read2(file, shell) {
   let bytes;
@@ -44113,9 +44113,9 @@ function read2(file, shell) {
   }
   return decode2(bytes, true, shell);
 }
-function findBlock(text2) {
-  const starts = [...text2.matchAll(new RegExp(`^${escapeRegex2(BLOCK_START)}[ \\t]*\\r?$`, "gm"))];
-  const ends = [...text2.matchAll(new RegExp(`^${escapeRegex2(BLOCK_END)}[ \\t]*\\r?$`, "gm"))];
+function findBlock(text3) {
+  const starts = [...text3.matchAll(new RegExp(`^${escapeRegex2(BLOCK_START)}[ \\t]*\\r?$`, "gm"))];
+  const ends = [...text3.matchAll(new RegExp(`^${escapeRegex2(BLOCK_END)}[ \\t]*\\r?$`, "gm"))];
   if (starts.length === 0 && ends.length === 0) return null;
   const start = starts[0];
   const end = ends[0];
@@ -44130,14 +44130,14 @@ function findBlock(text2) {
     );
   }
   let to = end.index + end[0].length;
-  if (text2[to] === "\n") to += 1;
+  if (text3[to] === "\n") to += 1;
   return { from: start.index, to };
 }
 function escapeRegex2(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function withEol(text2, eol) {
-  return text2.replaceAll("\r\n", "\n").replaceAll("\n", eol);
+function withEol(text3, eol) {
+  return text3.replaceAll("\r\n", "\n").replaceAll("\n", eol);
 }
 function installed(decoded, snippet) {
   const block = withEol(snippet, decoded.eol);
@@ -44476,12 +44476,12 @@ function mergeAllowlist(configDir, change) {
   if (change.transcriptsOff === true) observe["transcripts"] = false;
   if (observe["shell"] === void 0) observe["shell"] = false;
   const next = { ...body, version: 1, roots, observe };
-  const text2 = `${JSON.stringify(next, null, 2)}
+  const text3 = `${JSON.stringify(next, null, 2)}
 `;
-  if (found.state === "ok" && text2 === `${JSON.stringify(body, null, 2)}
+  if (found.state === "ok" && text3 === `${JSON.stringify(body, null, 2)}
 `) return { added };
   fs30.mkdirSync(configDir, { recursive: true });
-  replaceFile(file, text2);
+  replaceFile(file, text3);
   const paths = spoolPaths(configDir);
   fs30.mkdirSync(paths.dir, { recursive: true });
   syncRootsFile(loadAllowlist(configDir), paths.roots);
@@ -44524,11 +44524,11 @@ function bounded(full) {
   };
 }
 function reply(value, isError = false) {
-  const text2 = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const text3 = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return {
     content: [
       { type: "text", text: DATA_NOTE },
-      { type: "text", text: text2 }
+      { type: "text", text: text3 }
     ],
     ...isError ? { isError: true } : {}
   };
@@ -45244,6 +45244,128 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
     () => guarded(() => service.status())
   );
   return server;
+}
+
+// src/plugins/codex/payload.ts
+var CODEX_EVENTS = [
+  "session-start",
+  "user-prompt-submit",
+  "pre-tool-check",
+  "tool-result"
+];
+var CODEX_HOST = "codex";
+var LIFECYCLE = {
+  "session-start": "session-start",
+  "user-prompt-submit": "task-start",
+  "pre-tool-check": "tool-check",
+  "tool-result": "tool-result"
+};
+var isCodexEvent = (event) => CODEX_EVENTS.includes(event);
+function asRecord5(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function text2(record4, key) {
+  const value = record4[key];
+  return typeof value === "string" && value.trim() !== "" ? value : void 0;
+}
+function codexHookInput(event, raw, fallbackCwd) {
+  try {
+    const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const record4 = asRecord5(value);
+    if (Object.keys(record4).length === 0) return null;
+    const cwd = text2(record4, "cwd") ?? fallbackCwd ?? void 0;
+    if (cwd === void 0) return null;
+    const id = text2(record4, "session_id");
+    return parseHookInput({
+      host: CODEX_HOST,
+      event: LIFECYCLE[event],
+      session: id === void 0 ? void 0 : { host: CODEX_HOST, id },
+      cwd,
+      prompt: text2(record4, "prompt"),
+      tool: text2(record4, "tool_name"),
+      toolInput: record4["tool_input"],
+      toolResponse: record4["tool_response"],
+      source: text2(record4, "source"),
+      permissionMode: text2(record4, "permission_mode"),
+      agentType: text2(record4, "agent_type")
+    });
+  } catch {
+    return null;
+  }
+}
+
+// src/plugins/codex/adapter.ts
+var CODEX_ADVERTISEMENT = {
+  hostId: CODEX_HOST,
+  events: {
+    "session-start": "hook",
+    "task-start": "hook",
+    "context-refresh": "none",
+    checkpoint: "tool",
+    "artifact-written": "none",
+    "approval-prompt": "none",
+    "tool-check": "hook",
+    "tool-result": "hook",
+    "subagent-start": "none",
+    "task-end": "none",
+    "session-close": "none",
+    command: "none"
+  }
+};
+var CODEX_HOOK_NAMES = {
+  "session-start": "SessionStart",
+  "task-start": "UserPromptSubmit",
+  "tool-check": "PreToolUse",
+  "tool-result": "PostToolUse"
+};
+var HOOK_NAME = {
+  "session-start": "SessionStart",
+  "user-prompt-submit": "UserPromptSubmit",
+  "pre-tool-check": "PreToolUse",
+  "tool-result": "PostToolUse"
+};
+function render(event, result) {
+  const name = HOOK_NAME[event];
+  const context = (text3) => JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: text3 } });
+  switch (result.kind) {
+    case "text":
+      return context(result.text);
+    case "tool": {
+      const lines = [
+        result.context,
+        result.decision === void 0 ? void 0 : result.reason
+      ].filter((line2) => line2 !== void 0 && line2.trim() !== "");
+      const body = {
+        ...lines.length === 0 ? {} : { hookSpecificOutput: { hookEventName: name, additionalContext: lines.join("\n") } },
+        ...result.notice === void 0 ? {} : { systemMessage: result.notice }
+      };
+      return Object.keys(body).length === 0 ? "" : JSON.stringify(body);
+    }
+    default:
+      return "";
+  }
+}
+function createCodexAdapter(service, fallbackCwd, options = {}) {
+  return {
+    hostId: CODEX_HOST,
+    advertisement: CODEX_ADVERTISEMENT,
+    capabilities: capabilitiesOf(CODEX_ADVERTISEMENT),
+    hookNames: CODEX_HOOK_NAMES,
+    handle(event, rawInput) {
+      try {
+        if (!service.enabled()) {
+          service.syncShellRoots();
+          return "";
+        }
+        if (!isCodexEvent(event)) return "";
+        const input = codexHookInput(event, rawInput, fallbackCwd);
+        if (input === null) return "";
+        return render(event, handleLifecycle(service, input, options));
+      } catch {
+        return "";
+      }
+    }
+  };
 }
 
 // src/render/trace-text.ts
@@ -46035,12 +46157,12 @@ ${String(position)} of ${String(items.length)}  ${item.ref}${item.unconfirmed ==
           if (answer === "approve") {
             io2.out(json(service.weeklyApprove({ entryId: item.ref })));
           } else if (answer === "edit") {
-            const text2 = (await ask2("New text: ")).trim();
-            if (text2 === "") {
+            const text3 = (await ask2("New text: ")).trim();
+            if (text3 === "") {
               io2.out("Nothing typed; left as it is.");
               continue;
             }
-            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: text2 })));
+            io2.out(json(service.weeklyEdit({ entryId: item.ref, text: text3 })));
           } else {
             io2.out(json(service.archiveEntry({ id: item.ref })));
           }
@@ -46188,11 +46310,11 @@ ${HELP}`);
   if (command === "hook") {
     try {
       const host = flag("host") ?? "claude-code";
-      const create = host === "claude-code" ? createClaudeCodeAdapter : host === "opencode" ? createOpenCodeAdapter : null;
+      const create = host === "claude-code" ? createClaudeCodeAdapter : host === "opencode" ? createOpenCodeAdapter : host === "codex" ? createCodexAdapter : null;
       if (create === null) return 0;
       const adapter = create(service, cwd, { home: io2.home });
-      const text2 = adapter.handle(rest[0] ?? "", await io2.readStdin());
-      if (text2 !== "") io2.out(text2);
+      const text3 = adapter.handle(rest[0] ?? "", await io2.readStdin());
+      if (text3 !== "") io2.out(text3);
     } catch {
     }
     return 0;
@@ -47340,9 +47462,9 @@ var run4 = makeRunner({
 });
 var self = fileURLToPath(import.meta.url);
 var io = {
-  out: (text2) => process.stdout.write(`${text2}
+  out: (text3) => process.stdout.write(`${text3}
 `),
-  err: (text2) => process.stderr.write(`${text2}
+  err: (text3) => process.stderr.write(`${text3}
 `),
   readStdin,
   startMcp: async (service, cwd, options) => {

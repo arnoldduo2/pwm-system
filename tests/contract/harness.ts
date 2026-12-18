@@ -55,6 +55,14 @@ export interface ContractFixture {
   unwrap?(output: string): string;
   /** "all" for a host with hooks; "fallback" for one that only has tools. */
   readonly rows: "all" | "fallback";
+  /**
+   * False for an adapter the registry does not advertise yet (a host whose hooks the owner has not
+   * live-checked): the MCP server then does not adopt that host's hook session, so a checkpoint
+   * made through a tool is filed under a session of its own. Default true.
+   */
+  readonly advertised?: boolean;
+  /** True where the pre-tool hook only adds context and never asks (Codex, until live-checked). */
+  readonly contextOnlyToolCheck?: boolean;
 }
 
 type Handler = (args: Record<string, unknown>, extra?: unknown) => unknown;
@@ -279,12 +287,18 @@ export function runContract(fixture: ContractFixture): void {
       await d.send("session-close");
 
       const sessions = d.service.listSessions({ cwd: d.cwd });
-      expect(sessions).toHaveLength(1);
-      expect(sessions[0]?.session.promptsSinceRecord).toBe(2);
+      const adopted = fixture.advertised !== false;
+      // Not advertised: the tool-made checkpoint is a second session, never the host's.
+      expect(sessions).toHaveLength(adopted ? 1 : 2);
+      const hooked = sessions.find((s) => s.session.promptsSinceRecord === 2);
+      expect(hooked).toBeDefined();
       // A close the host does not signal is never recorded.
-      expect(sessions[0]?.session.endedAt !== null).toBe(d.delivery("session-close") !== "none");
-      expect(sessions[0]?.latest?.summary).toBe("Half way through.");
-      expect(d.service.listArtifacts({ cwd: d.cwd })).toHaveLength(1);
+      expect(hooked?.session.endedAt !== null).toBe(d.delivery("session-close") !== "none");
+      if (adopted) expect(hooked?.latest?.summary).toBe("Half way through.");
+      else expect(hooked?.latest).toBeFalsy();
+      if (d.delivery("artifact-written") === "hook") {
+        expect(d.service.listArtifacts({ cwd: d.cwd })).toHaveLength(1);
+      }
     });
 
     it("missing: a task, a close or a checkpoint without a start", async () => {
@@ -434,8 +448,13 @@ export function runContract(fixture: ContractFixture): void {
           expect(out).toMatch(/is missing\. Nothing was written/);
         } else if (event === "tool-check" && d.delivery(event) === "hook") {
           // The command sent here is a delete, which is still asked about (owner decision of
-          // 2026-12-04). Never an "allow".
-          expect(out).toContain('"permissionDecision":"ask"');
+          // 2026-12-04). Never an "allow". A host that is context only says it in words instead.
+          if (fixture.contextOnlyToolCheck === true) {
+            expect(out).toContain('"additionalContext":"Project Brain: ');
+            expect(out).not.toContain("permissionDecision");
+          } else {
+            expect(out).toContain('"permissionDecision":"ask"');
+          }
           expect(out).not.toContain("allow");
         } else if (d.delivery(event) === "hook") {
           expect(out, event).toBe("");

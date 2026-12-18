@@ -22,8 +22,9 @@ import {
   reducedNotice,
 } from "../src/plugins/contract/host-adapter.js";
 import { createMcpOnlyAdapter, mcpOnlyAdvertisement } from "../src/plugins/mcp-only/adapter.js";
+import { createCodexAdapter } from "../src/plugins/codex/adapter.js";
 import { createOpenCodeAdapter } from "../src/plugins/opencode/adapter.js";
-import { NOT_SET_UP, renderPack } from "../src/render/pack-text.js";
+import { DATA_LABEL, NOT_SET_UP, renderPack } from "../src/render/pack-text.js";
 import { estimateTokens } from "../src/retrieval/tokens.js";
 import { createBrainService } from "../src/service/brain-service.js";
 import { runContract, type ContractFixture, type EventContext } from "./contract/harness.js";
@@ -133,6 +134,47 @@ const NO_HOOK = new Set([
   "session-close",
 ]);
 
+/** Codex's input is its documented hook JSON (tests/fixtures/hosts). */
+const codex: ContractFixture = {
+  name: "Codex (hooks, not yet advertised)",
+  make: (service, cwd) => createCodexAdapter(service, cwd),
+  input: (event, c) => {
+    const base = { session_id: c.sessionId, cwd: c.cwd };
+    switch (event) {
+      case "session-start":
+        return { hostEvent: "session-start", raw: JSON.stringify({ ...base, source: "startup" }) };
+      case "task-start":
+        return {
+          hostEvent: "user-prompt-submit",
+          raw: JSON.stringify({ ...base, prompt: c.prompt ?? "" }),
+        };
+      case "tool-check":
+        return {
+          hostEvent: "pre-tool-check",
+          raw: JSON.stringify({ ...base, tool_name: "Bash", tool_input: { command: "rm -rf x" } }),
+        };
+      case "tool-result":
+        return {
+          hostEvent: "tool-result",
+          raw: JSON.stringify({ ...base, tool_name: "Bash", tool_input: { command: "echo x" } }),
+        };
+      default:
+        return null;
+    }
+  },
+  unwrap: (output) => {
+    if (output === "") return "";
+    const body = JSON.parse(output) as { hookSpecificOutput?: { additionalContext?: string } };
+    const text = body.hookSpecificOutput?.additionalContext ?? output;
+    // A pack is read as text; anything else stays as the JSON the host is handed.
+    return text.startsWith(DATA_LABEL) ? text : output;
+  },
+  launchEnv: { [HOST_ENV]: "codex" },
+  rows: "all",
+  advertised: false,
+  contextOnlyToolCheck: true,
+};
+
 const mcpOnly: ContractFixture = {
   name: "MCP-only (Codex CLI)",
   make: () => createMcpOnlyAdapter("codex"),
@@ -143,6 +185,7 @@ const mcpOnly: ContractFixture = {
 
 runContract(claudeCode);
 runContract(openCode);
+runContract(codex);
 runContract(mcpOnly);
 
 describe("PROJECT_BRAIN_HOST in install entries (B.3)", () => {
