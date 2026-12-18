@@ -128,7 +128,7 @@ describe("brain doctor", () => {
     expect(text).toContain(`Version 0.1.0-alpha.2, bundle ${w.bundle}`);
     expect(text).toContain("claude-code (level B): not installed by brain install.");
     expect(text).toContain("cursor (level A): not registered");
-    expect(text).toContain("codex (level A): keeps its own MCP settings");
+    expect(text).toContain("codex (level A): no Project Brain hooks of its own");
     expect(text).toMatch(/The brain command\n {2}note +Not written/);
     expect(text.endsWith("No problems found.")).toBe(true);
     // Read-only: no file under the home changed, and none was added.

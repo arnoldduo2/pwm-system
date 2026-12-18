@@ -20,6 +20,7 @@ import {
 import { claudeCodeReceiptFile, readClaudeCodeReceipt } from "./claude-code.js";
 import { sha256 } from "../safety/hash.js";
 import { antigravityPluginDir } from "./antigravity.js";
+import { inspectCodex } from "./codex.js";
 import { inspectOpencodePlugin, inspectPluginFolder, type Inspection } from "./plugin.js";
 import { HOSTS, SERVER_NAME, type HostSpec } from "./hosts.js";
 import { readConfig, shimFolder, shimReceipt } from "./setup.js";
@@ -449,6 +450,77 @@ function pluginFindings(
   return [record.version === VERSION ? ok(text) : note(text, install)];
 }
 
+/**
+ * Codex: whether it already runs a copy of our Claude plugin, and whether our own hooks are in its
+ * hook list. Reads only (src/install/codex.ts); never `auth.json`, and nothing is shown of
+ * `config.toml` but a count.
+ */
+function codexFindings(ctx: DoctorContext, label: string): Finding[] {
+  const found = inspectCodex(ctx.home, ctx.env);
+  const install = "brain install --host codex (prints the hooks; it writes nothing)";
+  const out: Finding[] = [];
+  const copy = found.imported;
+  if (copy !== null) {
+    const trusted =
+      found.trustEntries > 0
+        ? ` Codex holds ${plural(found.trustEntries, "trusted hook")} for it, so those hooks run.`
+        : "";
+    out.push(
+      note(
+        `${label}: a copy of the Claude Code plugin is in Codex's plugin cache (${copy.dir}).${trusted}`,
+        "your call: remove it in Codex's own plugin settings if you did not mean to run it there",
+      ),
+    );
+    if (copy.hostName === "claude-code") {
+      out.push(
+        note(
+          `${label}: the copy's server names itself claude-code, so Codex sessions through it are recorded as Claude Code sessions and get a full pack.`,
+        ),
+      );
+    }
+    if (copy.chatApproval) {
+      out.push(
+        note(
+          `${label}: the copy registers the chat approval tools. Nothing in Codex asks you first, so they refuse every call; they approve nothing.`,
+        ),
+      );
+    }
+  }
+  const hooks = found.hooks;
+  if (hooks.state === "ours") {
+    const missing = [...hooks.bundles, ...hooks.nodes].filter((file) => !fs.existsSync(file));
+    const other = hooks.bundles.filter((file) => !sameFile(file, ctx.bundlePath));
+    if (missing.length > 0) {
+      out.push(
+        problem(`${label}: hooks.json starts ${missing.join(", ")}, which is missing.`, install),
+      );
+    } else if (other.length > 0) {
+      out.push(
+        note(
+          `${label}: hooks.json starts another bundle (${other.join(", ")}), not the brain.mjs you are running.`,
+          install,
+        ),
+      );
+    } else {
+      out.push(
+        ok(
+          `${label}: our hooks are in hooks.json and start this bundle. Whether Codex trusts and runs them is shown only by the live check.`,
+        ),
+      );
+    }
+  } else if (hooks.state === "unreadable") {
+    out.push(note(`${label}: Codex's hooks.json is not plain JSON, so it was not checked.`));
+  } else {
+    out.push(
+      note(
+        `${label}: no Project Brain hooks of its own in Codex's hooks.json (MCP tools only).`,
+        install,
+      ),
+    );
+  }
+  return out;
+}
+
 function hostsSection(ctx: DoctorContext): DoctorSection {
   const findings = HOSTS.flatMap((host) => {
     const label = `${host.id} (level ${host.today})`;
@@ -461,6 +533,7 @@ function hostsSection(ctx: DoctorContext): DoctorSection {
       const found = inspectPluginFolder(antigravityPluginDir(ctx.home), "antigravity");
       return pluginFindings(ctx, label, found, "brain install --host antigravity --yes");
     }
+    if (host.id === "codex") return codexFindings(ctx, label);
     if (host.method === "json-merge") return [jsonMergeFinding(ctx, host, label)];
     // Not a problem, so no fix line: one line per host keeps the report to one screen.
     return [

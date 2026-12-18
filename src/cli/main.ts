@@ -27,6 +27,7 @@ import {
   type McpEntry,
 } from "../install/hosts.js";
 import { installAntigravity, uninstallAntigravity } from "../install/antigravity.js";
+import { codexPlanLines } from "../install/codex.js";
 import { renderDoctor, runDoctor } from "../install/doctor.js";
 import { runObserve } from "./observe.js";
 import {
@@ -596,6 +597,23 @@ function install(args: ParsedArgs, io: CliIo, removing: boolean): number {
   if (!removing && hostName !== undefined && host.method !== "json-merge") {
     lines.push(
       `Also set the environment variable ${HOST_ENV}=${hostName} for that server, so it knows which host started it.`,
+    );
+  }
+
+  if (host.id === "codex") {
+    // Print only: Codex's hooks.json and config.toml are never written, and each hook needs the
+    // owner's trust in Codex itself.
+    lines.push(
+      ...(removing
+        ? [
+            "Also remove the Project Brain hooks you added to Codex's hooks.json (every command that ends in --host codex); this tool did not edit that file.",
+          ]
+        : codexPlanLines({
+            home: io.home,
+            env: io.env,
+            nodePath: io.nodePath ?? process.execPath,
+            bundlePath: path.resolve(io.bundlePath),
+          })),
     );
   }
 
