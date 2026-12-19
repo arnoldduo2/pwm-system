@@ -1,13 +1,14 @@
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { runCli, type CliIo } from "./cli/main.js";
 import { killTreeArgs, makeRunner, type RunCommand } from "./install/claude-code.js";
 import { createMcpServer, endOnSignals } from "./mcp/server.js";
-import { refuseCurrentFolderSearch, spawnProgram } from "./config/executables.js";
+import { programPath, refuseCurrentFolderSearch, spawnProgram } from "./config/executables.js";
+import { startUiServer } from "./ui/server.js";
 
 // Before anything is started: hooks, the MCP server and the CLI all run through this file.
 refuseCurrentFolderSearch();
@@ -89,6 +90,28 @@ const run: RunCommand = makeRunner({
 
 const self = fileURLToPath(import.meta.url);
 
+/** Opens the link in the default browser, without a shell and without a window of its own. */
+function openInBrowser(link: string): void {
+  const windows = process.platform === "win32";
+  const opener = windows
+    ? path.win32.join(systemRoot, "System32", "cmd.exe")
+    : programPath(process.platform === "darwin" ? "open" : "xdg-open", { cwd: os.tmpdir() });
+  if (opener === null) return;
+  const args = windows ? ["/c", "start", '""', link] : [link];
+  try {
+    const child = spawn(opener, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      windowsVerbatimArguments: windows,
+    });
+    child.on("error", () => undefined);
+    child.unref();
+  } catch {
+    // The link is printed as well.
+  }
+}
+
 const io: CliIo = {
   out: (text) => process.stdout.write(`${text}\n`),
   err: (text) => process.stderr.write(`${text}\n`),
@@ -97,6 +120,28 @@ const io: CliIo = {
     const server = createMcpServer(service, cwd, undefined, options);
     endOnSignals(server, process, () => process.exit(0));
     await server.connect(new StdioServerTransport());
+  },
+  startUi: async (service, options) => {
+    const ui = await startUiServer({
+      service,
+      port: options.port,
+      staticDir: path.join(path.dirname(self), "ui"),
+      now: () => new Date(),
+    });
+    const first = ui.link();
+    process.stdout.write(`Project Brain is at ${first}\n`);
+    if (options.open) openInBrowser(first);
+    process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
+    const lines = readline.createInterface({ input: process.stdin });
+    lines.on("line", () => {
+      process.stdout.write(`${ui.link()}\n`);
+    });
+    const stop = () => {
+      lines.close();
+      void ui.close().then(() => process.exit(0));
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
   },
   confirm,
   ask,

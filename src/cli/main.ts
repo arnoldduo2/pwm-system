@@ -70,6 +70,8 @@ import { renderClassCard } from "../render/pack-text.js";
 import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
+import { UiRunningError } from "../ui/lock.js";
+import type { StartUiOptions } from "../ui/types.js";
 import type { LinkChange } from "../memory/link-warnings.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
 import type { WeeklyItem } from "../service/learning-pass-ops.js";
@@ -80,6 +82,8 @@ export interface CliIo {
   err(text: string): void;
   readStdin(): Promise<string>;
   startMcp(service: BrainService, cwd: string, options: McpOptions): Promise<void>;
+  /** Serve the local web UI and keep running (`brain ui`). Absent in a host that cannot. */
+  startUi?(service: BrainService, options: StartUiOptions): Promise<void>;
   /** Ask the person at the terminal to type "yes". Always false when there is no terminal. */
   confirm(question: string): Promise<boolean>;
   /**
@@ -175,6 +179,7 @@ export const CLI_COMMANDS = [
   "hosts",
   "install",
   "uninstall",
+  "ui",
   "help",
 ] as const;
 
@@ -214,6 +219,7 @@ const VALUE_FLAGS = new Set([
   "profile",
   "limit",
   "expected",
+  "port",
 ]);
 const SWITCHES = new Set([
   "yes",
@@ -232,6 +238,7 @@ const SWITCHES = new Set([
   "all",
   "refresh",
   "failed",
+  "no-open",
 ]);
 
 interface ParsedArgs {
@@ -348,6 +355,8 @@ const HELP = [
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
+  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (read-only;",
+  "                                  needs a terminal; Enter prints a fresh link, Ctrl+C stops)",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
   "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
   "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
@@ -2065,6 +2074,38 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "backup":
         io.out(json(service.backup()));
         return 0;
+      case "ui": {
+        if (!ownerAtTerminal("brain ui")) return 2;
+        const portText = flag("port");
+        if (portText !== undefined && !/^[0-9]{1,5}$/.test(portText)) {
+          io.err("Usage: brain ui [--port <n>] [--no-open]");
+          return 2;
+        }
+        // Read-only: a store at an older schema is left for `brain status` to bring up to date.
+        const store = service.uiStore();
+        if (!store.current) {
+          io.err(
+            `The store is at schema ${String(store.schema)}; this build expects ${String(STORE_SCHEMA)}. Run "brain status" from a terminal first. Nothing was changed.`,
+          );
+          return 2;
+        }
+        if (io.startUi === undefined) {
+          io.err("brain ui is not available here.");
+          return 2;
+        }
+        try {
+          await io.startUi(service, {
+            port: portText === undefined ? undefined : Number(portText),
+            open: !args.switches.has("no-open"),
+          });
+        } catch (err) {
+          if (!(err instanceof UiRunningError)) throw err;
+          io.err(err.message);
+          return 2;
+        }
+        // The server keeps the process alive.
+        return null;
+      }
       case "approve":
       case "reject": {
         const batchId = flag("batch");

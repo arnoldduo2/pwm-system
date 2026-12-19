@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HOSTS, INSTRUCTIONS_SNIPPET } from "../install/hosts.js";
 import { fakeAgy } from "../../tests/install/fake-agy.js";
 import { DATA_LABEL, END_LABEL, NOT_SET_UP } from "../render/pack-text.js";
+import crypto from "node:crypto";
+import { STORE_SCHEMA } from "../service/brain-service.js";
+import { DB_FILENAME, openDb } from "../storage/db.js";
+import { MIGRATIONS } from "../storage/migrations.js";
+import { UiRunningError } from "../ui/lock.js";
 import { CLI_COMMANDS, runCli, type CliIo } from "./main.js";
 
 const dirs: string[] = [];
@@ -177,6 +182,61 @@ describe("brain CLI", () => {
     const body = source.slice(source.indexOf("switch (command)"));
     const cases = [...body.matchAll(/^\s*case "([a-z-]+)":/gm)].map((m) => m[1] ?? "");
     expect([...cases, "hook", "mcp"].sort()).toEqual([...CLI_COMMANDS].sort());
+  });
+
+  describe("brain ui", () => {
+    it("needs the owner at a terminal", async () => {
+      const { io, seen } = harness();
+      expect(await runCli(["ui"], io)).toBe(2);
+      expect(seen.err.join("\n")).toContain("brain ui needs the owner at an interactive terminal");
+    });
+
+    it("leaves a store at an older schema alone and says so", async () => {
+      const { io, seen } = harness({ interactive: true, startUi: () => Promise.resolve() });
+      const file = path.join(io.home, "store", DB_FILENAME);
+      openDb(file, { migrations: MIGRATIONS.slice(0, -1) }).close();
+      const hash = () => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+      const before = hash();
+      expect(await runCli(["ui"], io)).toBe(2);
+      expect(seen.err.join("\n")).toBe(
+        `The store is at schema ${String(STORE_SCHEMA - 1)}; this build expects ${String(STORE_SCHEMA)}. Run "brain status" from a terminal first. Nothing was changed.`,
+      );
+      expect(hash()).toBe(before);
+    });
+
+    it("starts the server with the port and the no-open choice, and stays running", async () => {
+      const started: { port: number | undefined; open: boolean }[] = [];
+      const { io } = harness({
+        interactive: true,
+        startUi: (_service, options) => {
+          started.push(options);
+          return Promise.resolve();
+        },
+      });
+      openDb(path.join(io.home, "store", DB_FILENAME)).close();
+      expect(await runCli(["ui", "--port", "4711", "--no-open"], io)).toBeNull();
+      expect(await runCli(["ui"], io)).toBeNull();
+      expect(started).toEqual([
+        { port: 4711, open: false },
+        { port: undefined, open: true },
+      ]);
+    });
+
+    it("says when one is already running", async () => {
+      const { io, seen } = harness({
+        interactive: true,
+        startUi: () => Promise.reject(new UiRunningError(4711)),
+      });
+      openDb(path.join(io.home, "store", DB_FILENAME)).close();
+      expect(await runCli(["ui"], io)).toBe(2);
+      expect(seen.err.join("\n")).toBe("brain ui is already running on port 4711.");
+    });
+
+    it("refuses a port that is not a number", async () => {
+      const { io, seen } = harness({ interactive: true, startUi: () => Promise.resolve() });
+      expect(await runCli(["ui", "--port", "abc"], io)).toBe(2);
+      expect(seen.err.join("\n")).toContain("Usage: brain ui");
+    });
   });
 
   it("with nothing configured, every path says not set up and nothing guesses a store", async () => {

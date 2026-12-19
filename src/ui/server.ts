@@ -1,0 +1,204 @@
+import http from "node:http";
+import { createAuth } from "./auth.js";
+import { acquireUiLock } from "./lock.js";
+import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
+import type { Route, UiServer, UiServerOptions } from "./types.js";
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+interface Registered {
+  readonly method: string;
+  readonly parts: readonly string[];
+  readonly route: Route;
+}
+
+const routes: Registered[] = [];
+
+/** Adds an API route. A `:name` segment matches any one segment and arrives in `params`. */
+export function registerRoute(method: "GET" | "POST", pattern: string, route: Route): void {
+  routes.push({ method, parts: pattern.split("/"), route });
+}
+
+function match(
+  method: string,
+  pathname: string,
+): { route: Route; params: Record<string, string> } | null {
+  const parts = pathname.split("/");
+  for (const known of routes) {
+    if (known.method !== method || known.parts.length !== parts.length) continue;
+    const params: Record<string, string> = {};
+    const fits = known.parts.every((want, i) => {
+      const have = parts[i] ?? "";
+      if (want.startsWith(":")) {
+        params[want.slice(1)] = decodeURIComponent(have);
+        return have !== "";
+      }
+      return want === have;
+    });
+    if (fits) return { route: known.route, params };
+  }
+  return null;
+}
+
+registerRoute("GET", "/api/status", ({ service }) => {
+  const status = service.status();
+  return {
+    schema: status.store.schema,
+    knowledge: status.knowledge,
+    learning: status.learning,
+  };
+});
+
+/** Thrown for a request the server cannot read. */
+class BadRequest extends Error {}
+
+function readBody(req: http.IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BadRequest("body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const text = Buffer.concat(chunks).toString("utf8");
+      if (text === "") {
+        resolve(undefined);
+        return;
+      }
+      try {
+        resolve(JSON.parse(text));
+      } catch {
+        reject(new BadRequest("body is not JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function send(res: http.ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  // No CORS header on any reply: only the page this server hands out may call it.
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(text),
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(text);
+}
+
+const fail = (res: http.ServerResponse, status: number, error: string): void => {
+  send(res, status, { error });
+};
+
+/**
+ * The owner's local web UI server: 127.0.0.1 only, a secret per run, the store opened read-only
+ * for each request. The secret is held in memory and handed out once, for a one-time code.
+ */
+export async function startUiServer(options: UiServerOptions): Promise<UiServer> {
+  const { service } = options;
+  const store = service.uiStore();
+  const auth = createAuth(options.now);
+  let port = 0;
+
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const verdict = auth.check(req, port);
+    if (verdict === "bad-host" || verdict === "bad-origin") {
+      fail(res, 403, verdict);
+      return;
+    }
+    const exchange = req.method === "POST" && url.pathname === "/api/exchange";
+    if (!url.pathname.startsWith("/api/")) {
+      fail(res, 404, "not-found");
+      return;
+    }
+    // The exchange is how a caller gets its secret, so it is the one call that may lack it.
+    if (verdict === "no-secret" && !exchange) {
+      fail(res, 401, "no-secret");
+      return;
+    }
+    const body = req.method === "POST" ? await readBody(req) : undefined;
+    if (exchange) {
+      const code = (body as { code?: unknown } | null | undefined)?.code;
+      const secret = typeof code === "string" ? auth.exchange(code) : null;
+      if (typeof code !== "string") fail(res, 400, "bad-request");
+      else if (secret === null) fail(res, 401, "no-secret");
+      else send(res, 200, { secret });
+      return;
+    }
+    const found = match(req.method ?? "", url.pathname);
+    if (found === null) {
+      fail(res, 404, "not-found");
+      return;
+    }
+    const db = openReadOnly(store.file);
+    try {
+      db.assertCurrent();
+      const result = await found.route({
+        db,
+        service,
+        url,
+        body,
+        params: found.params,
+      });
+      send(res, 200, result ?? null);
+    } finally {
+      db.close();
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err: unknown) => {
+      if (res.headersSent) {
+        res.destroy();
+      } else if (err instanceof BadRequest) {
+        fail(res, 400, "bad-request");
+      } else if (err instanceof StoreChangedError) {
+        fail(res, 409, "store-changed");
+      } else if (isBusy(err)) {
+        fail(res, 503, "store-busy");
+      } else {
+        fail(res, 500, "internal");
+      }
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  port = typeof address === "object" && address !== null ? address.port : 0;
+
+  let lock: { release(): void };
+  try {
+    lock = acquireUiLock(store.dir, port);
+  } catch (err) {
+    server.close();
+    server.closeAllConnections();
+    throw err;
+  }
+
+  return {
+    port,
+    link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        lock.release();
+        server.close(() => {
+          resolve();
+        });
+        server.closeAllConnections();
+      }),
+  };
+}

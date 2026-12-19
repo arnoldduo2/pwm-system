@@ -370,6 +370,11 @@ export interface BrainService
   missingFolders(request: Where): string[];
   /** What that sweep would do. Opens the store read-only and migrates nothing. */
   agingPreview(): AgingPreview;
+  /**
+   * Where the store is and which schema it is at, for `brain ui`. Opens the file read-only and
+   * never migrates it. Throws NotSetUpError or StoreMissingError when there is no store.
+   */
+  uiStore(): { file: string; dir: string; schema: number; current: boolean };
   /** What to tell the owner before a step that would leave a critical rule harder to reach. */
   linkWarning(change: LinkChange): string | null;
   /** The owner brings back an archived or replaced entry. */
@@ -1450,6 +1455,19 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
         };
       } finally {
         db.close();
+      }
+    },
+
+    uiStore() {
+      requireEnabled();
+      const store = storeFile();
+      if (!store.exists) throw new StoreMissingError(store.dir);
+      const sqlite = new DatabaseSync(store.file, { readOnly: true });
+      try {
+        const schema = Number(sqlite.prepare("PRAGMA user_version").get()?.["user_version"]);
+        return { file: store.file, dir: store.dir, schema, current: schema === STORE_SCHEMA };
+      } finally {
+        sqlite.close();
       }
     },
 

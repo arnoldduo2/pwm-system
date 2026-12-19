@@ -8,8 +8,8 @@ var __export = (target, all) => {
 
 // src/index.ts
 import os8 from "node:os";
-import path35 from "node:path";
-import { spawnSync as spawnSync2 } from "node:child_process";
+import path36 from "node:path";
+import { spawn as spawn2, spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path36) {
-  if (!path36)
+function getElementAtPath(obj, path37) {
+  if (!path37)
     return obj;
-  return path36.reduce((acc, key) => acc?.[key], obj);
+  return path37.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path36, issues) {
+function prefixIssues(path37, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path36);
+    iss.path.unshift(path37);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path36 = []) => {
+  const processError = (error3, path37 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path36, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path37, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path37, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path36, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path37, ...issue2.path]);
       } else {
-        const fullpath = [...path36, ...issue2.path];
+        const fullpath = [...path37, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -2193,9 +2193,9 @@ var $ZodE164 = /* @__PURE__ */ $constructor("$ZodE164", (inst, def) => {
   def.pattern ?? (def.pattern = e164);
   $ZodStringFormat.init(inst, def);
 });
-function isValidJWT(token, algorithm = null) {
+function isValidJWT(token2, algorithm = null) {
   try {
-    const tokensParts = token.split(".");
+    const tokensParts = token2.split(".");
     if (tokensParts.length !== 3)
       return false;
     const [header] = tokensParts;
@@ -10496,9 +10496,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path36 = issue2.path.map(String);
-      const key = path36.length > 0 ? path36.join(".") : "_meta";
-      if (path36.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path37 = issue2.path.map(String);
+      const key = path37.length > 0 ? path37.join(".") : "_meta";
+      if (path37.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10806,17 +10806,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path36, reachable) => {
+  const visit = (node2, path37, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path36.length === 0) return `${pathName(path36)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path37.length === 0) return `${pathName(path37)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path36)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path36)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path37)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path37)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path36)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path37)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10825,14 +10825,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower2, raw);
       declarations.push({
-        path: path36,
+        path: path37,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path36, key], reachable);
+      const fault$1 = visit(child, [...path37, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10840,7 +10840,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path36, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path37, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10885,8 +10885,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path36) {
-  return path36.length === 0 ? "<root>" : path36.join(".");
+function pathName(path37) {
+  return path37.length === 0 ? "<root>" : path37.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11139,7 +11139,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path36, vendor, unsupported) {
+function walkProperty(node2, path37, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11147,8 +11147,8 @@ function walkProperty(node2, path36, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path36}.${key}`);
-  } else unsupported.push(`${path36}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path37}.${key}`);
+  } else unsupported.push(`${path37}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11165,11 +11165,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path36 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path36}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path37 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path37}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path36 ? `${path36}.${key}` : key;
+    const childPath = path37 ? `${path37}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -12337,14 +12337,14 @@ var require_content_type = /* @__PURE__ */ __commonJSMin(((exports) => {
     var obj = new ContentType(type.toLowerCase());
     if (index !== -1) {
       var key;
-      var match;
+      var match2;
       var value;
       PARAM_REGEXP.lastIndex = index;
-      while (match = PARAM_REGEXP.exec(header)) {
-        if (match.index !== index) throw new TypeError("invalid parameter format");
-        index += match[0].length;
-        key = match[1].toLowerCase();
-        value = match[2];
+      while (match2 = PARAM_REGEXP.exec(header)) {
+        if (match2.index !== index) throw new TypeError("invalid parameter format");
+        index += match2[0].length;
+        key = match2[1].toLowerCase();
+        value = match2[2];
         if (value.charCodeAt(0) === 34) {
           value = value.slice(1, -1);
           if (value.indexOf("\\") !== -1) value = value.replace(QESC_REGEXP, "$1");
@@ -15302,13 +15302,13 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       isIPV6: true
     };
   }
-  function findToken(str5, token) {
+  function findToken(str5, token2) {
     let ind = 0;
-    for (let i = 0; i < str5.length; i++) if (str5[i] === token) ind++;
+    for (let i = 0; i < str5.length; i++) if (str5[i] === token2) ind++;
     return ind;
   }
-  function removeDotSegments(path36) {
-    let input = path36;
+  function removeDotSegments(path37) {
+    let input = path37;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -15646,8 +15646,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path36 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path36 && path36 !== "/" ? path36 : void 0;
+      const path37 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path37 && path37 !== "/" ? path37 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -15694,7 +15694,7 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     urnComponent.nss = (uuidComponent.uuid || "").toLowerCase();
     return urnComponent;
   }
-  const http = {
+  const http2 = {
     scheme: "http",
     domainHost: true,
     parse: httpParse,
@@ -15702,7 +15702,7 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   };
   const https = {
     scheme: "https",
-    domainHost: http.domainHost,
+    domainHost: http2.domainHost,
     parse: httpParse,
     serialize: httpSerialize
   };
@@ -15731,7 +15731,7 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     skipNormalize: true
   };
   const SCHEMES = {
-    http,
+    http: http2,
     https,
     ws,
     wss,
@@ -19750,11 +19750,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs34, exportName) {
+  function addFormats2(ajv, list3, fs35, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs34[f]);
+    for (const f of list3) ajv.addFormat(f, fs35[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -21598,8 +21598,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs33 from "node:fs";
-import path34 from "node:path";
+import fs34 from "node:fs";
+import path35 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -21980,10 +21980,10 @@ var ZW_ID = /\b\d{2}-\d{6,7}\s?[A-Za-z]\s?\d{2}\b/g;
 var US_SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
 var LONG_RUN = /[A-Za-z0-9_+/=-]{32,}/g;
 var URL_OR_PATH = /^(?:[a-z][a-z0-9+.-]*:\/\/|[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])/i;
-function digitRunKind(match) {
-  const digits = match.replace(/[ -]/g, "");
+function digitRunKind(match2) {
+  const digits = match2.replace(/[ -]/g, "");
   if (/^(\d)\1+$/.test(digits) || !luhn(digits)) return null;
-  if (digits.length === 13 && digits === match) {
+  if (digits.length === 13 && digits === match2) {
     const month = Number(digits.slice(2, 4));
     const day = Number(digits.slice(4, 6));
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return "id-number";
@@ -22020,9 +22020,9 @@ function redactPiece(piece, counts) {
   for (const { kind, pattern } of NAMED_GLOBAL) out = out.replace(pattern, () => hit(kind));
   out = out.replace(ZW_ID, () => hit("id-number"));
   out = out.replace(US_SSN, () => hit("id-number"));
-  out = out.replace(DIGIT_RUN, (match) => {
-    const kind = digitRunKind(match);
-    return kind === null ? match : hit(kind);
+  out = out.replace(DIGIT_RUN, (match2) => {
+    const kind = digitRunKind(match2);
+    return kind === null ? match2 : hit(kind);
   });
   return out;
 }
@@ -22421,8 +22421,8 @@ function parseConfig(text4) {
   return isObject2(parsed) ? parsed : "The config file does not hold a JSON object. It was left untouched.";
 }
 function indentOf(text4) {
-  const match = /^([ \t]+)\S/m.exec(text4 ?? "");
-  return match?.[1] ?? "  ";
+  const match2 = /^([ \t]+)\S/m.exec(text4 ?? "");
+  return match2?.[1] ?? "  ";
 }
 function serialise(config2, indent2) {
   return `${JSON.stringify(config2, null, indent2)}
@@ -23270,9 +23270,9 @@ async function uninstallClaudeCode(ctx, ui) {
   const ready = await prepare(ctx, ui);
   if (ready === null) return 1;
   const { identity: identity2, sources, claude, state } = ready;
-  const read3 = readClaudeCodeReceipt(ctx.receiptFile);
-  const receipt = read3 === "bad" ? null : read3;
-  if (read3 === "bad") {
+  const read4 = readClaudeCodeReceipt(ctx.receiptFile);
+  const receipt = read4 === "bad" ? null : read4;
+  if (read4 === "bad") {
     ui.err(`The receipt ${ctx.receiptFile} cannot be read; it is treated as missing.`);
   }
   const plugin = state.plugins.find((p) => p.id === identity2.id && p.scope === SCOPE);
@@ -24873,8 +24873,8 @@ function words(text4) {
 function tokenize(text4) {
   return words(text4).filter((w) => !STOPWORDS.has(w) && (w.length > 1 || /\d/.test(w))).map(stem);
 }
-function isActionWord(token) {
-  return ACTION_WORDS2.has(token);
+function isActionWord(token2) {
+  return ACTION_WORDS2.has(token2);
 }
 function topicTokens(tokens) {
   const topical = tokens.filter((t) => !isActionWord(t));
@@ -25832,7 +25832,7 @@ function searchEntries(db, query, filter, limit = 60, criticalOnly = false, elig
   const content = all.filter((w) => !isStopword(w));
   const terms = content.length > 0 ? content : all;
   if (terms.length === 0) return [];
-  const match = terms.map((t) => `"${t}"`).join(" OR ");
+  const match2 = terms.map((t) => `"${t}"`).join(" OR ");
   const project = filter.project;
   const domains = project?.domains ?? [];
   const domainClause = domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
@@ -25852,7 +25852,7 @@ function searchEntries(db, query, filter, limit = 60, criticalOnly = false, elig
          OR (e.scope IN ('project', 'area') AND e.project_id = ?) )
     ORDER BY bm25(entry_fts, 0.0, 3.0, 1.0), e.id
     LIMIT ?`;
-  return rows(db, sql, match, ...domains, project?.id ?? null, limit).map(
+  return rows(db, sql, match2, ...domains, project?.id ?? null, limit).map(
     (r) => entryFromRow(db, r)
   );
 }
@@ -26317,12 +26317,12 @@ function skillRefusal(db, w) {
   if (w.outcome === "failed" && note2 === "") return "say in a note what failed.";
   if (w.source === "owner" || w.sessionId === null) return null;
   const count2 = (sql, ...values) => int2(db.sqlite.prepare(sql).get(...values) ?? {}, "n");
-  const same2 = count2(
+  const same3 = count2(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND entry_id = ?",
     w.sessionId,
     w.entryId
   );
-  if (same2 >= PER_SKILL) return "this session has reported on this skill often enough.";
+  if (same3 >= PER_SKILL) return "this session has reported on this skill often enough.";
   const today = count2(
     "SELECT COUNT(*) AS n FROM skill_outcome WHERE session_id = ? AND at >= ?",
     w.sessionId,
@@ -26570,12 +26570,12 @@ function classifyAgainst(input, candidates) {
     const needed = Math.min(TUNING.dedupMinShared, Math.min(tokens.length, other.length));
     if (shared2 === 0 || shared2 < needed) continue;
     const j = overlap(tokens, other);
-    const same2 = polarity(candidate.text) === direction;
-    if (same2 && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
+    const same3 = polarity(candidate.text) === direction;
+    if (same3 && j >= TUNING.dedupSure && sameOrder(input, candidate.text)) {
       sure2 = better(sure2, candidate.id, j);
-    } else if (same2 && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
-    else if (same2 && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
-    else if (!same2 && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
+    } else if (same3 && j >= TUNING.dedupSure) unsure = better(unsure, candidate.id, j);
+    else if (same3 && j >= TUNING.dedupOverlap) unsure = better(unsure, candidate.id, j);
+    else if (!same3 && j >= TUNING.conflictOverlap) conflict = better(conflict, candidate.id, j);
     if (j >= TUNING.similarHint) similar = better(similar, candidate.id, j);
   }
   if (sure2 !== null) return { kind: "duplicate", entryId: sure2.id, sure: true };
@@ -28548,8 +28548,8 @@ function guessKind(file, title) {
   return "other";
 }
 function guessPhase(text4) {
-  const match = /\bphase[\s_-]*(\d+)\b/i.exec(text4) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text4) ?? /\bP(\d+)\b/.exec(text4);
-  return match?.[1] === void 0 ? null : `Phase ${match[1].toUpperCase()}`;
+  const match2 = /\bphase[\s_-]*(\d+)\b/i.exec(text4) ?? /\bphase[\s_-]+([a-z])\b/i.exec(text4) ?? /\bP(\d+)\b/.exec(text4);
+  return match2?.[1] === void 0 ? null : `Phase ${match2[1].toUpperCase()}`;
 }
 function snapshotPath(storeDir, projectId, id, hash2, ext) {
   const safeExt = DOCUMENT_EXTENSIONS.has(ext) ? ext : ".txt";
@@ -29536,12 +29536,12 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
        summary = excluded.summary, artifact_id = excluded.artifact_id,
        changed_at = excluded.changed_at, checked_at = excluded.checked_at, missing = 0`
   );
-  let read3 = 0;
+  let read4 = 0;
   let changed = 0;
   let complete = true;
   const present3 = /* @__PURE__ */ new Set();
   for (const rel of candidates) {
-    if (hardStop !== void 0 && read3 >= MIN_READS && clock() - started > hardStop) {
+    if (hardStop !== void 0 && read4 >= MIN_READS && clock() - started > hardStop) {
       complete = false;
       break;
     }
@@ -29559,7 +29559,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     if (prior !== void 0 && int2(prior, "size") === stat.size && int2(prior, "mtime_ms") === mtime && int2(prior, "missing") === 0) {
       continue;
     }
-    if (options.budgetMs !== void 0 && read3 >= MIN_READS && clock() - readingStarted > options.budgetMs) {
+    if (options.budgetMs !== void 0 && read4 >= MIN_READS && clock() - readingStarted > options.budgetMs) {
       complete = false;
       break;
     }
@@ -29573,7 +29573,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
       if (prior !== void 0) remove.run(project.id, rel);
       continue;
     }
-    read3 += 1;
+    read4 += 1;
     const override = prior === void 0 ? null : textOrNull(prior, "override");
     const overrideRole = prior === void 0 ? null : textOrNull(prior, "override_role");
     const tooBig = stat.size > MAX_ARTIFACT_BYTES;
@@ -29680,7 +29680,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     candidates: candidates.length,
     memory,
     skipped,
-    read: read3,
+    read: read4,
     changed,
     archived,
     complete
@@ -31446,8 +31446,8 @@ function requestHandoff(db, w) {
       return refused2("no constraint of that id applies here.");
     }
     const waiting = listHandoffs(db, { projectId: w.projectId, states: ["open", "parked"] });
-    const same2 = waiting.find((h) => h.command === command);
-    if (same2 !== void 0) return { outcome: "already", id: same2.id };
+    const same3 = waiting.find((h) => h.command === command);
+    if (same3 !== void 0) return { outcome: "already", id: same3.id };
     if (waiting.length >= MAX_OPEN_HANDOFFS) {
       return refused2(`${String(MAX_OPEN_HANDOFFS)} commands are already waiting here.`);
     }
@@ -32270,21 +32270,21 @@ function comparing(trackOf, unconfirmedOf) {
   skillRank(trackOf(b.entry)) - skillRank(trackOf(a.entry)) || b.textOverlap - a.textOverlap || SOURCE_ORDER[a.entry.source] - SOURCE_ORDER[b.entry.source] || b.confidence - a.confidence || b.tier - a.tier || b.confirmedAt.localeCompare(a.confirmedAt) || a.entry.id.localeCompare(b.entry.id);
 }
 function unconfirmedTracker(db) {
-  const read3 = /* @__PURE__ */ new Map();
+  const read4 = /* @__PURE__ */ new Map();
   return (entry) => {
-    const known = read3.get(entry.id);
+    const known = read4.get(entry.id);
     if (known !== void 0) return known;
     const found = isUnconfirmed(db, entry.id);
-    read3.set(entry.id, found);
+    read4.set(entry.id, found);
     return found;
   };
 }
 function skillTracks(db) {
-  const read3 = /* @__PURE__ */ new Map();
+  const read4 = /* @__PURE__ */ new Map();
   return (entry) => {
     if (entry.type !== "skill") return null;
-    const record4 = read3.get(entry.id) ?? skillRecordOf(db, entry);
-    read3.set(entry.id, record4);
+    const record4 = read4.get(entry.id) ?? skillRecordOf(db, entry);
+    read4.set(entry.id, record4);
     return record4;
   };
 }
@@ -32639,11 +32639,11 @@ function resolveContext(db, request) {
   const variants = variantsNow();
   let hasRelationship = queue.some((s) => variants.parents(s.entry.id).size > 0);
   while (queue.length > 0) {
-    const match = queue.shift();
-    if (match === void 0 || visited.has(match.entry.id)) continue;
-    visited.add(match.entry.id);
+    const match2 = queue.shift();
+    if (match2 === void 0 || visited.has(match2.entry.id)) continue;
+    visited.add(match2.entry.id);
     let neighbors = 0;
-    for (const e of relatedEntries(db, match.entry.id, variants, eligible)) {
+    for (const e of relatedEntries(db, match2.entry.id, variants, eligible)) {
       hasRelationship = true;
       if (++neighbors > 128) {
         variantTraversalIncomplete = true;
@@ -32661,7 +32661,7 @@ function resolveContext(db, request) {
       seen.add(e.id);
       relatedCount += 1;
       const trust = trustOf(e, state, effectiveFor(db, [e], states, now).get(e.id), now);
-      const related = { ...match, entry: e, relatedTo: match.entry.id, ...trust };
+      const related = { ...match2, entry: e, relatedTo: match2.entry.id, ...trust };
       queue.push(related);
       if (belowFloor(related)) floored.push(e.id);
       else scored.push(related);
@@ -34235,12 +34235,12 @@ function handleLifecycle(service, input, options = {}) {
     return { kind: "text", text: fits(advised) ? advised : text4 };
   }
   if (event === "artifact-written") {
-    const read3 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
+    const read4 = tool === "Read" ? str2(asRecord(toolInput), "file_path") : void 0;
     const file = writtenFile(tool, toolInput, toolResponse);
     if (hostSessionId !== void 0 && isPiloted(cwd, readPilotList(options.home))) {
       try {
-        if (read3 !== void 0) {
-          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read3 });
+        if (read4 !== void 0) {
+          service.recordFileEvent({ host, hostSessionId, kind: "read", file: read4 });
         } else if (tool !== void 0 && EDIT_TOOLS.has(tool)) {
           const edited = str2(asRecord(toolInput), "file_path") ?? str2(asRecord(toolInput), "notebook_path");
           if (edited !== void 0) {
@@ -36783,9 +36783,9 @@ function createActionOps(ctx) {
       let unchecked = false;
       try {
         segments = readCommand(commandOf(request.input), shell);
-        const read3 = readRank(segments, { tempDir: os4.tmpdir(), cwd: request.cwd });
-        ranked = read3.ranked;
-        risky = read3.risky ?? void 0;
+        const read4 = readRank(segments, { tempDir: os4.tmpdir(), cwd: request.cwd });
+        ranked = read4.ranked;
+        risky = read4.risky ?? void 0;
       } catch {
         unchecked = true;
       }
@@ -37835,7 +37835,7 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
       (now.getTime() - TUNING.shellRetentionDays * DAY_MS3) / 1e3
     );
     const highest = (now.getTime() + DAY_MS3) / 1e3;
-    let read3 = 0;
+    let read4 = 0;
     let kept = 0;
     const checked2 = /* @__PURE__ */ new Map();
     const insert = shellCaptureWriter(db);
@@ -37843,7 +37843,7 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
       for (const text4 of texts) {
         const raw = text4.endsWith("\r") ? text4.slice(0, -1) : text4;
         if (raw === "") continue;
-        read3 += 1;
+        read4 += 1;
         const line2 = parseLine2(raw, checked2);
         if (line2 === null || line2.seconds < lowest || line2.seconds > highest) continue;
         let verdict3 = verdicts.get(line2.folder);
@@ -37879,12 +37879,12 @@ function ingestSpool(db, allowlist, spoolFile, now, options = {}) {
       fs20.mkdirSync(dir, { recursive: true });
       replaceFile(
         path21.join(dir, "last-ingest.txt"),
-        `${now.toISOString()} read ${String(read3)} kept ${String(kept)}
+        `${now.toISOString()} read ${String(read4)} kept ${String(kept)}
 `
       );
     } catch {
     }
-    return { read: read3, kept, dropped: read3 - kept };
+    return { read: read4, kept, dropped: read4 - kept };
   } finally {
     try {
       fs20.rmSync(lock, { force: true });
@@ -38040,9 +38040,9 @@ function weeklyView(db, since, only) {
     projectId: textOrNull(r, "project_id"),
     why: "a proposal nobody has checked yet; see brain review"
   })) : [];
-  let routes = null;
+  let routes2 = null;
   try {
-    routes = routeLineOf(db, since, only);
+    routes2 = routeLineOf(db, since, only);
   } catch {
   }
   const view = {
@@ -38052,7 +38052,7 @@ function weeklyView(db, since, only) {
     archived,
     disputed,
     unverified,
-    ...routes === null ? {} : { routes }
+    ...routes2 === null ? {} : { routes: routes2 }
   };
   return only === void 0 ? view : scoped(db, view, only.project);
 }
@@ -38969,8 +38969,8 @@ import path22 from "node:path";
 import crypto4 from "node:crypto";
 var GRANT_ENV = "PROJECT_BRAIN_GRANT";
 var NAME2 = /^[a-z0-9][a-z0-9._-]{0,59}$/;
-function hash(token) {
-  return sha256(token);
+function hash(token2) {
+  return sha256(token2);
 }
 function fromRow5(r) {
   return {
@@ -38992,16 +38992,16 @@ function createGrant(db, input) {
     if (db.sqlite.prepare("SELECT 1 AS x FROM role_grant WHERE name = ?").get(input.name)) {
       throw new Error(`A grant named ${input.name} already exists. Revoked names are not reused.`);
     }
-    const token = `pbg_${crypto4.randomBytes(32).toString("hex")}`;
+    const token2 = `pbg_${crypto4.randomBytes(32).toString("hex")}`;
     db.sqlite.prepare(
       "INSERT INTO role_grant (name, role, project_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-    ).run(input.name, input.role, input.projectId, hash(token), db.now().toISOString());
+    ).run(input.name, input.role, input.projectId, hash(token2), db.now().toISOString());
     audit(db, "owner-cli", "grant.created", input.name, {
       role: input.role,
       project: input.projectId ?? "all non-private"
     });
     const grant = db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(input.name);
-    return { grant: fromRow5(grant ?? {}), token };
+    return { grant: fromRow5(grant ?? {}), token: token2 };
   });
 }
 function listGrants(db) {
@@ -39018,8 +39018,8 @@ function revokeGrant(db, name) {
     return fromRow5(db.sqlite.prepare("SELECT * FROM role_grant WHERE name = ?").get(name) ?? {});
   });
 }
-function resolveGrant(db, token) {
-  const presented = token?.trim() ?? "";
+function resolveGrant(db, token2) {
+  const presented = token2?.trim() ?? "";
   if (!/^pbg_[0-9a-f]{64}$/.test(presented)) return null;
   const found = db.sqlite.prepare("SELECT * FROM role_grant WHERE token_hash = ? AND revoked_at IS NULL").get(hash(presented));
   return found === void 0 ? null : fromRow5(found);
@@ -41554,7 +41554,7 @@ function createBrainService(options) {
     });
     return Object.fromEntries(wrapped2);
   }
-  function read3(work, whenMissing) {
+  function read4(work, whenMissing) {
     const store = storeFile();
     if (!store.exists) return whenMissing();
     const db = open2(store.file);
@@ -41616,7 +41616,7 @@ function createBrainService(options) {
   const captureOff = /^(off|0|false)$/i.test(options.env[CAPTURE_ENV]?.trim() ?? "");
   function readPack(work, whenMissing) {
     try {
-      return read3(work, whenMissing);
+      return read4(work, whenMissing);
     } catch (err) {
       if (!(err instanceof NotSetUpError) && !(err instanceof StoreMissingError)) throw err;
       return { ...whenMissing(), notice: err.message };
@@ -41638,14 +41638,14 @@ function createBrainService(options) {
         probe.close();
       }
     })();
-    if (version2 === STORE_SCHEMA) read3(work, () => void 0);
+    if (version2 === STORE_SCHEMA) read4(work, () => void 0);
   }
   const ctx = {
     home,
     requireEnabled,
     storeFile,
     storeGone,
-    read: read3,
+    read: read4,
     write: write2,
     readIfCurrent,
     sessionCwd,
@@ -41670,13 +41670,13 @@ function createBrainService(options) {
       propose: (request) => learning.submitProposal(request)
     }),
     ...learning,
-    ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write: write2, read: read3 }),
+    ...createLearningPassOps({ home, captureOff, requireEnabled, readIfCurrent, write: write2, read: read4 }),
     ...createBootstrapOps({ write: write2 }),
     ...createTraceOps(ctx),
     ...createBatchOps({
       requireEnabled,
       write: write2,
-      read: read3,
+      read: read4,
       propose: (request) => learning.submitProposal(request)
     }),
     nudgeEvery() {
@@ -41713,7 +41713,7 @@ function createBrainService(options) {
         openProposals: 0,
         reviewItems: 0
       };
-      const counts = disabled || !exists ? none : read3(
+      const counts = disabled || !exists ? none : read4(
         (db) => ({
           schema: schemaVersion(db),
           projects: listProjects(db).length,
@@ -41798,7 +41798,7 @@ function createBrainService(options) {
     },
     continueContext(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const changed = watermark(db) !== request.revision;
           const { origin = request } = continuations.bindingOf(request.handle);
@@ -41851,7 +41851,7 @@ function createBrainService(options) {
     },
     getIndex(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const named2 = request.project !== void 0 && request.project.trim() !== "";
@@ -41865,7 +41865,7 @@ function createBrainService(options) {
     },
     searchMemory(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const named2 = request.project !== void 0 && request.project.trim() !== "";
@@ -41903,7 +41903,7 @@ function createBrainService(options) {
     },
     getEntry(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const entry = getEntry(db, request.id);
@@ -41944,7 +41944,7 @@ function createBrainService(options) {
     },
     classCard(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const wanted = request.project?.trim() ?? "";
@@ -41965,7 +41965,7 @@ function createBrainService(options) {
     },
     decisions(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const wanted = request.project?.trim() ?? "";
@@ -41999,7 +41999,7 @@ function createBrainService(options) {
     },
     missingFolders(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const project = projectForPath(db, sessionCwd(db, request));
           const here = project === null ? [] : [
@@ -42057,6 +42057,18 @@ function createBrainService(options) {
         db.close();
       }
     },
+    uiStore() {
+      requireEnabled();
+      const store = storeFile();
+      if (!store.exists) throw new StoreMissingError(store.dir);
+      const sqlite = new DatabaseSync2(store.file, { readOnly: true });
+      try {
+        const schema = Number(sqlite.prepare("PRAGMA user_version").get()?.["user_version"]);
+        return { file: store.file, dir: store.dir, schema, current: schema === STORE_SCHEMA };
+      } finally {
+        sqlite.close();
+      }
+    },
     linkWarning(change) {
       return write2((db) => linkWarning(db, change));
     },
@@ -42076,7 +42088,7 @@ function createBrainService(options) {
     },
     getRevisionHistory(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const entry = getEntry(db, request.id);
@@ -42092,14 +42104,14 @@ function createBrainService(options) {
     },
     findProject(query) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => query.trim() === "" ? listProjects(db).map(asPointer) : findProjects(db, query).map((m) => asPointer(m.project)),
         () => []
       );
     },
     listArtifacts(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const project = resolveProject(db, cwd, request.project);
@@ -42113,7 +42125,7 @@ function createBrainService(options) {
     },
     getArtifact(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db) => {
           const cwd = sessionCwd(db, request);
           const artifact = getArtifact(db, request.id);
@@ -42159,7 +42171,7 @@ function createBrainService(options) {
     },
     captureHostArtifact(request) {
       requireEnabled();
-      return read3(
+      return read4(
         (db, storeDir) => {
           const project = projectForPath(db, request.cwd);
           const root = project?.roots[0];
@@ -42190,7 +42202,7 @@ function createBrainService(options) {
     removeProject(id) {
       const store = storeFile();
       if (!store.exists) throw new Error("There is no store yet.");
-      const missing2 = read3(
+      const missing2 = read4(
         (db) => getProject(db, id.trim()) === null ? missingProject(db, id.trim()) : null,
         () => new NotFoundError(`Project ${id.trim()}`)
       );
@@ -42202,7 +42214,7 @@ function createBrainService(options) {
       return write2((db, dir) => removeProject(db, dir, id, { dryRun: true }));
     },
     listProjects() {
-      return read3(
+      return read4(
         (db) => listProjects(db),
         () => []
       );
@@ -42335,7 +42347,7 @@ function createBrainService(options) {
       }
     },
     listMemoryFiles(project) {
-      return read3(
+      return read4(
         (db) => {
           const found = getProject(db, project.trim());
           if (found === null) throw new NotFoundError(`Project ${project.trim()}`);
@@ -42359,7 +42371,7 @@ function createBrainService(options) {
       });
     },
     pilotReport(request) {
-      return read3(
+      return read4(
         (db) => pilotReport(db, request.project, request.since, { baselineKb: request.baselineKb }),
         () => {
           throw new NotFoundError(`Project ${request.project.trim()}`);
@@ -42369,7 +42381,7 @@ function createBrainService(options) {
     captureReport(request) {
       requireEnabled();
       const named2 = request.project !== void 0 && request.project.trim() !== "";
-      return read3(
+      return read4(
         (db) => {
           const project = named2 ? resolveProject(db, sessionCwd(db, request), request.project) : null;
           return captureReport(db, project?.id);
@@ -42868,13 +42880,13 @@ var sleep2 = (ms) => new Promise((resolve) => {
 });
 async function installAntigravity(ctx) {
   const lines = [];
-  const fail = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
+  const fail2 = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
   const plan2 = planAntigravityInstall({
     home: ctx.home,
     bundlePath: ctx.bundlePath,
     nodePath: ctx.nodePath
   });
-  if (!plan2.ok) return fail(plan2.reason, "Nothing was written.");
+  if (!plan2.ok) return fail2(plan2.reason, "Nothing was written.");
   lines.push(
     `Folder: ${plan2.dir}`,
     plan2.replaces === null ? "A new install." : `Replaces the installed version ${plan2.replaces} with ${plan2.record.version}.`,
@@ -42894,7 +42906,7 @@ async function installAntigravity(ctx) {
   }
   const run5 = ctx.run;
   const agy = run5 === void 0 ? null : await findAgy(ctx);
-  if (run5 === void 0 || agy === null) return fail(NO_AGY, "Nothing was written.");
+  if (run5 === void 0 || agy === null) return fail2(NO_AGY, "Nothing was written.");
   const staged = stageAntigravityPlugin(plan2, ctx.tmpRoot ?? os6.tmpdir());
   try {
     for (let attempt = 1; ; attempt += 1) {
@@ -42906,7 +42918,7 @@ async function installAntigravity(ctx) {
       const said = output(result);
       const busy = /access is denied|being used by another process/i.test(said);
       if (!busy || attempt >= INSTALL_TRIES) {
-        return fail(`agy plugin install failed:`, said === "" ? "(no output)" : said);
+        return fail2(`agy plugin install failed:`, said === "" ? "(no output)" : said);
       }
       await sleep2(ctx.retryWaitMs ?? RETRY_WAIT_MS);
     }
@@ -42916,7 +42928,7 @@ async function installAntigravity(ctx) {
   const after = inspectPluginFolder(plan2.dir, HOST3);
   const exact = after.state === "installed" && after.record.files["brain.mjs"] === plan2.record.files["brain.mjs"] && after.changed.length + after.missing.length + after.unknown.length === 0;
   if (!exact) {
-    return fail(
+    return fail2(
       `agy reported success, but ${plan2.dir} does not hold exactly what was installed. Check it with: brain doctor`
     );
   }
@@ -42931,9 +42943,9 @@ async function installAntigravity(ctx) {
 }
 async function uninstallAntigravity(ctx) {
   const lines = [];
-  const fail = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
+  const fail2 = (...why3) => ({ code: 1, lines: [...lines, ...why3] });
   const plan2 = planAntigravityUninstall(ctx.home);
-  if (plan2.state === "refused") return fail(plan2.reason, "Nothing was removed.");
+  if (plan2.state === "refused") return fail2(plan2.reason, "Nothing was removed.");
   if (plan2.legacy) lines.push(LEGACY_NOTICE(ctx.home));
   if (plan2.state === "absent") {
     return { code: 0, lines: [...lines, `Nothing to remove: ${plan2.dir} does not exist.`] };
@@ -42951,17 +42963,17 @@ async function uninstallAntigravity(ctx) {
   }
   const run5 = ctx.run;
   const agy = run5 === void 0 ? null : await findAgy(ctx);
-  if (run5 === void 0 || agy === null) return fail(NO_AGY, "Nothing was removed.");
+  if (run5 === void 0 || agy === null) return fail2(NO_AGY, "Nothing was removed.");
   const result = await run5(agy, ["plugin", "uninstall", PLUGIN_NAME], {
     timeoutMs: COMMAND_TIMEOUT_MS,
     cwd: ctx.home
   });
   if (result.code !== 0) {
     const said = output(result);
-    return fail("agy plugin uninstall failed:", said === "" ? "(no output)" : said);
+    return fail2("agy plugin uninstall failed:", said === "" ? "(no output)" : said);
   }
   if (fs24.existsSync(plan2.dir)) {
-    return fail(
+    return fail2(
       `agy reported success, but ${plan2.dir} is still there. Close Antigravity and run this again.`
     );
   }
@@ -45097,10 +45109,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path36, kind, phase, title, cwd }) => guarded(
+    ({ path: path37, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path36, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path37, kind, phase, title, owner: false })
       )
     )
   );
@@ -45961,6 +45973,62 @@ function runBenchmark(fixturesDir) {
   }
 }
 
+// src/ui/lock.ts
+import fs33 from "node:fs";
+import path34 from "node:path";
+var UI_LOCK_FILENAME = "ui.lock";
+var UiRunningError = class extends Error {
+  constructor(port) {
+    super(`brain ui is already running on port ${String(port)}.`);
+    this.port = port;
+    this.name = "UiRunningError";
+  }
+  port;
+};
+function read3(file) {
+  try {
+    const raw = JSON.parse(fs33.readFileSync(file, "utf8"));
+    if (typeof raw !== "object" || raw === null) return null;
+    const { pid, port, startedAt } = raw;
+    if (typeof pid !== "number" || typeof port !== "number") return null;
+    return { pid, port, startedAt: typeof startedAt === "string" ? startedAt : "" };
+  } catch {
+    return null;
+  }
+}
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+function acquireUiLock(dir, port) {
+  const file = path34.join(dir, UI_LOCK_FILENAME);
+  const record4 = { pid: process.pid, port, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  const text4 = JSON.stringify(record4);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      fs33.writeFileSync(file, text4, { flag: "wx" });
+      break;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+      const held = read3(file);
+      if (held !== null && alive(held.pid)) throw new UiRunningError(held.port);
+      fs33.rmSync(file, { force: true });
+      if (attempt === 1) throw err;
+    }
+  }
+  return {
+    release: () => {
+      const held = read3(file);
+      if (held?.pid === record4.pid && held.port === record4.port) fs33.rmSync(file, { force: true });
+    }
+  };
+}
+
 // src/cli/main.ts
 var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "store",
@@ -45997,7 +46065,8 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "shell",
   "profile",
   "limit",
-  "expected"
+  "expected",
+  "port"
 ]);
 var SWITCHES = /* @__PURE__ */ new Set([
   "yes",
@@ -46015,7 +46084,8 @@ var SWITCHES = /* @__PURE__ */ new Set([
   "json",
   "all",
   "refresh",
-  "failed"
+  "failed",
+  "no-open"
 ]);
 function parseArgs(argv) {
   const positionals = [];
@@ -46119,6 +46189,8 @@ var HELP = [
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
+  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (read-only;",
+  "                                  needs a terminal; Enter prints a fresh link, Ctrl+C stops)",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
   "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
   "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
@@ -46230,7 +46302,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward3(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward3(path34.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward3(path35.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -46266,7 +46338,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path34.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -46353,7 +46425,7 @@ Nothing was written.`);
         home: io2.home,
         env: io2.env,
         nodePath: io2.nodePath ?? process.execPath,
-        bundlePath: path34.resolve(io2.bundlePath)
+        bundlePath: path35.resolve(io2.bundlePath)
       })
     );
   }
@@ -46439,7 +46511,7 @@ async function antigravity(args, io2, removing2) {
   const repoRoot = findDevRepoRoot(io2.moduleDir);
   const ctx = {
     home: io2.home,
-    localAppData: io2.localAppData ?? path34.join(io2.home, "AppData", "Local"),
+    localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
     // A program is never taken from the folder brain was started in, or from the repo.
     untrusted: [io2.cwd, ...repoRoot === void 0 ? [] : [repoRoot]],
     bundlePath: io2.bundlePath,
@@ -46773,7 +46845,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path34.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -46812,8 +46884,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag("fixtures");
-        const fixtures = given !== void 0 ? path34.resolve(cwd, given) : repo === void 0 ? void 0 : path34.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs33.existsSync(path34.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path35.resolve(cwd, given) : repo === void 0 ? void 0 : path35.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs34.existsSync(path35.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -46999,7 +47071,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path34.resolve(cwd, target),
+            file: path35.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -47123,7 +47195,7 @@ ${HELP}`);
             io2.err(`${found.problem}. Nothing is observed until it is fixed.`);
             return 1;
           }
-          const where = path34.resolve(io2.cwd, rest[1]);
+          const where = path35.resolve(io2.cwd, rest[1]);
           const root = insideAllowlist(found.roots, where);
           io2.out(
             root === null ? `${where} is not inside the allowlist.` : `${where} is inside ${root}.`
@@ -47194,8 +47266,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path34.resolve(cwd, folder2);
-        if (!fs33.existsSync(root) || !fs33.statSync(root).isDirectory()) {
+        const root = path35.resolve(cwd, folder2);
+        if (!fs34.existsSync(root) || !fs34.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -47216,7 +47288,7 @@ ${HELP}`);
       case "seed": {
         const file = need(rest[0] ?? "", "brain seed <file.json>");
         if (file === null) return 2;
-        const data = JSON.parse(fs33.readFileSync(path34.resolve(cwd, file), "utf8"));
+        const data = JSON.parse(fs34.readFileSync(path35.resolve(cwd, file), "utf8"));
         io2.out(json(service.seed(data)));
         return 0;
       }
@@ -47425,14 +47497,14 @@ ${HELP}`);
           return 1;
         }
         const ask2 = io2.ask.bind(io2);
-        const file = path34.resolve(cwd, rest[1]);
+        const file = path35.resolve(cwd, rest[1]);
         let answers;
         try {
-          if (fs33.statSync(file).size > ANSWERS_MAX_BYTES) {
+          if (fs34.statSync(file).size > ANSWERS_MAX_BYTES) {
             io2.err(`${file} is larger than 256 KB. Nothing was changed.`);
             return 2;
           }
-          const raw = fs33.readFileSync(file, "utf8");
+          const raw = fs34.readFileSync(file, "utf8");
           const parsed = BootstrapAnswers.safeParse(
             JSON.parse(raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw)
           );
@@ -47454,7 +47526,7 @@ ${HELP}`);
         const yes = async (question) => /^y(es)?$/i.test((await ask2(`${question} [y/n] `)).trim());
         const known = service.listProjects();
         const taken = new Set(known.map((p) => p.id));
-        const sameRoot = (a, b) => process.platform === "win32" ? path34.resolve(a).toLowerCase() === path34.resolve(b).toLowerCase() : path34.resolve(a) === path34.resolve(b);
+        const sameRoot = (a, b) => process.platform === "win32" ? path35.resolve(a).toLowerCase() === path35.resolve(b).toLowerCase() : path35.resolve(a) === path35.resolve(b);
         const projectPlan = [];
         for (const root of answers.projectRoots) {
           const why3 = folderRefusal(root, io2.home);
@@ -47470,7 +47542,7 @@ ${HELP}`);
           }
           const id = projectIdFor(root, taken);
           taken.add(id);
-          const accepted = await yes(`Register ${path34.resolve(root)} as project ${id}?`);
+          const accepted = await yes(`Register ${path35.resolve(root)} as project ${id}?`);
           projectPlan.push({ root, id, add: true, accepted });
         }
         const allowRoots = [];
@@ -47485,7 +47557,7 @@ ${HELP}`);
             io2.out(`Already in the allowlist: ${root}`);
             continue;
           }
-          if (await yes(`Let the observer watch ${path34.resolve(root)}?`)) allowRoots.push(root);
+          if (await yes(`Let the observer watch ${path35.resolve(root)}?`)) allowRoots.push(root);
         }
         const shellOn = answers.allowlist.shell && !(current.state === "ok" && current.shell) ? await yes("Turn shell capture on (program names only, never arguments)?") : false;
         const transcriptsOff = !answers.allowlist.transcripts && !(current.state === "ok" && !current.transcripts) ? await yes("Turn transcript watching off?") : false;
@@ -47517,8 +47589,8 @@ ${HELP}`);
         for (const p of added) {
           service.saveProject({
             id: p.id,
-            name: path34.basename(path34.resolve(p.root)),
-            root: path34.resolve(p.root),
+            name: path35.basename(path35.resolve(p.root)),
+            root: path35.resolve(p.root),
             aliases: [],
             domains: [],
             purpose: "",
@@ -47621,6 +47693,36 @@ ${HELP}`);
       case "backup":
         io2.out(json(service.backup()));
         return 0;
+      case "ui": {
+        if (!ownerAtTerminal("brain ui")) return 2;
+        const portText = flag("port");
+        if (portText !== void 0 && !/^[0-9]{1,5}$/.test(portText)) {
+          io2.err("Usage: brain ui [--port <n>] [--no-open]");
+          return 2;
+        }
+        const store = service.uiStore();
+        if (!store.current) {
+          io2.err(
+            `The store is at schema ${String(store.schema)}; this build expects ${String(STORE_SCHEMA)}. Run "brain status" from a terminal first. Nothing was changed.`
+          );
+          return 2;
+        }
+        if (io2.startUi === void 0) {
+          io2.err("brain ui is not available here.");
+          return 2;
+        }
+        try {
+          await io2.startUi(service, {
+            port: portText === void 0 ? void 0 : Number(portText),
+            open: !args.switches.has("no-open")
+          });
+        } catch (err) {
+          if (!(err instanceof UiRunningError)) throw err;
+          io2.err(err.message);
+          return 2;
+        }
+        return null;
+      }
       case "approve":
       case "reject": {
         const batchId = flag("batch");
@@ -47734,7 +47836,7 @@ ${HELP}`);
       case "import": {
         const file = need(rest[0] ?? "", "brain import <file.md>");
         if (file === null) return 2;
-        io2.out(json(service.importMarkdown(path34.resolve(cwd, file))));
+        io2.out(json(service.importMarkdown(path35.resolve(cwd, file))));
         return 0;
       }
       case "promote": {
@@ -47817,6 +47919,258 @@ function renderRefresh(r) {
   ].join("\n");
 }
 
+// src/ui/server.ts
+import http from "node:http";
+
+// src/ui/auth.ts
+import crypto7 from "node:crypto";
+var SECRET_HEADER = "x-brain-ui";
+var CODE_LIFETIME_MS = 12e4;
+function token() {
+  return crypto7.randomBytes(32).toString("base64url");
+}
+function same2(a, b) {
+  const left = crypto7.createHash("sha256").update(a).digest();
+  const right = crypto7.createHash("sha256").update(b).digest();
+  return crypto7.timingSafeEqual(left, right);
+}
+function createAuth(now = () => /* @__PURE__ */ new Date()) {
+  const secret = token();
+  const codes = /* @__PURE__ */ new Map();
+  return {
+    newCode() {
+      const at = now().getTime();
+      for (const [code2, issued] of codes) if (at - issued > CODE_LIFETIME_MS) codes.delete(code2);
+      const code = token();
+      codes.set(code, at);
+      return code;
+    },
+    exchange(code) {
+      let match2 = null;
+      for (const known of codes.keys()) if (same2(known, code)) match2 = known;
+      if (match2 === null) return null;
+      const issued = codes.get(match2) ?? 0;
+      codes.delete(match2);
+      return now().getTime() - issued > CODE_LIFETIME_MS ? null : secret;
+    },
+    check(req, port) {
+      const hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
+      if (!hosts.includes((req.headers.host ?? "").toLowerCase())) return "bad-host";
+      const origin = req.headers.origin;
+      if (origin !== void 0 && !hosts.some((h) => origin === `http://${h}`)) {
+        return "bad-origin";
+      }
+      const given = req.headers[SECRET_HEADER];
+      if (typeof given !== "string" || given === "" || !same2(given, secret)) return "no-secret";
+      return "ok";
+    }
+  };
+}
+
+// src/ui/read-db.ts
+import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
+var StoreChangedError = class extends Error {
+  constructor(found) {
+    super(`The store is at schema ${String(found)}; this build expects ${String(STORE_SCHEMA)}.`);
+    this.name = "StoreChangedError";
+  }
+};
+var BUSY_WAIT_MS = 500;
+function openReadOnly(file) {
+  const sqlite = new DatabaseSync3(file, { readOnly: true });
+  try {
+    sqlite.exec(`PRAGMA busy_timeout = ${String(BUSY_WAIT_MS)}`);
+  } catch (err) {
+    sqlite.close();
+    throw err;
+  }
+  return {
+    sqlite,
+    close: () => {
+      sqlite.close();
+    },
+    assertCurrent: () => {
+      const found = Number(sqlite.prepare("PRAGMA user_version").get()?.["user_version"]);
+      if (found !== STORE_SCHEMA) throw new StoreChangedError(found);
+    }
+  };
+}
+function isBusy(err) {
+  if (!(err instanceof Error)) return false;
+  const code = err.errcode;
+  if (typeof code === "number") return (code & 255) === 5 || (code & 255) === 6;
+  return /database is locked|database table is locked/i.test(err.message);
+}
+
+// src/ui/server.ts
+var MAX_BODY_BYTES = 64 * 1024;
+var routes = [];
+function registerRoute(method, pattern, route2) {
+  routes.push({ method, parts: pattern.split("/"), route: route2 });
+}
+function match(method, pathname) {
+  const parts = pathname.split("/");
+  for (const known of routes) {
+    if (known.method !== method || known.parts.length !== parts.length) continue;
+    const params = {};
+    const fits = known.parts.every((want, i) => {
+      const have = parts[i] ?? "";
+      if (want.startsWith(":")) {
+        params[want.slice(1)] = decodeURIComponent(have);
+        return have !== "";
+      }
+      return want === have;
+    });
+    if (fits) return { route: known.route, params };
+  }
+  return null;
+}
+registerRoute("GET", "/api/status", ({ service }) => {
+  const status = service.status();
+  return {
+    schema: status.store.schema,
+    knowledge: status.knowledge,
+    learning: status.learning
+  };
+});
+var BadRequest = class extends Error {
+};
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new BadRequest("body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const text4 = Buffer.concat(chunks).toString("utf8");
+      if (text4 === "") {
+        resolve(void 0);
+        return;
+      }
+      try {
+        resolve(JSON.parse(text4));
+      } catch {
+        reject(new BadRequest("body is not JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+function send(res, status, body) {
+  const text4 = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(text4),
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff"
+  });
+  res.end(text4);
+}
+var fail = (res, status, error2) => {
+  send(res, status, { error: error2 });
+};
+async function startUiServer(options) {
+  const { service } = options;
+  const store = service.uiStore();
+  const auth = createAuth(options.now);
+  let port = 0;
+  async function handle(req, res) {
+    const url2 = new URL(req.url ?? "/", "http://127.0.0.1");
+    const verdict3 = auth.check(req, port);
+    if (verdict3 === "bad-host" || verdict3 === "bad-origin") {
+      fail(res, 403, verdict3);
+      return;
+    }
+    const exchange = req.method === "POST" && url2.pathname === "/api/exchange";
+    if (!url2.pathname.startsWith("/api/")) {
+      fail(res, 404, "not-found");
+      return;
+    }
+    if (verdict3 === "no-secret" && !exchange) {
+      fail(res, 401, "no-secret");
+      return;
+    }
+    const body = req.method === "POST" ? await readBody(req) : void 0;
+    if (exchange) {
+      const code = body?.code;
+      const secret = typeof code === "string" ? auth.exchange(code) : null;
+      if (typeof code !== "string") fail(res, 400, "bad-request");
+      else if (secret === null) fail(res, 401, "no-secret");
+      else send(res, 200, { secret });
+      return;
+    }
+    const found = match(req.method ?? "", url2.pathname);
+    if (found === null) {
+      fail(res, 404, "not-found");
+      return;
+    }
+    const db = openReadOnly(store.file);
+    try {
+      db.assertCurrent();
+      const result = await found.route({
+        db,
+        service,
+        url: url2,
+        body,
+        params: found.params
+      });
+      send(res, 200, result ?? null);
+    } finally {
+      db.close();
+    }
+  }
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      if (res.headersSent) {
+        res.destroy();
+      } else if (err instanceof BadRequest) {
+        fail(res, 400, "bad-request");
+      } else if (err instanceof StoreChangedError) {
+        fail(res, 409, "store-changed");
+      } else if (isBusy(err)) {
+        fail(res, 503, "store-busy");
+      } else {
+        fail(res, 500, "internal");
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  port = typeof address === "object" && address !== null ? address.port : 0;
+  let lock;
+  try {
+    lock = acquireUiLock(store.dir, port);
+  } catch (err) {
+    server.close();
+    server.closeAllConnections();
+    throw err;
+  }
+  return {
+    port,
+    link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
+    close: () => new Promise((resolve) => {
+      lock.release();
+      server.close(() => {
+        resolve();
+      });
+      server.closeAllConnections();
+    })
+  };
+}
+
 // src/index.ts
 refuseCurrentFolderSearch();
 var STDIN_WAIT_MS = 2e3;
@@ -47864,11 +48218,11 @@ function ask(question) {
   });
 }
 var givenRoot = process.env["SystemRoot"] ?? "";
-var systemRoot = path35.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
+var systemRoot = path36.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
 var run4 = makeRunner({
   spawn: spawnProgram,
   killTree: (pid) => {
-    spawnSync2(path35.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path36.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -47878,6 +48232,23 @@ var run4 = makeRunner({
   comSpec: process.env["ComSpec"]
 });
 var self = fileURLToPath(import.meta.url);
+function openInBrowser(link) {
+  const windows3 = process.platform === "win32";
+  const opener = windows3 ? path36.win32.join(systemRoot, "System32", "cmd.exe") : programPath(process.platform === "darwin" ? "open" : "xdg-open", { cwd: os8.tmpdir() });
+  if (opener === null) return;
+  const args = windows3 ? ["/c", "start", '""', link] : [link];
+  try {
+    const child = spawn2(opener, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      windowsVerbatimArguments: windows3
+    });
+    child.on("error", () => void 0);
+    child.unref();
+  } catch {
+  }
+}
 var io = {
   out: (text4) => process.stdout.write(`${text4}
 `),
@@ -47889,17 +48260,41 @@ var io = {
     endOnSignals(server, process, () => process.exit(0));
     await server.connect(new StdioServerTransport());
   },
+  startUi: async (service, options) => {
+    const ui = await startUiServer({
+      service,
+      port: options.port,
+      staticDir: path36.join(path36.dirname(self), "ui"),
+      now: () => /* @__PURE__ */ new Date()
+    });
+    const first = ui.link();
+    process.stdout.write(`Project Brain is at ${first}
+`);
+    if (options.open) openInBrowser(first);
+    process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
+    const lines = readline.createInterface({ input: process.stdin });
+    lines.on("line", () => {
+      process.stdout.write(`${ui.link()}
+`);
+    });
+    const stop = () => {
+      lines.close();
+      void ui.close().then(() => process.exit(0));
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  },
   confirm: confirm2,
   ask,
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path35.dirname(self),
+  moduleDir: path36.dirname(self),
   bundlePath: self,
   nodePath: process.execPath,
   home: os8.homedir(),
-  appData: process.env["APPDATA"] ?? path35.join(os8.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path35.join(os8.homedir(), "AppData", "Local"),
+  appData: process.env["APPDATA"] ?? path36.join(os8.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path36.join(os8.homedir(), "AppData", "Local"),
   run: run4
 };
 try {

@@ -92,6 +92,11 @@ const ALLOWED: readonly { readonly prefix: string; readonly why: string }[] = [
   { prefix: "src/observer/shell-snippets.ts", why: "the text of the shell block; no store access" },
   { prefix: "src/observer/spool-files.ts", why: "the spool and roots files; no store access" },
   { prefix: "src/retrieval/tokens.ts", why: "characters / 4; no store access" },
+  { prefix: "src/ui/lock.ts", why: "the one-server lock file and its error; no store access" },
+  {
+    prefix: "src/ui/server.ts",
+    why: "the local web page's server: opens the store read-only itself and writes nothing; owner actions will go through the service",
+  },
 ];
 
 /** Never, from transport code. Checked before the allowed list. */
@@ -428,6 +433,7 @@ const CLI_EXEMPT: Readonly<Record<string, string>> = {
     "json-merge and printed forms: edit a host's config file only (shown, then --yes); the claude-code form has rows",
   uninstall:
     "json-merge and printed forms: restore a host's config file only; the claude-code form has rows",
+  ui: "owner at a terminal only; starts a local server that opens the store read-only and writes nothing; owner actions arrive in later tasks and get rows then",
 };
 
 function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {
