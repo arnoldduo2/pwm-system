@@ -48057,7 +48057,10 @@ function placeholder(row3) {
   }
   if ("triggers" in bare) bare["triggers"] = [];
   if (Array.isArray(bare["evidence"])) {
-    bare["evidence"] = bare["evidence"].map((e) => ({ ...e, pointer: null }));
+    bare["evidence"] = bare["evidence"].map((e) => ({
+      kind: e.kind,
+      pointer: null
+    }));
   }
   if (Array.isArray(bare["revisions"])) {
     bare["revisions"] = bare["revisions"].map((r) => ({ ...r, reason: null }));
@@ -48248,7 +48251,7 @@ function linkedFrom(db, id) {
   for (const ref of refsTo(db, entries)) add(ref);
   for (const n of column(
     db,
-    "SELECT proposal_id FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND proposal_id IS NOT NULL",
+    "SELECT CAST(proposal_id AS TEXT) FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND proposal_id IS NOT NULL",
     id
   )) {
     add({ id: n, kind: "proposal", label: `proposal p${n}` });
@@ -48275,7 +48278,11 @@ function entryPage(db, id) {
       at: r.createdAt,
       reason: r.reason
     })),
-    evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => ({ kind: asText(r["kind"]), pointer: asText(r["pointer"]) })),
+    evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => {
+      const kind = asText(r["kind"]);
+      const pointer2 = asText(r["pointer"]);
+      return kind === "entry" ? { kind, pointer: pointer2, ref: refFor(db, pointer2) } : { kind, pointer: pointer2 };
+    }),
     replaces: refsTo(
       db,
       predecessorsOf(db, id).map((p) => p.id)

@@ -71,7 +71,7 @@ export interface EntryRow {
 export interface EntryPage extends EntryRow {
   readonly triggers: string[];
   readonly revisions: { revision: number; at: string; reason: string | null }[];
-  readonly evidence: { kind: string; pointer: string | null }[];
+  readonly evidence: { kind: string; pointer: string | null; ref?: Ref }[];
   readonly replaces: Ref[];
   readonly replacedBy: Ref | null;
   readonly variantOf: Ref | null;

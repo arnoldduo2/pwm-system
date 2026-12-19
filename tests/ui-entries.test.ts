@@ -333,7 +333,9 @@ describe("ui entry queries", () => {
     expect(variant.body.variantOf).toMatchObject({ id: "base-one", label: "The base entry." });
     const needs = await getPage(brain, "/api/entries/needs-one");
     expect(needs.body.dependsOn.map((r) => r.id)).toEqual(["base-one"]);
-    expect(needs.body.evidence).toEqual([{ kind: "entry", pointer: "base-one" }]);
+    expect(needs.body.evidence).toMatchObject([
+      { kind: "entry", pointer: "base-one", ref: { id: "base-one" } },
+    ]);
   });
 
   it("an entry carries the host of the session that learned it, and sorts by host", async () => {
@@ -360,6 +362,78 @@ describe("ui entry queries", () => {
       ["learned-one", { host: "codex", sessionId: "sess-1" }],
       ["plain-one", { host: null, sessionId: null }],
     ]);
+  });
+
+  it("proposal back-links keep their ids, and dangling links are marked missing", async () => {
+    const brain = world([
+      { id: "target-one", fact: "The target entry." },
+      { id: "gone-var", fact: "A variant that is forgotten." },
+      { id: "gone-dep", fact: "A dependency that is forgotten." },
+      { id: "gone-ev", fact: "An evidence target that is forgotten." },
+      { id: "holder-one", fact: "Holds links.", variantOf: "gone-var" },
+    ]);
+    withStore(brain, (db) => {
+      for (const n of [11, 12]) {
+        db.sqlite
+          .prepare(
+            `INSERT INTO proposal (id, kind, payload, scope, source_class, origin, content_hash,
+               token_hash, status, created_at)
+             VALUES (?, 'new-entry', '{}', 'instance', 'stated', 'owner', 'h', 't', 'open',
+               '2026-01-01T00:00:00Z')`,
+          )
+          .run(n);
+        db.sqlite
+          .prepare(
+            `INSERT INTO evidence_reference (proposal_id, kind, pointer, created_at)
+             VALUES (?, 'entry', 'target-one', '2026-01-01T00:00:00Z')`,
+          )
+          .run(n);
+      }
+      db.sqlite
+        .prepare(
+          "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('holder-one', 'gone-dep')",
+        )
+        .run();
+      db.sqlite
+        .prepare(
+          `INSERT INTO evidence_reference (entry_id, kind, pointer, created_at)
+           VALUES ('holder-one', 'entry', 'gone-ev', '2026-01-01T00:00:00Z')`,
+        )
+        .run();
+      // A privacy delete removes dependency links itself, so this one is only marked deleted.
+      db.sqlite.prepare("UPDATE entry SET state = 'deleted' WHERE id = 'gone-dep'").run();
+      for (const id of ["gone-var", "gone-ev"]) privacyDelete(db, id, "owner", "other");
+    });
+    const target = await getPage(brain, "/api/entries/target-one");
+    expect(target.body.linkedFrom.map((r) => [r.kind, r.id, r.label])).toEqual([
+      ["proposal", "11", "proposal p11"],
+      ["proposal", "12", "proposal p12"],
+    ]);
+    const holder = await getPage(brain, "/api/entries/holder-one");
+    expect(holder.body.variantOf).toMatchObject({ id: "gone-var", missing: true });
+    expect(holder.body.dependsOn).toMatchObject([{ id: "gone-dep", missing: true }]);
+    expect(holder.body.evidence).toMatchObject([
+      { kind: "entry", pointer: "gone-ev", ref: { id: "gone-ev", missing: true } },
+    ]);
+  });
+
+  it("reveal of a tombstoned entry is refused with 404 and writes no audit row", async () => {
+    const brain = world([{ id: "gone-one", fact: "To be forgotten." }]);
+    withStore(brain, (db) => {
+      privacyDelete(db, "gone-one", "owner", "other");
+    });
+    const { ui, secret } = await sessionOf(brain);
+    const reply = await call(ui.port, "POST", "/api/entries/gone-one/reveal", {
+      headers: authed(ui, secret),
+      body: {},
+    });
+    expect(reply.status).toBe(404);
+    const n = withStore(brain, (db) =>
+      db.sqlite
+        .prepare("SELECT COUNT(*) AS n FROM audit_event WHERE kind = 'entry.revealed'")
+        .get(),
+    );
+    expect(n?.["n"]).toBe(0);
   });
 
   it.each(['"unbalanced', "a AND", "foo*", "-x", "NEAR(", ""])(

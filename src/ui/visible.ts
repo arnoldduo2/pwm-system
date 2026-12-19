@@ -31,7 +31,10 @@ export function placeholder<T extends { sensitive: boolean }>(row: T): T {
   }
   if ("triggers" in bare) bare["triggers"] = [];
   if (Array.isArray(bare["evidence"])) {
-    bare["evidence"] = (bare["evidence"] as object[]).map((e) => ({ ...e, pointer: null }));
+    bare["evidence"] = (bare["evidence"] as { kind: unknown }[]).map((e) => ({
+      kind: e.kind,
+      pointer: null,
+    }));
   }
   if (Array.isArray(bare["revisions"])) {
     bare["revisions"] = (bare["revisions"] as object[]).map((r) => ({ ...r, reason: null }));

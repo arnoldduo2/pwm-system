@@ -237,7 +237,7 @@ function linkedFrom(db: BrainDb, id: string): Ref[] {
   for (const ref of refsTo(db, entries)) add(ref);
   for (const n of column(
     db,
-    "SELECT proposal_id FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND proposal_id IS NOT NULL",
+    "SELECT CAST(proposal_id AS TEXT) FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND proposal_id IS NOT NULL",
     id,
   )) {
     add({ id: n, kind: "proposal", label: `proposal p${n}` });
@@ -270,7 +270,11 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
     evidence: db.sqlite
       .prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id")
       .all(id)
-      .map((r) => ({ kind: asText(r["kind"]), pointer: asText(r["pointer"]) })),
+      .map((r) => {
+        const kind = asText(r["kind"]);
+        const pointer = asText(r["pointer"]);
+        return kind === "entry" ? { kind, pointer, ref: refFor(db, pointer) } : { kind, pointer };
+      }),
     replaces: refsTo(
       db,
       predecessorsOf(db, id).map((p) => p.id),
