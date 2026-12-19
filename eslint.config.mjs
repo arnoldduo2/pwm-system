@@ -8,6 +8,9 @@ export default tseslint.config(
       "**/dist/**",
       "**/coverage/**",
       "plugin/server/**",
+      // The separate React app and its build output (the app has its own eslint config).
+      "ui/**",
+      "plugin/ui/**",
       // Build output of src/plugins/opencode, which is linted.
       "plugin/opencode/**",
       ".project-brain/**",

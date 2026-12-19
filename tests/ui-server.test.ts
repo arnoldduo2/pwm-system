@@ -74,7 +74,7 @@ describe("ui server", () => {
     const lost = await call(ui.port, "GET", "/api/nothing", { headers: authed(ui, secret) });
     expect([lost.status, lost.body]).toEqual([404, { error: "not-found" }]);
     const page = await call(ui.port, "GET", "/", { headers: authed(ui, secret) });
-    expect(page.status).toBe(404);
+    expect(page.status).toBe(503); // the test's static folder holds no build
     const bad = await call(ui.port, "POST", "/api/exchange", {
       headers: { host: `127.0.0.1:${String(ui.port)}` },
       body: { code: 5 },

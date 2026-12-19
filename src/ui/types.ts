@@ -19,7 +19,7 @@ export interface UiServerOptions {
   readonly service: BrainService;
   /** 0 or absent: any free port. */
   readonly port?: number | undefined;
-  /** Where the built front end lives. Nothing is served from it yet. */
+  /** Where the built front end lives (plugin/ui, beside plugin/server). */
   readonly staticDir: string;
   readonly now: () => Date;
 }

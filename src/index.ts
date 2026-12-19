@@ -125,7 +125,7 @@ const io: CliIo = {
     const ui = await startUiServer({
       service,
       port: options.port,
-      staticDir: path.join(path.dirname(self), "ui"),
+      staticDir: path.join(path.dirname(self), "..", "ui"),
       now: () => new Date(),
     });
     const first = ui.link();

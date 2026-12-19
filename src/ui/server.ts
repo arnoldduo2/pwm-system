@@ -7,6 +7,7 @@ import { registerEntryRoutes } from "./queries/entries.js";
 import { registerSessionRoutes } from "./queries/sessions.js";
 import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
+import { serveStatic } from "./static.js";
 import { BadRequest } from "./types.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
@@ -116,7 +117,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
     }
     const exchange = req.method === "POST" && url.pathname === "/api/exchange";
     if (!url.pathname.startsWith("/api/")) {
-      fail(res, 404, "not-found");
+      if (!serveStatic(req, res, options.staticDir)) fail(res, 404, "not-found");
       return;
     }
     // The exchange is how a caller gets its secret, so it is the one call that may lack it.

@@ -8,7 +8,7 @@ var __export = (target, all) => {
 
 // src/index.ts
 import os8 from "node:os";
-import path36 from "node:path";
+import path37 from "node:path";
 import { spawn as spawn2, spawnSync as spawnSync2 } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -307,10 +307,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path37) {
-  if (!path37)
+function getElementAtPath(obj, path38) {
+  if (!path38)
     return obj;
-  return path37.reduce((acc, key) => acc?.[key], obj);
+  return path38.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -650,11 +650,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path37, issues) {
+function prefixIssues(path38, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path37);
+    iss.path.unshift(path38);
     return iss;
   });
 }
@@ -1115,16 +1115,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path37 = []) => {
+  const processError = (error3, path38 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path37, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path38, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path37, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path38, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path37, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path38, ...issue2.path]);
       } else {
-        const fullpath = [...path37, ...issue2.path];
+        const fullpath = [...path38, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -10496,9 +10496,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path37 = issue2.path.map(String);
-      const key = path37.length > 0 ? path37.join(".") : "_meta";
-      if (path37.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path38 = issue2.path.map(String);
+      const key = path38.length > 0 ? path38.join(".") : "_meta";
+      if (path38.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -10806,17 +10806,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path37, reachable) => {
+  const visit = (node2, path38, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path37.length === 0) return `${pathName(path37)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path38.length === 0) return `${pathName(path38)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path37)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path37)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path38)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path38)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path37)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path38)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -10825,14 +10825,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower2, raw);
       declarations.push({
-        path: path37,
+        path: path38,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path37, key], reachable);
+      const fault$1 = visit(child, [...path38, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -10840,7 +10840,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path37, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path38, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -10885,8 +10885,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path37) {
-  return path37.length === 0 ? "<root>" : path37.join(".");
+function pathName(path38) {
+  return path38.length === 0 ? "<root>" : path38.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -11139,7 +11139,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path37, vendor, unsupported) {
+function walkProperty(node2, path38, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -11147,8 +11147,8 @@ function walkProperty(node2, path37, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path37}.${key}`);
-  } else unsupported.push(`${path37}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path38}.${key}`);
+  } else unsupported.push(`${path38}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -11165,11 +11165,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path37 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path37}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path38 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path38}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path37 ? `${path37}.${key}` : key;
+    const childPath = path38 ? `${path38}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -15307,8 +15307,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str5.length; i++) if (str5[i] === token2) ind++;
     return ind;
   }
-  function removeDotSegments(path37) {
-    let input = path37;
+  function removeDotSegments(path38) {
+    let input = path38;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -15646,8 +15646,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path37 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path37 && path37 !== "/" ? path37 : void 0;
+      const path38 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path38 && path38 !== "/" ? path38 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -19750,11 +19750,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list3, fs35, exportName) {
+  function addFormats2(ajv, list3, fs36, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list3) ajv.addFormat(f, fs35[f]);
+    for (const f of list3) ajv.addFormat(f, fs36[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -27739,9 +27739,9 @@ function checkablePath(verify, projectRoot) {
   if (drive || asked.startsWith("/")) return asked;
   if (projectRoot === null) return null;
   const root = projectRoot.replaceAll("\\", "/").replace(/\/+$/, "");
-  const inside2 = rest.split("/").filter((s) => s !== "" && s !== ".").join("/");
-  if (root === "" || remote(root) || inside2 === "") return null;
-  return `${root}/${inside2}`;
+  const inside3 = rest.split("/").filter((s) => s !== "" && s !== ".").join("/");
+  if (root === "" || remote(root) || inside3 === "") return null;
+  return `${root}/${inside3}`;
 }
 function present2(p) {
   fs6.lstatSync(p);
@@ -30381,7 +30381,7 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
     const sum = shell === "bash" && inner === ")" && src.charAt(at + skip) === "(";
     return lex(src, shell, at + skip, inner, nesting + 1, out, sum);
   };
-  const inside2 = (start, stop) => {
+  const inside3 = (start, stop) => {
     const limited = src.slice(0, stop);
     let j = start;
     while (j < stop) {
@@ -30418,7 +30418,7 @@ function lex(src, shell, from, closer, nesting, out, arithmetic = false, comment
       }
       doc.piece.input = lines.join("\n");
       if (!closed) doc.piece.broken = true;
-      if (!doc.quoted) inside2(start, stop);
+      if (!doc.quoted) inside3(start, stop);
     }
     return Math.min(pos, src.length);
   };
@@ -30540,7 +30540,7 @@ ${n}@`, i + 2);
       const start = src.indexOf("\n", i) + 1;
       add(src.slice(start, stop), true);
       if (close === -1) piece.broken = true;
-      if (n === '"') inside2(start, stop);
+      if (n === '"') inside3(start, stop);
       i = close === -1 ? src.length : close + 3;
     } else if (c === "'") {
       let j = i + 1;
@@ -33111,7 +33111,7 @@ function removeInTransaction(db, projectId, dryRun) {
       "SELECT id FROM entry WHERE project_id = ? ORDER BY id",
       projectId
     ).map((r) => text(r, "id"));
-    const inside2 = new Set(entries);
+    const inside3 = new Set(entries);
     if (entries.length > 0) {
       const links = rows3(
         db,
@@ -33150,7 +33150,7 @@ function removeInTransaction(db, projectId, dryRun) {
     const proposals = proposalRows.map((r) => int2(r, "id"));
     const keptEntries = [
       ...new Set(
-        proposalRows.map((r) => text(r, "result_entry_id")).filter((e) => e !== "" && !inside2.has(e))
+        proposalRows.map((r) => text(r, "result_entry_id")).filter((e) => e !== "" && !inside3.has(e))
       )
     ].sort();
     const feedback = rows3(
@@ -42562,9 +42562,9 @@ function parseRecord(text4, host) {
   );
   return safe2 ? value : null;
 }
-function contents(dir, inside2 = "") {
-  return fs23.readdirSync(path24.join(dir, inside2), { withFileTypes: true }).flatMap((entry) => {
-    const relative = inside2 === "" ? entry.name : `${inside2}/${entry.name}`;
+function contents(dir, inside3 = "") {
+  return fs23.readdirSync(path24.join(dir, inside3), { withFileTypes: true }).flatMap((entry) => {
+    const relative = inside3 === "" ? entry.name : `${inside3}/${entry.name}`;
     if (entry.isDirectory()) return contents(dir, relative);
     return [{ path: relative, link: !entry.isFile() }];
   });
@@ -45141,10 +45141,10 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
         cwd: Cwd
       })
     },
-    ({ path: path37, kind, phase, title, cwd }) => guarded(
+    ({ path: path38, kind, phase, title, cwd }) => guarded(
       () => (
         // owner: false. An agent may only track its own project's documents.
-        service.trackArtifact({ ...where(cwd), file: path37, kind, phase, title, owner: false })
+        service.trackArtifact({ ...where(cwd), file: path38, kind, phase, title, owner: false })
       )
     )
   );
@@ -48889,6 +48889,75 @@ function isBusy(err) {
   return /database is locked|database table is locked/i.test(err.message);
 }
 
+// src/ui/static.ts
+import fs35 from "node:fs";
+import path36 from "node:path";
+var CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+var TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8"
+};
+var HEADERS = {
+  "content-security-policy": CSP,
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store"
+};
+function reply2(res, status, type, body) {
+  const data = typeof body === "string" ? Buffer.from(body, "utf8") : body;
+  res.writeHead(status, { ...HEADERS, "content-type": type, "content-length": data.length });
+  res.end(data);
+}
+function inside2(root, relative) {
+  const wanted = path36.resolve(root, relative);
+  if (wanted !== root && !wanted.startsWith(root + path36.sep)) return null;
+  try {
+    const real3 = fs35.realpathSync(wanted);
+    if (real3 !== root && !real3.startsWith(root + path36.sep)) return null;
+    return fs35.statSync(real3).isFile() ? real3 : null;
+  } catch {
+    return null;
+  }
+}
+function serveStatic(req, res, staticDir) {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  const root = path36.resolve(staticDir);
+  const send2 = (status, type2, body) => {
+    if (req.method === "HEAD") {
+      res.writeHead(status, { ...HEADERS, "content-type": type2 });
+      res.end();
+    } else {
+      reply2(res, status, type2, body);
+    }
+    return true;
+  };
+  const index = inside2(root, "index.html");
+  if (index === null) {
+    return send2(503, TYPES[".txt"] ?? "", 'The page files are missing. Run "pnpm build:ui".');
+  }
+  let relative;
+  try {
+    relative = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
+  } catch {
+    return send2(404, TYPES[".txt"] ?? "", "Not found");
+  }
+  if (relative.includes("\0")) return send2(404, TYPES[".txt"] ?? "", "Not found");
+  relative = relative.replace(/^[/\\]+/, "");
+  const found = relative === "" ? null : inside2(root, relative);
+  const file = found ?? (path36.extname(relative) === "" ? index : null);
+  if (file === null) return send2(404, TYPES[".txt"] ?? "", "Not found");
+  const type = TYPES[path36.extname(file).toLowerCase()] ?? "application/octet-stream";
+  return send2(200, type, fs35.readFileSync(file));
+}
+
 // src/ui/server.ts
 var MAX_BODY_BYTES = 64 * 1024;
 var routes = [];
@@ -48972,7 +49041,7 @@ async function startUiServer(options) {
     }
     const exchange = req.method === "POST" && url2.pathname === "/api/exchange";
     if (!url2.pathname.startsWith("/api/")) {
-      fail(res, 404, "not-found");
+      if (!serveStatic(req, res, options.staticDir)) fail(res, 404, "not-found");
       return;
     }
     if (verdict3 === "no-secret" && !exchange) {
@@ -49106,11 +49175,11 @@ function ask(question) {
   });
 }
 var givenRoot = process.env["SystemRoot"] ?? "";
-var systemRoot = path36.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
+var systemRoot = path37.win32.isAbsolute(givenRoot) ? givenRoot : "C:\\Windows";
 var run4 = makeRunner({
   spawn: spawnProgram,
   killTree: (pid) => {
-    spawnSync2(path36.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
+    spawnSync2(path37.win32.join(systemRoot, "System32", "taskkill.exe"), [...killTreeArgs(pid)], {
       windowsHide: true,
       stdio: "ignore",
       timeout: 1e4
@@ -49122,7 +49191,7 @@ var run4 = makeRunner({
 var self = fileURLToPath(import.meta.url);
 function openInBrowser(link) {
   const windows3 = process.platform === "win32";
-  const opener = windows3 ? path36.win32.join(systemRoot, "System32", "cmd.exe") : programPath(process.platform === "darwin" ? "open" : "xdg-open", { cwd: os8.tmpdir() });
+  const opener = windows3 ? path37.win32.join(systemRoot, "System32", "cmd.exe") : programPath(process.platform === "darwin" ? "open" : "xdg-open", { cwd: os8.tmpdir() });
   if (opener === null) return;
   const args = windows3 ? ["/c", "start", '""', link] : [link];
   try {
@@ -49152,7 +49221,7 @@ var io = {
     const ui = await startUiServer({
       service,
       port: options.port,
-      staticDir: path36.join(path36.dirname(self), "ui"),
+      staticDir: path37.join(path37.dirname(self), "..", "ui"),
       now: () => /* @__PURE__ */ new Date()
     });
     const first = ui.link();
@@ -49177,12 +49246,12 @@ var io = {
   interactive: process.stdin.isTTY && process.stdout.isTTY,
   env: process.env,
   cwd: process.cwd(),
-  moduleDir: path36.dirname(self),
+  moduleDir: path37.dirname(self),
   bundlePath: self,
   nodePath: process.execPath,
   home: os8.homedir(),
-  appData: process.env["APPDATA"] ?? path36.join(os8.homedir(), "AppData", "Roaming"),
-  localAppData: process.env["LOCALAPPDATA"] ?? path36.join(os8.homedir(), "AppData", "Local"),
+  appData: process.env["APPDATA"] ?? path37.join(os8.homedir(), "AppData", "Roaming"),
+  localAppData: process.env["LOCALAPPDATA"] ?? path37.join(os8.homedir(), "AppData", "Local"),
   run: run4
 };
 try {

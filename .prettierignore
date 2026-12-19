@@ -3,3 +3,5 @@ plugin/opencode/
 pnpm-lock.yaml
 *.md
 tests/fixtures/
+plugin/ui/
+ui/pnpm-lock.yaml
