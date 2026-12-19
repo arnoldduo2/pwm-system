@@ -5,7 +5,9 @@ import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
 import { registerDocumentRoutes } from "./queries/documents.js";
 import { registerEntryRoutes } from "./queries/entries.js";
 import { registerSessionRoutes } from "./queries/sessions.js";
+import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
+import { BadRequest } from "./types.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -48,9 +50,7 @@ registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sql
 registerEntryRoutes(registerRoute);
 registerSessionRoutes(registerRoute);
 registerDocumentRoutes(registerRoute);
-
-/** Thrown for a request the server cannot read. */
-class BadRequest extends Error {}
+registerTreeRoutes(registerRoute);
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {

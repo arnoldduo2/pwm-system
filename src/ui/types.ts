@@ -49,6 +49,30 @@ export interface Ref {
   readonly private?: true;
 }
 
+/** A request the server cannot read: answered 400 `bad-request`. */
+export class BadRequest extends Error {}
+
+/** A node of the vault tree. A `lazy` node's children are fetched by its `key`. */
+export interface TreeNode {
+  /** Opaque to the front end: it is handed back as `node` and parsed only by the server. */
+  readonly key: string;
+  readonly label: string;
+  readonly count: number;
+  readonly ref?: Ref;
+  readonly children?: TreeNode[];
+  readonly lazy?: true;
+}
+
+/** A project as the UI lists it. Private ones are shown, and marked. */
+export interface ProjectRow {
+  readonly id: string;
+  readonly name: string;
+  readonly private: boolean;
+  readonly entries: number;
+  readonly sessions: number;
+  readonly documents: number;
+}
+
 /** A session as the UI lists it: never its host session id, folder or transcript location. */
 export interface SessionRow {
   readonly id: string;

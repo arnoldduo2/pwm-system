@@ -15,7 +15,7 @@ export const PAGE_SIZE = 50;
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
 /** What is known of an entry without reading its words. */
-interface Meta {
+export interface Meta {
   readonly id: string;
   readonly type: string;
   readonly scope: string;
@@ -61,7 +61,7 @@ function sourcesOf(db: BrainDb): Map<string, { host: string | null; sessionId: s
 }
 
 /** Every entry the store still holds, forgotten ones left out. */
-function allMeta(db: BrainDb): Meta[] {
+export function allMeta(db: BrainDb): Meta[] {
   const found = db.sqlite
     .prepare(
       `SELECT e.id, e.type, e.scope, e.project_id, e.state, r.critical, r.sensitive, r.confidence,

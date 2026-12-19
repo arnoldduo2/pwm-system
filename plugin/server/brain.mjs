@@ -13765,12 +13765,12 @@ var require_applicability = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
   function schemaHasRulesForType({ schema, self: self2 }, type) {
-    const group = self2.RULES.types[type];
-    return group && group !== true && shouldUseGroup(schema, group);
+    const group2 = self2.RULES.types[type];
+    return group2 && group2 !== true && shouldUseGroup(schema, group2);
   }
   exports.schemaHasRulesForType = schemaHasRulesForType;
-  function shouldUseGroup(schema, group) {
-    return group.rules.some((rule) => shouldUseRule(schema, rule));
+  function shouldUseGroup(schema, group2) {
+    return group2.rules.some((rule) => shouldUseRule(schema, rule));
   }
   exports.shouldUseGroup = shouldUseGroup;
   function shouldUseRule(schema, rule) {
@@ -14641,28 +14641,28 @@ var require_validate = /* @__PURE__ */ __commonJSMin(((exports) => {
     }
     if (!opts.jtd) checkStrictTypes(it, types);
     gen.block(() => {
-      for (const group of RULES.rules) groupKeywords(group);
+      for (const group2 of RULES.rules) groupKeywords(group2);
       groupKeywords(RULES.post);
     });
-    function groupKeywords(group) {
-      if (!(0, applicability_1.shouldUseGroup)(schema, group)) return;
-      if (group.type) {
-        gen.if((0, dataType_2.checkDataType)(group.type, data, opts.strictNumbers));
-        iterateKeywords(it, group);
-        if (types.length === 1 && types[0] === group.type && typeErrors) {
+    function groupKeywords(group2) {
+      if (!(0, applicability_1.shouldUseGroup)(schema, group2)) return;
+      if (group2.type) {
+        gen.if((0, dataType_2.checkDataType)(group2.type, data, opts.strictNumbers));
+        iterateKeywords(it, group2);
+        if (types.length === 1 && types[0] === group2.type && typeErrors) {
           gen.else();
           (0, dataType_2.reportTypeError)(it);
         }
         gen.endIf();
-      } else iterateKeywords(it, group);
+      } else iterateKeywords(it, group2);
       if (!allErrors) gen.if((0, codegen_1._)`${names_1.default.errors} === ${errsCount || 0}`);
     }
   }
-  function iterateKeywords(it, group) {
+  function iterateKeywords(it, group2) {
     const { gen, schema, opts: { useDefaults } } = it;
-    if (useDefaults) (0, defaults_1.assignDefaults)(it, group.type);
+    if (useDefaults) (0, defaults_1.assignDefaults)(it, group2.type);
     gen.block(() => {
-      for (const rule of group.rules) if ((0, applicability_1.shouldUseRule)(schema, rule)) keywordCode(it, rule.keyword, rule.definition, group.type);
+      for (const rule of group2.rules) if ((0, applicability_1.shouldUseRule)(schema, rule)) keywordCode(it, rule.keyword, rule.definition, group2.type);
     });
   }
   function checkStrictTypes(it, types) {
@@ -16431,9 +16431,9 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
       const { RULES } = this;
       delete RULES.keywords[keyword];
       delete RULES.all[keyword];
-      for (const group of RULES.rules) {
-        const i = group.rules.findIndex((rule) => rule.keyword === keyword);
-        if (i >= 0) group.rules.splice(i, 1);
+      for (const group2 of RULES.rules) {
+        const i = group2.rules.findIndex((rule) => rule.keyword === keyword);
+        if (i >= 0) group2.rules.splice(i, 1);
       }
       return this;
     }
@@ -27286,9 +27286,9 @@ function listQueue(db, filter) {
     summary: summarise(db, item, known),
     severity: severityOf(db, item.feedbackId)
   }));
-  const group = (s) => s.state === "escalated" ? 0 : 1;
+  const group2 = (s) => s.state === "escalated" ? 0 : 1;
   return found.sort(
-    (a, b) => b.summary.blocks - a.summary.blocks || group(a.summary) - group(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
+    (a, b) => b.summary.blocks - a.summary.blocks || group2(a.summary) - group2(b.summary) || b.severity - a.severity || a.summary.id - b.summary.id
   ).slice(0, filter.limit ?? 50).map((x) => x.summary);
 }
 function countOpenItems(db) {
@@ -29082,9 +29082,9 @@ function families(members2, parentsOf = (entry) => entry.variantOf === null ? []
   const groups = /* @__PURE__ */ new Map();
   for (const member of members2) {
     const key = rootOf(member.entry.id);
-    const group = groups.get(key);
-    if (group === void 0) groups.set(key, [member]);
-    else group.push(member);
+    const group2 = groups.get(key);
+    if (group2 === void 0) groups.set(key, [member]);
+    else group2.push(member);
   }
   return [...groups.values()];
 }
@@ -32777,17 +32777,17 @@ function resolveContext(db, request) {
   const handled = /* @__PURE__ */ new Set();
   for (const s of ordered) {
     if (handled.has(s.entry.id)) continue;
-    const group = groupOf.get(s.entry.id) ?? [s];
-    const ids3 = group.map((member) => member.entry.id);
+    const group2 = groupOf.get(s.entry.id) ?? [s];
+    const ids3 = group2.map((member) => member.entry.id);
     for (const id of ids3) handled.add(id);
     const critical = heldCritical(s.entry.id);
-    const full = instanceCard.length + subjectKit.length + group.length > request.limits.maxEntries || !critical && ordinaryPlaced + group.length > request.limits.maxOrdinaryEntries;
+    const full = instanceCard.length + subjectKit.length + group2.length > request.limits.maxEntries || !critical && ordinaryPlaced + group2.length > request.limits.maxOrdinaryEntries;
     if (full) {
       (critical ? overflowCritical : rejected).push(...ids3);
       continue;
     }
-    if (!critical) ordinaryPlaced += group.length;
-    for (const member of group) {
+    if (!critical) ordinaryPlaced += group2.length;
+    for (const member of group2) {
       (member.entry.scope === "instance" ? instanceCard : subjectKit).push(offer(member));
     }
   }
@@ -35837,9 +35837,9 @@ function observeLines(db, sessionId, options) {
   return withTransaction(db, () => {
     const stored = getObserveMark(db, sessionId);
     if (stored === options.mark || observedToday(db, sessionId) >= OBSERVED_PER_DAY) return null;
-    const slice = sliceAfterMark(options.lines, stored, { fork: options.fork });
-    if (slice.lost === "mark-lost") audit(db, "system", "capture.observe_mark_lost", sessionId);
-    const observation = extract(slice.lines, options.projectRoot);
+    const slice2 = sliceAfterMark(options.lines, stored, { fork: options.fork });
+    if (slice2.lost === "mark-lost") audit(db, "system", "capture.observe_mark_lost", sessionId);
+    const observation = extract(slice2.lines, options.projectRoot);
     const input = isEmpty(observation) ? null : acceptable(recordOf(observation));
     const record4 = input === null ? null : addSessionRecord(db, sessionId, input, { observed: true });
     setObserveMark(db, sessionId, options.mark);
@@ -36080,10 +36080,10 @@ function askFromLines(db, session, options) {
   if (mark2 === void 0 || mark2.length > MARK_MAX) return null;
   const storedMark = getCaptureMark(db, session.id);
   if (storedMark === mark2) return null;
-  const slice = sliceAfterMark(options.lines, storedMark, { fork: options.fork });
-  if (slice.lost !== null) {
+  const slice2 = sliceAfterMark(options.lines, storedMark, { fork: options.fork });
+  if (slice2.lost !== null) {
     setCaptureMark(db, session.id, mark2);
-    const why3 = slice.lost === "mark-lost" ? "capture.mark_lost" : "capture.no_start";
+    const why3 = slice2.lost === "mark-lost" ? "capture.mark_lost" : "capture.no_start";
     audit(db, "system", why3, session.id);
     return null;
   }
@@ -36091,7 +36091,7 @@ function askFromLines(db, session, options) {
     home: options.home,
     projectRoot: options.projectRoot,
     hostSessionId: options.hostSessionId,
-    lines: [...slice.lines],
+    lines: [...slice2.lines],
     mark: mark2
   });
   if (span === null) return null;
@@ -37469,19 +37469,19 @@ function shellDigest(db, projectId, sessionStart) {
     const program = String(r["program"]);
     const sub = r["subcommand"] === null ? "" : String(r["subcommand"]);
     const name = sub === "" ? program : `${program} ${sub}`;
-    const group = groups.get(name) ?? {
+    const group2 = groups.get(name) ?? {
       runs: 0,
       failed: 0,
       codes: /* @__PURE__ */ new Map()
     };
     const n = Number(r["n"]);
     const code = Number(r["code"]);
-    group.runs += n;
+    group2.runs += n;
     if (code !== 0) {
-      group.failed += n;
-      group.codes.set(code, (group.codes.get(code) ?? 0) + n);
+      group2.failed += n;
+      group2.codes.set(code, (group2.codes.get(code) ?? 0) + n);
     }
-    groups.set(name, group);
+    groups.set(name, group2);
   }
   return [...groups.entries()].sort(([an, a], [bn, b]) => b.runs - a.runs || b.failed - a.failed || an.localeCompare(bn)).slice(0, TUNING.shellDigestLines).map(([name, g]) => {
     const worst = [...g.codes.entries()].sort(([, a], [, b]) => b - a)[0];
@@ -43055,11 +43055,11 @@ function codexHooksSnippet(nodePath, bundlePath) {
 function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isOurs(group) {
-  if (!isRecord2(group) || !Array.isArray(group["hooks"]) || group["hooks"].length === 0) {
+function isOurs(group2) {
+  if (!isRecord2(group2) || !Array.isArray(group2["hooks"]) || group2["hooks"].length === 0) {
     return false;
   }
-  return group["hooks"].every((hook) => {
+  return group2["hooks"].every((hook) => {
     const command = isRecord2(hook) ? hook["command"] : void 0;
     return typeof command === "string" && OURS.test(command);
   });
@@ -43186,9 +43186,9 @@ function inspectCodex(home, env) {
       const nodes = [];
       for (const groups of Object.values(events ?? {})) {
         if (!Array.isArray(groups)) continue;
-        for (const group of groups) {
-          if (!isOurs(group)) continue;
-          const first = group["hooks"][0];
+        for (const group2 of groups) {
+          if (!isOurs(group2)) continue;
+          const first = group2["hooks"][0];
           const command = first["command"];
           const quoted2 = [...command.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "");
           if (quoted2[0] !== void 0) nodes.push(quoted2[0]);
@@ -48194,9 +48194,9 @@ function listEntries(db, url2) {
     (m) => (project === "" || m.projectId === project) && (type === "" || m.type === type) && (state === "" || m.state === state) && (!critical || m.critical) && (!unconfirmed || m.unconfirmed)
   ).sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
   const page = pageOf(url2);
-  const slice = hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const slice2 = hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return {
-    rows: slice.map((m) => rowOf2(db, m)),
+    rows: slice2.map((m) => rowOf2(db, m)),
     page,
     pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
     total: hits.length
@@ -48538,6 +48538,322 @@ function registerSessionRoutes(add) {
   add("GET", "/api/search/sessions", ({ db, url: url2 }) => searchSessionRows(viewOf(db), url2));
 }
 
+// src/ui/types.ts
+var BadRequest = class extends Error {
+};
+
+// src/ui/queries/tree.ts
+var asText4 = (value) => typeof value === "string" ? value : "";
+var asNumber3 = (value) => typeof value === "number" ? value : 0;
+var HOSTS2 = [
+  ["claude-code", "Claude Code"],
+  ["codex", "Codex"],
+  ["opencode", "OpenCode"],
+  ["antigravity", "Antigravity"],
+  ["mcp", "MCP"]
+];
+var SEED_LABEL = "owner / seed";
+var hostLabel = (host) => HOSTS2.find(([id]) => id === host)?.[1] ?? host;
+var KINDS = [
+  ["decision", "Decisions"],
+  ["fact", "Facts"],
+  ["procedure", "Procedures"],
+  ["constraint", "Constraints"],
+  ["skill", "Skills"]
+];
+var SESSION_GROUPS = ["records", "entries", "proposals", "documents"];
+var SESSION_ID2 = /^[A-Za-z0-9_-]{1,100}$/;
+function parseKey(by, node2) {
+  const bad = () => {
+    throw new BadRequest("bad node key");
+  };
+  const parts = node2.split(":");
+  const [head, a, b] = parts;
+  if (by === "kind") {
+    if (head !== "kind" || parts.length !== 2 || a === void 0) return bad();
+    if (KINDS.some(([type]) => type === a)) return { kind: "entries", type: a };
+    if (a === "sessions") return { kind: "sessions" };
+    if (a === "documents") return { kind: "documents" };
+    if (a === "review") return { kind: "review" };
+    return bad();
+  }
+  if (head === "seed" && parts.length === 1) return { kind: "seed" };
+  if (head === "seed" && parts.length === 2) {
+    if (a === "entries") return { kind: "seed-entries" };
+    if (a === "documents") return { kind: "seed-documents" };
+    return bad();
+  }
+  if (head === "host" && parts.length === 2 && a !== void 0 && a !== "") {
+    try {
+      return { kind: "host", host: decodeURIComponent(a) };
+    } catch {
+      return bad();
+    }
+  }
+  if (head === "session" && a !== void 0 && SESSION_ID2.test(a)) {
+    if (parts.length === 2) return { kind: "session", id: a };
+    const group2 = SESSION_GROUPS.find((g) => g === b);
+    if (parts.length === 3 && group2 !== void 0) return { kind: "session-group", id: a, group: group2 };
+  }
+  return bad();
+}
+var hostKey = (host) => `host:${encodeURIComponent(host)}`;
+function scopeOf(db, project) {
+  const exists = db.sqlite.prepare("SELECT 1 FROM project WHERE id = ?").get(project);
+  if (exists === void 0) throw new NotFoundError(`Project ${project}`);
+  const sessions = /* @__PURE__ */ new Map();
+  for (const r of db.sqlite.prepare("SELECT id, host, project_id, last_seen_at FROM session").all()) {
+    const id = asText4(r["id"]);
+    sessions.set(id, {
+      id,
+      host: asText4(r["host"]),
+      projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
+      lastSeenAt: asText4(r["last_seen_at"])
+    });
+  }
+  const documents = db.sqlite.prepare("SELECT id, session_id FROM artifact WHERE project_id = ? ORDER BY id").all(project).map((r) => ({
+    id: asText4(r["id"]),
+    sessionId: typeof r["session_id"] === "string" && r["session_id"] !== "" ? r["session_id"] : null
+  }));
+  return {
+    db,
+    project,
+    metas: allMeta(db).filter((m) => m.projectId === project),
+    sessions,
+    documents
+  };
+}
+var entrySession = (scope, m) => m.source.sessionId !== null && scope.sessions.has(m.source.sessionId) ? m.source.sessionId : null;
+var documentSession = (scope, sessionId) => sessionId !== null && scope.sessions.has(sessionId) ? sessionId : null;
+function treeSessions(scope) {
+  const ids3 = /* @__PURE__ */ new Set();
+  for (const s of scope.sessions.values()) if (s.projectId === scope.project) ids3.add(s.id);
+  for (const m of scope.metas) {
+    const id = entrySession(scope, m);
+    if (id !== null) ids3.add(id);
+  }
+  for (const d of scope.documents) {
+    const id = documentSession(scope, d.sessionId);
+    if (id !== null) ids3.add(id);
+  }
+  const found = [];
+  for (const id of ids3) {
+    const s = scope.sessions.get(id);
+    if (s !== void 0) found.push(s);
+  }
+  return found.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.id.localeCompare(b.id));
+}
+var slice = (items, url2) => {
+  const page = pageOf(url2);
+  return items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+};
+var group = (key, label, count2) => ({
+  key,
+  label,
+  count: count2,
+  ...count2 > 0 ? { lazy: true } : {}
+});
+var leaf = (key, ref) => ({ key, label: ref.label, count: 0, ref });
+var newestFirst = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
+var entryLeaves = (scope, metas, url2) => slice([...metas].sort(newestFirst), url2).map(
+  (m) => leaf(`entry:${m.id}`, refFor(scope.db, m.id))
+);
+var documentLeaves = (scope, ids3, url2) => slice(ids3, url2).map((id) => leaf(`document:${id}`, documentRefFor(scope.db, id)));
+function sessionRef2(s) {
+  return { id: s.id, kind: "session", label: `${hostLabel(s.host)} session ${s.id}` };
+}
+function countOf(db, sql, ...params) {
+  return asNumber3(db.sqlite.prepare(sql).get(...params)?.["n"]);
+}
+function byKindTop(scope) {
+  const nodes = KINDS.map(
+    ([type, label]) => group(`kind:${type}`, label, scope.metas.filter((m) => m.type === type).length)
+  );
+  const sessions = countOf(
+    scope.db,
+    "SELECT COUNT(*) AS n FROM session WHERE project_id = ?",
+    scope.project
+  );
+  const review = countOf(
+    scope.db,
+    "SELECT COUNT(*) AS n FROM review_item WHERE project_id = ? AND state <> 'closed'",
+    scope.project
+  );
+  return [
+    ...nodes,
+    group("kind:sessions", "Sessions", sessions),
+    group("kind:documents", "Documents", scope.documents.length),
+    { key: "kind:review", label: "Review queue", count: review }
+  ];
+}
+function bySourceTop(scope) {
+  const perHost = /* @__PURE__ */ new Map();
+  for (const s of treeSessions(scope)) perHost.set(s.host, (perHost.get(s.host) ?? 0) + 1);
+  const known = new Set(HOSTS2.map(([id]) => id));
+  const order = [
+    ...HOSTS2.map(([id]) => id).filter((id) => perHost.has(id)),
+    ...[...perHost.keys()].filter((id) => !known.has(id)).sort()
+  ];
+  const nodes = order.map((host) => group(hostKey(host), hostLabel(host), perHost.get(host) ?? 0));
+  const seed = scope.metas.filter((m) => entrySession(scope, m) === null).length + scope.documents.filter((d) => documentSession(scope, d.sessionId) === null).length;
+  return seed > 0 ? [...nodes, group("seed", SEED_LABEL, seed)] : nodes;
+}
+function sessionNodes(scope, host, url2) {
+  return slice(
+    treeSessions(scope).filter((s) => s.host === host),
+    url2
+  ).map((s) => {
+    const items = sessionItems(scope, s.id);
+    const total = items.records + items.entries.length + items.proposals + items.documents.length;
+    return { ...group(`session:${s.id}`, sessionRef2(s).label, total), ref: sessionRef2(s) };
+  });
+}
+function sessionItems(scope, id) {
+  const { db } = scope;
+  return {
+    records: countOf(db, "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ?", id),
+    entries: scope.metas.filter((m) => entrySession(scope, m) === id),
+    proposals: countOf(
+      db,
+      "SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND status = 'open'",
+      id
+    ),
+    documents: scope.documents.filter((d) => documentSession(scope, d.sessionId) === id).map((d) => d.id)
+  };
+}
+function sessionGroups(scope, id) {
+  if (!treeSessions(scope).some((s) => s.id === id)) throw new NotFoundError(`Session ${id}`);
+  const items = sessionItems(scope, id);
+  return [
+    group(`session:${id}:records`, "Records", items.records),
+    group(`session:${id}:entries`, "Entries", items.entries.length),
+    group(`session:${id}:proposals`, "Proposals", items.proposals),
+    group(`session:${id}:documents`, "Documents", items.documents.length)
+  ];
+}
+function sessionGroupLeaves(scope, id, which, url2) {
+  if (!treeSessions(scope).some((s) => s.id === id)) throw new NotFoundError(`Session ${id}`);
+  const { db } = scope;
+  const offset = (pageOf(url2) - 1) * PAGE_SIZE;
+  if (which === "entries") return entryLeaves(scope, sessionItems(scope, id).entries, url2);
+  if (which === "documents") return documentLeaves(scope, sessionItems(scope, id).documents, url2);
+  if (which === "records") {
+    return db.sqlite.prepare(
+      `SELECT id, title, project_id FROM session_record WHERE session_id = ?
+         ORDER BY created_at DESC, id LIMIT ? OFFSET ?`
+    ).all(id, PAGE_SIZE, offset).map((r) => {
+      const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
+      return leaf(`record:${asText4(r["id"])}`, {
+        id: asText4(r["id"]),
+        kind: "record",
+        label: asText4(r["title"]),
+        ...isPrivateProject(db, project) ? { private: true } : {}
+      });
+    });
+  }
+  return db.sqlite.prepare(
+    `SELECT id, project_id FROM proposal WHERE session_id = ? AND status = 'open'
+       ORDER BY id DESC LIMIT ? OFFSET ?`
+  ).all(id, PAGE_SIZE, offset).map((r) => {
+    const n = String(asNumber3(r["id"]));
+    const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
+    return leaf(`proposal:${n}`, {
+      id: n,
+      kind: "proposal",
+      label: `proposal p${n}`,
+      ...isPrivateProject(db, project) ? { private: true } : {}
+    });
+  });
+}
+function treeNodes(db, url2) {
+  const project = url2.searchParams.get("project") ?? "";
+  const by = url2.searchParams.get("by");
+  if (project === "" || by !== "kind" && by !== "source") throw new BadRequest("bad tree query");
+  const node2 = url2.searchParams.get("node");
+  const key = node2 === null ? null : parseKey(by, node2);
+  const scope = scopeOf(db, project);
+  if (key === null) return by === "kind" ? byKindTop(scope) : bySourceTop(scope);
+  switch (key.kind) {
+    case "entries":
+      return entryLeaves(
+        scope,
+        scope.metas.filter((m) => m.type === key.type),
+        url2
+      );
+    case "sessions": {
+      const rows4 = treeSessions(scope).filter((s) => s.projectId === project);
+      return slice(rows4, url2).map((s) => leaf(`session:${s.id}`, sessionRef2(s)));
+    }
+    case "documents":
+      return documentLeaves(
+        scope,
+        scope.documents.map((d) => d.id),
+        url2
+      );
+    case "review":
+      return [];
+    case "host":
+      return sessionNodes(scope, key.host, url2);
+    case "seed":
+      return [
+        group(
+          "seed:entries",
+          "Entries",
+          scope.metas.filter((m) => entrySession(scope, m) === null).length
+        ),
+        group(
+          "seed:documents",
+          "Documents",
+          scope.documents.filter((d) => documentSession(scope, d.sessionId) === null).length
+        )
+      ];
+    case "seed-entries":
+      return entryLeaves(
+        scope,
+        scope.metas.filter((m) => entrySession(scope, m) === null),
+        url2
+      );
+    case "seed-documents":
+      return documentLeaves(
+        scope,
+        scope.documents.filter((d) => documentSession(scope, d.sessionId) === null).map((d) => d.id),
+        url2
+      );
+    case "session":
+      return sessionGroups(scope, key.id);
+    case "session-group":
+      return sessionGroupLeaves(scope, key.id, key.group, url2);
+  }
+}
+function listProjectRows(db) {
+  const entries = /* @__PURE__ */ new Map();
+  for (const m of allMeta(db)) {
+    if (m.projectId !== null) entries.set(m.projectId, (entries.get(m.projectId) ?? 0) + 1);
+  }
+  const counts = (table) => new Map(
+    db.sqlite.prepare(
+      `SELECT project_id, COUNT(*) AS n FROM ${table} WHERE project_id IS NOT NULL GROUP BY project_id`
+    ).all().map((r) => [asText4(r["project_id"]), asNumber3(r["n"])])
+  );
+  const sessions = counts("session");
+  const documents = counts("artifact");
+  return db.sqlite.prepare("SELECT id, name, visibility FROM project ORDER BY id").all().map((r) => {
+    const id = asText4(r["id"]);
+    return {
+      id,
+      name: asText4(r["name"]),
+      private: r["visibility"] === "private",
+      entries: entries.get(id) ?? 0,
+      sessions: sessions.get(id) ?? 0,
+      documents: documents.get(id) ?? 0
+    };
+  });
+}
+function registerTreeRoutes(add) {
+  add("GET", "/api/projects", ({ db }) => listProjectRows(viewOf(db)));
+  add("GET", "/api/tree", ({ db, url: url2 }) => treeNodes(viewOf(db), url2));
+}
+
 // src/ui/read-db.ts
 import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
 var StoreChangedError = class extends Error {
@@ -48600,8 +48916,7 @@ registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sql
 registerEntryRoutes(registerRoute);
 registerSessionRoutes(registerRoute);
 registerDocumentRoutes(registerRoute);
-var BadRequest = class extends Error {
-};
+registerTreeRoutes(registerRoute);
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];

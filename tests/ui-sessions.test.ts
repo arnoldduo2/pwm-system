@@ -2,124 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { sha256 } from "../src/safety/hash.js";
-import { DB_FILENAME, openDb, type BrainDb } from "../src/storage/db.js";
+import { DB_FILENAME } from "../src/storage/db.js";
 import { privacyDelete } from "../src/storage/store.js";
-import type { DocumentRow, RecordPage, RecordRow, SessionRow, UiServer } from "../src/ui/types.js";
-import { cleanup, testBrain, tmpDir, type TestBrain } from "./helpers.js";
-import { authed, call, closeServers, secretFor, serve } from "./ui-helpers.js";
+import type { DocumentRow, RecordPage, RecordRow, SessionRow } from "../src/ui/types.js";
+import { cleanup } from "./helpers.js";
+import { closeServers, get, sessionOf, withStore, world, type Page } from "./ui-helpers.js";
 
 afterEach(async () => {
   await closeServers();
   cleanup();
 });
-
-const PLAN = `# Phase 1 implementation plan
-
-## Storage
-Use SQLite with immutable revisions.
-`;
-
-interface World {
-  readonly brain: TestBrain;
-  readonly shop: string;
-  readonly vault: string;
-  readonly plan: string;
-  open(id: string, cwd: string, host?: string): string;
-}
-
-/** A store with a shared project, a private one, and a plan file a host would keep. */
-function world(): World {
-  const brain = testBrain();
-  const shop = tmpDir("pb-shop-");
-  const vault = tmpDir("pb-vault-");
-  brain.service.seed({
-    version: 1,
-    projects: [
-      { id: "shop", name: "Shop", root: shop },
-      { id: "vault", name: "Vault", root: vault, visibility: "private" },
-    ],
-    entries: [
-      {
-        id: "shop-cents",
-        scope: "project",
-        scopeKey: "shop",
-        type: "constraint",
-        stability: "decision",
-        triggers: ["cart totals"],
-        fact: "Cart totals are computed in cents.",
-      },
-      {
-        id: "shop-gone",
-        scope: "project",
-        scopeKey: "shop",
-        type: "fact",
-        stability: "decision",
-        triggers: ["gone soon"],
-        fact: "This one will be deleted.",
-      },
-      {
-        id: "shop-secret",
-        scope: "project",
-        scopeKey: "shop",
-        type: "fact",
-        stability: "decision",
-        sensitive: true,
-        triggers: ["vault door"],
-        fact: "The vault door code is marmalade.",
-      },
-    ],
-  });
-  const plans = path.join(brain.home, ".claude", "plans");
-  fs.mkdirSync(plans, { recursive: true });
-  const plan = path.join(plans, "sharded-tide.md");
-  fs.writeFileSync(plan, PLAN);
-  return {
-    brain,
-    shop,
-    vault,
-    plan,
-    open(id, cwd, host = "claude-code") {
-      const s = brain.service.openSession({ host, hostSessionId: id, cwd });
-      if (s === null) throw new Error("no store");
-      return s.id;
-    },
-  };
-}
-
-function withStore<T>(brain: TestBrain, work: (db: BrainDb) => T): T {
-  const db = openDb(path.join(brain.storeDir, DB_FILENAME));
-  try {
-    return work(db);
-  } finally {
-    db.close();
-  }
-}
-
-const sessions = new WeakMap<TestBrain, Promise<{ ui: UiServer; secret: string }>>();
-
-function sessionOf(brain: TestBrain): Promise<{ ui: UiServer; secret: string }> {
-  let found = sessions.get(brain);
-  if (found === undefined) {
-    found = serve(brain).then(async ({ ui }) => ({ ui, secret: await secretFor(ui) }));
-    sessions.set(brain, found);
-  }
-  return found;
-}
-
-// The caller names the reply's shape; the server's JSON is not typed here.
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-async function get<T>(brain: TestBrain, url: string): Promise<{ status: number; body: T }> {
-  const { ui, secret } = await sessionOf(brain);
-  const reply = await call(ui.port, "GET", url, { headers: authed(ui, secret) });
-  return { status: reply.status, body: reply.body as T };
-}
-
-interface Page<R> {
-  rows: R[];
-  page: number;
-  pages: number;
-  total: number;
-}
 
 describe("ui sessions", () => {
   it("lists more than 20 sessions across pages", async () => {
