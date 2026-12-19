@@ -42057,6 +42057,24 @@ function createBrainService(options) {
         db.close();
       }
     },
+    uiCounts(sqlite) {
+      const db = {
+        sqlite,
+        file: "",
+        now: options.now ?? (() => /* @__PURE__ */ new Date()),
+        close: () => void 0
+      };
+      return {
+        schema: schemaVersion(db),
+        knowledge: {
+          projects: listProjects(db).length,
+          entries: countEntries(db),
+          artifacts: countArtifacts(db),
+          sessionRecords: countSessionRecords(db)
+        },
+        learning: { openProposals: countOpenProposals(db), reviewItems: countOpenItems(db) }
+      };
+    },
     uiStore() {
       requireEnabled();
       const store = storeFile();
@@ -45975,13 +45993,26 @@ function runBenchmark(fixturesDir) {
 
 // src/ui/lock.ts
 import fs33 from "node:fs";
+import net from "node:net";
 import path34 from "node:path";
 var UI_LOCK_FILENAME = "ui.lock";
 var UiRunningError = class extends Error {
-  constructor(port) {
-    super(`brain ui is already running on port ${String(port)}.`);
+  constructor(port, lockFile) {
+    super(
+      `brain ui is already running on port ${String(port)}.` + (lockFile === void 0 ? "" : ` If it is not, remove ${lockFile}.`)
+    );
     this.port = port;
+    this.lockFile = lockFile;
     this.name = "UiRunningError";
+  }
+  port;
+  lockFile;
+};
+var PortInUseError = class extends Error {
+  constructor(port) {
+    super(`Port ${String(port)} is in use. Nothing was changed.`);
+    this.port = port;
+    this.name = "PortInUseError";
   }
   port;
 };
@@ -46005,7 +46036,35 @@ function alive(pid) {
     return err.code === "EPERM";
   }
 }
-function acquireUiLock(dir, port) {
+function answers(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const done = (up) => {
+      socket.destroy();
+      resolve(up);
+    };
+    socket.setTimeout(500, () => {
+      done(false);
+    });
+    socket.once("connect", () => {
+      done(true);
+    });
+    socket.once("error", () => {
+      done(false);
+    });
+  });
+}
+async function liveHolder(file) {
+  const held = read3(file);
+  if (held === null || !alive(held.pid)) return null;
+  return await answers(held.port) ? held : null;
+}
+async function checkUiLock(dir) {
+  const file = path34.join(dir, UI_LOCK_FILENAME);
+  const held = await liveHolder(file);
+  if (held !== null) throw new UiRunningError(held.port, file);
+}
+async function acquireUiLock(dir, port) {
   const file = path34.join(dir, UI_LOCK_FILENAME);
   const record4 = { pid: process.pid, port, startedAt: (/* @__PURE__ */ new Date()).toISOString() };
   const text4 = JSON.stringify(record4);
@@ -46015,8 +46074,8 @@ function acquireUiLock(dir, port) {
       break;
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
-      const held = read3(file);
-      if (held !== null && alive(held.pid)) throw new UiRunningError(held.port);
+      const held = await liveHolder(file);
+      if (held !== null) throw new UiRunningError(held.port, file);
       fs33.rmSync(file, { force: true });
       if (attempt === 1) throw err;
     }
@@ -47498,7 +47557,7 @@ ${HELP}`);
         }
         const ask2 = io2.ask.bind(io2);
         const file = path35.resolve(cwd, rest[1]);
-        let answers;
+        let answers2;
         try {
           if (fs34.statSync(file).size > ANSWERS_MAX_BYTES) {
             io2.err(`${file} is larger than 256 KB. Nothing was changed.`);
@@ -47513,7 +47572,7 @@ ${HELP}`);
             io2.err(`The answers file does not fit the schema (${why3}). Nothing was changed.`);
             return 2;
           }
-          answers = parsed.data;
+          answers2 = parsed.data;
         } catch {
           io2.err(`${file} could not be read as JSON. Nothing was changed.`);
           return 2;
@@ -47528,7 +47587,7 @@ ${HELP}`);
         const taken = new Set(known.map((p) => p.id));
         const sameRoot = (a, b) => process.platform === "win32" ? path35.resolve(a).toLowerCase() === path35.resolve(b).toLowerCase() : path35.resolve(a) === path35.resolve(b);
         const projectPlan = [];
-        for (const root of answers.projectRoots) {
+        for (const root of answers2.projectRoots) {
           const why3 = folderRefusal(root, io2.home);
           if (why3 !== null) {
             refuse3("project folder", why3);
@@ -47547,7 +47606,7 @@ ${HELP}`);
         }
         const allowRoots = [];
         const current = loadAllowlist(allowlistDir(io2.home));
-        for (const root of answers.allowlist.roots) {
+        for (const root of answers2.allowlist.roots) {
           const why3 = folderRefusal(root, io2.home);
           if (why3 !== null) {
             refuse3("allowlist folder", why3);
@@ -47559,16 +47618,16 @@ ${HELP}`);
           }
           if (await yes(`Let the observer watch ${path35.resolve(root)}?`)) allowRoots.push(root);
         }
-        const shellOn = answers.allowlist.shell && !(current.state === "ok" && current.shell) ? await yes("Turn shell capture on (program names only, never arguments)?") : false;
-        const transcriptsOff = !answers.allowlist.transcripts && !(current.state === "ok" && !current.transcripts) ? await yes("Turn transcript watching off?") : false;
+        const shellOn = answers2.allowlist.shell && !(current.state === "ok" && current.shell) ? await yes("Turn shell capture on (program names only, never arguments)?") : false;
+        const transcriptsOff = !answers2.allowlist.transcripts && !(current.state === "ok" && !current.transcripts) ? await yes("Turn transcript watching off?") : false;
         const facts = [];
-        for (const fact of answers.facts) {
+        for (const fact of answers2.facts) {
           const problem2 = service.checkBootstrapFact(fact.text);
           if (problem2 !== null) {
             refuse3("fact", `${problem2}.`);
             continue;
           }
-          const named2 = fact.project ?? (answers.projectRoots.length === 1 ? answers.projectRoots[0] : void 0);
+          const named2 = fact.project ?? (answers2.projectRoots.length === 1 ? answers2.projectRoots[0] : void 0);
           const byRoot = projectPlan.find((p) => named2 !== void 0 && sameRoot(p.root, named2));
           const target = byRoot ?? (named2 === void 0 ? void 0 : known.find((p) => p.id === named2));
           if (named2 === void 0 || target === void 0) {
@@ -47717,7 +47776,7 @@ ${HELP}`);
             open: !args.switches.has("no-open")
           });
         } catch (err) {
-          if (!(err instanceof UiRunningError)) throw err;
+          if (!(err instanceof UiRunningError) && !(err instanceof PortInUseError)) throw err;
           io2.err(err.message);
           return 2;
         }
@@ -47768,10 +47827,10 @@ ${HELP}`);
         }
         const id = proposalNumber(rest[0], `brain ${command} <proposal number>`);
         if (id === null) return 2;
-        const answers = ["supersede", "keep-both", "dispute"].filter(
+        const answers2 = ["supersede", "keep-both", "dispute"].filter(
           (s) => args.switches.has(s)
         );
-        const both = answers.length > 1;
+        const both = answers2.length > 1;
         const confidence = flag("confidence");
         if (both || confidence !== void 0 && !/^[1-5]$/.test(confidence)) {
           io2.err(
@@ -47782,7 +47841,7 @@ ${HELP}`);
         if (!ownerAtTerminal(`brain ${command}`)) return 1;
         io2.out(service.describeProposal(id, command));
         if (command === "approve") {
-          warnOfLinks(service, { action: "approve", proposalId: id, onConflict: answers[0] });
+          warnOfLinks(service, { action: "approve", proposalId: id, onConflict: answers2[0] });
         }
         if (!await confirmed(`Type yes to ${command} proposal ${String(id)}: `)) return 1;
         const result = service.ownerDecide({
@@ -47791,7 +47850,7 @@ ${HELP}`);
           reason: flag("reason"),
           confidence: confidence === void 0 ? void 0 : Number(confidence),
           entryId: command === "approve" ? flag("id") : void 0,
-          onConflict: answers[0],
+          onConflict: answers2[0],
           block: !args.switches.has("no-block")
         });
         io2.out(json(result));
@@ -48025,14 +48084,7 @@ function match(method, pathname) {
   }
   return null;
 }
-registerRoute("GET", "/api/status", ({ service }) => {
-  const status = service.status();
-  return {
-    schema: status.store.schema,
-    knowledge: status.knowledge,
-    learning: status.learning
-  };
-});
+registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
 var BadRequest = class extends Error {
 };
 function readBody(req) {
@@ -48141,10 +48193,14 @@ async function startUiServer(options) {
       }
     });
   });
+  await checkUiLock(store.dir);
   await new Promise((resolve, reject) => {
-    server.once("error", reject);
+    const refused3 = (err) => {
+      reject(err.code === "EADDRINUSE" ? new PortInUseError(options.port ?? 0) : err);
+    };
+    server.once("error", refused3);
     server.listen(options.port ?? 0, "127.0.0.1", () => {
-      server.off("error", reject);
+      server.off("error", refused3);
       resolve();
     });
   });
@@ -48152,7 +48208,7 @@ async function startUiServer(options) {
   port = typeof address === "object" && address !== null ? address.port : 0;
   let lock;
   try {
-    lock = acquireUiLock(store.dir, port);
+    lock = await acquireUiLock(store.dir, port);
   } catch (err) {
     server.close();
     server.closeAllConnections();

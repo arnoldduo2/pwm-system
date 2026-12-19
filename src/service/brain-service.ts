@@ -375,6 +375,8 @@ export interface BrainService
    * never migrates it. Throws NotSetUpError or StoreMissingError when there is no store.
    */
   uiStore(): { file: string; dir: string; schema: number; current: boolean };
+  /** The status counts, read on a connection the caller opened read-only. Writes nothing. */
+  uiCounts(sqlite: DatabaseSync): Pick<BrainStatus, "knowledge" | "learning"> & { schema: number };
   /** What to tell the owner before a step that would leave a critical rule harder to reach. */
   linkWarning(change: LinkChange): string | null;
   /** The owner brings back an archived or replaced entry. */
@@ -1456,6 +1458,25 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       } finally {
         db.close();
       }
+    },
+
+    uiCounts(sqlite) {
+      const db: BrainDb = {
+        sqlite,
+        file: "",
+        now: options.now ?? (() => new Date()),
+        close: () => undefined,
+      };
+      return {
+        schema: schemaVersion(db),
+        knowledge: {
+          projects: listProjects(db).length,
+          entries: countEntries(db),
+          artifacts: countArtifacts(db),
+          sessionRecords: countSessionRecords(db),
+        },
+        learning: { openProposals: countOpenProposals(db), reviewItems: countOpenItems(db) },
+      };
     },
 
     uiStore() {

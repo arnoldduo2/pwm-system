@@ -70,7 +70,7 @@ import { renderClassCard } from "../render/pack-text.js";
 import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
-import { UiRunningError } from "../ui/lock.js";
+import { PortInUseError, UiRunningError } from "../ui/lock.js";
 import type { StartUiOptions } from "../ui/types.js";
 import type { LinkChange } from "../memory/link-warnings.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
@@ -2099,7 +2099,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             open: !args.switches.has("no-open"),
           });
         } catch (err) {
-          if (!(err instanceof UiRunningError)) throw err;
+          if (!(err instanceof UiRunningError) && !(err instanceof PortInUseError)) throw err;
           io.err(err.message);
           return 2;
         }

@@ -1,13 +1,28 @@
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 
 export const UI_LOCK_FILENAME = "ui.lock";
 
 /** Another `brain ui` is already serving this store. */
 export class UiRunningError extends Error {
-  constructor(readonly port: number) {
-    super(`brain ui is already running on port ${String(port)}.`);
+  constructor(
+    readonly port: number,
+    readonly lockFile?: string,
+  ) {
+    super(
+      `brain ui is already running on port ${String(port)}.` +
+        (lockFile === undefined ? "" : ` If it is not, remove ${lockFile}.`),
+    );
     this.name = "UiRunningError";
+  }
+}
+
+/** The port asked for is held by some other program. */
+export class PortInUseError extends Error {
+  constructor(readonly port: number) {
+    super(`Port ${String(port)} is in use. Nothing was changed.`);
+    this.name = "PortInUseError";
   }
 }
 
@@ -40,11 +55,46 @@ function alive(pid: number): boolean {
   }
 }
 
+/** Whether something accepts connections on the port: a reused pid alone proves nothing. */
+function answers(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const done = (up: boolean) => {
+      socket.destroy();
+      resolve(up);
+    };
+    socket.setTimeout(500, () => {
+      done(false);
+    });
+    socket.once("connect", () => {
+      done(true);
+    });
+    socket.once("error", () => {
+      done(false);
+    });
+  });
+}
+
+/** The server the lock names, when it is really running; null for a stale or missing lock. */
+async function liveHolder(file: string): Promise<LockRecord | null> {
+  const held = read(file);
+  if (held === null || !alive(held.pid)) return null;
+  return (await answers(held.port)) ? held : null;
+}
+
+/** Throws UiRunningError when a live `brain ui` holds this store. Changes nothing. */
+export async function checkUiLock(dir: string): Promise<void> {
+  const file = path.join(dir, UI_LOCK_FILENAME);
+  const held = await liveHolder(file);
+  if (held !== null) throw new UiRunningError(held.port, file);
+}
+
 /**
- * Claim the store folder for one UI server. A lock naming a live process refuses; one naming a
- * dead process, or one that cannot be read, is replaced.
+ * Claim the store folder for one UI server. A lock naming a live server refuses; one naming a
+ * dead process, a pid that now belongs to something else (nothing answers on its port), or one
+ * that cannot be read, is replaced.
  */
-export function acquireUiLock(dir: string, port: number): { release(): void } {
+export async function acquireUiLock(dir: string, port: number): Promise<{ release(): void }> {
   const file = path.join(dir, UI_LOCK_FILENAME);
   const record: LockRecord = { pid: process.pid, port, startedAt: new Date().toISOString() };
   const text = JSON.stringify(record);
@@ -54,8 +104,8 @@ export function acquireUiLock(dir: string, port: number): { release(): void } {
       break;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      const held = read(file);
-      if (held !== null && alive(held.pid)) throw new UiRunningError(held.port);
+      const held = await liveHolder(file);
+      if (held !== null) throw new UiRunningError(held.port, file);
       fs.rmSync(file, { force: true });
       if (attempt === 1) throw err;
     }

@@ -1,6 +1,6 @@
 import http from "node:http";
 import { createAuth } from "./auth.js";
-import { acquireUiLock } from "./lock.js";
+import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
@@ -40,14 +40,7 @@ function match(
   return null;
 }
 
-registerRoute("GET", "/api/status", ({ service }) => {
-  const status = service.status();
-  return {
-    schema: status.store.schema,
-    knowledge: status.knowledge,
-    learning: status.learning,
-  };
-});
+registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
 
 /** Thrown for a request the server cannot read. */
 class BadRequest extends Error {}
@@ -170,10 +163,15 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
     });
   });
 
+  // Before listening: a second start on the same store must say "already running".
+  await checkUiLock(store.dir);
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
+    const refused = (err: NodeJS.ErrnoException) => {
+      reject(err.code === "EADDRINUSE" ? new PortInUseError(options.port ?? 0) : err);
+    };
+    server.once("error", refused);
     server.listen(options.port ?? 0, "127.0.0.1", () => {
-      server.off("error", reject);
+      server.off("error", refused);
       resolve();
     });
   });
@@ -182,7 +180,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
 
   let lock: { release(): void };
   try {
-    lock = acquireUiLock(store.dir, port);
+    lock = await acquireUiLock(store.dir, port);
   } catch (err) {
     server.close();
     server.closeAllConnections();

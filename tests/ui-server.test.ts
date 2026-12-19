@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { STORE_SCHEMA } from "../src/service/brain-service.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 import { MIGRATIONS } from "../src/storage/migrations.js";
-import { UI_LOCK_FILENAME, UiRunningError } from "../src/ui/lock.js";
+import { PortInUseError, UI_LOCK_FILENAME, UiRunningError } from "../src/ui/lock.js";
 import { startUiServer } from "../src/ui/server.js";
 import type { UiServer } from "../src/ui/types.js";
 import { cleanup, testBrain, tmpDir, type TestBrain } from "./helpers.js";
@@ -190,6 +191,15 @@ describe("ui server", () => {
     }
     const reply = await call(ui.port, "GET", "/api/status", { headers: authed(ui, secret) });
     expect([reply.status, reply.body]).toEqual([409, { error: "store-changed" }]);
+    // The server stays up: with the schema back, the next request is answered.
+    const back = new DatabaseSync(path.join(brain.storeDir, DB_FILENAME));
+    try {
+      back.exec(`PRAGMA user_version = ${String(STORE_SCHEMA)}`);
+    } finally {
+      back.close();
+    }
+    const again = await call(ui.port, "GET", "/api/status", { headers: authed(ui, secret) });
+    expect(again.status).toBe(200);
   });
 
   it("answers 503 store-busy while another connection holds BEGIN EXCLUSIVE", async () => {
@@ -205,6 +215,9 @@ describe("ui server", () => {
     } finally {
       other.close();
     }
+    // The server stays up: with the lock released, the next request is answered.
+    const again = await call(ui.port, "GET", "/api/status", { headers: authed(ui, secret) });
+    expect(again.status).toBe(200);
   });
 
   it("a second start on the same store throws UiRunningError naming the port", async () => {
@@ -229,6 +242,94 @@ describe("ui server", () => {
     expect(held).toMatchObject({ pid: process.pid, port: ui.port });
     await ui.close();
     expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it("a status call leaves the file unchanged on a store that is not in WAL mode", async () => {
+    const { brain, ui } = await serve();
+    const secret = await secretFor(ui);
+    const file = path.join(brain.storeDir, DB_FILENAME);
+    const other = new DatabaseSync(file);
+    try {
+      other.exec("PRAGMA journal_mode = DELETE");
+    } finally {
+      other.close();
+    }
+    const hash = () => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    const before = hash();
+    const reply = await call(ui.port, "GET", "/api/status", { headers: authed(ui, secret) });
+    expect(reply.status).toBe(200);
+    expect(hash()).toBe(before);
+    const mode = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(mode.prepare("PRAGMA journal_mode").get()?.["journal_mode"]).toBe("delete");
+    } finally {
+      mode.close();
+    }
+  });
+
+  it("a lock naming a live pid whose port nothing answers is replaced", async () => {
+    const brain = testBrain();
+    openDb(path.join(brain.storeDir, DB_FILENAME)).close();
+    const lock = path.join(brain.storeDir, UI_LOCK_FILENAME);
+    // A free port: bind, note it, release.
+    const probe = net.createServer();
+    await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+    const free = (probe.address() as net.AddressInfo).port;
+    await new Promise<void>((r) =>
+      probe.close(() => {
+        r();
+      }),
+    );
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, port: free, startedAt: "then" }));
+    const { ui } = await serve(brain);
+    expect(JSON.parse(fs.readFileSync(lock, "utf8"))).toMatchObject({ port: ui.port });
+  });
+
+  it("the running error names the lock file", async () => {
+    const { brain } = await serve();
+    const second = startUiServer({
+      service: brain.service,
+      port: 0,
+      staticDir: tmpDir("pb-static-"),
+      now: () => new Date(),
+    });
+    await expect(second).rejects.toThrow(path.join(brain.storeDir, UI_LOCK_FILENAME));
+  });
+
+  it("a second start on the same fixed port says already running, not EADDRINUSE", async () => {
+    const { brain, ui } = await serve();
+    const second = startUiServer({
+      service: brain.service,
+      port: ui.port,
+      staticDir: tmpDir("pb-static-"),
+      now: () => new Date(),
+    });
+    await expect(second).rejects.toBeInstanceOf(UiRunningError);
+  });
+
+  it("a fixed port held by another program throws PortInUseError and leaves no lock", async () => {
+    const brain = testBrain();
+    openDb(path.join(brain.storeDir, DB_FILENAME)).close();
+    const other = net.createServer();
+    await new Promise<void>((r) => other.listen(0, "127.0.0.1", r));
+    const held = (other.address() as net.AddressInfo).port;
+    try {
+      const start = startUiServer({
+        service: brain.service,
+        port: held,
+        staticDir: tmpDir("pb-static-"),
+        now: () => new Date(),
+      });
+      await expect(start).rejects.toBeInstanceOf(PortInUseError);
+      await expect(start).rejects.toThrow(`Port ${String(held)} is in use. Nothing was changed.`);
+      expect(fs.existsSync(path.join(brain.storeDir, UI_LOCK_FILENAME))).toBe(false);
+    } finally {
+      await new Promise<void>((r) =>
+        other.close(() => {
+          r();
+        }),
+      );
+    }
   });
 
   it("a read pass leaves retrieval_trace and task_trace row counts unchanged", async () => {

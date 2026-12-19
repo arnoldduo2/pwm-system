@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { STORE_SCHEMA } from "../service/brain-service.js";
 import { DB_FILENAME, openDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
-import { UiRunningError } from "../ui/lock.js";
+import { PortInUseError, UiRunningError } from "../ui/lock.js";
 import { CLI_COMMANDS, runCli, type CliIo } from "./main.js";
 
 const dirs: string[] = [];
@@ -230,6 +230,16 @@ describe("brain CLI", () => {
       openDb(path.join(io.home, "store", DB_FILENAME)).close();
       expect(await runCli(["ui"], io)).toBe(2);
       expect(seen.err.join("\n")).toBe("brain ui is already running on port 4711.");
+    });
+
+    it("says when the port is in use", async () => {
+      const { io, seen } = harness({
+        interactive: true,
+        startUi: () => Promise.reject(new PortInUseError(4711)),
+      });
+      openDb(path.join(io.home, "store", DB_FILENAME)).close();
+      expect(await runCli(["ui", "--port", "4711"], io)).toBe(2);
+      expect(seen.err.join("\n")).toBe("Port 4711 is in use. Nothing was changed.");
     });
 
     it("refuses a port that is not a number", async () => {
