@@ -2,7 +2,9 @@ import http from "node:http";
 import { NotFoundError } from "../storage/store.js";
 import { createAuth } from "./auth.js";
 import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
+import { registerDocumentRoutes } from "./queries/documents.js";
 import { registerEntryRoutes } from "./queries/entries.js";
+import { registerSessionRoutes } from "./queries/sessions.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
@@ -44,6 +46,8 @@ function match(
 
 registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
 registerEntryRoutes(registerRoute);
+registerSessionRoutes(registerRoute);
+registerDocumentRoutes(registerRoute);
 
 /** Thrown for a request the server cannot read. */
 class BadRequest extends Error {}

@@ -49,6 +49,53 @@ export interface Ref {
   readonly private?: true;
 }
 
+/** A session as the UI lists it: never its host session id, folder or transcript location. */
+export interface SessionRow {
+  readonly id: string;
+  readonly host: string;
+  readonly projectId: string | null;
+  readonly role: string;
+  readonly startedAt: string;
+  readonly lastSeenAt: string;
+  readonly endedAt: string | null;
+  readonly state: string;
+  readonly records: number;
+  readonly latest: { readonly kind: string; readonly summary: string } | null;
+}
+
+export interface RecordRow {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly projectId: string | null;
+  readonly trigger: string;
+  readonly status: string;
+  readonly title: string;
+  readonly createdAt: string;
+}
+
+export interface RecordPage {
+  readonly record: RecordRow;
+  readonly body: {
+    readonly achieved: readonly string[];
+    readonly decisions: readonly { decision: string; why: string }[];
+    readonly questions: readonly { question: string; answer: string }[];
+    readonly choices: readonly { question: string; options: readonly string[]; chosen: string }[];
+    readonly openItems: readonly string[];
+    readonly entries: Ref[];
+    readonly documents: Ref[];
+  };
+}
+
+export interface DocumentRow {
+  readonly id: string;
+  readonly projectId: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly path: string;
+  readonly changedAt: string;
+  readonly versions: number;
+}
+
 export type EntryRowState = "active" | "archived" | "superseded" | "disputed";
 
 export interface EntryRow {

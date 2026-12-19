@@ -38763,7 +38763,7 @@ function createTraceOps(ctx) {
     }
     return found;
   };
-  const strings2 = (value) => {
+  const strings3 = (value) => {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
   };
@@ -38776,8 +38776,8 @@ function createTraceOps(ctx) {
     return {
       id: int2(r, "id"),
       matchClass: text(r, "match_class"),
-      selected: strings2(text(r, "selected")),
-      rejected: strings2(text(r, "rejected"))
+      selected: strings3(text(r, "selected")),
+      rejected: strings3(text(r, "rejected"))
     };
   };
   const projectOf = (db, table, id) => {
@@ -48076,6 +48076,16 @@ function isPrivateProject(db, projectId) {
   const found = db.sqlite.prepare("SELECT visibility FROM project WHERE id = ?").get(projectId);
   return found?.["visibility"] === "private";
 }
+function documentRefFor(db, id) {
+  const doc = getArtifact(db, id);
+  if (doc === null) return { id, kind: "document", label: id, missing: true };
+  return {
+    id,
+    kind: "document",
+    label: doc.title,
+    ...isPrivateProject(db, doc.projectId) ? { private: true } : {}
+  };
+}
 function refFor(db, id) {
   const entry = getEntry(db, id);
   const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
@@ -48314,6 +48324,220 @@ function registerEntryRoutes(add) {
   });
 }
 
+// src/ui/queries/documents.ts
+var asText2 = (value) => typeof value === "string" ? value : "";
+var CONTENT_CHARS = 6e4;
+var rowOf3 = (a) => ({
+  id: a.id,
+  projectId: a.projectId,
+  kind: a.kind,
+  title: a.title,
+  path: a.originPath,
+  changedAt: a.updatedAt,
+  versions: a.versions
+});
+var SORTS2 = {
+  date: (a, b) => b.changedAt.localeCompare(a.changedAt),
+  kind: (a, b) => a.kind.localeCompare(b.kind),
+  project: (a, b) => a.projectId.localeCompare(b.projectId),
+  title: (a, b) => a.title.localeCompare(b.title)
+};
+function listDocumentRows(db, url2) {
+  const project = url2.searchParams.get("project") ?? "";
+  const sort = SORTS2[url2.searchParams.get("sort") ?? ""] ?? SORTS2["date"];
+  const found = db.sqlite.prepare(`SELECT id FROM artifact ${project === "" ? "" : "WHERE project_id = ?"}`).all(...project === "" ? [] : [project]);
+  const hits = [];
+  for (const r of found) {
+    const a = getArtifact(db, asText2(r["id"]));
+    if (a !== null) hits.push(rowOf3(a));
+  }
+  hits.sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  const page = pageOf(url2);
+  return {
+    rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    page,
+    pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
+    total: hits.length
+  };
+}
+function sessionRef(db, id) {
+  const s = db.sqlite.prepare("SELECT host FROM session WHERE id = ?").get(id);
+  return s === void 0 ? { id, kind: "session", label: id, missing: true } : { id, kind: "session", label: `${asText2(s["host"])} session ${id}` };
+}
+function documentPage(db, id) {
+  const artifact = getArtifact(db, id);
+  if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
+  const read4 = readArtifact(db, id, { maxChars: CONTENT_CHARS });
+  const sessionIds = /* @__PURE__ */ new Set();
+  const own2 = db.sqlite.prepare("SELECT session_id FROM artifact WHERE id = ?").get(id);
+  if (typeof own2?.["session_id"] === "string" && own2["session_id"] !== "") {
+    sessionIds.add(own2["session_id"]);
+  }
+  for (const r of db.sqlite.prepare(
+    `SELECT DISTINCT session_id FROM session_record
+       WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.artifacts') WHERE value = ?)`
+  ).all(id)) {
+    sessionIds.add(asText2(r["session_id"]));
+  }
+  const entryIds = db.sqlite.prepare(
+    `SELECT DISTINCT entry_id FROM evidence_reference
+       WHERE kind = 'artifact' AND pointer = ? AND entry_id IS NOT NULL ORDER BY entry_id`
+  ).all(id).map((r) => asText2(r["entry_id"]));
+  return {
+    document: rowOf3(artifact),
+    versions: artifactVersions(db, id).map((v) => ({
+      version: v.version,
+      contentHash: v.contentHash,
+      size: v.size,
+      capturedAt: v.capturedAt
+    })),
+    sessions: [...sessionIds].map((s) => sessionRef(db, s)),
+    entries: entryIds.map((e) => refFor(db, e)),
+    content: read4.from === "none" ? null : read4.text
+  };
+}
+function registerDocumentRoutes(add) {
+  add("GET", "/api/documents", ({ db, url: url2 }) => listDocumentRows(viewOf(db), url2));
+  add(
+    "GET",
+    "/api/documents/:id",
+    ({ db, params }) => documentPage(viewOf(db), params["id"] ?? "")
+  );
+}
+
+// src/ui/queries/sessions.ts
+var asText3 = (value) => typeof value === "string" ? value : "";
+var asNumber2 = (value) => typeof value === "number" ? value : 0;
+function recordRow(info) {
+  return {
+    id: info.id,
+    sessionId: info.sessionId,
+    projectId: info.projectId,
+    trigger: info.trigger,
+    status: info.status,
+    title: info.title,
+    createdAt: info.createdAt
+  };
+}
+function sessionRow(db, id) {
+  const found = getSession(db, id);
+  if (found === null) return null;
+  const s = publicView(found);
+  const count2 = db.sqlite.prepare("SELECT COUNT(*) AS n FROM session_record WHERE session_id = ?").get(id);
+  const last = db.sqlite.prepare("SELECT kind, summary FROM checkpoint WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(id);
+  return {
+    id: s.id,
+    host: s.host,
+    projectId: s.projectId,
+    role: s.role,
+    startedAt: s.startedAt,
+    lastSeenAt: s.lastSeenAt,
+    endedAt: s.endedAt,
+    state: s.state,
+    records: asNumber2(count2?.["n"]),
+    latest: last === void 0 ? null : { kind: asText3(last["kind"]), summary: asText3(last["summary"]) }
+  };
+}
+var SORTS3 = {
+  date: (a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt),
+  host: (a, b) => a.host.localeCompare(b.host),
+  project: (a, b) => (a.projectId ?? "\uFFFF").localeCompare(b.projectId ?? "\uFFFF"),
+  records: (a, b) => b.records - a.records
+};
+var notAfter = (at, to) => at.slice(0, to.length) <= to;
+function listSessionRows(db, url2) {
+  const project = url2.searchParams.get("project") ?? "";
+  const host = url2.searchParams.get("host") ?? "";
+  const status = url2.searchParams.get("status") ?? "";
+  const from = url2.searchParams.get("from") ?? "";
+  const to = url2.searchParams.get("to") ?? "";
+  const sort = SORTS3[url2.searchParams.get("sort") ?? ""] ?? SORTS3["date"];
+  const all = [];
+  for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
+    const row3 = sessionRow(db, asText3(r["id"]));
+    if (row3 !== null) all.push(row3);
+  }
+  const hits = all.filter(
+    (s) => (project === "" || s.projectId === project) && (host === "" || s.host === host) && (status === "" || s.state === status) && (from === "" || s.startedAt >= from) && (to === "" || notAfter(s.startedAt, to))
+  ).sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  const page = pageOf(url2);
+  return {
+    rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    page,
+    pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
+    total: hits.length
+  };
+}
+function sessionPage(db, id) {
+  const session = sessionRow(db, id);
+  if (session === null) throw new NotFoundError(`Session ${id}`);
+  return {
+    session,
+    checkpoints: checkpointsOf(db, id, 1e3).map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      area: c.area,
+      summary: c.summary,
+      createdAt: c.createdAt
+    })),
+    records: recordsOfSession(db, id).map(recordRow)
+  };
+}
+var strings2 = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+function recordPage(db, id) {
+  const found = getSessionRecord(db, id);
+  if (found === null) throw new NotFoundError(`Record ${id}`);
+  const { body } = found;
+  return {
+    record: recordRow(found.info),
+    body: {
+      achieved: body.achieved,
+      decisions: body.decisions,
+      questions: body.questions,
+      choices: body.choices,
+      openItems: body.openItems,
+      // An id that names a forgotten entry or an untracked document comes back marked missing.
+      entries: strings2(body.entries).map((e) => refFor(db, e)),
+      documents: strings2(body.artifacts).map((d) => documentRefFor(db, d))
+    }
+  };
+}
+function searchSessionRows(db, url2) {
+  const page = pageOf(url2);
+  const match2 = ftsMatch(url2.searchParams.get("q") ?? "");
+  if (match2 === null) return { rows: [], page, pages: 1 };
+  const project = url2.searchParams.get("project") ?? "";
+  const from = `FROM session_record_fts
+    JOIN session_record r ON r.id = session_record_fts.record_id
+    JOIN session s ON s.id = r.session_id
+    WHERE session_record_fts MATCH ? ${project === "" ? "" : "AND r.project_id = ?"}`;
+  const params = project === "" ? [match2] : [match2, project];
+  const total = asNumber2(db.sqlite.prepare(`SELECT COUNT(*) AS n ${from}`).get(...params)?.["n"]);
+  const found = db.sqlite.prepare(
+    `SELECT r.id AS record_id, s.host AS host,
+              snippet(session_record_fts, 2, '', '', ' \u2026 ', 24) AS snippet
+       ${from} ORDER BY bm25(session_record_fts), r.id LIMIT ${String(PAGE_SIZE)} OFFSET ?`
+  ).all(...params, (page - 1) * PAGE_SIZE);
+  const rows4 = [];
+  for (const r of found) {
+    const info = getSessionRecord(db, asText3(r["record_id"]))?.info;
+    if (info === void 0) continue;
+    const snippet = asText3(r["snippet"]);
+    rows4.push({
+      ...recordRow(info),
+      snippet: snippet === "" ? info.title : snippet,
+      host: asText3(r["host"])
+    });
+  }
+  return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+}
+function registerSessionRoutes(add) {
+  add("GET", "/api/sessions", ({ db, url: url2 }) => listSessionRows(viewOf(db), url2));
+  add("GET", "/api/sessions/:id", ({ db, params }) => sessionPage(viewOf(db), params["id"] ?? ""));
+  add("GET", "/api/records/:id", ({ db, params }) => recordPage(viewOf(db), params["id"] ?? ""));
+  add("GET", "/api/search/sessions", ({ db, url: url2 }) => searchSessionRows(viewOf(db), url2));
+}
+
 // src/ui/read-db.ts
 import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
 var StoreChangedError = class extends Error {
@@ -48374,6 +48598,8 @@ function match(method, pathname) {
 }
 registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
 registerEntryRoutes(registerRoute);
+registerSessionRoutes(registerRoute);
+registerDocumentRoutes(registerRoute);
 var BadRequest = class extends Error {
 };
 function readBody(req) {

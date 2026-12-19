@@ -1,6 +1,6 @@
 import { sha256 } from "../safety/hash.js";
 import type { BrainDb } from "../storage/db.js";
-import { getEntry } from "../storage/store.js";
+import { getArtifact, getEntry } from "../storage/store.js";
 import type { ReadDb } from "./read-db.js";
 import type { Ref } from "./types.js";
 
@@ -53,6 +53,18 @@ export function isPrivateProject(db: BrainDb, projectId: string | null): boolean
   if (projectId === null) return false;
   const found = db.sqlite.prepare("SELECT visibility FROM project WHERE id = ?").get(projectId);
   return found?.["visibility"] === "private";
+}
+
+/** A pointer to a tracked document. `missing` when it is no longer tracked. */
+export function documentRefFor(db: BrainDb, id: string): Ref {
+  const doc = getArtifact(db, id);
+  if (doc === null) return { id, kind: "document", label: id, missing: true };
+  return {
+    id,
+    kind: "document",
+    label: doc.title,
+    ...(isPrivateProject(db, doc.projectId) ? { private: true as const } : {}),
+  };
 }
 
 /**

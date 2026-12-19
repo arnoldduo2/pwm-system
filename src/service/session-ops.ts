@@ -205,7 +205,7 @@ export function ownSessionId(where: SessionWhere): string | null {
 const SESSION_ID = /^ses-[0-9a-f]{12}$/;
 
 /** What one session may see of another: no host ids, folders or transcript locations. */
-function publicView(session: SessionInfo): SessionInfo {
+export function publicView(session: SessionInfo): SessionInfo {
   return { ...session, hostSessionId: "", cwd: "", transcriptPointer: null };
 }
 

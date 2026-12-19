@@ -113,7 +113,7 @@ function rowOf(db: BrainDb, meta: Meta): EntryRow {
   return placeholder({ ...meta, text: entry?.text ?? "" });
 }
 
-const pageOf = (url: URL): number => {
+export const pageOf = (url: URL): number => {
   const n = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
 };
