@@ -56,7 +56,13 @@ export function serveStatic(
   staticDir: string,
 ): boolean {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
-  const root = path.resolve(staticDir);
+  // The folder itself may sit behind a link; files are compared against its real location.
+  let root: string;
+  try {
+    root = fs.realpathSync(path.resolve(staticDir));
+  } catch {
+    root = "";
+  }
   const send = (status: number, type: string, body: Buffer | string): boolean => {
     if (req.method === "HEAD") {
       res.writeHead(status, { ...HEADERS, "content-type": type });
@@ -67,7 +73,7 @@ export function serveStatic(
     return true;
   };
 
-  const index = inside(root, "index.html");
+  const index = root === "" ? null : inside(root, "index.html");
   if (index === null) {
     return send(503, TYPES[".txt"] ?? "", 'The page files are missing. Run "pnpm build:ui".');
   }

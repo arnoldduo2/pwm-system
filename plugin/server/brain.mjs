@@ -48929,7 +48929,12 @@ function inside2(root, relative) {
 }
 function serveStatic(req, res, staticDir) {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
-  const root = path36.resolve(staticDir);
+  let root;
+  try {
+    root = fs35.realpathSync(path36.resolve(staticDir));
+  } catch {
+    root = "";
+  }
   const send2 = (status, type2, body) => {
     if (req.method === "HEAD") {
       res.writeHead(status, { ...HEADERS, "content-type": type2 });
@@ -48939,7 +48944,7 @@ function serveStatic(req, res, staticDir) {
     }
     return true;
   };
-  const index = inside2(root, "index.html");
+  const index = root === "" ? null : inside2(root, "index.html");
   if (index === null) {
     return send2(503, TYPES[".txt"] ?? "", 'The page files are missing. Run "pnpm build:ui".');
   }

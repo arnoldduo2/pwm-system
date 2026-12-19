@@ -105,4 +105,30 @@ describe("ui static files", () => {
     const reply = await call(port, "GET", "/assets/missing.js", { headers: host(port) });
     expect(reply.status).toBe(404);
   });
+
+  it("serves through a linked folder, but refuses a link inside it that leaves it", async () => {
+    const { dir } = await serveStatic({ "index.html": "<!doctype html><p>linked</p>" });
+    const outside = tmpDir("pb-outside-");
+    fs.writeFileSync(path.join(outside, "secret.txt"), "private");
+    fs.symlinkSync(outside, path.join(dir, "escape"), "junction");
+    const holder = tmpDir("pb-link-");
+    const link = path.join(holder, "ui");
+    fs.symlinkSync(dir, link, "junction");
+
+    const brain = testBrain();
+    openDb(path.join(brain.storeDir, DB_FILENAME)).close();
+    const ui = await startUiServer({
+      service: brain.service,
+      port: 0,
+      staticDir: link,
+      now: () => new Date(),
+    });
+    servers.push(ui);
+
+    const page = await call(ui.port, "GET", "/", { headers: host(ui.port) });
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("linked");
+    const escaped = await call(ui.port, "GET", "/escape/secret.txt", { headers: host(ui.port) });
+    expect(escaped.status).toBe(404);
+  });
 });
