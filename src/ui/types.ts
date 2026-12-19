@@ -36,3 +36,48 @@ export interface StartUiOptions {
   readonly port: number | undefined;
   readonly open: boolean;
 }
+
+/** A pointer to something else in the store, as the UI shows and follows it. */
+export interface Ref {
+  readonly id: string;
+  readonly kind: "entry" | "session" | "record" | "document" | "proposal" | "project";
+  /** What to call it. `"sensitive entry"` for a sensitive item: its words never travel here. */
+  readonly label: string;
+  /** The row is gone or was forgotten: a dangling link. */
+  readonly missing?: true;
+  /** It belongs to a private project. */
+  readonly private?: true;
+}
+
+export type EntryRowState = "active" | "archived" | "superseded" | "disputed";
+
+export interface EntryRow {
+  readonly id: string;
+  readonly type: string;
+  readonly scope: string;
+  readonly projectId: string | null;
+  readonly state: EntryRowState;
+  readonly critical: boolean;
+  readonly unconfirmed: boolean;
+  readonly sensitive: boolean;
+  readonly private: boolean;
+  /** Null when the entry is sensitive: the text leaves only through the reveal route. */
+  readonly text: string | null;
+  readonly confidence: number;
+  readonly updatedAt: string;
+  readonly source: { readonly host: string | null; readonly sessionId: string | null };
+}
+
+export interface EntryPage extends EntryRow {
+  readonly triggers: string[];
+  readonly revisions: { revision: number; at: string; reason: string | null }[];
+  readonly evidence: { kind: string; pointer: string | null }[];
+  readonly replaces: Ref[];
+  readonly replacedBy: Ref | null;
+  readonly variantOf: Ref | null;
+  readonly dependsOn: Ref[];
+  readonly disputes: Ref[];
+  readonly linkedFrom: Ref[];
+  readonly decision: unknown;
+  readonly skill: unknown;
+}

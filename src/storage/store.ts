@@ -851,6 +851,19 @@ export function revisionHistory(db: BrainDb, id: string): RevisionRecord[] {
   }));
 }
 
+/**
+ * The `entry_fts` MATCH string for a free-text query: its words, stopwords left out unless they
+ * are all there is, each quoted and joined with OR. Null when the query has no word to match.
+ * Words are letters and digits only, so no query can break the match syntax.
+ */
+export function ftsMatch(query: string): string | null {
+  const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
+  // Stopwords match nearly every entry and crowd real matches out of the candidate limit.
+  const content = all.filter((w) => !isStopword(w));
+  const terms = content.length > 0 ? content : all;
+  return terms.length === 0 ? null : terms.map((t) => `"${t}"`).join(" OR ");
+}
+
 export interface ScopeFilter {
   /** The project whose knowledge may be read; null means instance knowledge only. */
   readonly project: ProjectRecord | null;
@@ -870,12 +883,8 @@ export function searchEntries(
   criticalOnly = false,
   eligible?: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean,
 ): EntryRecord[] {
-  const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
-  // Stopwords match nearly every entry and crowd real matches out of the candidate limit.
-  const content = all.filter((w) => !isStopword(w));
-  const terms = content.length > 0 ? content : all;
-  if (terms.length === 0) return [];
-  const match = terms.map((t) => `"${t}"`).join(" OR ");
+  const match = ftsMatch(query);
+  if (match === null) return [];
   const project = filter.project;
   const domains = project?.domains ?? [];
   const domainClause =

@@ -21848,8 +21848,8 @@ function checked(input, dir, source) {
   return { ok: true, dir, source };
 }
 function resolveStorePath(input) {
-  const flag = nonEmpty(input.flag);
-  if (flag !== void 0) return checked(input, path2.resolve(flag), "flag");
+  const flag2 = nonEmpty(input.flag);
+  if (flag2 !== void 0) return checked(input, path2.resolve(flag2), "flag");
   const env = nonEmpty(input.env[STORE_ENV]);
   if (env !== void 0) {
     if (!isLocalAbsolute(env)) {
@@ -25827,12 +25827,15 @@ function revisionHistory(db, id) {
     createdAt: text(r, "created_at")
   }));
 }
-function searchEntries(db, query, filter, limit = 60, criticalOnly = false, eligible) {
+function ftsMatch(query) {
   const all = [...new Set(words(query))].filter((w) => w.length > 1 || /\d/.test(w));
   const content = all.filter((w) => !isStopword(w));
   const terms = content.length > 0 ? content : all;
-  if (terms.length === 0) return [];
-  const match2 = terms.map((t) => `"${t}"`).join(" OR ");
+  return terms.length === 0 ? null : terms.map((t) => `"${t}"`).join(" OR ");
+}
+function searchEntries(db, query, filter, limit = 60, criticalOnly = false, eligible) {
+  const match2 = ftsMatch(query);
+  if (match2 === null) return [];
   const project = filter.project;
   const domains = project?.domains ?? [];
   const domainClause = domains.length === 0 ? "0" : `e.scope_key IN (${domains.map(() => "?").join(", ")})`;
@@ -27473,7 +27476,7 @@ function hasOpenFlag(db, entryId, reason2) {
 function closeCheckFlags(db, entryId, by) {
   return withTransaction(db, () => {
     const flags = db.sqlite.prepare("SELECT * FROM review_item WHERE entry_id = ? AND state <> 'closed' ORDER BY id").all(entryId).map(fromRow3).filter(isCheckFlag);
-    for (const flag of flags) closeItem(db, flag.id, "retired", by);
+    for (const flag2 of flags) closeItem(db, flag2.id, "retired", by);
     return flags.length;
   });
 }
@@ -28042,7 +28045,7 @@ function dated(entry) {
   return ` \u2014 takes effect ${inline(from.date)}${until}`;
 }
 function entryLine(entry) {
-  const flag = entry.critical ? " (critical)" : "";
+  const flag2 = entry.critical ? " (critical)" : "";
   const check = checkNote(entry);
   const record4 = entry.maturity === "proven" || entry.maturity === "established" ? `, ${entry.maturity}` : "";
   const harm = entry.flagged === true ? " \u2014 reported harmful, under review; check before relying on it" : "";
@@ -28053,7 +28056,7 @@ function entryLine(entry) {
   const rule = entry.action === void 0 ? "" : ` \u2014 action: ${ruleWords(entry.action)}`;
   const runs = entry.record === void 0 ? "" : ` \u2014 ${skillWords(entry.record)}`;
   const waiting = entry.unconfirmed === true ? " (unconfirmed)" : "";
-  return `- ${entry.type}${flag} [${entry.scope}${record4}] ${inline(entry.text)}${waiting}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
+  return `- ${entry.type}${flag2} [${entry.scope}${record4}] ${inline(entry.text)}${waiting}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
@@ -31217,7 +31220,7 @@ function commandFinder(segments) {
     }
   });
   const views = [];
-  const viewOf = (index, segment) => views[index] ??= {
+  const viewOf2 = (index, segment) => views[index] ??= {
     given: operands(segment).map((w) => w.toLowerCase()),
     lower: new Set(segment.words.slice(1).map((w) => w.toLowerCase()))
   };
@@ -31232,7 +31235,7 @@ function commandFinder(segments) {
       const segment = segments[index];
       if (segment === void 0) return false;
       if (rest.length === 0) return true;
-      const view = viewOf(index, segment);
+      const view = viewOf2(index, segment);
       return options.every((o) => view.lower.has(o)) && subcommands.every((w, i) => view.given[i] === w);
     });
     if (first === void 0) return wrapped2;
@@ -33071,13 +33074,13 @@ function run3(db, sql, ...params) {
 function marks(n) {
   return Array.from({ length: n }, () => "?").join(", ");
 }
-function deleteIn(db, table, column, values) {
+function deleteIn(db, table, column2, values) {
   let changed = 0;
   for (let i = 0; i < values.length; i += 500) {
     const chunk = values.slice(i, i + 500);
     changed += run3(
       db,
-      `DELETE FROM ${table} WHERE ${column} IN (${marks(chunk.length)})`,
+      `DELETE FROM ${table} WHERE ${column2} IN (${marks(chunk.length)})`,
       ...chunk
     );
   }
@@ -33135,7 +33138,7 @@ function removeInTransaction(db, projectId, dryRun) {
         blocked += 1;
       }
     }
-    const about = (column) => entries.length === 0 ? "0" : `${column} IN (${marks(entries.length)})`;
+    const about = (column2) => entries.length === 0 ? "0" : `${column2} IN (${marks(entries.length)})`;
     const proposalRows = rows3(
       db,
       `SELECT id, result_entry_id FROM proposal
@@ -37953,7 +37956,7 @@ function routeLineOf(db, since, only) {
   ).all(since, only === void 0 ? 0 : 1, only?.project ?? null);
   if (rows4.length === 0) return null;
   const lanes = new Map(rows4.map((r) => [text(r, "lane"), r]));
-  const sum = (column, ...names) => names.reduce((n, name) => n + Number(lanes.get(name)?.[column] ?? 0), 0);
+  const sum = (column2, ...names) => names.reduce((n, name) => n + Number(lanes.get(name)?.[column2] ?? 0), 0);
   const perLane = ["reflex", "routine", "full"].map((lane) => `${lane} ${String(sum("n", lane))}`).join(", ");
   return `Routes since the last review: ${perLane}; hand-ups ${String(sum("ups", "reflex", "routine", "full"))}; reflex or routine tasks with a failed tool ${String(sum("failed", "reflex", "routine"))}. A lane set too high cannot be detected.`;
 }
@@ -38778,8 +38781,8 @@ function createTraceOps(ctx) {
     };
   };
   const projectOf = (db, table, id) => {
-    const column = table === "project" ? "id" : "project_id";
-    const r = db.sqlite.prepare(`SELECT ${column} AS p FROM ${table} WHERE id = ?`).get(id);
+    const column2 = table === "project" ? "id" : "project_id";
+    const r = db.sqlite.prepare(`SELECT ${column2} AS p FROM ${table} WHERE id = ?`).get(id);
     return r === void 0 ? void 0 : textOrNull(r, "p");
   };
   const nameable = (db, cwd, kind, subject) => {
@@ -40702,6 +40705,17 @@ function createLearningOps(ctx) {
     },
     ownerUndo(id) {
       return ctx.write((db) => undoApproval(db, id, "owner-cli"));
+    },
+    ownerReveal(request) {
+      return ctx.write(
+        (db) => withTransaction(db, () => {
+          const entry = getEntry(db, request.id);
+          const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(request.id) !== void 0;
+          if (forgotten) throw new NotFoundError(`Entry ${request.id}`);
+          audit(db, "owner-ui", "entry.revealed", entry.id, { id: entry.id });
+          return { text: entry.text, triggers: entry.triggers };
+        })
+      );
     },
     ownerMark(request) {
       return ctx.write((db) => {
@@ -46838,17 +46852,17 @@ ${HELP}`);
     return 2;
   }
   const [command, ...rest] = args.positionals;
-  const flag = (name) => args.values.get(name);
+  const flag2 = (name) => args.values.get(name);
   const service = createBrainService({
     env: io2.env,
-    storeFlag: command === "setup" ? void 0 : flag("store"),
+    storeFlag: command === "setup" ? void 0 : flag2("store"),
     home: io2.home,
     now: io2.now,
     // A hook must not hold a session up waiting for another writer.
     ...command === "hook" ? { busyTimeoutMs: 500 } : {}
   });
-  const cwd = flag("cwd") ?? io2.cwd;
-  const reader = io2.interactive ? { cwd } : { cwd: io2.cwd, claimedCwd: flag("cwd") };
+  const cwd = flag2("cwd") ?? io2.cwd;
+  const reader = io2.interactive ? { cwd } : { cwd: io2.cwd, claimedCwd: flag2("cwd") };
   const words3 = rest.join(" ").trim();
   const need = (value, usage) => {
     if (value !== "") return value;
@@ -46857,7 +46871,7 @@ ${HELP}`);
   };
   if (command === "hook") {
     try {
-      const host = flag("host") ?? "claude-code";
+      const host = flag2("host") ?? "claude-code";
       const create = host === "claude-code" ? createClaudeCodeAdapter : host === "opencode" ? createOpenCodeAdapter : host === "codex" ? createCodexAdapter : host === "antigravity" ? createAntigravityAdapter : null;
       if (create === null) return 0;
       const adapter = create(service, cwd, { home: io2.home });
@@ -46898,7 +46912,7 @@ ${HELP}`);
       case "setup":
         return await runSetup(
           {
-            store: flag("store"),
+            store: flag2("store"),
             yes: args.switches.has("yes"),
             backupDev: args.switches.has("backup-dev"),
             removeShim: args.switches.has("remove-shim"),
@@ -46929,7 +46943,7 @@ ${HELP}`);
         return 0;
       case "doctor": {
         const report = runDoctor({
-          storeFlag: flag("store"),
+          storeFlag: flag2("store"),
           env: io2.env,
           home: io2.home,
           appData: io2.appData,
@@ -46942,7 +46956,7 @@ ${HELP}`);
       }
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
-        const given = flag("fixtures");
+        const given = flag2("fixtures");
         const fixtures = given !== void 0 ? path35.resolve(cwd, given) : repo === void 0 ? void 0 : path35.join(repo, "tests", "fixtures", "benchmark");
         if (fixtures === void 0 || !fs34.existsSync(path35.join(fixtures, "cases.json"))) {
           io2.err(
@@ -46961,9 +46975,9 @@ ${HELP}`);
         const request = {
           task,
           ...reader,
-          role: flag("role"),
-          area: flag("area"),
-          project: flag("project")
+          role: flag2("role"),
+          area: flag2("area"),
+          project: flag2("project")
         };
         const pack = command === "context" ? service.getContext(request) : service.getConstraints(request);
         io2.out(json(publicPack(pack)));
@@ -46987,7 +47001,7 @@ ${HELP}`);
         const usage = 'brain handoff done|park|cancel <n> [--failed] [--note "..."]';
         const id = proposalNumber(number4, usage);
         if (id === null) return 2;
-        const note2 = flag("note");
+        const note2 = flag2("note");
         if (step === "park") {
           const parked = io2.interactive ? service.ownerSetHandoff({ id, state: "parked", note: note2 }) : service.parkHandoff({ ...reader, id, note: note2 ?? "" });
           io2.out(json(parked));
@@ -47019,7 +47033,7 @@ ${HELP}`);
           const done = service.ownerSkillOutcome({
             entryId: id,
             outcome: value,
-            note: flag("note")
+            note: flag2("note")
           });
           io2.out(json(done));
           return done.outcome === "recorded" ? 0 : 1;
@@ -47044,21 +47058,21 @@ ${HELP}`);
         return 0;
       }
       case "card": {
-        const found = service.classCard({ ...reader, project: flag("project") });
+        const found = service.classCard({ ...reader, project: flag2("project") });
         const wanted = found === null ? "No registered project here." : renderClassCard(found);
         if (args.switches.has("json")) io2.out(json(found ?? "No registered project here."));
         else io2.out(Array.isArray(wanted) ? wanted.join("\n") : wanted);
         return 0;
       }
       case "decisions": {
-        io2.out(json(service.decisions({ ...reader, project: flag("project") })));
+        io2.out(json(service.decisions({ ...reader, project: flag2("project") })));
         return 0;
       }
       case "reverse": {
         const usage = 'brain reverse <decision id> --reason "..."';
         const id = need(rest[0] ?? "", usage);
         if (id === null) return 2;
-        const reason2 = flag("reason") ?? "";
+        const reason2 = flag2("reason") ?? "";
         if (reason2.trim() === "") {
           io2.err(`Usage: ${usage}`);
           return 2;
@@ -47075,7 +47089,7 @@ ${HELP}`);
         const usage = "brain verify <proposal> --evidence file|tool:<what you checked>";
         const id = proposalNumber(rest[0], usage);
         if (id === null) return 2;
-        const given = flag("evidence") ?? "";
+        const given = flag2("evidence") ?? "";
         const colon = given.indexOf(":");
         if (colon < 1) {
           io2.err(`Usage: ${usage}`);
@@ -47092,17 +47106,17 @@ ${HELP}`);
       case "search": {
         const query = need(words3, 'brain search "<topic>"');
         if (query === null) return 2;
-        io2.out(json(service.searchMemory({ query, ...reader, project: flag("project") })));
+        io2.out(json(service.searchMemory({ query, ...reader, project: flag2("project") })));
         return 0;
       }
       case "index": {
-        const page = flag("page");
+        const page = flag2("page");
         if (page !== void 0 && !/^[1-9][0-9]{0,3}$/.test(page)) {
           io2.err("Usage: brain index [--project <name>] [--page <n>]");
           return 2;
         }
         const number4 = page === void 0 ? void 0 : Number(page);
-        io2.out(json(service.getIndex({ ...reader, project: flag("project"), page: number4 })));
+        io2.out(json(service.getIndex({ ...reader, project: flag2("project"), page: number4 })));
         return 0;
       }
       case "entry": {
@@ -47124,7 +47138,7 @@ ${HELP}`);
         if (rest[0] === "include" || rest[0] === "exclude") {
           const target = need(rest[1] ?? "", `brain files ${rest[0]} <file>`);
           if (target === null) return 2;
-          const role = flag("role");
+          const role = flag2("role");
           if (role !== void 0 && !MEMORY_ROLES.includes(role)) {
             io2.err(`--role must be one of: ${MEMORY_ROLES.join(", ")}.`);
             return 2;
@@ -47141,7 +47155,7 @@ ${HELP}`);
           if (refreshed !== null) io2.out(renderRefresh(refreshed));
           return 0;
         }
-        const project = flag("project") ?? "";
+        const project = flag2("project") ?? "";
         if (project === "") {
           io2.err(
             "Usage: brain files --project <id> [--all] [--refresh] | brain files include <file> [--role <role>] | brain files exclude <file>"
@@ -47169,7 +47183,7 @@ ${HELP}`);
         return 0;
       }
       case "pilot": {
-        const project = flag("project") ?? "";
+        const project = flag2("project") ?? "";
         if ((rest[0] === "start" || rest[0] === "stop") && project !== "") {
           const found = service.listProjects().find((p) => p.id === project);
           if (found === void 0) {
@@ -47192,13 +47206,13 @@ ${HELP}`);
           );
           return 2;
         }
-        const rawBaseline = flag("baseline-kb");
+        const rawBaseline = flag2("baseline-kb");
         const baselineKb = rawBaseline === void 0 ? void 0 : Number(rawBaseline);
         if (baselineKb !== void 0 && !(Number.isFinite(baselineKb) && baselineKb > 0)) {
           io2.err("--baseline-kb must be a positive number of KB.");
           return 2;
         }
-        const report = service.pilotReport({ project, since: flag("since"), baselineKb });
+        const report = service.pilotReport({ project, since: flag2("since"), baselineKb });
         io2.out(args.switches.has("json") ? json(report) : renderPilotReport(report).join("\n"));
         return 0;
       }
@@ -47207,9 +47221,9 @@ ${HELP}`);
           io2.err("Usage: brain capture report [--project <id>] [--json]");
           return 2;
         }
-        const report = service.captureReport({ ...reader, project: flag("project") });
+        const report = service.captureReport({ ...reader, project: flag2("project") });
         io2.out(
-          args.switches.has("json") ? json(report) : renderCaptureReport(report, flag("project")?.trim() ?? "all projects").join("\n")
+          args.switches.has("json") ? json(report) : renderCaptureReport(report, flag2("project")?.trim() ?? "all projects").join("\n")
         );
         return 0;
       }
@@ -47267,7 +47281,7 @@ ${HELP}`);
       case "observe":
         return await runObserve(
           rest[0],
-          { shell: flag("shell"), profile: flag("profile") },
+          { shell: flag2("shell"), profile: flag2("profile") },
           {
             out: (t) => {
               io2.out(t);
@@ -47317,8 +47331,8 @@ ${HELP}`);
           return 0;
         }
         const folder2 = rest[0] === "add" ? rest[1] ?? "" : "";
-        const id = flag("id") ?? "";
-        const name = flag("name") ?? "";
+        const id = flag2("id") ?? "";
+        const name = flag2("name") ?? "";
         if (folder2 === "" || id === "" || name === "") {
           io2.err(
             "Usage: brain project add <folder> --id <id> --name <name> [--alias a,b] [--domain x,y] [--purpose <text>] [--private]"
@@ -47334,9 +47348,9 @@ ${HELP}`);
           id,
           name,
           root,
-          aliases: list2(flag("alias")),
-          domains: list2(flag("domain")),
-          purpose: flag("purpose") ?? "",
+          aliases: list2(flag2("alias")),
+          domains: list2(flag2("domain")),
+          purpose: flag2("purpose") ?? "",
           visibility: args.switches.has("private") ? "private" : "shared-on-request"
         });
         io2.out(json(saved));
@@ -47354,7 +47368,7 @@ ${HELP}`);
       case "track": {
         const file = need(rest[0] ?? "", "brain track <file> [--kind <kind>] [--phase <p>]");
         if (file === null) return 2;
-        const kind = flag("kind");
+        const kind = flag2("kind");
         if (kind !== void 0 && !ARTIFACT_KINDS.includes(kind)) {
           io2.err(`--kind must be one of: ${ARTIFACT_KINDS.join(", ")}.`);
           return 2;
@@ -47365,8 +47379,8 @@ ${HELP}`);
               file,
               cwd,
               kind,
-              phase: flag("phase"),
-              title: flag("title"),
+              phase: flag2("phase"),
+              title: flag2("title"),
               host: "cli",
               // The person at the command line is the owner.
               owner: true
@@ -47376,12 +47390,12 @@ ${HELP}`);
         return 0;
       }
       case "artifacts":
-        io2.out(json(service.listArtifacts({ ...reader, project: flag("project") })));
+        io2.out(json(service.listArtifacts({ ...reader, project: flag2("project") })));
         return 0;
       case "artifact": {
         const id = need(rest[0] ?? "", "brain artifact <id> [--section <heading>]");
         if (id === null) return 2;
-        const version2 = flag("version");
+        const version2 = flag2("version");
         if (version2 !== void 0 && !/^[1-9]\d*$/.test(version2)) {
           io2.err("--version must be a whole number from 1.");
           return 2;
@@ -47391,7 +47405,7 @@ ${HELP}`);
             service.getArtifact({
               id,
               ...reader,
-              section: flag("section"),
+              section: flag2("section"),
               version: version2 === void 0 ? void 0 : Number(version2)
             })
           )
@@ -47399,7 +47413,7 @@ ${HELP}`);
         return 0;
       }
       case "sessions":
-        io2.out(json(service.listSessions({ ...reader, project: flag("project") })));
+        io2.out(json(service.listSessions({ ...reader, project: flag2("project") })));
         return 0;
       case "session": {
         if (rest[0] === "delete") {
@@ -47433,13 +47447,13 @@ ${HELP}`);
           }
           return await walkWeekly(service, io2, io2.ask.bind(io2));
         }
-        const kind = flag("kind");
+        const kind = flag2("kind");
         if (kind !== void 0 && !["discovery", "mark", "flag"].includes(kind)) {
           io2.err("--kind must be one of: discovery, mark, flag.");
           return 2;
         }
         const queue = service.ownerQueue({
-          project: flag("project"),
+          project: flag2("project"),
           kind
         });
         if (!io2.interactive || io2.ask === void 0) {
@@ -47468,7 +47482,7 @@ ${HELP}`);
         if (!await confirmed(`Type yes to close review item ${String(id)} as ${outcome}: `)) {
           return 1;
         }
-        service.ownerCloseItem({ id, outcome, reason: flag("reason") });
+        service.ownerCloseItem({ id, outcome, reason: flag2("reason") });
         io2.out(json({ item: id, outcome }));
         return 0;
       }
@@ -47675,12 +47689,12 @@ ${HELP}`);
         const usage = "brain trace list [--session <id>] [--limit n] | brain trace show <trace-id> [--expected <entry-id>]";
         const [step, id] = rest;
         if (step === "list") {
-          const limit = flag("limit");
+          const limit = flag2("limit");
           if (limit !== void 0 && !/^[1-9]\d{0,2}$/.test(limit)) {
             io2.err("--limit must be a number from 1 to 999.");
             return 2;
           }
-          const sessionId = flag("session");
+          const sessionId = flag2("session");
           const traces = service.listTraces({
             ...reader,
             ...sessionId === void 0 ? {} : { sessionId },
@@ -47693,7 +47707,7 @@ ${HELP}`);
           io2.err(`Usage: ${usage}`);
           return 2;
         }
-        const expected = flag("expected");
+        const expected = flag2("expected");
         const report = service.showTrace({
           ...reader,
           traceId: id,
@@ -47704,7 +47718,7 @@ ${HELP}`);
       }
       case "learned": {
         if (!ownerAtTerminal("brain learned")) return 1;
-        const session = flag("session");
+        const session = flag2("session");
         const since = args.switches.has("week") ? new Date(
           (io2.now ?? (() => /* @__PURE__ */ new Date()))().getTime() - 7 * 24 * 60 * 60 * 1e3
         ).toISOString() : void 0;
@@ -47737,7 +47751,7 @@ ${HELP}`);
           "brain forget <entry-id> [--category privacy|mistake|other]"
         );
         if (id === null) return 2;
-        const category = flag("category") ?? "privacy";
+        const category = flag2("category") ?? "privacy";
         if (!["privacy", "mistake", "other"].includes(category)) {
           io2.err("--category must be one of: privacy, mistake, other.");
           return 2;
@@ -47754,7 +47768,7 @@ ${HELP}`);
         return 0;
       case "ui": {
         if (!ownerAtTerminal("brain ui")) return 2;
-        const portText = flag("port");
+        const portText = flag2("port");
         if (portText !== void 0 && !/^[0-9]{1,5}$/.test(portText)) {
           io2.err("Usage: brain ui [--port <n>] [--no-open]");
           return 2;
@@ -47784,10 +47798,10 @@ ${HELP}`);
       }
       case "approve":
       case "reject": {
-        const batchId = flag("batch");
+        const batchId = flag2("batch");
         if (batchId !== void 0) {
           if (!ownerAtTerminal(`brain ${command} --batch`)) return 1;
-          const excepted = (flag("except") ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
+          const excepted = (flag2("except") ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
           if (excepted.some((n) => !/^[1-9][0-9]{0,8}$/.test(n))) {
             io2.err("--except takes proposal numbers separated by commas, such as 12,14.");
             return 2;
@@ -47814,7 +47828,7 @@ ${HELP}`);
             const result2 = service.ownerDecide({
               id: item.proposalId,
               action: command,
-              reason: flag("reason"),
+              reason: flag2("reason"),
               confidence: void 0,
               entryId: void 0,
               onConflict: void 0,
@@ -47831,7 +47845,7 @@ ${HELP}`);
           (s) => args.switches.has(s)
         );
         const both = answers2.length > 1;
-        const confidence = flag("confidence");
+        const confidence = flag2("confidence");
         if (both || confidence !== void 0 && !/^[1-5]$/.test(confidence)) {
           io2.err(
             both ? "Give only one of --supersede, --keep-both or --dispute." : "--confidence is 1 to 5."
@@ -47847,9 +47861,9 @@ ${HELP}`);
         const result = service.ownerDecide({
           id,
           action: command,
-          reason: flag("reason"),
+          reason: flag2("reason"),
           confidence: confidence === void 0 ? void 0 : Number(confidence),
-          entryId: command === "approve" ? flag("id") : void 0,
+          entryId: command === "approve" ? flag2("id") : void 0,
           onConflict: answers2[0],
           block: !args.switches.has("no-block")
         });
@@ -47871,12 +47885,12 @@ ${HELP}`);
         const entryId = need(rest[0] ?? "", usage);
         if (entryId === null) return 2;
         const kind = rest[1] ?? "";
-        const severity = flag("severity");
+        const severity = flag2("severity");
         if (kind !== "helpful" && kind !== "harmful" || severity !== void 0 && !/^[1-5]$/.test(severity)) {
           io2.err(`Usage: ${usage}`);
           return 2;
         }
-        if (kind === "harmful" && (severity === void 0 || flag("reason") === void 0)) {
+        if (kind === "harmful" && (severity === void 0 || flag2("reason") === void 0)) {
           io2.err("A harmful mark needs --severity 1-5 and --reason.");
           return 2;
         }
@@ -47886,7 +47900,7 @@ ${HELP}`);
           entryId,
           kind,
           severity: severity === void 0 ? void 0 : Number(severity),
-          reason: flag("reason"),
+          reason: flag2("reason"),
           sourceClass: "stated"
         });
         io2.out(json(result));
@@ -47899,7 +47913,7 @@ ${HELP}`);
         return 0;
       }
       case "promote": {
-        const triggers = (flag("trigger") ?? "").split("|").map((t) => t.trim()).filter((t) => t !== "");
+        const triggers = (flag2("trigger") ?? "").split("|").map((t) => t.trim()).filter((t) => t !== "");
         const index = rest[1] ?? "";
         if (rest[0] === void 0 || !/^[0-9]{1,3}$/.test(index) || triggers.length === 0) {
           io2.err(
@@ -47921,11 +47935,11 @@ ${HELP}`);
           return 2;
         }
         if (!ownerAtTerminal("brain grant")) return 1;
-        const reach = flag("project") ?? "every project that is not private";
+        const reach = flag2("project") ?? "every project that is not private";
         if (!await confirmed(`Type yes to give "${name}" the ${role} role for ${reach}: `)) {
           return 1;
         }
-        const made = service.createGrant({ role, name, project: flag("project") });
+        const made = service.createGrant({ role, name, project: flag2("project") });
         io2.out(json(made.grant));
         io2.out(`Token (shown once, never stored): ${made.token}`);
         io2.out("Set it as PROJECT_BRAIN_GRANT in that agent's MCP server configuration.");
@@ -47950,11 +47964,11 @@ ${HELP}`);
         io2.out(hostList());
         return 0;
       case "install":
-        if (flag("host") === "antigravity") return await antigravity(args, io2, false);
-        return flag("host") === "claude-code" ? await claudeCode(args, io2, service, false) : install(args, io2, false);
+        if (flag2("host") === "antigravity") return await antigravity(args, io2, false);
+        return flag2("host") === "claude-code" ? await claudeCode(args, io2, service, false) : install(args, io2, false);
       case "uninstall":
-        if (flag("host") === "antigravity") return await antigravity(args, io2, true);
-        return flag("host") === "claude-code" ? await claudeCode(args, io2, service, true) : install(args, io2, true);
+        if (flag2("host") === "antigravity") return await antigravity(args, io2, true);
+        return flag2("host") === "claude-code" ? await claudeCode(args, io2, service, true) : install(args, io2, true);
       case void 0:
       case "help":
         io2.out(HELP);
@@ -48026,6 +48040,273 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
   };
 }
 
+// src/ui/visible.ts
+var SENSITIVE_LABEL = "sensitive entry";
+var LABEL_CHARS = 80;
+function shownHash(text4) {
+  return sha256(text4);
+}
+function viewOf(read4, now = () => /* @__PURE__ */ new Date()) {
+  return { sqlite: read4.sqlite, file: "", now, close: () => void 0 };
+}
+function placeholder(row3) {
+  if (!row3.sensitive) return row3;
+  const bare = { ...row3 };
+  for (const key of ["text", "snippet", "decision", "skill"]) {
+    if (key in bare) bare[key] = null;
+  }
+  if ("triggers" in bare) bare["triggers"] = [];
+  if (Array.isArray(bare["evidence"])) {
+    bare["evidence"] = bare["evidence"].map((e) => ({ ...e, pointer: null }));
+  }
+  if (Array.isArray(bare["revisions"])) {
+    bare["revisions"] = bare["revisions"].map((r) => ({ ...r, reason: null }));
+  }
+  return bare;
+}
+function labelOf(text4) {
+  const line2 = text4.trim().split(/\r?\n/, 1)[0] ?? "";
+  return line2.length > LABEL_CHARS ? `${line2.slice(0, LABEL_CHARS - 1)}\u2026` : line2;
+}
+function isPrivateProject(db, projectId) {
+  if (projectId === null) return false;
+  const found = db.sqlite.prepare("SELECT visibility FROM project WHERE id = ?").get(projectId);
+  return found?.["visibility"] === "private";
+}
+function refFor(db, id) {
+  const entry = getEntry(db, id);
+  const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
+  if (forgotten) return { id, kind: "entry", label: id, missing: true };
+  return {
+    id,
+    kind: "entry",
+    label: entry.sensitive ? SENSITIVE_LABEL : labelOf(entry.text),
+    ...isPrivateProject(db, entry.projectId) ? { private: true } : {}
+  };
+}
+
+// src/ui/queries/entries.ts
+var PAGE_SIZE = 50;
+var asText = (value) => typeof value === "string" ? value : "";
+var asNumber = (value) => typeof value === "number" ? value : 0;
+function sourcesOf(db) {
+  const found = /* @__PURE__ */ new Map();
+  const take = (sql) => {
+    for (const r of db.sqlite.prepare(sql).all()) {
+      const id = asText(r["entry_id"]);
+      if (found.has(id)) continue;
+      found.set(id, {
+        sessionId: asText(r["session_id"]),
+        host: typeof r["host"] === "string" ? r["host"] : null
+      });
+    }
+  };
+  take(
+    `SELECT p.result_entry_id AS entry_id, p.session_id AS session_id, s.host AS host
+     FROM proposal p LEFT JOIN session s ON s.id = p.session_id
+     WHERE p.result_entry_id IS NOT NULL AND p.session_id IS NOT NULL ORDER BY p.id`
+  );
+  take(
+    `SELECT w.entry_id AS entry_id, w.session_id AS session_id, s.host AS host
+     FROM learn_write w LEFT JOIN session s ON s.id = w.session_id
+     WHERE w.session_id IS NOT NULL ORDER BY w.id`
+  );
+  return found;
+}
+function allMeta(db) {
+  const found = db.sqlite.prepare(
+    `SELECT e.id, e.type, e.scope, e.project_id, e.state, r.critical, r.sensitive, r.confidence,
+              r.created_at AS updated_at, p.visibility
+       FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       LEFT JOIN project p ON p.id = e.project_id
+       WHERE e.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`
+  ).all();
+  const ids3 = found.map((r) => asText(r["id"]));
+  const waiting = unconfirmedIds(db, ids3);
+  const disputed = /* @__PURE__ */ new Set();
+  for (const d of openDisputesOf(db, ids3)) {
+    disputed.add(d.a);
+    disputed.add(d.b);
+  }
+  const sources = sourcesOf(db);
+  return found.map((r) => {
+    const id = asText(r["id"]);
+    const stored = asText(r["state"]);
+    const state = stored === "archived" || stored === "superseded" ? stored : disputed.has(id) ? "disputed" : "active";
+    const from = sources.get(id);
+    return {
+      id,
+      type: asText(r["type"]),
+      scope: asText(r["scope"]),
+      projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
+      state,
+      critical: r["critical"] === 1,
+      unconfirmed: waiting.has(id),
+      sensitive: r["sensitive"] === 1,
+      private: r["visibility"] === "private",
+      confidence: asNumber(r["confidence"]),
+      updatedAt: asText(r["updated_at"]),
+      source: from === void 0 ? { host: null, sessionId: null } : { ...from }
+    };
+  });
+}
+function rowOf2(db, meta2) {
+  const entry = getEntry(db, meta2.id);
+  return placeholder({ ...meta2, text: entry?.text ?? "" });
+}
+var pageOf = (url2) => {
+  const n = Number.parseInt(url2.searchParams.get("page") ?? "1", 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+};
+var flag = (url2, name) => {
+  const v = url2.searchParams.get(name);
+  return v === "1" || v === "true";
+};
+var SORTS = {
+  date: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+  kind: (a, b) => a.type.localeCompare(b.type),
+  // Entries with no known host go last.
+  host: (a, b) => (a.source.host ?? "\uFFFF").localeCompare(b.source.host ?? "\uFFFF"),
+  project: (a, b) => (a.projectId ?? "\uFFFF").localeCompare(b.projectId ?? "\uFFFF")
+};
+function listEntries(db, url2) {
+  const project = url2.searchParams.get("project") ?? "";
+  const type = url2.searchParams.get("type") ?? "";
+  const state = url2.searchParams.get("state") ?? "";
+  const sort = SORTS[url2.searchParams.get("sort") ?? ""] ?? SORTS["date"];
+  const critical = flag(url2, "critical");
+  const unconfirmed = flag(url2, "unconfirmed");
+  const hits = allMeta(db).filter(
+    (m) => (project === "" || m.projectId === project) && (type === "" || m.type === type) && (state === "" || m.state === state) && (!critical || m.critical) && (!unconfirmed || m.unconfirmed)
+  ).sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  const page = pageOf(url2);
+  const slice = hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  return {
+    rows: slice.map((m) => rowOf2(db, m)),
+    page,
+    pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
+    total: hits.length
+  };
+}
+function searchEntryRows(db, url2) {
+  const page = pageOf(url2);
+  const match2 = ftsMatch(url2.searchParams.get("q") ?? "");
+  if (match2 === null) return { rows: [], page, pages: 1 };
+  const project = url2.searchParams.get("project") ?? "";
+  const where = `entry_fts MATCH ? AND e.state <> 'deleted'
+    AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)
+    ${project === "" ? "" : "AND e.project_id = ?"}`;
+  const params = project === "" ? [match2] : [match2, project];
+  const from = `FROM entry_fts f JOIN entry e ON e.id = f.entry_id`;
+  const total = asNumber(
+    db.sqlite.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where}`).get(...params)?.["n"]
+  );
+  const found = db.sqlite.prepare(
+    `SELECT e.id AS id, snippet(entry_fts, -1, '', '', '\u2026', 12) AS snippet ${from}
+       WHERE ${where} ORDER BY bm25(entry_fts, 0.0, 3.0, 1.0), e.id LIMIT ? OFFSET ?`
+  ).all(...params, PAGE_SIZE, (page - 1) * PAGE_SIZE);
+  const metas = new Map(allMeta(db).map((m) => [m.id, m]));
+  const rows4 = [];
+  for (const r of found) {
+    const meta2 = metas.get(asText(r["id"]));
+    if (meta2 === void 0) continue;
+    rows4.push(
+      placeholder({
+        ...rowOf2(db, meta2),
+        snippet: typeof r["snippet"] === "string" ? r["snippet"] : null
+      })
+    );
+  }
+  return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+}
+function refsTo(db, ids3) {
+  return ids3.map((id) => refFor(db, id));
+}
+function column(db, sql, ...params) {
+  return db.sqlite.prepare(sql).all(...params).map((r) => asText(Object.values(r)[0]));
+}
+function linkedFrom(db, id) {
+  const found = /* @__PURE__ */ new Map();
+  const add = (ref) => {
+    if (ref.missing === true) return;
+    found.set(`${ref.kind}:${ref.id}`, ref);
+  };
+  const entries = [
+    ...column(
+      db,
+      "SELECT id FROM entry WHERE (superseded_by = ?1 OR variant_of = ?1) AND state <> 'deleted'",
+      id
+    ),
+    ...column(db, "SELECT entry_id FROM entry_depends WHERE on_entry_id = ?", id),
+    ...column(
+      db,
+      "SELECT entry_id FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND entry_id IS NOT NULL",
+      id
+    )
+  ];
+  for (const ref of refsTo(db, entries)) add(ref);
+  for (const n of column(
+    db,
+    "SELECT proposal_id FROM evidence_reference WHERE kind = 'entry' AND pointer = ? AND proposal_id IS NOT NULL",
+    id
+  )) {
+    add({ id: n, kind: "proposal", label: `proposal p${n}` });
+  }
+  for (const r of db.sqlite.prepare(
+    `SELECT id, title FROM session_record
+       WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.entries') WHERE value = ?)
+       ORDER BY created_at`
+  ).all(id)) {
+    add({ id: asText(r["id"]), kind: "record", label: asText(r["title"]) });
+  }
+  return [...found.values()];
+}
+function entryPage(db, id) {
+  const meta2 = allMeta(db).find((m) => m.id === id);
+  const entry = getEntry(db, id);
+  if (meta2 === void 0 || entry === null) throw new NotFoundError(`Entry ${id}`);
+  const disputes = openDisputesOf(db, [id]).map((d) => d.a === id ? d.b : d.a);
+  const page = {
+    ...rowOf2(db, meta2),
+    triggers: [...entry.triggers],
+    revisions: revisionHistory(db, id).map((r) => ({
+      revision: r.revision,
+      at: r.createdAt,
+      reason: r.reason
+    })),
+    evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => ({ kind: asText(r["kind"]), pointer: asText(r["pointer"]) })),
+    replaces: refsTo(
+      db,
+      predecessorsOf(db, id).map((p) => p.id)
+    ),
+    replacedBy: entry.supersededBy === null ? null : refFor(db, entry.supersededBy),
+    variantOf: entry.variantOf === null ? null : refFor(db, entry.variantOf),
+    dependsOn: refsTo(
+      db,
+      column(
+        db,
+        "SELECT on_entry_id FROM entry_depends WHERE entry_id = ? ORDER BY on_entry_id",
+        id
+      )
+    ),
+    disputes: refsTo(db, disputes),
+    linkedFrom: linkedFrom(db, id),
+    decision: entry.type === "decision" ? decisionOf(db, entry, db.now()) : null,
+    skill: entry.type === "skill" ? skillRecordOf(db, entry) : null
+  };
+  return placeholder(page);
+}
+function registerEntryRoutes(add) {
+  add("GET", "/api/entries", ({ db, url: url2 }) => listEntries(viewOf(db), url2));
+  add("GET", "/api/search/entries", ({ db, url: url2 }) => searchEntryRows(viewOf(db), url2));
+  add("GET", "/api/entries/:id", ({ db, params }) => entryPage(viewOf(db), params["id"] ?? ""));
+  add("POST", "/api/entries/:id/reveal", ({ service, params }) => {
+    const shown4 = service.ownerReveal({ id: params["id"] ?? "" });
+    return { ...shown4, shownHash: shownHash(shown4.text) };
+  });
+}
+
 // src/ui/read-db.ts
 import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
 var StoreChangedError = class extends Error {
@@ -48085,6 +48366,7 @@ function match(method, pathname) {
   return null;
 }
 registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
+registerEntryRoutes(registerRoute);
 var BadRequest = class extends Error {
 };
 function readBody(req) {
@@ -48184,6 +48466,8 @@ async function startUiServer(options) {
         res.destroy();
       } else if (err instanceof BadRequest) {
         fail(res, 400, "bad-request");
+      } else if (err instanceof NotFoundError) {
+        fail(res, 404, "not-found");
       } else if (err instanceof StoreChangedError) {
         fail(res, 409, "store-changed");
       } else if (isBusy(err)) {

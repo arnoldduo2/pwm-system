@@ -316,6 +316,12 @@ export interface LearningOps {
     block?: boolean | undefined;
   }): DecisionResult;
   ownerUndo(id: number): DecisionResult;
+  /**
+   * The owner, in the web UI: the text and triggers of one entry as `getEntry` shows them at the
+   * terminal, sensitive ones included. Writes one audit row (actor `owner-ui`) naming the id and
+   * never the text. A forgotten entry is not found.
+   */
+  ownerReveal(request: { id: string }): { text: string; triggers: readonly string[] };
   /** The owner's own mark: weighs more than a session's, opens no review item, any project. */
   ownerMark(request: MarkRequest): MarkResult;
   /** The owner, at a terminal. */
@@ -2062,6 +2068,23 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
 
     ownerUndo(id) {
       return ctx.write((db) => undoApproval(db, id, "owner-cli"));
+    },
+
+    ownerReveal(request) {
+      // Like every owner operation, this works with the kill switch on.
+      return ctx.write((db) =>
+        withTransaction(db, () => {
+          const entry = getEntry(db, request.id);
+          const forgotten =
+            entry === null ||
+            entry.state === "deleted" ||
+            db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(request.id) !==
+              undefined;
+          if (forgotten) throw new NotFoundError(`Entry ${request.id}`);
+          audit(db, "owner-ui", "entry.revealed", entry.id, { id: entry.id });
+          return { text: entry.text, triggers: entry.triggers };
+        }),
+      );
     },
 
     ownerMark(request) {

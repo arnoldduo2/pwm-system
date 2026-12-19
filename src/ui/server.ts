@@ -1,6 +1,8 @@
 import http from "node:http";
+import { NotFoundError } from "../storage/store.js";
 import { createAuth } from "./auth.js";
 import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
+import { registerEntryRoutes } from "./queries/entries.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
@@ -41,6 +43,7 @@ function match(
 }
 
 registerRoute("GET", "/api/status", ({ service, db }) => service.uiCounts(db.sqlite));
+registerEntryRoutes(registerRoute);
 
 /** Thrown for a request the server cannot read. */
 class BadRequest extends Error {}
@@ -153,6 +156,8 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
         res.destroy();
       } else if (err instanceof BadRequest) {
         fail(res, 400, "bad-request");
+      } else if (err instanceof NotFoundError) {
+        fail(res, 404, "not-found");
       } else if (err instanceof StoreChangedError) {
         fail(res, 409, "store-changed");
       } else if (isBusy(err)) {
