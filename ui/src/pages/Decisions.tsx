@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import type { EntryRow } from "../../../src/ui/types";
+import { SENSITIVE_LABEL, type EntryRow } from "../../../src/ui/types";
 import { EntryView } from "../components/EntryView";
 import { LockIcon } from "../components/icons";
 import { MoreButton } from "../components/MoreButton";
@@ -53,7 +53,7 @@ function byMonth(rows: readonly EntryRow[]): { month: string; rows: EntryRow[] }
 }
 
 const titleOf = (row: EntryRow): string => {
-  if (row.sensitive || row.text === null) return "sensitive entry";
+  if (row.sensitive || row.text === null) return SENSITIVE_LABEL;
   const line = row.text.split("\n", 1)[0] ?? "";
   return line.length > 160 ? `${line.slice(0, 160)}…` : line;
 };

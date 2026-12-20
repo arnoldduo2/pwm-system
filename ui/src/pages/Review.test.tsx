@@ -115,6 +115,9 @@ const FINDINGS: FindingRow[] = [
   },
 ];
 
+/** What the review and findings lists say of being cut short; a test may change it. */
+let truncated = false;
+
 /** What `/api/review/:id` says for the items not spelled out below; a test may change it. */
 let detailOf: Record<number, { state?: string; allowed?: EntryChangeAction[] | null }> = {};
 
@@ -129,7 +132,7 @@ function serve(): void {
   get.mockImplementation((path) => {
     const url = new URL(path, "http://x");
     const rows = (list: readonly unknown[], pages = 1) =>
-      Promise.resolve({ rows: list, page: 1, pages, total: list.length } as never);
+      Promise.resolve({ rows: list, page: 1, pages, total: list.length, truncated } as never);
     if (url.pathname === "/api/review") {
       return url.searchParams.get("page") === "2" ? rows([item({ id: 99 })], 2) : rows(ITEMS, 2);
     }
@@ -198,6 +201,7 @@ beforeEach(() => {
   refresh.mockReset();
   announce.mockReset();
   detailOf = {};
+  truncated = false;
   serve();
   post.mockResolvedValue({ outcome: "approved" });
 });
@@ -605,6 +609,25 @@ describe("review queue page", () => {
     expect(get).toHaveBeenCalledWith(
       "/api/changes/preview?action=verify&target=377&evidenceKind=file&evidencePointer=docs%2Fa.md",
     );
+  });
+
+  it("says a list was cut short only when the server says so", async () => {
+    const queue = /more items may wait than are shown/;
+    const board = /Only the first findings are shown/;
+    const first = show();
+    await screen.findByRole("table", { name: "Review items" });
+    expect(screen.queryByText(queue)).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Findings/ }));
+    await screen.findByRole("table", { name: "Findings" });
+    expect(screen.queryByText(board)).toBeNull();
+    first.unmount();
+    truncated = true;
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    expect(screen.getByText(queue)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Findings/ }));
+    await screen.findByRole("table", { name: "Findings" });
+    expect(screen.getByText(board)).toBeTruthy();
   });
 
   it("offers no bulk action, no forget and no delete anywhere", async () => {

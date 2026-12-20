@@ -74,6 +74,16 @@ function serve(): void {
           },
         ],
         records: [makeRecordRow({ id: "r1", title: "Wave 3 wrap-up" })],
+        truncated: false,
+      };
+    } else if (url.pathname === "/api/sessions/s9") {
+      out = {
+        session: makeSession({ id: "s9", host: "codex", title: "A long one" }),
+        checkpoints: [
+          { id: 7, kind: "progress", area: "", summary: "kept", createdAt: "2026-12-11T08:00:00Z" },
+        ],
+        records: [],
+        truncated: true,
       };
     } else if (url.pathname === "/api/sessions/gone") {
       return Promise.reject(new ApiError("not-found"));
@@ -187,6 +197,17 @@ describe("Sessions page", () => {
     expect(link.getAttribute("href")).toBe("/records/r1");
     expect(page.getByText("claude-code")).toBeTruthy();
     expect(get).toHaveBeenCalledWith("/api/sessions/s1");
+  });
+
+  it("says older checkpoints were left out only when the server says so", async () => {
+    const note = /Only the newest checkpoints are shown/;
+    const first = show("/sessions/s1");
+    await screen.findByRole("heading", { level: 2, name: "Wave 3 wrap-up" });
+    expect(screen.queryByText(note)).toBeNull();
+    first.unmount();
+    show("/sessions/s9");
+    await screen.findByRole("heading", { level: 2, name: "A long one" });
+    expect(screen.getByText(note)).toBeTruthy();
   });
 
   it("says so when the session is not in the store", async () => {

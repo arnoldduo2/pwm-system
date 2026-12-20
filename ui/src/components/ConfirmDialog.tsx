@@ -275,7 +275,8 @@ export function ConfirmDialog({
           </p>
         )
       ) : (
-        // The server's text, as it came: plain text in a pre, never markup.
+        // The server's text, as it came: plain text in a pre, never markup. A link warning and
+        // the status line are part of it, so neither is drawn again or cut.
         <pre className="confirm-shown" tabIndex={0} aria-labelledby={`${baseId}-shown`}>
           {preview.shown}
         </pre>
@@ -284,12 +285,6 @@ export function ConfirmDialog({
       {changed && (
         <p role="alert" className="confirm-note tone-wait">
           <WarnIcon /> This changed since you opened it. Read the new text, then confirm again.
-        </p>
-      )}
-      {preview !== null && preview.warning !== null && (
-        <p className="confirm-note tone-wait">
-          <WarnIcon /> <span className="visually-hidden">Warning: </span>
-          {preview.warning}
         </p>
       )}
       {preview !== null && preview.sensitive && !needsReveal && (

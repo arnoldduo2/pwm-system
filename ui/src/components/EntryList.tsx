@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { EntryRow } from "../../../src/ui/types";
+import { SENSITIVE_LABEL, type EntryRow } from "../../../src/ui/types";
 import { get } from "../api";
 import { describeError } from "../errors";
 import { useShell } from "../shell";
@@ -61,7 +61,7 @@ type State =
   | { readonly key: string; readonly status: "error"; readonly message: string };
 
 const labelOf = (row: Row): string => {
-  if (row.sensitive || row.text === null) return "sensitive entry";
+  if (row.sensitive || row.text === null) return SENSITIVE_LABEL;
   const line = row.text.split("\n", 1)[0] ?? "";
   return line.length > 100 ? `${line.slice(0, 100)}…` : line;
 };

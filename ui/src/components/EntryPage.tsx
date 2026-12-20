@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { EntryPage as EntryData } from "../../../src/ui/types";
+import { SENSITIVE_LABEL, type EntryPage as EntryData } from "../../../src/ui/types";
 import { get, post } from "../api";
 import { describeError } from "../errors";
 import { useShell } from "../shell";
@@ -24,8 +24,6 @@ export interface EntryPageProps {
 type Load =
   | { readonly id: string; readonly page: EntryData }
   | { readonly id: string; readonly error: string };
-
-const PLACEHOLDER = "sensitive entry";
 
 function Detail({ term, children }: { readonly term: string; readonly children: ReactNode }) {
   return (
@@ -145,7 +143,7 @@ export function EntryPage({
           {hidden ? (
             <div className="entry-hidden">
               <p className="entry-text">
-                <LockIcon /> {PLACEHOLDER}
+                <LockIcon /> {SENSITIVE_LABEL}
               </p>
               <button type="button" disabled={busy} onClick={reveal}>
                 Show text

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GraphReply } from "../../../src/ui/types";
+import type { GraphNode, GraphReply } from "../../../src/ui/types";
 import {
   EDGE_KINDS,
   NODE_KINDS,
@@ -20,8 +20,16 @@ const REPLY: GraphReply = {
       kind: "entry",
       label: "A decision that is long enough to be cut short",
       sub: "decision, active",
+      entryType: "decision",
+      state: "active",
     },
-    { id: "entry:b", kind: "entry", label: "sensitive entry", sub: "sensitive entry" },
+    {
+      id: "entry:b",
+      kind: "entry",
+      label: "sensitive entry",
+      sub: "sensitive entry",
+      sensitive: true,
+    },
     { id: "session:s1", kind: "session", label: "Session one", sub: "Claude Code" },
     { id: "entry:gone", kind: "entry", label: "gone", missing: true },
     { id: "missing:document:1", kind: "document", label: "missing document", missing: true },
@@ -74,11 +82,17 @@ describe("graph model", () => {
     expect(graphUrl({ ...base, project: null, around: null, depth: 1 })).toBeNull();
   });
 
-  it("colours an entry by the type in its sub line, and a sensitive one as other", () => {
+  it("colours an entry by its entryType field, never its sub line, and a sensitive one as other", () => {
     const [a, b, s] = REPLY.nodes;
     expect(a && entryType(a)).toBe("decision");
     expect(a && nodeTone(a)).toBe("decision");
+    expect(b && entryType(b)).toBeNull();
     expect(b && nodeTone(b)).toBe("document");
+    // The words of `sub` are for reading: a type is taken from the field alone.
+    const worded: GraphNode = { id: "entry:c", kind: "entry", label: "c", sub: "fact, active" };
+    expect(entryType(worded)).toBeNull();
+    expect(nodeTone({ ...worded, entryType: "fact", state: "active" })).toBe("fact");
+    expect(nodeTone({ ...worded, entryType: "toString" })).toBe("document");
     expect(s && nodeTone(s)).toBe("session");
   });
 
