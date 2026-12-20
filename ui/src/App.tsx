@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router";
 import type { ProjectRow } from "../../src/ui/types";
 import { ApiError, connect, get } from "./api";
+import { Documents } from "./pages/Documents";
+import { Records } from "./pages/Records";
+import { Sessions } from "./pages/Sessions";
 import { Vault } from "./pages/Vault";
 import { ShellContext, type Shell } from "./shell";
 
@@ -156,13 +159,18 @@ export function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/vault" replace />} />
             <Route path="/vault/*" element={<Vault />} />
-            {PAGES.filter((page) => page.path !== "/vault").map((page) => (
-              <Route
-                key={page.path}
-                path={`${page.path}/*`}
-                element={<Placeholder title={page.label} />}
-              />
-            ))}
+            <Route path="/sessions/:id?" element={<Sessions />} />
+            <Route path="/records/:id" element={<Records />} />
+            <Route path="/documents/:id?" element={<Documents />} />
+            {PAGES.filter((page) => !["/vault", "/sessions", "/documents"].includes(page.path)).map(
+              (page) => (
+                <Route
+                  key={page.path}
+                  path={`${page.path}/*`}
+                  element={<Placeholder title={page.label} />}
+                />
+              ),
+            )}
             <Route path="*" element={<Placeholder title="Not found" />} />
           </Routes>
         </main>

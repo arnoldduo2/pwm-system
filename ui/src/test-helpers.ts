@@ -1,4 +1,11 @@
-import type { EntryPage, EntryRow, Ref } from "../../src/ui/types";
+import type {
+  DocumentRow,
+  EntryPage,
+  EntryRow,
+  RecordRow,
+  Ref,
+  SessionRow,
+} from "../../src/ui/types";
 
 /** A full entry page; tests override what they care about. */
 export function makePage(over: Partial<EntryPage> = {}): EntryPage {
@@ -65,3 +72,45 @@ export function makeRow(
 }
 
 export const entryRef = (id: string, label: string): Ref => ({ id, kind: "entry", label });
+
+/** A session as `/api/sessions` sends it. */
+export function makeSession(over: Partial<SessionRow> & { id: string }): SessionRow {
+  return {
+    host: "claude-code",
+    projectId: "p1",
+    role: "main",
+    startedAt: "2026-12-10T08:00:00Z",
+    lastSeenAt: "2026-12-10T09:00:00Z",
+    endedAt: null,
+    state: "recent",
+    records: 1,
+    latest: null,
+    ...over,
+  };
+}
+
+/** A session record row. */
+export function makeRecordRow(over: Partial<RecordRow> & { id: string }): RecordRow {
+  return {
+    sessionId: "s1",
+    projectId: "p1",
+    trigger: "end",
+    status: "saved",
+    title: `title of ${over.id}`,
+    createdAt: "2026-12-10T09:30:00Z",
+    ...over,
+  };
+}
+
+/** A document row. */
+export function makeDocument(over: Partial<DocumentRow> & { id: string }): DocumentRow {
+  return {
+    projectId: "p1",
+    kind: "plan",
+    title: `title of ${over.id}`,
+    path: `docs/${over.id}.md`,
+    changedAt: "2026-12-09T10:00:00Z",
+    versions: 2,
+    ...over,
+  };
+}
