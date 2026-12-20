@@ -76,6 +76,7 @@ export const PLACEHOLDER_KEPT: ReadonlySet<string> = new Set([
   "dependsOn",
   "disputes",
   "linkedFrom",
+  "allowed",
 ]);
 
 /** Fields that can quote the words, and what they become. */
@@ -161,5 +162,6 @@ export function refFor(db: BrainDb, id: string): Ref {
     kind: "entry",
     label: entry.sensitive ? SENSITIVE_LABEL : labelOf(entry.text),
     ...(isPrivateProject(db, entry.projectId) ? { private: true as const } : {}),
+    ...(entry.sensitive ? { sensitive: true as const } : {}),
   };
 }

@@ -5,6 +5,7 @@ import { skillRecordOf } from "../../memory/skills.js";
 import type { BrainDb } from "../../storage/db.js";
 import { unconfirmedIds } from "../../storage/learn-write.js";
 import { NotFoundError, ftsMatch, getEntry, revisionHistory } from "../../storage/store.js";
+import { allowedActions } from "../allowed.js";
 import { BadRequest } from "../types.js";
 import type { EntryPage, EntryRow, EntryRowState, Ref, Route } from "../types.js";
 import { placeholder, refFor, shownHash, viewOf } from "../visible.js";
@@ -266,6 +267,7 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
   const disputes = openDisputesOf(db, [id]).map((d) => (d.a === id ? d.b : d.a));
   const page: EntryPage = {
     ...rowOf(db, meta),
+    allowed: allowedActions(db, entry),
     triggers: [...entry.triggers],
     revisions: revisionHistory(db, id).map((r) => ({
       revision: r.revision,

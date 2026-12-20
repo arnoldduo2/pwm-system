@@ -211,7 +211,7 @@ describe("ui entry queries", () => {
     // The entry that depends on it names it only as a sensitive entry.
     const linked = await getPage(brain, "/api/entries/linker");
     expect(linked.body.dependsOn).toEqual([
-      { id: "secret-decision", kind: "entry", label: "sensitive entry" },
+      { id: "secret-decision", kind: "entry", label: "sensitive entry", sensitive: true },
     ]);
     expect(page.body.linkedFrom).toEqual([
       { id: "linker", kind: "entry", label: "Depends on the secret one." },

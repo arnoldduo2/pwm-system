@@ -1,4 +1,5 @@
 import type { ProposalPayload } from "../../domain/learning.js";
+import { getProposal, undoRefusal } from "../../learning/proposals.js";
 import { NotFoundError, getProject } from "../../storage/store.js";
 import type { BrainDb } from "../../storage/db.js";
 import { BadRequest } from "../types.js";
@@ -127,6 +128,12 @@ export function registerProposalRoutes(add: Register): void {
       const subject = resultId ?? targetId;
       const sessionId = asNullable(r["session_id"]);
       const host = asNullable(r["host"]);
+      const proposalStatus = STATUSES.find((s) => s === r["status"]) ?? "open";
+      // Only a decided proposal can be undone; asked of the owner method's own rule.
+      const stored =
+        proposalStatus === "approved" || proposalStatus === "rejected"
+          ? getProposal(view, Number(r["id"]))
+          : null;
       // A session whose row is gone has no host and no title to show: no link.
       const session: Ref | null =
         sessionId === null || host === null
@@ -142,7 +149,7 @@ export function registerProposalRoutes(add: Register): void {
       return {
         id: Number(r["id"]),
         kind: asText(r["kind"]),
-        status: STATUSES.find((s) => s === r["status"]) ?? "open",
+        status: proposalStatus,
         sensitive,
         private: r["visibility"] === "private",
         // A sensitive entry's placeholder keeps its type, so the kind stays.
@@ -156,6 +163,7 @@ export function registerProposalRoutes(add: Register): void {
         createdAt: asText(r["created_at"]),
         decidedAt: asNullable(r["decided_at"]),
         undone: r["undone_at"] !== null,
+        canUndo: stored !== null && undoRefusal(view, stored) === null,
       };
     });
     return { rows, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total, counts };

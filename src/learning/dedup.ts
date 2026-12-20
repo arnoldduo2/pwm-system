@@ -235,6 +235,17 @@ export function addBlock(
   });
 }
 
+/** Did a rejection leave a block that `liftBlock` would lift? Reads only. */
+export function hasBlockToLift(db: BrainDb, proposalId: number): boolean {
+  return (
+    db.sqlite
+      .prepare(
+        "SELECT 1 AS x FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'",
+      )
+      .get(proposalId) !== undefined
+  );
+}
+
 /** Lift the block a rejected proposal left. Returns how many rows went. */
 export function liftBlock(db: BrainDb, proposalId: number, actor: string): number {
   const rows = db.sqlite

@@ -552,7 +552,7 @@ export class GrantRequiredError extends Error {
 const FORGET_CATEGORIES = ["privacy", "mistake", "other"] as const;
 
 /** The outcomes an item raised by a mark can be closed with. */
-const MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"] as const;
+export const MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"] as const;
 
 function refusedAssessment(why: AssessRefusal, note: string): AssessResult {
   return { outcome: "refused", state: "open", note, why };

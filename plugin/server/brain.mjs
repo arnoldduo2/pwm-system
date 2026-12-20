@@ -39507,6 +39507,11 @@ function addBlock(db, block, actor) {
     scope: block.scope
   });
 }
+function hasBlockToLift(db, proposalId) {
+  return db.sqlite.prepare(
+    "SELECT 1 AS x FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
+  ).get(proposalId) !== void 0;
+}
 function liftBlock(db, proposalId, actor) {
   const rows4 = db.sqlite.prepare(
     "SELECT id FROM blocked_content WHERE proposal_id = ? AND reason = 'rejected-proposal'"
@@ -39944,32 +39949,37 @@ function decide(db, id, action, by) {
     return { outcome: "approved", proposalId: id, entry };
   });
 }
+function undoRefusal(db, view) {
+  if (view.status === "rejected") {
+    return hasBlockToLift(db, view.id) ? null : `Proposal ${String(view.id)} left no block to lift.`;
+  }
+  if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
+    return view.undoneAt === null ? `Proposal ${String(view.id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(view.id)} was already undone.`;
+  }
+  const result = getEntry(db, view.resultEntryId);
+  if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
+    return result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`;
+  }
+  if ((view.kind === "revision" || view.kind === "import-edit") && entryAtRevision(db, result.id, result.revision - 1) === null) {
+    return "The earlier revision is gone.";
+  }
+  return null;
+}
 function undoApproval(db, id, actor) {
   return withTransaction(db, () => {
     const view = mustProposal(db, id);
+    const why3 = undoRefusal(db, view);
+    if (why3 !== null) return refused("not-undoable", why3);
     if (view.status === "rejected") {
-      if (liftBlock(db, id, actor) === 0) {
-        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
-      }
+      liftBlock(db, id, actor);
       return {
         outcome: "undone",
         proposalId: id,
         note: "The block is lifted. The proposal stays rejected."
       };
     }
-    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
-      return refused(
-        "not-undoable",
-        view.undoneAt === null ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.` : `Proposal ${String(id)} was already undone.`
-      );
-    }
-    const result = getEntry(db, view.resultEntryId);
-    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
-      return refused(
-        "not-undoable",
-        result === null ? "The entry no longer exists." : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`
-      );
-    }
+    const result = getEntry(db, view.resultEntryId ?? "");
+    if (result === null) return refused("not-undoable", "The entry no longer exists.");
     const reason2 = `Undo of proposal ${String(id)}`;
     if (view.kind === "revision" || view.kind === "import-edit") {
       const before = entryAtRevision(db, result.id, result.revision - 1);
@@ -60970,6 +60980,20 @@ var Refused = class extends Error {
 var ShownMismatch = class extends Error {
 };
 
+// src/ui/allowed.ts
+function allowedActions(db, entry) {
+  const found = [];
+  if (entry.state === "active") {
+    found.push("mark");
+    if (entry.stability !== "bedrock") found.push("confirm", "contradict");
+    found.push("archive");
+    found.push("dispute");
+    if (openDisputesOf(db, [entry.id]).length > 0) found.push("settle");
+  }
+  if (entry.state === "archived" || entry.state === "superseded") found.push("reinstate");
+  return found;
+}
+
 // src/ui/visible.ts
 var SENSITIVE_LABEL = "sensitive entry";
 var LABEL_CHARS = 80;
@@ -61017,7 +61041,8 @@ var PLACEHOLDER_KEPT = /* @__PURE__ */ new Set([
   "replacedBy",
   "dependsOn",
   "disputes",
-  "linkedFrom"
+  "linkedFrom",
+  "allowed"
 ]);
 function placeholder(row3) {
   if (!row3.sensitive) return row3;
@@ -61065,7 +61090,8 @@ function refFor(db, id) {
     id,
     kind: "entry",
     label: entry.sensitive ? SENSITIVE_LABEL : labelOf(entry.text),
-    ...isPrivateProject(db, entry.projectId) ? { private: true } : {}
+    ...isPrivateProject(db, entry.projectId) ? { private: true } : {},
+    ...entry.sensitive ? { sensitive: true } : {}
   };
 }
 
@@ -61256,6 +61282,7 @@ function entryPage(db, id) {
   const disputes = openDisputesOf(db, [id]).map((d) => d.a === id ? d.b : d.a);
   const page = {
     ...rowOf2(db, meta3),
+    allowed: allowedActions(db, entry),
     triggers: [...entry.triggers],
     revisions: revisionHistory(db, id).map((r) => ({
       revision: r.revision,
@@ -61437,7 +61464,8 @@ function registerReviewRoutes(add) {
     return {
       item,
       why: subject === null ? null : bareWhy(view, service.why(subject)),
-      proposal: proposalOf(view, detail2.proposal)
+      proposal: proposalOf(view, detail2.proposal),
+      allowed: detail2.entry === null ? null : allowedActions(view, detail2.entry)
     };
   });
   add("GET", "/api/disputes", ({ db, url: url2 }) => {
@@ -61454,12 +61482,17 @@ function registerReviewRoutes(add) {
            AND (? = '' OR ea.project_id = ? OR eb.project_id = ?)
          ORDER BY d.id`
     ).all(project, project, project);
-    return paged(rows4, url2, (r) => ({
-      id: Number(r["id"]),
-      a: refFor(view, String(r["a"])),
-      b: refFor(view, String(r["b"])),
-      openedAt: String(r["opened_at"])
-    }));
+    return paged(rows4, url2, (r) => {
+      const a = refFor(view, String(r["a"]));
+      const b = refFor(view, String(r["b"]));
+      return {
+        id: Number(r["id"]),
+        a: { ...a, sensitive: a.sensitive === true },
+        b: { ...b, sensitive: b.sensitive === true },
+        openedAt: String(r["opened_at"]),
+        terminalOnly: a.sensitive === true || b.sensitive === true
+      };
+    });
   });
   add("GET", "/api/findings", ({ db, url: url2 }) => {
     const view = viewOf(db);
@@ -61518,7 +61551,8 @@ var ARGS2 = {
   settle: external_exports.strictObject({ loser: Id3 }),
   reinstate: external_exports.strictObject({}),
   close: external_exports.strictObject({
-    outcome: external_exports.enum(["confirmed", "rejected", "approved", "withdrawn", "restored", "retired"]),
+    // What `ownerCloseItem` takes for an item a mark or a failed check raised, and no more.
+    outcome: external_exports.enum(MARK_OUTCOMES),
     reason: Reason2.optional()
   }),
   verify: external_exports.strictObject({
@@ -61762,6 +61796,13 @@ function refusal(err) {
   if (isKnownRefusal(err)) throw new Refused(err.message);
   throw err;
 }
+function withRefusalNote(reply3) {
+  const found = reply3;
+  if (found.outcome !== "refused") return reply3;
+  if (typeof found.note === "string" && found.note.trim() !== "") return reply3;
+  const why3 = typeof found.why === "string" && found.why !== "" ? ` (${found.why})` : "";
+  return { ...reply3, note: `The change was refused${why3}.` };
+}
 function registerChangeRoutes(add) {
   add("GET", "/api/changes/preview", ({ db, url: url2 }) => {
     const action = actionOf(url2.searchParams.get("action"));
@@ -61800,7 +61841,7 @@ function registerChangeRoutes(add) {
       }
     };
     try {
-      return apply(service, action, target, rawArgs, call);
+      return withRefusalNote(apply(service, action, target, rawArgs, call));
     } catch (err) {
       return refusal(err);
     }
@@ -62459,6 +62500,8 @@ function registerProposalRoutes(add) {
       const subject = resultId ?? targetId;
       const sessionId = asNullable2(r["session_id"]);
       const host = asNullable2(r["host"]);
+      const proposalStatus = STATUSES.find((s) => s === r["status"]) ?? "open";
+      const stored = proposalStatus === "approved" || proposalStatus === "rejected" ? getProposal(view, Number(r["id"])) : null;
       const session = sessionId === null || host === null ? null : {
         id: sessionId,
         kind: "session",
@@ -62470,7 +62513,7 @@ function registerProposalRoutes(add) {
       return {
         id: Number(r["id"]),
         kind: asText5(r["kind"]),
-        status: STATUSES.find((s) => s === r["status"]) ?? "open",
+        status: proposalStatus,
         sensitive,
         private: r["visibility"] === "private",
         // A sensitive entry's placeholder keeps its type, so the kind stays.
@@ -62482,7 +62525,8 @@ function registerProposalRoutes(add) {
         projectId: asNullable2(r["project_id"]),
         createdAt: asText5(r["created_at"]),
         decidedAt: asNullable2(r["decided_at"]),
-        undone: r["undone_at"] !== null
+        undone: r["undone_at"] !== null,
+        canUndo: stored !== null && undoRefusal(view, stored) === null
       };
     });
     return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total, counts };

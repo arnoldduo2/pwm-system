@@ -34,7 +34,7 @@ import {
   type EntryPatch,
 } from "../storage/store.js";
 import { tokenize } from "../text/tokens.js";
-import { addBlock, contentHash, liftBlock, tokenHash } from "./dedup.js";
+import { addBlock, contentHash, hasBlockToLift, liftBlock, tokenHash } from "./dedup.js";
 import { getFeedback, setFeedbackStatus } from "./feedback.js";
 import {
   closeItem,
@@ -616,39 +616,53 @@ export function decide(
 }
 
 /**
+ * Why an undo would be refused now, or null when it would be accepted. Reads only: the one rule
+ * `undoApproval` applies and the UI's `canUndo` shows.
+ */
+export function undoRefusal(db: BrainDb, view: ProposalView): string | null {
+  if (view.status === "rejected") {
+    return hasBlockToLift(db, view.id) ? null : `Proposal ${String(view.id)} left no block to lift.`;
+  }
+  if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
+    return view.undoneAt === null
+      ? `Proposal ${String(view.id)} is ${view.status}; there is nothing to undo.`
+      : `Proposal ${String(view.id)} was already undone.`;
+  }
+  const result = getEntry(db, view.resultEntryId);
+  if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
+    return result === null
+      ? "The entry no longer exists."
+      : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`;
+  }
+  if (
+    (view.kind === "revision" || view.kind === "import-edit") &&
+    entryAtRevision(db, result.id, result.revision - 1) === null
+  ) {
+    return "The earlier revision is gone.";
+  }
+  return null;
+}
+
+/**
  * Reverse an approval, or lift the block a rejection left. A proposal is never re-opened.
  * Refused when the entry has changed since: the owner then revises forward.
  */
 export function undoApproval(db: BrainDb, id: number, actor: string): DecisionResult {
   return withTransaction(db, () => {
     const view = mustProposal(db, id);
+    const why = undoRefusal(db, view);
+    if (why !== null) return refused("not-undoable", why);
     if (view.status === "rejected") {
-      if (liftBlock(db, id, actor) === 0) {
-        return refused("not-undoable", `Proposal ${String(id)} left no block to lift.`);
-      }
+      liftBlock(db, id, actor);
       return {
         outcome: "undone",
         proposalId: id,
         note: "The block is lifted. The proposal stays rejected.",
       };
     }
-    if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
-      return refused(
-        "not-undoable",
-        view.undoneAt === null
-          ? `Proposal ${String(id)} is ${view.status}; there is nothing to undo.`
-          : `Proposal ${String(id)} was already undone.`,
-      );
-    }
-    const result = getEntry(db, view.resultEntryId);
-    if (result === null || result.state !== "active" || result.revision !== view.resultRevision) {
-      return refused(
-        "not-undoable",
-        result === null
-          ? "The entry no longer exists."
-          : `Entry ${result.id} has moved on (${result.state}, revision ${String(result.revision)}). Revise it forward instead.`,
-      );
-    }
+    // `undoRefusal` found the entry: approved, not undone, and unchanged since.
+    const result = getEntry(db, view.resultEntryId ?? "");
+    if (result === null) return refused("not-undoable", "The entry no longer exists.");
     const reason = `Undo of proposal ${String(id)}`;
     if (view.kind === "revision" || view.kind === "import-edit") {
       const before = entryAtRevision(db, result.id, result.revision - 1);

@@ -1,4 +1,20 @@
+import type {
+  AssessmentView,
+  DecisionResult,
+  Escalation,
+  MarkResult,
+  ProposalView,
+  ReviewKind,
+  ReviewOutcome,
+  ReviewReason,
+  ReviewState,
+  SignalResult,
+  WhyReport,
+} from "../domain/learning.js";
+import type { Notice } from "../domain/pack.js";
 import type { BrainService } from "../service/brain-service.js";
+import type { OwnerQueueItem } from "../service/learning-ops.js";
+import type { ChangeAction } from "./changes.js";
 import type { ReadDb } from "./read-db.js";
 
 /** What a route is given. `db` is a read-only connection opened for this one request. */
@@ -47,6 +63,17 @@ export interface Ref {
   readonly missing?: true;
   /** It belongs to a private project. */
   readonly private?: true;
+  /** An entry Ref only: the entry is sensitive, which is why `label` is `"sensitive entry"`. */
+  readonly sensitive?: true;
+}
+
+/** One page of a list, as every list route answers. */
+export interface PageReply<Row> {
+  readonly rows: Row[];
+  readonly page: number;
+  readonly pages: number;
+  /** Rows over all pages. */
+  readonly total: number;
 }
 
 /** A request the server cannot read: answered 400 `bad-request`. */
@@ -141,7 +168,22 @@ export interface EntryRow {
   readonly source: { readonly host: string | null; readonly sessionId: string | null };
 }
 
+/**
+ * The change actions that act on one entry. The route's `ChangeAction` also names the proposal and
+ * review-item actions (approve, reject, undo, verify, close).
+ */
+export type EntryChangeAction = Extract<
+  ChangeAction,
+  "mark" | "confirm" | "contradict" | "archive" | "dispute" | "settle" | "reinstate"
+>;
+
 export interface EntryPage extends EntryRow {
+  /**
+   * The change actions the change route would not certainly refuse for this entry in its current
+   * state: a hint for which buttons to show. The preview route remains the authority. Present
+   * (and the same) for a sensitive entry: it names no words.
+   */
+  readonly allowed: EntryChangeAction[];
   readonly triggers: string[];
   readonly revisions: { revision: number; at: string; reason: string | null }[];
   readonly evidence: { kind: string; pointer: string | null; ref?: Ref }[];
@@ -183,6 +225,12 @@ export interface ProposalRow {
   readonly createdAt: string;
   readonly decidedAt: string | null;
   readonly undone: boolean;
+  /**
+   * True exactly when the owner's undo would be accepted now: an approved proposal whose entry
+   * has not moved on, or a rejected one that left a block to lift. Said by the same check the
+   * owner method uses.
+   */
+  readonly canUndo: boolean;
 }
 
 /** The kinds of thing the memory graph draws. A node's `id` is `<kind>:<id of the row>`. */
@@ -272,3 +320,119 @@ export interface SystemReply {
   /** The window `sessions7d` and `traces7d` count over. */
   readonly windowDays: 7;
 }
+
+// --- Review, disputes, findings ------------------------------------------------------------------
+
+/** A row of `GET /api/review`: the queue item, whose proposal carries no words when sensitive. */
+export type ReviewListRow = OwnerQueueItem & {
+  /** Its entry or proposal holds a sensitive entry's words; the row then names none. */
+  readonly sensitive: boolean;
+};
+
+/** The `item` of `GET /api/review/:id`. */
+export interface ReviewDetailItem {
+  readonly id: number;
+  readonly kind: ReviewKind;
+  readonly reason: ReviewReason;
+  readonly state: ReviewState;
+  readonly escalation: Escalation | null;
+  readonly projectId: string | null;
+  readonly entryId: string | null;
+  readonly proposalId: number | null;
+  readonly feedbackId: number | null;
+  readonly headline: string;
+  readonly blocks: 0 | 1 | 2;
+  readonly createdAt: string;
+  /** Its entry or proposal holds a sensitive entry's words. */
+  readonly sensitive: boolean;
+  /** The reasoning of each is empty when `sensitive`. */
+  readonly assessments: readonly AssessmentView[];
+}
+
+/**
+ * `GET /api/review/:id`. A closed item is still served (state `"closed"`); only an id that never
+ * existed is 404.
+ */
+export interface ReviewDetailReply {
+  readonly item: ReviewDetailItem;
+  /** Where the entry or proposal came from; its `origin` is the store's sentence. */
+  readonly why: WhyReport | null;
+  /** The proposal waiting on this item, without its words when sensitive. */
+  readonly proposal: ProposalView | null;
+  /**
+   * What the change route would not certainly refuse for the entry this item shows (its own, or
+   * its proposal's target); null when the item shows no entry. Same rule as `EntryPage.allowed`.
+   */
+  readonly allowed: EntryChangeAction[] | null;
+}
+
+/** One side of a dispute: a `Ref` that always says whether the entry is sensitive. */
+export type DisputeSide = Omit<Ref, "sensitive"> & { readonly sensitive: boolean };
+
+/** A row of `GET /api/disputes`. */
+export interface DisputeRow {
+  readonly id: number;
+  readonly a: DisputeSide;
+  readonly b: DisputeSide;
+  readonly openedAt: string;
+  /**
+   * True when either side is sensitive: no reveal covers two entries, so the UI cannot confirm
+   * a dispute change on this pair and it is left to the terminal.
+   */
+  readonly terminalOnly: boolean;
+}
+
+/** A row of `GET /api/findings`: a notice on the board, and the project it is for. */
+export type FindingRow = Notice & { readonly projectId: string };
+
+// --- Changes -------------------------------------------------------------------------------------
+
+/** `GET /api/changes/preview`: what the change will do, in words, and the hash a confirm carries. */
+export interface PreviewReply {
+  readonly shown: string;
+  /** Empty when a sensitive entry is involved (a hash bound to the reveal is made by the page). */
+  readonly shownHash: string;
+  readonly warning: string | null;
+  readonly sensitive: boolean;
+}
+
+/**
+ * A refused change that came back as HTTP 200: `outcome` is `"refused"` and `note` is the
+ * human-readable reason, never empty. `why` (a short code) comes with a refused decision or mark;
+ * `confidence` with a refused signal.
+ */
+export interface ChangeRefusedReply {
+  readonly outcome: "refused";
+  readonly note: string;
+  readonly why?: string;
+  readonly confidence?: number;
+}
+
+/**
+ * A refused change that came back as HTTP 422: the body is `{ error: "refused", note }`, `note`
+ * the human-readable reason. (The other error bodies are `{ error: <code> }` with no note.)
+ */
+export interface ChangeRefusedError {
+  readonly error: "refused";
+  readonly note: string;
+}
+
+/** What a change did, per action. Where the note is: `note` on a decision, mark, signal, verify and reinstate. */
+export type ChangeDoneReply =
+  | Exclude<DecisionResult, { outcome: "refused" }> // approve, reject, undo
+  | Exclude<MarkResult, { outcome: "refused" }> // mark
+  | Omit<SignalResult, "outcome"> & { readonly outcome: "recorded" } // confirm, contradict
+  | { readonly outcome: "verified" | "already"; readonly note: string } // verify
+  | { readonly entryId: string; readonly closedItems: number; readonly blocked: boolean } // archive
+  | { readonly disputed: [string, string] } // dispute
+  | { readonly winner: string; readonly replaced: string } // settle
+  | { readonly entryId: string; readonly state: string; readonly note?: string } // reinstate
+  | { readonly closed: number; readonly outcome: ReviewOutcome }; // close
+
+/**
+ * The reply of `POST /api/changes` when the status is 200: the change was made, or an owner
+ * method said no in its result. Tell them apart with `"outcome" in reply && reply.outcome ===
+ * "refused"`; then `reply.note` says why. A refusal that is thrown instead is 422
+ * (`ChangeRefusedError`); the pages handle both.
+ */
+export type ChangeReply = ChangeDoneReply | ChangeRefusedReply;

@@ -6,12 +6,12 @@ import { getProposal } from "../learning/proposals.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
 import { PayloadRefusedError } from "../safety/text.js";
 import type { BrainService } from "../service/brain-service.js";
-import { describeProposalOn } from "../service/learning-ops.js";
+import { MARK_OUTCOMES, describeProposalOn } from "../service/learning-ops.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../storage/store.js";
 import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
-import type { Route } from "./types.js";
+import type { ChangeReply, PreviewReply, Route } from "./types.js";
 import { SENSITIVE_LABEL, maskedEntryRule, shownHash, viewOf } from "./visible.js";
 
 /**
@@ -61,7 +61,8 @@ const ARGS = {
   settle: z.strictObject({ loser: Id }),
   reinstate: z.strictObject({}),
   close: z.strictObject({
-    outcome: z.enum(["confirmed", "rejected", "approved", "withdrawn", "restored", "retired"]),
+    // What `ownerCloseItem` takes for an item a mark or a failed check raised, and no more.
+    outcome: z.enum(MARK_OUTCOMES),
     reason: Reason.optional(),
   }),
   verify: z.strictObject({
@@ -369,8 +370,20 @@ function refusal(err: unknown): never {
   throw err;
 }
 
+/**
+ * A refused result that came back as HTTP 200 always says why: an owner method's result with
+ * `outcome: "refused"` and no note gets a plain one. Anything else is returned as it is.
+ */
+export function withRefusalNote<T extends object>(reply: T): T {
+  const found = reply as { outcome?: unknown; note?: unknown; why?: unknown };
+  if (found.outcome !== "refused") return reply;
+  if (typeof found.note === "string" && found.note.trim() !== "") return reply;
+  const why = typeof found.why === "string" && found.why !== "" ? ` (${found.why})` : "";
+  return { ...reply, note: `The change was refused${why}.` };
+}
+
 export function registerChangeRoutes(add: Register): void {
-  add("GET", "/api/changes/preview", ({ db, url }) => {
+  add("GET", "/api/changes/preview", ({ db, url }): PreviewReply => {
     const action = actionOf(url.searchParams.get("action"));
     const target = (url.searchParams.get("target") ?? "").trim();
     if (target === "") throw new BadRequest("no target");
@@ -383,7 +396,7 @@ export function registerChangeRoutes(add: Register): void {
     };
   });
 
-  add("POST", "/api/changes", ({ service, body }) => {
+  add("POST", "/api/changes", ({ service, body }): ChangeReply => {
     if (typeof body !== "object" || body === null) throw new BadRequest("no body");
     const input = body as Record<string, unknown>;
     const action = actionOf(input["action"]);
@@ -410,7 +423,7 @@ export function registerChangeRoutes(add: Register): void {
       },
     };
     try {
-      return apply(service, action, target, rawArgs, call);
+      return withRefusalNote(apply(service, action, target, rawArgs, call));
     } catch (err) {
       return refusal(err);
     }
@@ -423,7 +436,7 @@ function apply(
   target: string,
   rawArgs: unknown,
   via: OwnerCall,
-): unknown {
+): ChangeReply {
   switch (action) {
     case "approve": {
       const args = parseArgs(action, rawArgs);

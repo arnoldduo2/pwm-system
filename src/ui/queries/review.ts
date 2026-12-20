@@ -9,9 +9,16 @@ import { NotFoundError, getEntry, getProject } from "../../storage/store.js";
 import type { OwnerQueueItem } from "../../service/learning-ops.js";
 import type { CommandRule } from "../../domain/action.js";
 import type { BrainDb } from "../../storage/db.js";
-import type { Notice } from "../../domain/pack.js";
 import { BadRequest } from "../types.js";
-import type { Ref, Route } from "../types.js";
+import type {
+  DisputeRow,
+  FindingRow,
+  PageReply,
+  ReviewDetailReply,
+  ReviewListRow,
+  Route,
+} from "../types.js";
+import { allowedActions } from "../allowed.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
 import { SENSITIVE_LABEL, maskRule, placeholder, refFor, viewOf } from "../visible.js";
 
@@ -111,7 +118,7 @@ function proposalOf(db: BrainDb, view: ProposalView | null): ProposalView | null
   return proposalSensitive(db, view) ? bareProposal(view) : view;
 }
 
-function itemOf(db: BrainDb, item: OwnerQueueItem): OwnerQueueItem & { sensitive: boolean } {
+function itemOf(db: BrainDb, item: OwnerQueueItem): ReviewListRow {
   const entrySensitive = item.entryId !== null && getEntry(db, item.entryId)?.sensitive === true;
   const proposalHidden = item.proposal !== null && proposalSensitive(db, item.proposal);
   const sensitive = entrySensitive || proposalHidden;
@@ -148,15 +155,8 @@ function bareWhy(db: BrainDb, report: WhyReport): WhyReport {
   };
 }
 
-interface DisputeRow {
-  readonly id: number;
-  readonly a: Ref;
-  readonly b: Ref;
-  readonly openedAt: string;
-}
-
 /** One page of a list, in the shape every other list uses. */
-function paged<T, R>(all: readonly T[], url: URL, shape: (row: T) => R) {
+function paged<T, R>(all: readonly T[], url: URL, shape: (row: T) => R): PageReply<R> {
   const page = pageOf(url);
   return {
     rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(shape),
@@ -167,7 +167,7 @@ function paged<T, R>(all: readonly T[], url: URL, shape: (row: T) => R) {
 }
 
 export function registerReviewRoutes(add: Register): void {
-  add("GET", "/api/review", ({ service, db, url }) => {
+  add("GET", "/api/review", ({ service, db, url }): PageReply<ReviewListRow> => {
     const project = url.searchParams.get("project") ?? undefined;
     const kind = url.searchParams.get("kind") ?? undefined;
     if (kind !== undefined && !KINDS.some((k) => k === kind)) throw new BadRequest("bad kind");
@@ -179,7 +179,7 @@ export function registerReviewRoutes(add: Register): void {
     return paged(queue, url, (item) => itemOf(view, item));
   });
 
-  add("GET", "/api/review/:id", ({ service, db, params }) => {
+  add("GET", "/api/review/:id", ({ service, db, params }): ReviewDetailReply => {
     const id = Number(params["id"]);
     if (!Number.isInteger(id) || id < 1) throw new BadRequest("bad id");
     const view = viewOf(db);
@@ -189,7 +189,7 @@ export function registerReviewRoutes(add: Register): void {
     const hidden =
       (detail.entryId !== null && getEntry(view, detail.entryId)?.sensitive === true) ||
       (detail.proposal !== null && proposalSensitive(view, detail.proposal));
-    const item = {
+    const item: ReviewDetailReply["item"] = {
       id: detail.id,
       kind: detail.kind,
       reason: detail.reason,
@@ -209,10 +209,11 @@ export function registerReviewRoutes(add: Register): void {
       item,
       why: subject === null ? null : bareWhy(view, service.why(subject)),
       proposal: proposalOf(view, detail.proposal),
+      allowed: detail.entry === null ? null : allowedActions(view, detail.entry),
     };
   });
 
-  add("GET", "/api/disputes", ({ db, url }) => {
+  add("GET", "/api/disputes", ({ db, url }): PageReply<DisputeRow> => {
     const project = url.searchParams.get("project") ?? "";
     const view = viewOf(db);
     if (project !== "" && getProject(view, project) === null) {
@@ -228,15 +229,20 @@ export function registerReviewRoutes(add: Register): void {
          ORDER BY d.id`,
       )
       .all(project, project, project);
-    return paged(rows, url, (r): DisputeRow => ({
-      id: Number(r["id"]),
-      a: refFor(view, String(r["a"])),
-      b: refFor(view, String(r["b"])),
-      openedAt: String(r["opened_at"]),
-    }));
+    return paged(rows, url, (r): DisputeRow => {
+      const a = refFor(view, String(r["a"]));
+      const b = refFor(view, String(r["b"]));
+      return {
+        id: Number(r["id"]),
+        a: { ...a, sensitive: a.sensitive === true },
+        b: { ...b, sensitive: b.sensitive === true },
+        openedAt: String(r["opened_at"]),
+        terminalOnly: a.sensitive === true || b.sensitive === true,
+      };
+    });
   });
 
-  add("GET", "/api/findings", ({ db, url }) => {
+  add("GET", "/api/findings", ({ db, url }): PageReply<FindingRow> => {
     const view = viewOf(db);
     const named = url.searchParams.get("project") ?? "";
     const ids =
@@ -247,7 +253,7 @@ export function registerReviewRoutes(add: Register): void {
             .map((r) => String(r["id"]))
         : [named];
     // 50 findings in all, not per project.
-    const found: (Notice & { projectId: string })[] = [];
+    const found: FindingRow[] = [];
     for (const id of ids) {
       const project = getProject(view, id);
       if (project === null) throw new NotFoundError(`Project ${id}`);
