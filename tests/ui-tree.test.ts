@@ -385,3 +385,101 @@ describe("ui tree requests", () => {
     expect(top.map((n) => n.label)).toEqual(["Claude Code"]);
   });
 });
+
+describe("ui tree sessions are titled and scoped to the project", () => {
+  const record = (
+    w: World,
+    n: number,
+    session: string,
+    project: string | null,
+    title: string,
+  ): void => {
+    withStore(w.brain, (db) => {
+      db.sqlite
+        .prepare(
+          `INSERT INTO session_record (id, session_id, seq, project_id, trigger, status, title,
+             span, body, created_at) VALUES (?, ?, ?, ?, 'manual', 'completed', ?, '', '{}', ?)`,
+        )
+        .run(`rec-${String(n)}`, session, n, project, title, `2026-04-0${String(n)}T00:00:00Z`);
+    });
+  };
+  const proposal = (w: World, n: number, session: string, project: string): void => {
+    withStore(w.brain, (db) => {
+      db.sqlite
+        .prepare(
+          `INSERT INTO proposal (id, project_id, kind, payload, scope, source_class, origin,
+             session_id, content_hash, token_hash, status, created_at)
+           VALUES (?, ?, 'new-entry', '{}', 'instance', 'stated', 'agent', ?, ?, ?, 'open', ?)`,
+        )
+        .run(n, project, session, `h${String(n)}`, `t${String(n)}`, AT);
+    });
+  };
+
+  it("labels a session node and its ref with the title the session list shows", async () => {
+    const w = world();
+    const titled = w.open("a", w.shop, "claude-code");
+    const bare = w.open("b", w.shop, "codex");
+    record(w, 1, titled, "shop", "Checkout rework");
+    withStore(w.brain, (db) => {
+      db.sqlite
+        .prepare("UPDATE session SET started_at = '2026-03-04T10:00:00Z' WHERE id = ?")
+        .run(bare);
+    });
+    const list = await get<Page<{ id: string; title: string }>>(w.brain, "/api/sessions");
+    const title = (id: string): string | undefined => list.body.rows.find((r) => r.id === id)?.title;
+    expect(title(bare)).toBe("Codex session, 2026-03-04");
+    const bySource = (await walk(w, "source", ["Claude Code"]))[0];
+    expect(bySource?.label).toBe(title(titled));
+    expect(bySource?.ref?.label).toBe(title(titled));
+    const codex = (await walk(w, "source", ["Codex"]))[0];
+    expect(codex?.label).toBe(title(bare));
+    const byKind = (await walk(w, "kind", ["Sessions"])).map((n) => [n.ref?.id, n.label]);
+    expect(byKind).toContainEqual([titled, title(titled)]);
+    expect(byKind).toContainEqual([bare, title(bare)]);
+  });
+
+  it("shows, under another project, only that project's records and proposals of a session", async () => {
+    const w = world();
+    const id = w.open("a", w.vault);
+    approved(w, 1, "shop-cents", id);
+    record(w, 1, id, "vault", "Vault stretch");
+    record(w, 2, id, "shop", "Shop stretch");
+    record(w, 3, id, "shop", "Shop again");
+    proposal(w, 10, id, "vault");
+    proposal(w, 11, id, "shop");
+    const sessionNode = (await walk(w, "source", ["Claude Code"]))[0];
+    expect(sessionNode?.count).toBe(1 + 2 + 1);
+    const groups = (await tree(w, "shop", "source", sessionNode?.key)).body;
+    expect(groups.map((n) => [n.label, n.count])).toEqual([
+      ["Records", 2],
+      ["Entries", 1],
+      ["Proposals", 1],
+      ["Documents", 0],
+    ]);
+    const records = await tree(w, "shop", "source", byLabel(groups, "Records").key);
+    expect(records.body.map((n) => n.label).sort()).toEqual(["Shop again", "Shop stretch"]);
+    const proposals = await tree(w, "shop", "source", byLabel(groups, "Proposals").key);
+    expect(proposals.body.map((n) => n.ref?.id)).toEqual(["11"]);
+    // Under its own project the same session shows its own records and proposals.
+    const own = (await tree(w, "vault", "source")).body;
+    const ownSession = (await tree(w, "vault", "source", byLabel(own, "Claude Code").key)).body[0];
+    const ownGroups = (await tree(w, "vault", "source", ownSession?.key)).body;
+    expect(ownGroups.map((n) => [n.label, n.count])).toEqual([
+      ["Records", 1],
+      ["Entries", 0],
+      ["Proposals", 1],
+      ["Documents", 0],
+    ]);
+  });
+
+  it("leaves out a session, and its host, that has nothing for the project", async () => {
+    const w = world();
+    const id = w.open("a", w.vault, "codex");
+    record(w, 1, id, "vault", "Vault stretch");
+    proposal(w, 10, id, "vault");
+    const top = (await tree(w, "shop", "source")).body;
+    expect(top.map((n) => n.label)).toEqual(["owner / seed"]);
+    const reply = await tree(w, "shop", "source", `session:${id}`);
+    expect(reply.status).toBe(404);
+  });
+});

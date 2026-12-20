@@ -24,8 +24,8 @@ function serve(): void {
         page === 1
           ? {
               rows: [
-                makeSession({ id: "s1", host: "claude-code", records: 2 }),
-                makeSession({ id: "s2", host: "codex", state: "ended" }),
+                makeSession({ id: "s1", host: "claude-code", records: 2, title: "Wave 3 wrap-up" }),
+                makeSession({ id: "s2", host: "codex", state: "ended", title: "Codex session, 2026-12-10" }),
               ],
               page: 1,
               pages: 2,
@@ -51,7 +51,7 @@ function serve(): void {
       };
     } else if (url.pathname === "/api/sessions/s1") {
       out = {
-        session: makeSession({ id: "s1", host: "claude-code" }),
+        session: makeSession({ id: "s1", host: "claude-code", title: "Wave 3 wrap-up" }),
         checkpoints: [
           {
             id: 1,
@@ -104,6 +104,10 @@ describe("Sessions page", () => {
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("claude-code");
+    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "Wave 3 wrap-up" })
+      .getAttribute("href")).toBe("/sessions/s1");
+    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "Codex session, 2026-12-10" }))
+      .toBeTruthy();
     expect(rows[1]?.textContent).toContain("ended");
     expect(rows[0]?.textContent).toContain("2026-12-10");
     expect(get).toHaveBeenCalledWith("/api/sessions?page=1");
@@ -158,8 +162,9 @@ describe("Sessions page", () => {
 
   it("shows a session with its checkpoints in time order and its records as links", async () => {
     show("/sessions/s1");
-    const heading = await screen.findByRole("heading", { level: 2, name: "Session s1" });
+    const heading = await screen.findByRole("heading", { level: 2, name: "Wave 3 wrap-up" });
     expect(heading).toBeTruthy();
+    expect(screen.getByText("s1")).toBeTruthy();
     const cps = within(screen.getByRole("list", { name: "Checkpoints" })).getAllByRole("listitem");
     expect(cps[0]?.textContent).toContain("began the pages");
     expect(cps[1]?.textContent).toContain("list done");

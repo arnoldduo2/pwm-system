@@ -261,3 +261,53 @@ describe("ui documents", () => {
     expect(sha256(fs.readFileSync(file).toString("base64"))).toBe(before.hash);
   });
 });
+
+describe("ui session titles", () => {
+  const setStart = (w: ReturnType<typeof world>, id: string, at: string): void => {
+    withStore(w.brain, (db) => {
+      db.sqlite.prepare("UPDATE session SET started_at = ? WHERE id = ?").run(at, id);
+    });
+  };
+
+  it("titles a session by its newest record, on the list and the page", async () => {
+    const w = world();
+    const id = w.open("a", w.shop);
+    const other = w.open("b", w.shop);
+    w.brain.service.saveSessionRecord({ cwd: w.shop, session: id, title: "First stretch" });
+    w.brain.service.saveSessionRecord({ cwd: w.shop, session: id, title: "Second stretch" });
+    w.brain.service.saveSessionRecord({ cwd: w.shop, session: other, title: "Elsewhere" });
+    const list = await get<Page<SessionRow>>(w.brain, "/api/sessions");
+    expect(list.body.rows.find((r) => r.id === id)?.title).toBe("Second stretch");
+    expect(list.body.rows.find((r) => r.id === other)?.title).toBe("Elsewhere");
+    const page = await get<{ session: SessionRow }>(w.brain, `/api/sessions/${id}`);
+    expect(page.body.session.title).toBe("Second stretch");
+  });
+
+  it("falls back to the host and start date when a session has no record", async () => {
+    const w = world();
+    const a = w.open("a", w.shop, "codex");
+    const b = w.open("b", w.shop, "weird-host");
+    setStart(w, a, "2026-03-04T23:30:00Z");
+    setStart(w, b, "2026-05-06T01:00:00Z");
+    const list = await get<Page<SessionRow>>(w.brain, "/api/sessions");
+    expect(list.body.rows.find((r) => r.id === a)?.title).toBe("Codex session, 2026-03-04");
+    expect(list.body.rows.find((r) => r.id === b)?.title).toBe("weird-host session, 2026-05-06");
+    const page = await get<{ session: SessionRow }>(w.brain, `/api/sessions/${a}`);
+    expect(page.body.session.title).toBe("Codex session, 2026-03-04");
+  });
+
+  it("names a session by the same title where a document lists its sessions", async () => {
+    const w = world();
+    const id = w.open("a", w.shop);
+    w.brain.service.saveSessionRecord({ cwd: w.shop, session: id, title: "Plan stretch" });
+    const doc = w.brain.service.trackArtifact({ file: w.plan, cwd: w.shop }).artifact;
+    withStore(w.brain, (db) => {
+      db.sqlite.prepare("UPDATE artifact SET session_id = ? WHERE id = ?").run(id, doc.id);
+    });
+    const page = await get<{ sessions: { id: string; label: string }[] }>(
+      w.brain,
+      `/api/documents/${doc.id}`,
+    );
+    expect(page.body.sessions).toEqual([expect.objectContaining({ id, label: "Plan stretch" })]);
+  });
+});

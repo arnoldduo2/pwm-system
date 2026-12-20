@@ -76,6 +76,8 @@ export interface ProjectRow {
 /** A session as the UI lists it: never its host session id, folder or transcript location. */
 export interface SessionRow {
   readonly id: string;
+  /** The newest record's title; a session without a record gets its host and start date. */
+  readonly title: string;
   readonly host: string;
   readonly projectId: string | null;
   readonly role: string;

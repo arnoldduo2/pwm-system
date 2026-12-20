@@ -37,8 +37,10 @@ export function SessionPage({ id }: { readonly id: string }) {
   );
   return (
     <article aria-labelledby="session-heading">
-      <h2 id="session-heading">Session {s.id}</h2>
+      <h2 id="session-heading">{s.title}</h2>
       <dl className="details">
+        <dt>Id</dt>
+        <dd>{s.id}</dd>
         <dt>Host</dt>
         <dd>{s.host}</dd>
         <dt>Project</dt>

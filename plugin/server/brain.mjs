@@ -48040,6 +48040,34 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
   };
 }
 
+// src/ui/session-title.ts
+var HOSTS2 = [
+  ["claude-code", "Claude Code"],
+  ["codex", "Codex"],
+  ["opencode", "OpenCode"],
+  ["antigravity", "Antigravity"],
+  ["mcp", "MCP"]
+];
+var hostLabel = (host) => HOSTS2.find(([id]) => id === host)?.[1] ?? host;
+function newestRecordTitles(db, sessionId) {
+  const rows4 = db.sqlite.prepare(
+    `SELECT r.session_id AS session_id, r.title AS title FROM session_record r
+       WHERE r.seq = (SELECT MAX(seq) FROM session_record WHERE session_id = r.session_id)
+       ${sessionId === void 0 ? "" : "AND r.session_id = ?"}`
+  ).all(...sessionId === void 0 ? [] : [sessionId]);
+  const titles = /* @__PURE__ */ new Map();
+  for (const r of rows4) {
+    if (typeof r["session_id"] === "string" && typeof r["title"] === "string") {
+      titles.set(r["session_id"], r["title"]);
+    }
+  }
+  return titles;
+}
+function sessionTitle(session, newest) {
+  if (newest !== void 0 && newest.trim() !== "") return newest;
+  return `${hostLabel(session.host)} session, ${session.startedAt.slice(0, 10)}`;
+}
+
 // src/ui/visible.ts
 var SENSITIVE_LABEL = "sensitive entry";
 var LABEL_CHARS = 80;
@@ -48361,8 +48389,13 @@ function listDocumentRows(db, url2) {
   };
 }
 function sessionRef(db, id) {
-  const s = db.sqlite.prepare("SELECT host FROM session WHERE id = ?").get(id);
-  return s === void 0 ? { id, kind: "session", label: id, missing: true } : { id, kind: "session", label: `${asText2(s["host"])} session ${id}` };
+  const s = db.sqlite.prepare("SELECT host, started_at FROM session WHERE id = ?").get(id);
+  if (s === void 0) return { id, kind: "session", label: id, missing: true };
+  const title = sessionTitle(
+    { host: asText2(s["host"]), startedAt: asText2(s["started_at"]) },
+    newestRecordTitles(db, id).get(id)
+  );
+  return { id, kind: "session", label: title };
 }
 function documentPage(db, id) {
   const artifact = getArtifact(db, id);
@@ -48419,7 +48452,7 @@ function recordRow(info) {
     createdAt: info.createdAt
   };
 }
-function sessionRow(db, id) {
+function sessionRow(db, id, titles = newestRecordTitles(db, id)) {
   const found = getSession(db, id);
   if (found === null) return null;
   const s = publicView(found);
@@ -48427,6 +48460,7 @@ function sessionRow(db, id) {
   const last = db.sqlite.prepare("SELECT kind, summary FROM checkpoint WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(id);
   return {
     id: s.id,
+    title: sessionTitle(s, titles.get(id)),
     host: s.host,
     projectId: s.projectId,
     role: s.role,
@@ -48453,8 +48487,9 @@ function listSessionRows(db, url2) {
   const to = url2.searchParams.get("to") ?? "";
   const sort = SORTS3[url2.searchParams.get("sort") ?? ""] ?? SORTS3["date"];
   const all = [];
+  const titles = newestRecordTitles(db);
   for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
-    const row3 = sessionRow(db, asText3(r["id"]));
+    const row3 = sessionRow(db, asText3(r["id"]), titles);
     if (row3 !== null) all.push(row3);
   }
   const hits = all.filter(
@@ -48545,15 +48580,7 @@ var BadRequest = class extends Error {
 // src/ui/queries/tree.ts
 var asText4 = (value) => typeof value === "string" ? value : "";
 var asNumber3 = (value) => typeof value === "number" ? value : 0;
-var HOSTS2 = [
-  ["claude-code", "Claude Code"],
-  ["codex", "Codex"],
-  ["opencode", "OpenCode"],
-  ["antigravity", "Antigravity"],
-  ["mcp", "MCP"]
-];
 var SEED_LABEL = "owner / seed";
-var hostLabel = (host) => HOSTS2.find(([id]) => id === host)?.[1] ?? host;
 var KINDS = [
   ["decision", "Decisions"],
   ["fact", "Facts"],
@@ -48598,16 +48625,28 @@ function parseKey(by, node2) {
   return bad();
 }
 var hostKey = (host) => `host:${encodeURIComponent(host)}`;
+function countsBySession(db, table, project) {
+  const open2 = table === "proposal" ? "AND status = 'open'" : "";
+  const counts = /* @__PURE__ */ new Map();
+  for (const r of db.sqlite.prepare(
+    `SELECT session_id, COUNT(*) AS n FROM ${table}
+       WHERE project_id = ? AND session_id IS NOT NULL ${open2} GROUP BY session_id`
+  ).all(project)) {
+    counts.set(asText4(r["session_id"]), asNumber3(r["n"]));
+  }
+  return counts;
+}
 function scopeOf(db, project) {
   const exists = db.sqlite.prepare("SELECT 1 FROM project WHERE id = ?").get(project);
   if (exists === void 0) throw new NotFoundError(`Project ${project}`);
   const sessions = /* @__PURE__ */ new Map();
-  for (const r of db.sqlite.prepare("SELECT id, host, project_id, last_seen_at FROM session").all()) {
+  for (const r of db.sqlite.prepare("SELECT id, host, project_id, started_at, last_seen_at FROM session").all()) {
     const id = asText4(r["id"]);
     sessions.set(id, {
       id,
       host: asText4(r["host"]),
       projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
+      startedAt: asText4(r["started_at"]),
       lastSeenAt: asText4(r["last_seen_at"])
     });
   }
@@ -48620,7 +48659,9 @@ function scopeOf(db, project) {
     project,
     metas: allMeta(db).filter((m) => m.projectId === project),
     sessions,
-    documents
+    documents,
+    records: countsBySession(db, "session_record", project),
+    proposals: countsBySession(db, "proposal", project)
   };
 }
 var entrySession = (scope, m) => m.source.sessionId !== null && scope.sessions.has(m.source.sessionId) ? m.source.sessionId : null;
@@ -48659,8 +48700,14 @@ var entryLeaves = (scope, metas, url2) => slice([...metas].sort(newestFirst), ur
   (m) => leaf(`entry:${m.id}`, refFor(scope.db, m.id))
 );
 var documentLeaves = (scope, ids3, url2) => slice(ids3, url2).map((id) => leaf(`document:${id}`, documentRefFor(scope.db, id)));
-function sessionRef2(s) {
-  return { id: s.id, kind: "session", label: `${hostLabel(s.host)} session ${s.id}` };
+function sessionRefs(scope, sessions) {
+  const titles = newestRecordTitles(scope.db);
+  return new Map(
+    sessions.map((s) => [
+      s.id,
+      { id: s.id, kind: "session", label: sessionTitle(s, titles.get(s.id)) }
+    ])
+  );
 }
 function countOf(db, sql, ...params) {
   return asNumber3(db.sqlite.prepare(sql).get(...params)?.["n"]);
@@ -48699,25 +48746,23 @@ function bySourceTop(scope) {
   return seed > 0 ? [...nodes, group("seed", SEED_LABEL, seed)] : nodes;
 }
 function sessionNodes(scope, host, url2) {
-  return slice(
+  const shown4 = slice(
     treeSessions(scope).filter((s) => s.host === host),
     url2
-  ).map((s) => {
+  );
+  const refs = sessionRefs(scope, shown4);
+  return shown4.map((s) => {
     const items = sessionItems(scope, s.id);
     const total = items.records + items.entries.length + items.proposals + items.documents.length;
-    return { ...group(`session:${s.id}`, sessionRef2(s).label, total), ref: sessionRef2(s) };
+    const ref = refs.get(s.id);
+    return { ...group(`session:${s.id}`, ref?.label ?? s.id, total), ...ref ? { ref } : {} };
   });
 }
 function sessionItems(scope, id) {
-  const { db } = scope;
   return {
-    records: countOf(db, "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ?", id),
+    records: scope.records.get(id) ?? 0,
     entries: scope.metas.filter((m) => entrySession(scope, m) === id),
-    proposals: countOf(
-      db,
-      "SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND status = 'open'",
-      id
-    ),
+    proposals: scope.proposals.get(id) ?? 0,
     documents: scope.documents.filter((d) => documentSession(scope, d.sessionId) === id).map((d) => d.id)
   };
 }
@@ -48739,9 +48784,10 @@ function sessionGroupLeaves(scope, id, which, url2) {
   if (which === "documents") return documentLeaves(scope, sessionItems(scope, id).documents, url2);
   if (which === "records") {
     return db.sqlite.prepare(
-      `SELECT id, title, project_id FROM session_record WHERE session_id = ?
+      `SELECT id, title, project_id FROM session_record
+         WHERE session_id = ? AND project_id = ?
          ORDER BY created_at DESC, id LIMIT ? OFFSET ?`
-    ).all(id, PAGE_SIZE, offset).map((r) => {
+    ).all(id, scope.project, PAGE_SIZE, offset).map((r) => {
       const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
       return leaf(`record:${asText4(r["id"])}`, {
         id: asText4(r["id"]),
@@ -48752,9 +48798,10 @@ function sessionGroupLeaves(scope, id, which, url2) {
     });
   }
   return db.sqlite.prepare(
-    `SELECT id, project_id FROM proposal WHERE session_id = ? AND status = 'open'
+    `SELECT id, project_id FROM proposal
+       WHERE session_id = ? AND project_id = ? AND status = 'open'
        ORDER BY id DESC LIMIT ? OFFSET ?`
-  ).all(id, PAGE_SIZE, offset).map((r) => {
+  ).all(id, scope.project, PAGE_SIZE, offset).map((r) => {
     const n = String(asNumber3(r["id"]));
     const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
     return leaf(`proposal:${n}`, {
@@ -48781,8 +48828,15 @@ function treeNodes(db, url2) {
         url2
       );
     case "sessions": {
-      const rows4 = treeSessions(scope).filter((s) => s.projectId === project);
-      return slice(rows4, url2).map((s) => leaf(`session:${s.id}`, sessionRef2(s)));
+      const shown4 = slice(
+        treeSessions(scope).filter((s) => s.projectId === project),
+        url2
+      );
+      const refs = sessionRefs(scope, shown4);
+      return shown4.flatMap((s) => {
+        const ref = refs.get(s.id);
+        return ref ? [leaf(`session:${s.id}`, ref)] : [];
+      });
     }
     case "documents":
       return documentLeaves(

@@ -9,6 +9,7 @@ import type { SessionRecordInfo } from "../../sessions/ledger.js";
 import type { BrainDb } from "../../storage/db.js";
 import { NotFoundError, ftsMatch } from "../../storage/store.js";
 import type { RecordPage, RecordRow, Route, SessionRow } from "../types.js";
+import { newestRecordTitles, sessionTitle } from "../session-title.js";
 import { documentRefFor, refFor, viewOf } from "../visible.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
 
@@ -30,7 +31,11 @@ function recordRow(info: SessionRecordInfo): RecordRow {
 }
 
 /** One session as listed, built from the same view other sessions are given. */
-function sessionRow(db: BrainDb, id: string): SessionRow | null {
+function sessionRow(
+  db: BrainDb,
+  id: string,
+  titles: ReadonlyMap<string, string> = newestRecordTitles(db, id),
+): SessionRow | null {
   const found = getSession(db, id);
   if (found === null) return null;
   const s = publicView(found);
@@ -42,6 +47,7 @@ function sessionRow(db: BrainDb, id: string): SessionRow | null {
     .get(id);
   return {
     id: s.id,
+    title: sessionTitle(s, titles.get(id)),
     host: s.host,
     projectId: s.projectId,
     role: s.role,
@@ -76,8 +82,9 @@ export function listSessionRows(
   const to = url.searchParams.get("to") ?? "";
   const sort = SORTS[url.searchParams.get("sort") ?? ""] ?? SORTS["date"];
   const all: SessionRow[] = [];
+  const titles = newestRecordTitles(db);
   for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
-    const row = sessionRow(db, asText(r["id"]));
+    const row = sessionRow(db, asText(r["id"]), titles);
     if (row !== null) all.push(row);
   }
   const hits = all

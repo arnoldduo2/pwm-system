@@ -3,6 +3,7 @@ import type { ArtifactRecord } from "../../domain/entry.js";
 import type { BrainDb } from "../../storage/db.js";
 import { NotFoundError, artifactVersions, getArtifact } from "../../storage/store.js";
 import type { DocumentRow, Ref, Route } from "../types.js";
+import { newestRecordTitles, sessionTitle } from "../session-title.js";
 import { refFor, viewOf } from "../visible.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
 
@@ -55,10 +56,13 @@ export function listDocumentRows(
 }
 
 function sessionRef(db: BrainDb, id: string): Ref {
-  const s = db.sqlite.prepare("SELECT host FROM session WHERE id = ?").get(id);
-  return s === undefined
-    ? { id, kind: "session", label: id, missing: true }
-    : { id, kind: "session", label: `${asText(s["host"])} session ${id}` };
+  const s = db.sqlite.prepare("SELECT host, started_at FROM session WHERE id = ?").get(id);
+  if (s === undefined) return { id, kind: "session", label: id, missing: true };
+  const title = sessionTitle(
+    { host: asText(s["host"]), startedAt: asText(s["started_at"]) },
+    newestRecordTitles(db, id).get(id),
+  );
+  return { id, kind: "session", label: title };
 }
 
 export function documentPage(

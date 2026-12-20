@@ -76,6 +76,7 @@ export const entryRef = (id: string, label: string): Ref => ({ id, kind: "entry"
 /** A session as `/api/sessions` sends it. */
 export function makeSession(over: Partial<SessionRow> & { id: string }): SessionRow {
   return {
+    title: `Session ${over.id}`,
     host: "claude-code",
     projectId: "p1",
     role: "main",

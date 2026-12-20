@@ -100,10 +100,10 @@ export function SessionList({ project }: { readonly project: string | null }) {
             <ul aria-label="Sessions" className="results">
               {paged.rows.map((s) => (
                 <li key={s.id}>
-                  <RefLink ref={{ id: s.id, kind: "session", label: `${s.host} · ${s.id}` }} />
+                  <RefLink ref={{ id: s.id, kind: "session", label: s.title }} />
                   <span className="muted">
                     {" "}
-                    {s.state} · {s.projectId ?? "no project"} · {s.startedAt.slice(0, 10)} ·{" "}
+                    {s.host} · {s.state} · {s.projectId ?? "no project"} · {s.startedAt.slice(0, 10)} ·{" "}
                     {s.records} {s.records === 1 ? "record" : "records"}
                   </span>
                   {s.latest !== null && <span className="snippet">{s.latest.summary}</span>}

@@ -2,6 +2,7 @@ import type { BrainDb } from "../../storage/db.js";
 import { NotFoundError } from "../../storage/store.js";
 import { BadRequest } from "../types.js";
 import type { ProjectRow, Ref, Route, TreeNode } from "../types.js";
+import { HOSTS, hostLabel, newestRecordTitles, sessionTitle } from "../session-title.js";
 import { documentRefFor, isPrivateProject, refFor, viewOf } from "../visible.js";
 import { PAGE_SIZE, allMeta, pageOf, type Meta } from "./entries.js";
 
@@ -10,17 +11,7 @@ type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 const asText = (value: unknown): string => (typeof value === "string" ? value : "");
 const asNumber = (value: unknown): number => (typeof value === "number" ? value : 0);
 
-/** The hosts the tree names, in the order it shows them. */
-const HOSTS: readonly (readonly [string, string])[] = [
-  ["claude-code", "Claude Code"],
-  ["codex", "Codex"],
-  ["opencode", "OpenCode"],
-  ["antigravity", "Antigravity"],
-  ["mcp", "MCP"],
-];
 const SEED_LABEL = "owner / seed";
-
-const hostLabel = (host: string): string => HOSTS.find(([id]) => id === host)?.[1] ?? host;
 
 /** The entry groups of the by-kind tree. */
 const KINDS: readonly (readonly [string, string])[] = [
@@ -90,6 +81,7 @@ interface SessionInfo {
   readonly id: string;
   readonly host: string;
   readonly projectId: string | null;
+  readonly startedAt: string;
   readonly lastSeenAt: string;
 }
 
@@ -100,6 +92,28 @@ interface Scope {
   readonly metas: readonly Meta[];
   readonly sessions: ReadonlyMap<string, SessionInfo>;
   readonly documents: readonly { id: string; sessionId: string | null }[];
+  /** Per session: the records and open proposals that belong to this project. */
+  readonly records: ReadonlyMap<string, number>;
+  readonly proposals: ReadonlyMap<string, number>;
+}
+
+/** Counts per session of the rows of `table` that belong to the project. */
+function countsBySession(
+  db: BrainDb,
+  table: "session_record" | "proposal",
+  project: string,
+): Map<string, number> {
+  const open = table === "proposal" ? "AND status = 'open'" : "";
+  const counts = new Map<string, number>();
+  for (const r of db.sqlite
+    .prepare(
+      `SELECT session_id, COUNT(*) AS n FROM ${table}
+       WHERE project_id = ? AND session_id IS NOT NULL ${open} GROUP BY session_id`,
+    )
+    .all(project)) {
+    counts.set(asText(r["session_id"]), asNumber(r["n"]));
+  }
+  return counts;
 }
 
 function scopeOf(db: BrainDb, project: string): Scope {
@@ -107,13 +121,14 @@ function scopeOf(db: BrainDb, project: string): Scope {
   if (exists === undefined) throw new NotFoundError(`Project ${project}`);
   const sessions = new Map<string, SessionInfo>();
   for (const r of db.sqlite
-    .prepare("SELECT id, host, project_id, last_seen_at FROM session")
+    .prepare("SELECT id, host, project_id, started_at, last_seen_at FROM session")
     .all()) {
     const id = asText(r["id"]);
     sessions.set(id, {
       id,
       host: asText(r["host"]),
       projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
+      startedAt: asText(r["started_at"]),
       lastSeenAt: asText(r["last_seen_at"]),
     });
   }
@@ -131,6 +146,8 @@ function scopeOf(db: BrainDb, project: string): Scope {
     metas: allMeta(db).filter((m) => m.projectId === project),
     sessions,
     documents,
+    records: countsBySession(db, "session_record", project),
+    proposals: countsBySession(db, "proposal", project),
   };
 }
 
@@ -189,8 +206,15 @@ const entryLeaves = (scope: Scope, metas: readonly Meta[], url: URL): TreeNode[]
 const documentLeaves = (scope: Scope, ids: readonly string[], url: URL): TreeNode[] =>
   slice(ids, url).map((id) => leaf(`document:${id}`, documentRefFor(scope.db, id)));
 
-function sessionRef(s: SessionInfo): Ref {
-  return { id: s.id, kind: "session", label: `${hostLabel(s.host)} session ${s.id}` };
+/** A session's node label and ref label: the title the sessions list gives it. */
+function sessionRefs(scope: Scope, sessions: readonly SessionInfo[]): Map<string, Ref> {
+  const titles = newestRecordTitles(scope.db);
+  return new Map(
+    sessions.map((s) => [
+      s.id,
+      { id: s.id, kind: "session", label: sessionTitle(s, titles.get(s.id)) },
+    ]),
+  );
 }
 
 function countOf(db: BrainDb, sql: string, ...params: string[]): number {
@@ -236,13 +260,16 @@ function bySourceTop(scope: Scope): TreeNode[] {
 }
 
 function sessionNodes(scope: Scope, host: string, url: URL): TreeNode[] {
-  return slice(
+  const shown = slice(
     treeSessions(scope).filter((s) => s.host === host),
     url,
-  ).map((s) => {
+  );
+  const refs = sessionRefs(scope, shown);
+  return shown.map((s) => {
     const items = sessionItems(scope, s.id);
     const total = items.records + items.entries.length + items.proposals + items.documents.length;
-    return { ...group(`session:${s.id}`, sessionRef(s).label, total), ref: sessionRef(s) };
+    const ref = refs.get(s.id);
+    return { ...group(`session:${s.id}`, ref?.label ?? s.id, total), ...(ref ? { ref } : {}) };
   });
 }
 
@@ -250,15 +277,10 @@ function sessionItems(
   scope: Scope,
   id: string,
 ): { records: number; entries: Meta[]; proposals: number; documents: string[] } {
-  const { db } = scope;
   return {
-    records: countOf(db, "SELECT COUNT(*) AS n FROM session_record WHERE session_id = ?", id),
+    records: scope.records.get(id) ?? 0,
     entries: scope.metas.filter((m) => entrySession(scope, m) === id),
-    proposals: countOf(
-      db,
-      "SELECT COUNT(*) AS n FROM proposal WHERE session_id = ? AND status = 'open'",
-      id,
-    ),
+    proposals: scope.proposals.get(id) ?? 0,
     documents: scope.documents
       .filter((d) => documentSession(scope, d.sessionId) === id)
       .map((d) => d.id),
@@ -285,10 +307,11 @@ function sessionGroupLeaves(scope: Scope, id: string, which: SessionGroup, url: 
   if (which === "records") {
     return db.sqlite
       .prepare(
-        `SELECT id, title, project_id FROM session_record WHERE session_id = ?
+        `SELECT id, title, project_id FROM session_record
+         WHERE session_id = ? AND project_id = ?
          ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
       )
-      .all(id, PAGE_SIZE, offset)
+      .all(id, scope.project, PAGE_SIZE, offset)
       .map((r) => {
         const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
         return leaf(`record:${asText(r["id"])}`, {
@@ -301,10 +324,11 @@ function sessionGroupLeaves(scope: Scope, id: string, which: SessionGroup, url: 
   }
   return db.sqlite
     .prepare(
-      `SELECT id, project_id FROM proposal WHERE session_id = ? AND status = 'open'
+      `SELECT id, project_id FROM proposal
+       WHERE session_id = ? AND project_id = ? AND status = 'open'
        ORDER BY id DESC LIMIT ? OFFSET ?`,
     )
-    .all(id, PAGE_SIZE, offset)
+    .all(id, scope.project, PAGE_SIZE, offset)
     .map((r) => {
       const n = String(asNumber(r["id"]));
       const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
@@ -334,8 +358,15 @@ export function treeNodes(db: BrainDb, url: URL): TreeNode[] {
         url,
       );
     case "sessions": {
-      const rows = treeSessions(scope).filter((s) => s.projectId === project);
-      return slice(rows, url).map((s) => leaf(`session:${s.id}`, sessionRef(s)));
+      const shown = slice(
+        treeSessions(scope).filter((s) => s.projectId === project),
+        url,
+      );
+      const refs = sessionRefs(scope, shown);
+      return shown.flatMap((s) => {
+        const ref = refs.get(s.id);
+        return ref ? [leaf(`session:${s.id}`, ref)] : [];
+      });
     }
     case "documents":
       return documentLeaves(
