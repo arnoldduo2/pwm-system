@@ -122,7 +122,7 @@ describe("Documents page", () => {
   });
 
   it("says the content was cut only when the server says so", async () => {
-    const note = /Only the start of the content is shown/;
+    const note = "Only the first 60,000 characters are shown: the document is longer.";
     const first = show("/documents/d1");
     await screen.findByRole("heading", { level: 2, name: "Build plan" });
     expect(screen.queryByText(note)).toBeNull();

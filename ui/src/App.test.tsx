@@ -6,11 +6,12 @@ import * as api from "./api";
 
 vi.mock("./api", async (original) => {
   const real = await original<typeof import("./api")>();
-  return { ...real, connect: vi.fn(), get: vi.fn() };
+  return { ...real, connect: vi.fn(), get: vi.fn(), post: vi.fn() };
 });
 
 const connect = vi.mocked(api.connect);
 const get = vi.mocked(api.get);
+const post = vi.mocked(api.post);
 
 function show() {
   return render(
@@ -23,6 +24,7 @@ function show() {
 beforeEach(() => {
   connect.mockReset();
   get.mockReset();
+  post.mockReset();
 });
 afterEach(cleanup);
 
@@ -115,6 +117,100 @@ describe("app shell", () => {
       "Open a fresh link: press Enter in the terminal running brain ui.",
     );
     expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("asks for a fresh link when a working page is cut off: on a read, a preview or a change", async () => {
+    const FRESH = "Open a fresh link: press Enter in the terminal running brain ui.";
+    const proposals = {
+      rows: [
+        {
+          id: 7,
+          kind: "new-entry",
+          entryKind: "fact",
+          status: "open",
+          sensitive: false,
+          private: false,
+          text: "Keep the audit log",
+          target: null,
+          session: null,
+          host: null,
+          projectId: "p1",
+          createdAt: "2026-12-10T08:00:00Z",
+          decidedAt: null,
+          undone: false,
+          canUndo: false,
+        },
+      ],
+      page: 1,
+      pages: 1,
+      total: 1,
+      counts: { open: 1, approved: 0, rejected: 0, withdrawn: 0 },
+    };
+    const preview = {
+      shown: "Reject proposal 7",
+      shownHash: "h7",
+      warning: null,
+      sensitive: false,
+    };
+    // What the server answers once the terminal has revoked: 401 no-secret, for the named call.
+    let revoked: "list" | "preview" | "change" | null = null;
+    const cutOff = () => Promise.reject(new api.ApiError("no-secret"));
+    connect.mockResolvedValue();
+    get.mockImplementation((path) => {
+      if (path.startsWith("/api/proposals")) {
+        return revoked === "list" ? cutOff() : Promise.resolve(proposals as never);
+      }
+      if (path.startsWith("/api/changes/preview")) {
+        return revoked === "preview" ? cutOff() : Promise.resolve(preview as never);
+      }
+      return Promise.resolve([] as never);
+    });
+    post.mockImplementation(() => cutOff());
+    const open = () =>
+      render(
+        <MemoryRouter initialEntries={["/proposals"]}>
+          <App />
+        </MemoryRouter>,
+      );
+    const cut = async (): Promise<void> => {
+      await waitFor(() => {
+        expect(screen.getByRole("alert").textContent).toBe(FRESH);
+      });
+      expect(screen.queryByRole("navigation")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    };
+
+    // A page's own read.
+    let view = open();
+    await screen.findByRole("button", { name: "Open proposal p7" });
+    revoked = "list";
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await cut();
+    view.unmount();
+
+    // The dialog's preview.
+    revoked = "preview";
+    view = open();
+    fireEvent.click(await screen.findByRole("button", { name: "Open proposal p7" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject proposal p7" }));
+    await cut();
+    view.unmount();
+
+    // The dialog's change.
+    revoked = "change";
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Open proposal p7" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject proposal p7" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Reject proposal p7?" }));
+    await dialog.findByText("Reject proposal 7");
+    fireEvent.click(dialog.getByRole("button", { name: "Reject proposal p7" }));
+    await cut();
+    expect(post).toHaveBeenCalledWith("/api/changes", {
+      action: "reject",
+      target: "7",
+      args: {},
+      shownHash: "h7",
+    });
   });
 
   it("announces store-changed when a call reports it", async () => {

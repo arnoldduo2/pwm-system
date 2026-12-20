@@ -76,7 +76,13 @@ beforeEach(() => {
   refresh.mockReset();
   announce.mockReset();
   get.mockResolvedValue(preview());
-  post.mockResolvedValue({ outcome: "approved", proposalId: 12 });
+  post.mockResolvedValue({
+    outcome: "approved",
+    proposalId: 12,
+    entryId: "e12",
+    revision: 1,
+    note: "Approved as e12, revision 1.",
+  });
 });
 afterEach(() => {
   cleanup();
@@ -418,7 +424,7 @@ describe("confirm dialog", () => {
       Promise.resolve(
         (path === "/api/entries/e9/reveal"
           ? { text: "the secret words", shownHash: "rh-9", triggers: [] }
-          : { outcome: "closed" }) as never,
+          : { closed: 4, outcome: "retired" }) as never,
       ),
     );
     show(closeChange(4, "e9"));

@@ -74,6 +74,14 @@ describe("changes client", () => {
     expect(await boundHash(shown, revealHash)).toBe(
       "91b94204f2e3105eb38b7483bf7e7aa076ff81ac4b6a7ad526b48b9f208f350b",
     );
+    // The second contract vector, also the server's: accented and CJK text, hashed as UTF-8.
+    const shown2 =
+      "Archive café-règle. 日本語のルール。\n\nsensitive entry\n\nWarning: ñandú 規則.";
+    const revealHash2 = sha("Le code du coffre est « marmelade » 蜜柑.");
+    expect(revealHash2).toBe("a3d269436b71625c4b27c42f639846d9402923c0f7174acfb5eadd37b8fdbebd");
+    expect(await boundHash(shown2, revealHash2)).toBe(
+      "be4b8e963d59ea8707faea290bfe5cde88bba4a26fe28f45cba93b9c7a162243",
+    );
     // Text outside ASCII is hashed as UTF-8, as node hashes it: two- to four-byte characters,
     // a combining mark and a line break inside the text.
     const wide =

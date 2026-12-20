@@ -1,16 +1,18 @@
 import { useId, useState } from "react";
 import { useLocation } from "react-router";
-import type {
-  DisputeRow,
-  EntryChangeAction,
-  FindingRow,
-  FindingsReply,
-  PageReply,
-  ReviewDetailItem,
-  ReviewDetailReply,
-  ReviewKind,
-  ReviewListReply,
-  ReviewListRow,
+import {
+  FINDINGS_LIMIT,
+  REVIEW_QUEUE_LIMIT,
+  type DisputeRow,
+  type EntryChangeAction,
+  type FindingRow,
+  type FindingsReply,
+  type PageReply,
+  type ReviewDetailItem,
+  type ReviewDetailReply,
+  type ReviewKind,
+  type ReviewListReply,
+  type ReviewListRow,
 } from "../../../src/ui/types";
 import {
   closeChange,
@@ -576,7 +578,7 @@ export function Review() {
               <>
                 {items.data.truncated && (
                   <p role="status" className="pane-note">
-                    The queue is longer than this list holds: more items may wait than are shown.
+                    More items wait than the {REVIEW_QUEUE_LIMIT.toLocaleString("en")} listed here.
                   </p>
                 )}
                 <div className="table-wrap">
@@ -697,7 +699,8 @@ export function Review() {
               <>
                 {findings.data.truncated && (
                   <p role="status" className="pane-note">
-                    Only the first findings are shown: more were left out.
+                    Only the first {FINDINGS_LIMIT.toLocaleString("en")} findings are shown: more
+                    were left out.
                   </p>
                 )}
                 <div className="table-wrap">

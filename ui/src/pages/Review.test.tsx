@@ -163,6 +163,23 @@ function serve(): void {
         allowed: null,
       } as never);
     }
+    if (url.pathname === "/api/review/14") {
+      // A sensitive proposal as the server sends it: the patch's own keys, each the label.
+      return Promise.resolve({
+        item: { ...ITEMS[3], assessments: [] },
+        why: { origin: "Proposed by an agent in session s2." },
+        proposal: {
+          kind: "revision",
+          status: "open",
+          targetEntryId: "e4",
+          payload: {
+            reason: "",
+            patch: { text: "sensitive entry", triggers: ["sensitive entry"] },
+          },
+        },
+        allowed: null,
+      } as never);
+    }
     if (url.pathname.startsWith("/api/review/")) {
       const found = ITEMS.find((i) => `/api/review/${String(i.id)}` === url.pathname);
       if (found === undefined) return Promise.reject(new ApiError("not-found"));
@@ -203,7 +220,13 @@ beforeEach(() => {
   detailOf = {};
   truncated = false;
   serve();
-  post.mockResolvedValue({ outcome: "approved" });
+  post.mockResolvedValue({
+    outcome: "approved",
+    proposalId: 377,
+    entryId: "e377",
+    revision: 1,
+    note: "Approved as e377, revision 1.",
+  });
 });
 afterEach(cleanup);
 
@@ -434,6 +457,14 @@ describe("review queue page", () => {
         /you decide without seeing them/,
       ),
     ).toBeTruthy();
+    // The blind patch's label is not drawn as if it were the proposed text.
+    const blind = within(screen.getByRole("region", { name: "Review item 14" }));
+    await blind.findByText("Proposed by an agent in session s2.");
+    expect(blind.queryByRole("heading", { name: "Proposed text" })).toBeNull();
+    expect(blind.queryByRole("heading", { name: "Reason given" })).toBeNull();
+    expect(blind.queryByText("sensitive entry")).toBeNull();
+    expect(blind.getByText("sensitive")).toBeTruthy();
+    expect(blind.queryByRole("button", { name: /show text/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open review item 15" }));
     const drawer = within(screen.getByRole("region", { name: "Review item 15" }));
     expect(drawer.getByText(/Closing asks you to show them first/)).toBeTruthy();
@@ -612,8 +643,8 @@ describe("review queue page", () => {
   });
 
   it("says a list was cut short only when the server says so", async () => {
-    const queue = /more items may wait than are shown/;
-    const board = /Only the first findings are shown/;
+    const queue = "More items wait than the 200 listed here.";
+    const board = "Only the first 50 findings are shown: more were left out.";
     const first = show();
     await screen.findByRole("table", { name: "Review items" });
     expect(screen.queryByText(queue)).toBeNull();

@@ -107,6 +107,31 @@ describe("EntryPage", () => {
     expect(screen.queryByRole("button", { name: "Show text" })).toBeNull();
   });
 
+  it("says hidden for the evidence of an entry that was once sensitive, with no empty link", async () => {
+    // Such an entry is ordinary now, and the server sends its pointers empty and its notes blank.
+    get.mockResolvedValue(
+      makePage({
+        type: "skill",
+        evidence: [
+          { kind: "file", pointer: "" },
+          { kind: "entry", pointer: "" },
+          { kind: "tool", pointer: null },
+        ],
+        skill: { uses: 3, recentNotes: [], ownerNote: "", origin: "" },
+      }),
+    );
+    render(<Holder id="e1" />);
+    const evidence = await screen.findByRole("list", { name: "Evidence (3)" });
+    expect(
+      within(evidence)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["file hidden", "entry hidden", "tool hidden"]);
+    expect(within(evidence).queryByRole("link")).toBeNull();
+    expect(screen.getByText("Use SQLite for the store")).toBeTruthy();
+    expect(screen.getByText("Skill record")).toBeTruthy();
+  });
+
   it("shows an alert when the reveal fails", async () => {
     get.mockResolvedValue(makePage({ sensitive: true, text: null }));
     post.mockRejectedValue(new api.ApiError("not-found"));

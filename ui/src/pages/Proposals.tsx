@@ -79,6 +79,7 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
             Proposal p{row.id}
           </h2>
           <StatusPill status={row.status} of="proposal" />
+          {row.sensitive && <Tag>sensitive</Tag>}
           {row.private && <Tag>private</Tag>}
           {row.undone && <Tag>undone</Tag>}
         </div>
