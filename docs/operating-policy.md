@@ -956,6 +956,67 @@ to leak and saves nothing measurable. No identity pass-through: there is one own
 No `oc8`: it needs its own plan. `NO_OWNER_WORDS` still lists only OpenCode; whether a Codex or Antigravity prompt
 proves the owner said something is unverified, so those hosts are treated as today.
 
+## 8m. The Brain UI (wave 6)
+
+`brain ui` serves a local web page over the store. It is a second way to do what the CLI already does: it
+adds no new kind of change and no new trust.
+
+**Starting it, and the owner proof.**
+
+- It starts only when stdin and stdout are a real terminal, the same check the owner actions use. An
+  agent's shell cannot start it.
+- It listens on `127.0.0.1` only. Every request's `Host` must be the server's own address and `Origin`,
+  when present, must match. No CORS headers are sent.
+- The terminal prints a one-time link. The code is in the URL fragment, is exchanged once for a secret,
+  and is removed from the address bar. The secret lives in the server's memory and the page's memory
+  only: never on disk, in a log, a cookie, browser storage or a URL.
+- Each browser connection is announced at the terminal. A successful exchange cancels every other unused
+  link. A second browser needs a new link, printed when Enter is pressed at the terminal. Typing `r` and
+  Enter cuts every connection off: a page that was working then gets `401 no-secret` and shows "open a
+  fresh link".
+- Static files carry a strict content security policy (own origin only, no inline script or style).
+
+**What it may do.**
+
+- Read: the vault, decisions, proposals, sessions and their records, tracked documents, the review queue,
+  disputes, notice-board findings, the memory graph and the system page. Every project is shown to the
+  owner; private ones are labelled private.
+- Change the store only through the owner actions the CLI already has: approve, reject and undo a
+  proposal; mark, confirm, contradict, archive, dispute, settle and reinstate an entry; close a review
+  item; verify a finding.
+- Every change is previewed first. The dialog shows the store's own text for the change, and the change
+  is applied only if the hash of that shown text still matches. If the text changed in between, nothing
+  is applied and the new text is shown.
+
+**What it may not do.**
+
+- `brain ui` never migrates the store. It refuses to start on a store that needs a migration; run a
+  normal command from the terminal first.
+- Forget, session delete, project removal, grants, setup, install and import are not offered. They stay
+  in the CLI.
+- It does not edit entry text and has no write path of its own.
+- Reading writes nothing, with one exception: the reveal below.
+
+**Sensitive items.**
+
+- Lists, search results, the graph and the review queue never carry sensitive text. A proposal that
+  touches an entry which was ever sensitive is treated as sensitive everywhere.
+- A sensitive entry's page has a "show text" button. It returns that one entry's text for that page view
+  only: it is not cached, not put in the URL, and gone on navigation or refresh. Each reveal writes one
+  audit row (`owner-ui`, the entry id, no text).
+- Change buttons on a sensitive entry stay disabled until its text has been revealed in that page view;
+  the confirm hash then covers the revealed text. A sensitive proposal is decided without its text
+  being shown. A dispute with a sensitive side is settled in the terminal only.
+
+**The audit label.** Changes made through the UI write `owner-ui` as the actor of their audit rows only.
+`proposal.decided_by` and `review_item.settled_by` keep `owner-cli`, so a UI decision behaves exactly as
+a CLI decision does. `brain why` does not tell the two apart; the audit log does.
+
+**Development.** The page is a separate app in `ui/` with its own lockfile, lint and tests, built to
+`plugin/ui/`. Its end-to-end tests (`pnpm --dir ui e2e`) start the server on a store in a new temporary
+folder and never touch the real one. `pnpm dev` forwards to a running `brain ui` only requests that come
+from the dev page itself.
+
 ## 9. Kill switch
 
 Setting `PROJECT_BRAIN_DISABLED=1` stops all hooks and retrieval immediately.
