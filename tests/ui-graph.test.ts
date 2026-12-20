@@ -30,7 +30,8 @@ const node = (body: GraphReply, id: string): GraphNode => {
   return found;
 };
 
-const edgeKinds = (body: GraphReply): string[] => [...new Set(body.edges.map((e) => e.kind))].sort();
+const edgeKinds = (body: GraphReply): string[] =>
+  [...new Set(body.edges.map((e) => e.kind))].sort();
 
 /** A shop with every one of the ten edge kinds present once. */
 function seedAll(w: World): { doc: string; record: string; session: string } {
@@ -48,9 +49,13 @@ function seedAll(w: World): { doc: string; record: string; session: string } {
     createEntry(db, entry("shop-variant", { variantOf: "shop-cents" }));
     createEntry(db, entry("shop-needs"));
     createEntry(db, entry("shop-fight"));
-    db.sqlite.prepare("UPDATE entry SET superseded_by = 'shop-newer' WHERE id = 'shop-cents'").run();
     db.sqlite
-      .prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-needs', 'shop-newer')")
+      .prepare("UPDATE entry SET superseded_by = 'shop-newer' WHERE id = 'shop-cents'")
+      .run();
+    db.sqlite
+      .prepare(
+        "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-needs', 'shop-newer')",
+      )
       .run();
     db.sqlite
       .prepare("INSERT INTO dispute (a_id, b_id, opened_at) VALUES ('shop-fight', 'shop-newer', ?)")
@@ -100,9 +105,21 @@ describe("ui graph", () => {
       expect(ids.has(e.from), `${e.kind} from ${e.from}`).toBe(true);
       expect(ids.has(e.to), `${e.kind} to ${e.to}`).toBe(true);
     }
-    expect(body.edges).toContainEqual({ from: "entry:shop-cents", to: "entry:shop-newer", kind: "replaced-by" });
-    expect(body.edges).toContainEqual({ from: "entry:shop-variant", to: "entry:shop-cents", kind: "variant-of" });
-    expect(body.edges).toContainEqual({ from: "proposal:7", to: "entry:shop-fight", kind: "proposes" });
+    expect(body.edges).toContainEqual({
+      from: "entry:shop-cents",
+      to: "entry:shop-newer",
+      kind: "replaced-by",
+    });
+    expect(body.edges).toContainEqual({
+      from: "entry:shop-variant",
+      to: "entry:shop-cents",
+      kind: "variant-of",
+    });
+    expect(body.edges).toContainEqual({
+      from: "proposal:7",
+      to: "entry:shop-fight",
+      kind: "proposes",
+    });
     expect(node(body, "proposal:7").kind).toBe("proposal");
     expect(node(body, "project:shop").label).toBe("Shop");
   });
@@ -120,7 +137,12 @@ describe("ui graph", () => {
     seedAll(w);
     const onlyEntries = await graph(w, "project=shop&kinds=entry");
     expect(new Set(onlyEntries.body.nodes.map((n) => n.kind))).toEqual(new Set(["entry"]));
-    expect(edgeKinds(onlyEntries.body)).toEqual(["depends-on", "disputes", "replaced-by", "variant-of"]);
+    expect(edgeKinds(onlyEntries.body)).toEqual([
+      "depends-on",
+      "disputes",
+      "replaced-by",
+      "variant-of",
+    ]);
     const onlyDeps = await graph(w, "project=shop&edges=depends-on,disputes");
     expect(edgeKinds(onlyDeps.body)).toEqual(["depends-on", "disputes"]);
   });
@@ -129,22 +151,29 @@ describe("ui graph", () => {
     const w = world();
     withStore(w.brain, (db) => {
       for (const id of ["ch-a", "ch-b", "ch-c", "ch-d"]) createEntry(db, entry(id));
-      const dep = db.sqlite.prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)");
+      const dep = db.sqlite.prepare(
+        "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)",
+      );
       dep.run("ch-a", "ch-b");
       dep.run("ch-b", "ch-c");
       dep.run("ch-c", "ch-d");
     });
     const { status, body } = await graph(w, "around=entry:ch-a&depth=2");
     expect(status).toBe(200);
-    const entries = body.nodes.filter((n) => n.kind === "entry").map((n) => n.id).sort();
+    const entries = body.nodes
+      .filter((n) => n.kind === "entry")
+      .map((n) => n.id)
+      .sort();
     expect(entries).toEqual(["entry:ch-a", "entry:ch-b", "entry:ch-c"]);
     expect(body.nodes.map((n) => n.id)).not.toContain("entry:shop-cents");
     expect(body.nodes[0]?.id).toBe("entry:ch-a");
     const one = await graph(w, "around=ch-a&depth=1");
-    expect(one.body.nodes.filter((n) => n.kind === "entry").map((n) => n.id).sort()).toEqual([
-      "entry:ch-a",
-      "entry:ch-b",
-    ]);
+    expect(
+      one.body.nodes
+        .filter((n) => n.kind === "entry")
+        .map((n) => n.id)
+        .sort(),
+    ).toEqual(["entry:ch-a", "entry:ch-b"]);
   });
 
   it("cuts 600 entries to 500 nodes, newest first, and says so with the real totals", async () => {
@@ -166,7 +195,9 @@ describe("ui graph", () => {
   it("a superseded_by naming a deleted entry yields a missing node", async () => {
     const w = world();
     withStore(w.brain, (db) => {
-      db.sqlite.prepare("UPDATE entry SET superseded_by = 'shop-gone' WHERE id = 'shop-cents'").run();
+      db.sqlite
+        .prepare("UPDATE entry SET superseded_by = 'shop-gone' WHERE id = 'shop-cents'")
+        .run();
       db.sqlite.prepare("UPDATE entry SET state = 'deleted' WHERE id = 'shop-gone'").run();
     });
     const { body } = await graph(w, "project=shop");
@@ -183,7 +214,9 @@ describe("ui graph", () => {
     withStore(w.brain, (db) => {
       createEntry(db, entry("vault-one", { scopeKey: "vault" }));
       db.sqlite
-        .prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-cents', 'vault-one')")
+        .prepare(
+          "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-cents', 'vault-one')",
+        )
         .run();
     });
     const { body } = await graph(w, "project=shop");
@@ -214,7 +247,13 @@ describe("ui graph", () => {
 
   it("carries no word of a sensitive entry in any node, edge or tooltip field", async () => {
     const w = world();
-    const WORDS = ["quince-text", "quince-trigger", "quince-cmd", "quince-instead", "quince-reason"];
+    const WORDS = [
+      "quince-text",
+      "quince-trigger",
+      "quince-cmd",
+      "quince-instead",
+      "quince-reason",
+    ];
     withStore(w.brain, (db) => {
       createEntry(db, {
         id: "shop-quince",
@@ -228,7 +267,9 @@ describe("ui graph", () => {
         action: { action: "ask-first", commands: ["quince-cmd"], instead: "quince-instead" },
       });
       db.sqlite
-        .prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-quince', 'shop-cents')")
+        .prepare(
+          "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES ('shop-quince', 'shop-cents')",
+        )
         .run();
       db.sqlite
         .prepare(
@@ -239,7 +280,11 @@ describe("ui graph", () => {
         )
         .run(JSON.stringify({ reason: "quince-reason", patch: { text: "quince-text" } }), AT);
     });
-    for (const query of ["project=shop", "around=entry:shop-quince&depth=2", "around=shop-quince"]) {
+    for (const query of [
+      "project=shop",
+      "around=entry:shop-quince&depth=2",
+      "around=shop-quince",
+    ]) {
       const reply = await graph(w, query);
       expect(reply.status, query).toBe(200);
       const text = JSON.stringify(reply.body);
@@ -257,7 +302,9 @@ describe("ui graph", () => {
       withStore(w.brain, (db) => {
         const out: Record<string, number> = {};
         const tables = db.sqlite
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
           .all();
         for (const t of tables) {
           const name = String(t["name"]);
@@ -309,7 +356,9 @@ describe("ui graph, fix round 1", () => {
       ev.run("shop-cents", "artifact", "quince-plain", AT);
       ev.run("shop-cents", "entry", "quince-entry-pointer", AT);
       db.sqlite
-        .prepare("UPDATE session_record SET body = json_set(body, '$.entries', json(?)) WHERE id = ?")
+        .prepare(
+          "UPDATE session_record SET body = json_set(body, '$.entries', json(?)) WHERE id = ?",
+        )
         .run(JSON.stringify(["quince-mention", "shop-cents"]), record.id);
     });
   }
@@ -338,9 +387,13 @@ describe("ui graph, fix round 1", () => {
     ]);
     for (const n of missing) expect(n.id).toMatch(/^missing:[a-z]+:\d+$/);
     // The sensitive entry draws no evidence edge to an unresolved target.
-    expect(shop.edges.filter((e) => e.from === "entry:shop-secret" && e.kind === "evidence")).toEqual([]);
+    expect(
+      shop.edges.filter((e) => e.from === "entry:shop-secret" && e.kind === "evidence"),
+    ).toEqual([]);
     // A mention that names no row is drawn as a missing entry, from the record.
-    expect(shop.edges.filter((e) => e.kind === "mentions" && e.to.startsWith("missing:entry:"))).toHaveLength(1);
+    expect(
+      shop.edges.filter((e) => e.kind === "mentions" && e.to.startsWith("missing:entry:")),
+    ).toHaveLength(1);
     const again = (await graph(w, "project=shop")).body;
     expect(again).toEqual(shop);
   });
@@ -372,7 +425,9 @@ describe("ui graph, fix round 1", () => {
         ids.push(id);
         createEntry(db, entry(id));
       }
-      const dep = db.sqlite.prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)");
+      const dep = db.sqlite.prepare(
+        "INSERT INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)",
+      );
       for (let i = 0; i < ids.length; i++) {
         for (let j = i + 1; j < ids.length; j++) dep.run(ids[i] ?? "", ids[j] ?? "");
       }

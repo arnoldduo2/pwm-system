@@ -19,7 +19,13 @@ import {
 import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, Revoked, ShownMismatch } from "./types.js";
 import type { ChangeReply, PreviewReply, Route } from "./types.js";
-import { SENSITIVE_LABEL, maskedEntryRule, pairIsTerminalOnly, shownHash, viewOf } from "./visible.js";
+import {
+  SENSITIVE_LABEL,
+  maskedEntryRule,
+  pairIsTerminalOnly,
+  shownHash,
+  viewOf,
+} from "./visible.js";
 
 /**
  * Every change the web UI can make: the owner actions the command line already has. Forgetting an
@@ -347,7 +353,8 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
       // The item's state is said, as a proposal's is: an item closed since the preview is a mismatch.
       const sentence = `Close review item ${String(id)} as ${args.outcome}.${saidTrimmed(args, "reason")}\nStatus: ${item.state}.`;
-      if (item.entryId === null) return ordinary({ shown: sentence, sensitive: false, warning: null });
+      if (item.entryId === null)
+        return ordinary({ shown: sentence, sensitive: false, warning: null });
       return single(db, sentence, item.entryId, null);
     }
   }

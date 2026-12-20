@@ -627,7 +627,9 @@ export type UndoFacts = Pick<
  */
 export function undoRefusal(db: BrainDb, view: UndoFacts): string | null {
   if (view.status === "rejected") {
-    return hasBlockToLift(db, view.id) ? null : `Proposal ${String(view.id)} left no block to lift.`;
+    return hasBlockToLift(db, view.id)
+      ? null
+      : `Proposal ${String(view.id)} left no block to lift.`;
   }
   if (view.status !== "approved" || view.undoneAt !== null || view.resultEntryId === null) {
     return view.undoneAt === null

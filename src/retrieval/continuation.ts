@@ -102,12 +102,18 @@ export class ContinuationStore<T> {
   }
 
   private validPageSize(size: number): number {
-    if (!Number.isInteger(size) || size < 1 || size > 128) throw new Error("page size must be 1..128");
+    if (!Number.isInteger(size) || size < 1 || size > 128)
+      throw new Error("page size must be 1..128");
     return size;
   }
 }
 
 function sameBinding(a: ContinuationBinding, b: ContinuationBinding): boolean {
-  return a.taskDigest === b.taskDigest && a.cwdProjectId === b.cwdProjectId &&
-    a.projectId === b.projectId && a.area === b.area && a.session === b.session;
+  return (
+    a.taskDigest === b.taskDigest &&
+    a.cwdProjectId === b.cwdProjectId &&
+    a.projectId === b.projectId &&
+    a.area === b.area &&
+    a.session === b.session
+  );
 }

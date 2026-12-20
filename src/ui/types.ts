@@ -513,7 +513,7 @@ export type ChangeDoneReply =
     } // approve: the stored entry's words are not in the reply
   | Exclude<DecisionResult, { outcome: "refused" | "approved" }> // reject, undo
   | Exclude<MarkResult, { outcome: "refused" }> // mark
-  | Omit<SignalResult, "outcome"> & { readonly outcome: "recorded" } // confirm, contradict
+  | (Omit<SignalResult, "outcome"> & { readonly outcome: "recorded" }) // confirm, contradict
   | { readonly outcome: "verified" | "already"; readonly note: string } // verify
   | { readonly entryId: string; readonly closedItems: number; readonly blocked: boolean } // archive
   | { readonly disputed: [string, string] } // dispute

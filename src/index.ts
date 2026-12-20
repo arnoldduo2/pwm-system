@@ -152,8 +152,7 @@ const io: CliIo = {
     // `brain ui` starts only from a real terminal (the CLI checks stdin and stdout), so stdin is
     // the owner's keyboard. If it is not a terminal anyway, a line on it is not the owner's key
     // press: it is not read at all, and the first link is the only one of this run.
-    const lines =
-      process.stdin.isTTY ? readline.createInterface({ input: process.stdin }) : null;
+    const lines = process.stdin.isTTY ? readline.createInterface({ input: process.stdin }) : null;
     if (lines === null) {
       process.stdout.write(
         "No terminal on stdin: a second connection and the cut-off key are not available in this run.\n",

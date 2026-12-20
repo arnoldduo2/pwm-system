@@ -137,7 +137,9 @@ describe("critical candidate scoring", () => {
     const w = world(rules(2100));
     const started = performance.now();
     const pack = w.service.getContext({ cwd: w.root, task: TASK });
-    console.log(`getContext at 2100 critical rules: ${(performance.now() - started).toFixed(0)} ms`);
+    console.log(
+      `getContext at 2100 critical rules: ${(performance.now() - started).toFixed(0)} ms`,
+    );
     const ids = [...shown(pack), ...drain(w.service, pack, w.root)];
     expect(ids).toHaveLength(2100);
     expect(new Set(ids).size).toBe(2100);
@@ -263,9 +265,7 @@ describe("context continuation", () => {
       entries: rules(40),
     });
     write("cases.json", {
-      cases: [
-        { id: "deep", category: "scope", project: "p", task: TASK, mustNotRetrieve: [DEEP] },
-      ],
+      cases: [{ id: "deep", category: "scope", project: "p", task: TASK, mustNotRetrieve: [DEEP] }],
     });
     const run = runBenchmark(fixtures);
     expect(run.results[0]?.pack.resolution.overflowCritical?.indexOf(DEEP)).toBeGreaterThan(20);

@@ -35,7 +35,13 @@ function secretEntry(w: LearningWorld): void {
       sensitive: true,
       action: { action: "ask-first", commands: ["quince-cmd"], instead: "quince-instead" },
     });
-    reviseEntry(db, "shop-quince", 1, { verify: "quince-verify", fits: "quince-fits" }, "quince-reason");
+    reviseEntry(
+      db,
+      "shop-quince",
+      1,
+      { verify: "quince-verify", fits: "quince-fits" },
+      "quince-reason",
+    );
   });
 }
 
@@ -141,7 +147,9 @@ describe("a sensitive entry, wherever a placeholder is returned", () => {
   it("hides a member added to a revision item, and keeps only its named keys", () => {
     const row = placeholder({
       sensitive: true,
-      revisions: [{ revision: 2, at: "2026-01-01", reason: "quince-reason", newMember: "quince-new" }],
+      revisions: [
+        { revision: 2, at: "2026-01-01", reason: "quince-reason", newMember: "quince-new" },
+      ],
     });
     expect(row.revisions).toEqual([{ revision: 2, at: "2026-01-01", reason: null }]);
     expect(JSON.stringify(row)).not.toContain("quince");

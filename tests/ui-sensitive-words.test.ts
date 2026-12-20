@@ -36,12 +36,14 @@ function absent(label: string, body: unknown, words: readonly string[]): void {
 }
 
 function submit(w: LearningWorld, name: string, input: Record<string, unknown>): number {
-  return queuedId(
-    w.service.submitProposal({ cwd: w.shop, hostSession: w.mcp(name), input }),
-  );
+  return queuedId(w.service.submitProposal({ cwd: w.shop, hostSession: w.mcp(name), input }));
 }
 
-const common = { sourceClass: "stated", reason: P.reason, evidence: [{ kind: "file", pointer: P.evidence }] };
+const common = {
+  sourceClass: "stated",
+  reason: P.reason,
+  evidence: [{ kind: "file", pointer: P.evidence }],
+};
 
 /** A sensitive entry the revision proposals aim at. */
 function sensitiveTarget(w: LearningWorld): void {
@@ -187,7 +189,11 @@ describe("a sensitive proposal's words", () => {
   it("stay out of the replies after the proposal is decided", async () => {
     const w = learningWorld();
     const ids = sensitiveProposals(w);
-    w.service.ownerDecide({ id: ids["new-entry"] ?? 0, action: "reject", reason: "pm-decision-reason" });
+    w.service.ownerDecide({
+      id: ids["new-entry"] ?? 0,
+      action: "reject",
+      reason: "pm-decision-reason",
+    });
     w.service.ownerDecide({ id: ids["supersede"] ?? 0, action: "approve" });
     const queue = await get<{ rows: Row[] }>(w, "/api/review");
     absent("queue", queue.body, [...P_WORDS, "pm-decision-reason"]);
@@ -264,7 +270,12 @@ describe("a sensitive proposal's words", () => {
     expect(entry["verify"]).toBeNull();
     expect(entry["fits"]).toBeNull();
     expect(entry["examples"]).toEqual([]);
-    expect(entry).toMatchObject({ type: "fact", scope: "project", stability: "decision", sensitive: true });
+    expect(entry).toMatchObject({
+      type: "fact",
+      scope: "project",
+      stability: "decision",
+      sensitive: true,
+    });
     expect(bare.contentHash).toBe("");
   });
 
@@ -420,7 +431,10 @@ describe("wording of a revision that was sensitive", () => {
       expect(r["contentHash"]).toBe("");
     }
     // The revision that is ordinary keeps its own words.
-    expect(revisions[2]).toMatchObject({ text: "An ordinary replacement.", reason: "made ordinary" });
+    expect(revisions[2]).toMatchObject({
+      text: "An ordinary replacement.",
+      reason: "made ordinary",
+    });
     expect(String(revisions[2]?.["contentHash"])).toMatch(/^[0-9a-f]{64}$/);
     for (const a of detail.body.why.audit) expect(a.detail).toBe("{}");
     for (const m of detail.body.why.marks) expect(m.reason).toBe("");
@@ -481,13 +495,25 @@ describe("the graph and a sensitive entry", () => {
     }
     const shop = (await get<GraphReply>(w.brain, "/api/graph?project=shop")).body;
     // The ordinary entry keeps its resolved evidence edge.
-    expect(shop.edges).toContainEqual({ from: "entry:shop-cents", to: `document:${doc}`, kind: "evidence" });
+    expect(shop.edges).toContainEqual({
+      from: "entry:shop-cents",
+      to: `document:${doc}`,
+      kind: "evidence",
+    });
     const secret = shop.nodes.find((n) => n.id === "entry:shop-secret");
-    expect(secret).toMatchObject({ sensitive: true, label: "sensitive entry", sub: "sensitive entry" });
+    expect(secret).toMatchObject({
+      sensitive: true,
+      label: "sensitive entry",
+      sub: "sensitive entry",
+    });
     expect(secret).not.toHaveProperty("entryType");
     expect(secret).not.toHaveProperty("state");
     const plain = shop.nodes.find((n) => n.id === "entry:shop-cents");
-    expect(plain).toMatchObject({ entryType: "constraint", state: "active", sub: "constraint, active" });
+    expect(plain).toMatchObject({
+      entryType: "constraint",
+      state: "active",
+      sub: "constraint, active",
+    });
     expect(plain).not.toHaveProperty("sensitive");
     // Other node kinds carry neither.
     const project = shop.nodes.find((n) => n.id === "project:shop");

@@ -39,7 +39,8 @@ describe("ui system", () => {
       ["antigravity", "Antigravity"],
       ["mcp", "MCP"],
     ]);
-    for (const h of body.hosts) expect(h).toMatchObject({ seen: false, lastSeenAt: null, sessions7d: 0 });
+    for (const h of body.hosts)
+      expect(h).toMatchObject({ seen: false, lastSeenAt: null, sessions7d: 0 });
     expect(body.windowDays).toBe(7);
   });
 
@@ -127,7 +128,11 @@ describe("ui system", () => {
     expect(host(body, "mcp").lastSeenAt).toBe(mcp_at);
     expect(host(body, "opencode")).toMatchObject({ seen: true, sessions7d: 1 });
     expect(host(body, "mcp")).toMatchObject({ seen: true, sessions7d: 0 });
-    expect(host(body, "antigravity")).toMatchObject({ seen: false, lastSeenAt: null, sessions7d: 0 });
+    expect(host(body, "antigravity")).toMatchObject({
+      seen: false,
+      lastSeenAt: null,
+      sessions7d: 0,
+    });
     expect(body.store).toEqual({
       entriesByState: { active: 3, archived: 1, superseded: 0, disputed: 0 },
       documents: 1,
@@ -143,16 +148,29 @@ describe("ui system", () => {
     const w = world();
     withStore(w.brain, (db) => {
       db.sqlite
-        .prepare("INSERT INTO dispute (a_id, b_id, opened_at) VALUES ('shop-cents', 'shop-gone', ?)")
+        .prepare(
+          "INSERT INTO dispute (a_id, b_id, opened_at) VALUES ('shop-cents', 'shop-gone', ?)",
+        )
         .run(ago(1));
     });
     const { body } = await system(w);
-    expect(body.store.entriesByState).toEqual({ active: 1, archived: 0, superseded: 0, disputed: 2 });
+    expect(body.store.entriesByState).toEqual({
+      active: 1,
+      archived: 0,
+      superseded: 0,
+      disputed: 2,
+    });
   });
 
   it("carries no word of a sensitive entry, its trigger, command rule or reason", async () => {
     const w = world();
-    const WORDS = ["quince-text", "quince-trigger", "quince-cmd", "quince-instead", "quince-reason"];
+    const WORDS = [
+      "quince-text",
+      "quince-trigger",
+      "quince-cmd",
+      "quince-instead",
+      "quince-reason",
+    ];
     withStore(w.brain, (db) => {
       createEntry(db, {
         id: "shop-quince",
@@ -188,7 +206,9 @@ describe("ui system", () => {
       withStore(w.brain, (db) => {
         const out: Record<string, number> = {};
         for (const t of db.sqlite
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
           .all()) {
           const name = String(t["name"]);
           out[name] = Number(db.sqlite.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).get()?.["n"]);

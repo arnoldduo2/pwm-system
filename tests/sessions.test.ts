@@ -184,7 +184,13 @@ describe("checkpoints and cross-session awareness", () => {
       hostSession: w.host("b"),
     });
     expect(related.sessionDelta).toEqual([
-      expect.objectContaining({ sessionId: a.id, status: "active, blocker", area: "src/cart", trust: "unverified-working-note", expansion: { tool: "get_session", id: a.id } }),
+      expect.objectContaining({
+        sessionId: a.id,
+        status: "active, blocker",
+        area: "src/cart",
+        trust: "unverified-working-note",
+        expansion: { tool: "get_session", id: a.id },
+      }),
     ]);
     expect(renderPack(related)).toContain("Other sessions working on this now or recently");
 

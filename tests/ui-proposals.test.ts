@@ -117,9 +117,14 @@ describe("GET /api/proposals", () => {
     const a = queuedId(w.propose("First fact about gaskets."));
     queuedId(w.propose("Second fact about washers.", { triggers: ["washer fit"] }));
     const { ui, secret } = await sessionOf(w);
-    const decided = await call(ui.port, "GET", "/api/changes/preview?action=reject&target=" + String(a), {
-      headers: authed(ui, secret),
-    });
+    const decided = await call(
+      ui.port,
+      "GET",
+      "/api/changes/preview?action=reject&target=" + String(a),
+      {
+        headers: authed(ui, secret),
+      },
+    );
     const hash = (decided.body as { shownHash: string }).shownHash;
     const done = await call(ui.port, "POST", "/api/changes", {
       headers: authed(ui, secret),
@@ -139,9 +144,7 @@ describe("GET /api/proposals", () => {
   it("filters by project", async () => {
     const w = learningWorld();
     queuedId(w.propose("A shop fact about gaskets."));
-    queuedId(
-      w.propose("A depot fact about pallets.", { cwd: w.depot, triggers: ["pallet wrap"] }),
-    );
+    queuedId(w.propose("A depot fact about pallets.", { cwd: w.depot, triggers: ["pallet wrap"] }));
     const all = await get<Listed>(w, "/api/proposals");
     expect(all.body.total).toBe(2);
     const depot = await get<Listed>(w, "/api/proposals?project=depot");

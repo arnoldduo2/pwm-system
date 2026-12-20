@@ -229,7 +229,10 @@ describe("what leaves the process", () => {
       (await found.get(name)?.({ task }))?.content[1]?.text ?? "";
   }
 
-  const request = (w: ReturnType<typeof learningWorld>) => ({ task: "deploy billing", cwd: w.shop });
+  const request = (w: ReturnType<typeof learningWorld>) => ({
+    task: "deploy billing",
+    cwd: w.shop,
+  });
 
   it("carries no match strength from get_context or get_constraints", async () => {
     const w = learningWorld();

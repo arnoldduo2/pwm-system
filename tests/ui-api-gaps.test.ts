@@ -344,7 +344,11 @@ describe("canUndo: an earlier revision that is gone", () => {
 describe("every refusal helper gives a note", () => {
   it("for each refused shape", () => {
     for (const why of [undefined, "invalid", ""]) {
-      const reply = withRefusalNote({ outcome: "refused", ...(why === undefined ? {} : { why }), note: "  " });
+      const reply = withRefusalNote({
+        outcome: "refused",
+        ...(why === undefined ? {} : { why }),
+        note: "  ",
+      });
       expect((reply as unknown as { note: string }).note.trim()).not.toBe("");
     }
   });
@@ -406,7 +410,13 @@ describe("gap 6: allowed actions by state", () => {
     addEntry(w, "shop-secret", { sensitive: true });
     addEntry(w, "shop-plain");
     w.withDb((db) => openDispute(db, "shop-plain", "shop-secret"));
-    expect(await allowedOf(w, "shop-plain")).toEqual(["archive", "confirm", "contradict", "dispute", "mark"]);
+    expect(await allowedOf(w, "shop-plain")).toEqual([
+      "archive",
+      "confirm",
+      "contradict",
+      "dispute",
+      "mark",
+    ]);
     const secretPage = (await get<EntryPage>(w, "/api/entries/shop-secret")).body;
     expect(secretPage.allowed).not.toContain("settle");
     // The route does refuse it: the preview carries no hash for a pair with a sensitive entry.
@@ -429,7 +439,9 @@ describe("gap 6: allowed actions by state", () => {
     const w = learningWorld();
     addEntry(w, "shop-bedrock", { stability: "bedrock" });
     expect((await change(w, "confirm", "shop-bedrock")).body).toMatchObject({ outcome: "refused" });
-    expect((await change(w, "contradict", "shop-bedrock")).body).toMatchObject({ outcome: "refused" });
+    expect((await change(w, "contradict", "shop-bedrock")).body).toMatchObject({
+      outcome: "refused",
+    });
     const shown = await preview(w, "settle", "shop-deploy", "&loser=shop-ledger");
     const reply = await post(w, {
       action: "settle",

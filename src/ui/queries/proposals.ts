@@ -90,7 +90,8 @@ export function registerProposalRoutes(add: Register): void {
       const s = STATUSES.find((x) => x === r["status"]);
       if (s !== undefined) counts[s] = Number(r["n"]);
     }
-    const total = status === undefined ? STATUSES.reduce((n, s) => n + counts[s], 0) : counts[status];
+    const total =
+      status === undefined ? STATUSES.reduce((n, s) => n + counts[s], 0) : counts[status];
 
     const found = db.sqlite
       .prepare(
@@ -121,11 +122,7 @@ export function registerProposalRoutes(add: Register): void {
       const payload = payloadOf(r["payload"]);
       const targetId = asNullable(r["target_entry_id"]);
       const resultId = asNullable(r["result_entry_id"]);
-      const sensitive = proposalSensitiveWith(
-        payload,
-        [targetId, resultId],
-        (id) => ever.has(id),
-      );
+      const sensitive = proposalSensitiveWith(payload, [targetId, resultId], (id) => ever.has(id));
       const subject = resultId ?? targetId;
       const sessionId = asNullable(r["session_id"]);
       const host = asNullable(r["host"]);
@@ -154,8 +151,11 @@ export function registerProposalRoutes(add: Register): void {
         sensitive,
         private: r["visibility"] === "private",
         // A sensitive entry's placeholder keeps its type, so the kind stays.
-        entryKind:
-          kindOf(asText(r["kind"]), payload, targetId === null ? undefined : facts.get(targetId)),
+        entryKind: kindOf(
+          asText(r["kind"]),
+          payload,
+          targetId === null ? undefined : facts.get(targetId),
+        ),
         text: sensitive ? null : wordsOf(payload),
         target: subject === null ? null : refFor(view, subject),
         session,

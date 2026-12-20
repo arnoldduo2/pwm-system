@@ -65,7 +65,10 @@ interface Universe {
   /** Entries that have or ever had a sensitive revision. */
   readonly ever: Set<string>;
   readonly sessions: Map<string, Facts & { host: string; startedAt: string }>;
-  readonly documents: Map<string, Facts & { kind: string; title: string; sessionId: string | null }>;
+  readonly documents: Map<
+    string,
+    Facts & { kind: string; title: string; sessionId: string | null }
+  >;
   readonly records: Map<string, Facts & { title: string; status: string; sessionId: string }>;
   readonly proposals: Map<
     string,
@@ -86,7 +89,10 @@ function payloadOf(raw: unknown): ProposalPayload {
 function universe(db: BrainDb): Universe {
   const projects = new Map<string, { name: string; private: boolean }>();
   for (const r of db.sqlite.prepare("SELECT id, name, visibility FROM project").all()) {
-    projects.set(asText(r["id"]), { name: asText(r["name"]), private: r["visibility"] === "private" });
+    projects.set(asText(r["id"]), {
+      name: asText(r["name"]),
+      private: r["visibility"] === "private",
+    });
   }
   const metas = new Map<string, Meta>();
   for (const m of allMeta(db)) metas.set(m.id, m);
@@ -193,7 +199,13 @@ interface Built {
 function build(db: BrainDb, u: Universe, scope: string | null): Built {
   const cands = new Map<string, Cand>();
   const edges = new Map<string, GraphEdge>();
-  const unresolved: { kind: GraphEdgeKind; fromKind: GraphNodeKind; from: string; toKind: GraphNodeKind; text: string }[] = [];
+  const unresolved: {
+    kind: GraphEdgeKind;
+    fromKind: GraphNodeKind;
+    from: string;
+    toKind: GraphNodeKind;
+    text: string;
+  }[] = [];
 
   const cand = (kind: GraphNodeKind, raw: string, found: Facts | null): void => {
     const id = nodeId(kind, raw);
@@ -226,7 +238,13 @@ function build(db: BrainDb, u: Universe, scope: string | null): Built {
     // A target that exists elsewhere is another project's: not drawn here.
     if (target !== null && !inScope(target)) return;
     // Only a row that can be forgotten or deleted is drawn as missing.
-    if (target === null && toKind !== "entry" && toKind !== "document" && toKind !== "record" && toKind !== "session") {
+    if (
+      target === null &&
+      toKind !== "entry" &&
+      toKind !== "document" &&
+      toKind !== "record" &&
+      toKind !== "session"
+    ) {
       return;
     }
     cand(fromKind, from, source);
@@ -267,7 +285,8 @@ function build(db: BrainDb, u: Universe, scope: string | null): Built {
     )
     .all()) {
     const to = evidenceKind[asText(r["kind"])];
-    if (to !== undefined) add("evidence", "entry", asText(r["entry_id"]), to, asText(r["pointer"]), true);
+    if (to !== undefined)
+      add("evidence", "entry", asText(r["entry_id"]), to, asText(r["pointer"]), true);
   }
   for (const [id, m] of u.metas) {
     if (m.projectId !== null) add("belongs-to", "entry", id, "project", m.projectId);
@@ -310,7 +329,14 @@ function build(db: BrainDb, u: Universe, scope: string | null): Built {
     const n = numbered.get(`${x.toKind}\u0000${x.text}`) ?? 0;
     const id = `missing:${x.toKind}:${String(n)}`;
     if (!cands.has(id)) {
-      cands.set(id, { id, kind: x.toKind, raw: id, recency: "", missing: true, label: `missing ${x.toKind}` });
+      cands.set(id, {
+        id,
+        kind: x.toKind,
+        raw: id,
+        recency: "",
+        missing: true,
+        label: `missing ${x.toKind}`,
+      });
     }
     const source = factsOf(u, x.fromKind, x.from);
     cand(x.fromKind, x.from, source);
@@ -406,9 +432,14 @@ function describe(db: BrainDb, u: Universe, kept: readonly Cand[]): GraphNode[] 
         const ref = refFor(db, c.raw);
         const meta = u.metas.get(c.raw);
         const sub =
-          meta === undefined ? undefined : meta.sensitive ? SENSITIVE_LABEL : `${meta.type}, ${meta.state}`;
+          meta === undefined
+            ? undefined
+            : meta.sensitive
+              ? SENSITIVE_LABEL
+              : `${meta.type}, ${meta.state}`;
         // The kind and state say what `sub` says, so they go only where `sub` shows them.
-        const shown = meta !== undefined && !meta.sensitive ? { entryType: meta.type, state: meta.state } : {};
+        const shown =
+          meta !== undefined && !meta.sensitive ? { entryType: meta.type, state: meta.state } : {};
         return {
           ...base,
           label: ref.label,
@@ -456,11 +487,7 @@ function describe(db: BrainDb, u: Universe, kept: readonly Cand[]): GraphNode[] 
           sub: p?.kind ?? "",
           sensitive:
             p !== undefined &&
-            proposalSensitiveWith(
-              p.payload,
-              [p.target, p.result],
-              (id) => u.ever.has(id),
-            ),
+            proposalSensitiveWith(p.payload, [p.target, p.result], (id) => u.ever.has(id)),
           ...(privateProject(p?.projectId ?? null) ? { private: true as const } : {}),
         };
       }
@@ -513,10 +540,12 @@ export function graphOf(db: BrainDb, url: URL): GraphReply {
     const members = new Map(built.cands);
     const add = (kind: GraphNodeKind, raw: string, found: Facts): void => {
       const id = nodeId(kind, raw);
-      if (!members.has(id)) members.set(id, { id, kind, raw, recency: found.recency, missing: false });
+      if (!members.has(id))
+        members.set(id, { id, kind, raw, recency: found.recency, missing: false });
     };
     add("project", project, { projectId: project, recency: "" });
-    for (const [id, m] of u.metas) if (m.projectId === project) add("entry", id, { projectId: project, recency: m.updatedAt });
+    for (const [id, m] of u.metas)
+      if (m.projectId === project) add("entry", id, { projectId: project, recency: m.updatedAt });
     for (const [id, s] of u.sessions) if (s.projectId === project) add("session", id, s);
     for (const [id, d] of u.documents) if (d.projectId === project) add("document", id, d);
     for (const [id, r] of u.records) if (r.projectId === project) add("record", id, r);
@@ -524,7 +553,8 @@ export function graphOf(db: BrainDb, url: URL): GraphReply {
     candidates = [...members.values()];
   } else {
     const centre = parseCentre(around ?? "");
-    if (factsOf(u, centre.kind, centre.raw) === null) throw new NotFoundError(`Node ${around ?? ""}`);
+    if (factsOf(u, centre.kind, centre.raw) === null)
+      throw new NotFoundError(`Node ${around ?? ""}`);
     built = build(db, u, null);
     primary = nodeId(centre.kind, centre.raw);
     const { found } = neighbourhood(built, primary, depth);
@@ -541,7 +571,9 @@ export function graphOf(db: BrainDb, url: URL): GraphReply {
   }
 
   // The centre of a neighbourhood stays whatever the filter says; a project is filtered like any node.
-  const wanted = candidates.filter((c) => (around !== null && c.id === primary) || kinds.has(c.kind));
+  const wanted = candidates.filter(
+    (c) => (around !== null && c.id === primary) || kinds.has(c.kind),
+  );
   wanted.sort((a, b) => (a.id === primary ? -1 : b.id === primary ? 1 : byKeep(a, b)));
   const kept = wanted.slice(0, GRAPH_NODE_CAP);
   const keptIds = new Set(kept.map((c) => c.id));
@@ -550,9 +582,7 @@ export function graphOf(db: BrainDb, url: URL): GraphReply {
   const order = (e: GraphEdge): number => EDGE_KINDS.indexOf(e.kind);
   const matching = [...built.edges.values()]
     .filter((e) => edgeKinds.has(e.kind) && allIds.has(e.from) && allIds.has(e.to))
-    .sort(
-      (a, b) => order(a) - order(b) || compare(a.from, b.from) || compare(a.to, b.to),
-    );
+    .sort((a, b) => order(a) - order(b) || compare(a.from, b.from) || compare(a.to, b.to));
   const inside = matching.filter((e) => keptIds.has(e.from) && keptIds.has(e.to));
   const edges = inside.slice(0, GRAPH_EDGE_CAP);
 

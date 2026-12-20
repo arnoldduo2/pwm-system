@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ContinuationStore, type ContinuationBinding } from "../src/retrieval/continuation.js";
 
-const binding: ContinuationBinding = { taskDigest: "task-a", cwdProjectId: "shop", projectId: "shop", area: null, session: null };
+const binding: ContinuationBinding = {
+  taskDigest: "task-a",
+  cwdProjectId: "shop",
+  projectId: "shop",
+  area: null,
+  session: null,
+};
 
 describe("bounded retrieval continuation demo", () => {
   it("pages with an opaque handle and completes", () => {
@@ -52,7 +58,9 @@ describe("bounded retrieval continuation demo", () => {
     const handle = store.start(binding, ["a", "b"]);
     expect(() => store.next(handle, { ...binding, cwdProjectId: null }, 1)).toThrow(/scope/);
     expect(() => store.next(handle, { ...binding, projectId: "other" }, 1)).toThrow(/scope/);
-    expect(() => store.next(handle, { ...binding, taskDigest: "task-b" }, 1)).toThrow(/task or scope/);
+    expect(() => store.next(handle, { ...binding, taskDigest: "task-b" }, 1)).toThrow(
+      /task or scope/,
+    );
     expect(store.next(handle, binding, 1).items).toEqual(["a"]);
   });
 

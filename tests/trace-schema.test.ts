@@ -98,9 +98,7 @@ describe("schema 20", () => {
       .all()
       .map((r) => String(r["name"]));
     const dump = (db: BrainDb) =>
-      Object.fromEntries(
-        tables.map((t) => [t, db.sqlite.prepare(`SELECT * FROM "${t}"`).all()]),
-      );
+      Object.fromEntries(tables.map((t) => [t, db.sqlite.prepare(`SELECT * FROM "${t}"`).all()]));
     const before = dump(old);
     old.close();
 

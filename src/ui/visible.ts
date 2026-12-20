@@ -107,7 +107,10 @@ export const PLACEHOLDER_BLANKED: ReadonlySet<string> = new Set([
  * until someone names it safe. A command rule keeps its action and carries `ruleWord` (or no
  * command at all when that is null) in place of its commands and its other way.
  */
-export function bareFields(row: object, ruleWord: string | null = SENSITIVE_LABEL): Record<string, unknown> {
+export function bareFields(
+  row: object,
+  ruleWord: string | null = SENSITIVE_LABEL,
+): Record<string, unknown> {
   const bare: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (PLACEHOLDER_KEPT.has(key)) bare[key] = value;

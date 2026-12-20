@@ -40149,7 +40149,9 @@ function entryFacts(db, items) {
 function checkedHeadline(db, item) {
   const shown4 = headline(db, item);
   if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown4 };
-  const checks2 = db.sqlite.prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id").all(item.proposalId);
+  const checks2 = db.sqlite.prepare(
+    "SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id"
+  ).all(item.proposalId);
   if (checks2.length === 0) return { headline: shown4 };
   const verification = checks2.map((c) => `${text(c, "source")}, ${text(c, "kind")}: ${text(c, "pointer")}`).join("; ");
   return { headline: `${shown4} [checked with evidence]`, verification };
@@ -45928,7 +45930,8 @@ var ContinuationStore = class {
     }
   }
   validPageSize(size) {
-    if (!Number.isInteger(size) || size < 1 || size > 128) throw new Error("page size must be 1..128");
+    if (!Number.isInteger(size) || size < 1 || size > 128)
+      throw new Error("page size must be 1..128");
     return size;
   }
 };
@@ -61528,14 +61531,21 @@ function proposalSensitiveWith(payload, entryIds, everSensitive) {
   return entryIds.some((id) => id !== null && everSensitive(id));
 }
 function proposalSensitive(db, view) {
-  const touched = [view.targetEntryId, view.resultEntryId].filter((id) => id !== null);
+  const touched = [view.targetEntryId, view.resultEntryId].filter(
+    (id) => id !== null
+  );
   const ever = everSensitiveIds(db, touched);
   return proposalSensitiveWith(view.payload, touched, (id) => ever.has(id));
 }
 var entryRule = (rule, word) => rule === void 0 ? {} : { action: maskRule(rule, word) };
 var patchRule = (rule, word) => rule === void 0 ? {} : { action: rule === null ? null : maskRule(rule, word) };
 function bareEntry(entry) {
-  return { ...bareFields(entry, null), text: "", triggers: [], examples: [] };
+  return {
+    ...bareFields(entry, null),
+    text: "",
+    triggers: [],
+    examples: []
+  };
 }
 function barePatch(patch) {
   const bare = bareFields(patch, null);
@@ -62108,7 +62118,8 @@ ${other}: ${second.text}`,
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
       const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${saidTrimmed(args, "reason")}
 Status: ${item.state}.`;
-      if (item.entryId === null) return ordinary2({ shown: sentence3, sensitive: false, warning: null });
+      if (item.entryId === null)
+        return ordinary2({ shown: sentence3, sensitive: false, warning: null });
       return single(db, sentence3, item.entryId, null);
     }
   }
@@ -62475,7 +62486,10 @@ function payloadOf2(raw) {
 function universe(db) {
   const projects = /* @__PURE__ */ new Map();
   for (const r of db.sqlite.prepare("SELECT id, name, visibility FROM project").all()) {
-    projects.set(asText4(r["id"]), { name: asText4(r["name"]), private: r["visibility"] === "private" });
+    projects.set(asText4(r["id"]), {
+      name: asText4(r["name"]),
+      private: r["visibility"] === "private"
+    });
   }
   const metas = /* @__PURE__ */ new Map();
   for (const m of allMeta(db)) metas.set(m.id, m);
@@ -62599,7 +62613,8 @@ function build2(db, u, scope) {
        WHERE entry_id IS NOT NULL AND kind IN ('entry', 'artifact', 'session-record')`
   ).all()) {
     const to = evidenceKind[asText4(r["kind"])];
-    if (to !== void 0) add("evidence", "entry", asText4(r["entry_id"]), to, asText4(r["pointer"]), true);
+    if (to !== void 0)
+      add("evidence", "entry", asText4(r["entry_id"]), to, asText4(r["pointer"]), true);
   }
   for (const [id, m] of u.metas) {
     if (m.projectId !== null) add("belongs-to", "entry", id, "project", m.projectId);
@@ -62637,7 +62652,14 @@ function build2(db, u, scope) {
     const n = numbered.get(`${x.toKind}\0${x.text}`) ?? 0;
     const id = `missing:${x.toKind}:${String(n)}`;
     if (!cands.has(id)) {
-      cands.set(id, { id, kind: x.toKind, raw: id, recency: "", missing: true, label: `missing ${x.toKind}` });
+      cands.set(id, {
+        id,
+        kind: x.toKind,
+        raw: id,
+        recency: "",
+        missing: true,
+        label: `missing ${x.toKind}`
+      });
     }
     const source = factsOf(u, x.fromKind, x.from);
     cand(x.fromKind, x.from, source);
@@ -62762,11 +62784,7 @@ function describe3(db, u, kept) {
           ...base,
           label: `proposal p${c.raw}`,
           sub: p?.kind ?? "",
-          sensitive: p !== void 0 && proposalSensitiveWith(
-            p.payload,
-            [p.target, p.result],
-            (id) => u.ever.has(id)
-          ),
+          sensitive: p !== void 0 && proposalSensitiveWith(p.payload, [p.target, p.result], (id) => u.ever.has(id)),
           ...privateProject(p?.projectId ?? null) ? { private: true } : {}
         };
       }
@@ -62799,10 +62817,12 @@ function graphOf(db, url2) {
     const members2 = new Map(built.cands);
     const add = (kind, raw, found) => {
       const id = nodeId(kind, raw);
-      if (!members2.has(id)) members2.set(id, { id, kind, raw, recency: found.recency, missing: false });
+      if (!members2.has(id))
+        members2.set(id, { id, kind, raw, recency: found.recency, missing: false });
     };
     add("project", project, { projectId: project, recency: "" });
-    for (const [id, m] of u.metas) if (m.projectId === project) add("entry", id, { projectId: project, recency: m.updatedAt });
+    for (const [id, m] of u.metas)
+      if (m.projectId === project) add("entry", id, { projectId: project, recency: m.updatedAt });
     for (const [id, s] of u.sessions) if (s.projectId === project) add("session", id, s);
     for (const [id, d] of u.documents) if (d.projectId === project) add("document", id, d);
     for (const [id, r] of u.records) if (r.projectId === project) add("record", id, r);
@@ -62810,7 +62830,8 @@ function graphOf(db, url2) {
     candidates = [...members2.values()];
   } else {
     const centre = parseCentre(around ?? "");
-    if (factsOf(u, centre.kind, centre.raw) === null) throw new NotFoundError(`Node ${around ?? ""}`);
+    if (factsOf(u, centre.kind, centre.raw) === null)
+      throw new NotFoundError(`Node ${around ?? ""}`);
     built = build2(db, u, null);
     primary = nodeId(centre.kind, centre.raw);
     const { found } = neighbourhood(built, primary, depth2);
@@ -62822,15 +62843,15 @@ function graphOf(db, url2) {
       return id === primary && f !== null ? [{ id, kind: centre.kind, raw: centre.raw, recency: f.recency, missing: false }] : [];
     });
   }
-  const wanted = candidates.filter((c) => around !== null && c.id === primary || kinds.has(c.kind));
+  const wanted = candidates.filter(
+    (c) => around !== null && c.id === primary || kinds.has(c.kind)
+  );
   wanted.sort((a, b) => a.id === primary ? -1 : b.id === primary ? 1 : byKeep(a, b));
   const kept = wanted.slice(0, GRAPH_NODE_CAP);
   const keptIds = new Set(kept.map((c) => c.id));
   const allIds = new Set(wanted.map((c) => c.id));
   const order = (e) => EDGE_KINDS.indexOf(e.kind);
-  const matching = [...built.edges.values()].filter((e) => edgeKinds.has(e.kind) && allIds.has(e.from) && allIds.has(e.to)).sort(
-    (a, b) => order(a) - order(b) || compare(a.from, b.from) || compare(a.to, b.to)
-  );
+  const matching = [...built.edges.values()].filter((e) => edgeKinds.has(e.kind) && allIds.has(e.from) && allIds.has(e.to)).sort((a, b) => order(a) - order(b) || compare(a.from, b.from) || compare(a.to, b.to));
   const inside3 = matching.filter((e) => keptIds.has(e.from) && keptIds.has(e.to));
   const edges = inside3.slice(0, GRAPH_EDGE_CAP);
   return {
@@ -62926,11 +62947,7 @@ function registerProposalRoutes(add) {
       const payload = payloadOf3(r["payload"]);
       const targetId = asNullable2(r["target_entry_id"]);
       const resultId = asNullable2(r["result_entry_id"]);
-      const sensitive = proposalSensitiveWith(
-        payload,
-        [targetId, resultId],
-        (id) => ever.has(id)
-      );
+      const sensitive = proposalSensitiveWith(payload, [targetId, resultId], (id) => ever.has(id));
       const subject = resultId ?? targetId;
       const sessionId = asNullable2(r["session_id"]);
       const host = asNullable2(r["host"]);
@@ -62951,7 +62968,11 @@ function registerProposalRoutes(add) {
         sensitive,
         private: r["visibility"] === "private",
         // A sensitive entry's placeholder keeps its type, so the kind stays.
-        entryKind: kindOf(asText5(r["kind"]), payload, targetId === null ? void 0 : facts.get(targetId)),
+        entryKind: kindOf(
+          asText5(r["kind"]),
+          payload,
+          targetId === null ? void 0 : facts.get(targetId)
+        ),
         text: sensitive ? null : wordsOf(payload),
         target: subject === null ? null : refFor(view, subject),
         session,

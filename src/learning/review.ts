@@ -18,7 +18,14 @@ import type {
 import { DAY_MS } from "../config/limits.js";
 import type { EntryRecord } from "../domain/entry.js";
 import {
-  hasTable, int, text, textOrNull, withTransaction, type BrainDb, type Row } from "../storage/db.js";
+  hasTable,
+  int,
+  text,
+  textOrNull,
+  withTransaction,
+  type BrainDb,
+  type Row,
+} from "../storage/db.js";
 import { NotFoundError, audit, getEntry, revisionHistory } from "../storage/store.js";
 import { feedbackOf, getFeedback, reinstateFeedback, setFeedbackStatus } from "./feedback.js";
 import { decide, getProposal } from "./proposals.js";
@@ -248,7 +255,9 @@ function checkedHeadline(
   const shown = headline(db, item);
   if (item.proposalId === null || !hasTable(db, "finding_verification")) return { headline: shown };
   const checks = db.sqlite
-    .prepare("SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id")
+    .prepare(
+      "SELECT source, kind, pointer FROM finding_verification WHERE proposal_id = ? ORDER BY id",
+    )
     .all(item.proposalId);
   if (checks.length === 0) return { headline: shown };
   const verification = checks

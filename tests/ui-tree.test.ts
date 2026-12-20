@@ -426,7 +426,8 @@ describe("ui tree sessions are titled and scoped to the project", () => {
         .run(bare);
     });
     const list = await get<Page<{ id: string; title: string }>>(w.brain, "/api/sessions");
-    const title = (id: string): string | undefined => list.body.rows.find((r) => r.id === id)?.title;
+    const title = (id: string): string | undefined =>
+      list.body.rows.find((r) => r.id === id)?.title;
     expect(title(bare)).toBe("Codex session, 2026-03-04");
     const bySource = (await walk(w, "source", ["Claude Code"]))[0];
     expect(bySource?.label).toBe(title(titled));

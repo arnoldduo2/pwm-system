@@ -27,7 +27,8 @@ export const routeJson = (name: string): unknown => JSON.parse(routeText(name));
 
 export const routeSkills = (): RouteSkill[] =>
   (routeJson("skills.json") as { entries: RouteSkill[] }).entries;
-export const routeCases = (): RouteCase[] => (routeJson("cases.json") as { cases: RouteCase[] }).cases;
+export const routeCases = (): RouteCase[] =>
+  (routeJson("cases.json") as { cases: RouteCase[] }).cases;
 export const routeTriggers = (): Record<string, string[]> =>
   (routeJson("triggers.json") as { entries: Record<string, string[]> }).entries;
 

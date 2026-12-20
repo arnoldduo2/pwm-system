@@ -58,7 +58,9 @@ export function proposalSensitiveWith(
 
 /** Does this proposal's text or target hold a sensitive entry's words? */
 export function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
-  const touched = [view.targetEntryId, view.resultEntryId].filter((id): id is string => id !== null);
+  const touched = [view.targetEntryId, view.resultEntryId].filter(
+    (id): id is string => id !== null,
+  );
   const ever = everSensitiveIds(db, touched);
   return proposalSensitiveWith(view.payload, touched, (id) => ever.has(id));
 }
@@ -75,7 +77,12 @@ const patchRule = (rule: CommandRule | null | undefined, word: string | null) =>
  * its action.
  */
 function bareEntry(entry: ProposedEntry): ProposedEntry {
-  return { ...bareFields(entry, null), text: "", triggers: [], examples: [] } as unknown as ProposedEntry;
+  return {
+    ...bareFields(entry, null),
+    text: "",
+    triggers: [],
+    examples: [],
+  } as unknown as ProposedEntry;
 }
 
 /**
@@ -232,7 +239,8 @@ const HASH_BLANK = "";
 export function bareWhy(db: BrainDb, report: WhyReport): WhyReport {
   const proposalHidden = report.proposal !== null && proposalSensitive(db, report.proposal);
   const entryHidden = report.entry?.sensitive === true;
-  const flagged = report.entry === null ? new Set<number>() : sensitiveRevisions(db, report.entry.id);
+  const flagged =
+    report.entry === null ? new Set<number>() : sensitiveRevisions(db, report.entry.id);
   const hidden = entryHidden || proposalHidden;
   const tainted = hidden || flagged.size > 0;
   return {

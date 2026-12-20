@@ -547,7 +547,9 @@ describe("the preview of a sensitive proposal", () => {
       const reply = await post(w, { action, target, args: {}, shownHash: shown.body.shownHash });
       expect(reply.status).toBe(200);
       expect(
-        w.withDb((db) => db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(Number(target))),
+        w.withDb((db) =>
+          db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(Number(target)),
+        ),
       ).toMatchObject({ status: action === "approve" ? "approved" : "rejected" });
     });
   }
