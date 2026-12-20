@@ -203,7 +203,108 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** The page under a shell whose project and refresh key can change, as in the app. */
+function live() {
+  function Live() {
+    const [project, setProject] = useState("p1");
+    const [refreshKey, setKey] = useState(0);
+    const again = (): void => {
+      setKey((n) => n + 1);
+    };
+    return (
+      <ShellContext
+        value={{ project, refreshKey, report: vi.fn(), refresh: again, announce: vi.fn() }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setProject("p2");
+          }}
+        >
+          other project
+        </button>
+        <button type="button" onClick={again}>
+          load again
+        </button>
+        <Review />
+      </ShellContext>
+    );
+  }
+  return render(
+    <MemoryRouter initialEntries={["/review"]}>
+      <Live />
+    </MemoryRouter>,
+  );
+}
+
 describe("review queue page", () => {
+  it("starts again from page 1 when the project changes", async () => {
+    live();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByRole("button", { name: "Open review item 99" });
+    fireEvent.click(screen.getByRole("button", { name: "other project" }));
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledWith("/api/review?project=p2&page=1");
+    });
+    expect(await screen.findByText("Page 1 of 2")).toBeTruthy();
+    expect(get).not.toHaveBeenCalledWith("/api/review?project=p2&page=2");
+  });
+
+  it("starts again from page 1 when the tab changes", async () => {
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByRole("button", { name: "Open review item 99" });
+    fireEvent.click(screen.getByRole("tab", { name: /Disputes/ }));
+    await screen.findByRole("table", { name: "Disputes" });
+    fireEvent.click(screen.getByRole("tab", { name: /Review items/ }));
+    expect(await screen.findByRole("button", { name: "Open review item 11" })).toBeTruthy();
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+  });
+
+  it("goes to the last page there is when the last row of the last page was decided", async () => {
+    let decided = false;
+    const before = get.getMockImplementation();
+    get.mockImplementation((path) => {
+      const url = new URL(path, "http://x");
+      if (decided && url.pathname === "/api/review") {
+        // The real server: page 2 no longer exists, and asking for it gives no rows.
+        return Promise.resolve({
+          rows: url.searchParams.get("page") === "2" ? [] : ITEMS,
+          page: Number(url.searchParams.get("page")),
+          pages: 1,
+          total: ITEMS.length,
+        } as never);
+      }
+      return before === undefined ? Promise.reject(new ApiError("internal")) : before(path);
+    });
+    live();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByRole("button", { name: "Open review item 99" });
+    decided = true;
+    fireEvent.click(screen.getByRole("button", { name: "load again" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Open review item 99" })).toBeNull();
+    });
+    expect(await screen.findByRole("button", { name: "Open review item 11" })).toBeTruthy();
+    expect(screen.queryByText("Nothing waits for review.")).toBeNull();
+    expect(get).toHaveBeenCalledWith("/api/review?project=p1&page=1");
+  });
+
+  it("opens on the tab a link asked for", async () => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/review", state: { tab: "findings" } }]}>
+        <Review />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Findings/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+  });
+
   it("has one h1, three tabs with their counts, and asks for the project's lists", async () => {
     show();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

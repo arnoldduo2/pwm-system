@@ -59,7 +59,8 @@ export function ConfirmDialog({
   const busyNow = useRef(false);
 
   const args = argsOf(spec, values);
-  const key = args === null ? null : JSON.stringify(args);
+  // What the text on screen was made for: the action and its target as well as the args.
+  const key = args === null ? null : JSON.stringify([spec.action, spec.target, args]);
 
   // Open as a modal: the browser traps focus and Escape cancels. Focus starts on Cancel and
   // goes back to whatever opened the dialog.
@@ -80,10 +81,14 @@ export function ConfirmDialog({
   useEffect(() => {
     if (key === null) return;
     let live = true;
-    const wanted = JSON.parse(key) as ChangeArgs;
+    const [action, target, wanted] = JSON.parse(key) as [
+      ChangeSpec["action"],
+      ChangeSpec["target"],
+      ChangeArgs,
+    ];
     const timer = setTimeout(
       () => {
-        previewChange({ action: spec.action, target: spec.target, args: wanted }).then(
+        previewChange({ action, target, args: wanted }).then(
           (preview) => {
             if (live) setShown({ key, args: wanted, preview });
           },
@@ -102,7 +107,7 @@ export function ConfirmDialog({
       live = false;
       clearTimeout(timer);
     };
-  }, [key, round, spec.action, spec.target, report]);
+  }, [key, round, report]);
 
   const current = shown !== null && shown.key === key ? shown : null;
   const preview = current?.preview ?? null;
@@ -144,7 +149,9 @@ export function ConfirmDialog({
   };
 
   const confirm = (): void => {
-    if (current === null || !ready) return;
+    // The ref is set at once, the `busy` state only at the next render: a second press in
+    // between must not post the change twice.
+    if (busyNow.current || current === null || !ready) return;
     const change = { action: spec.action, target: spec.target, args: current.args };
     busyNow.current = true;
     setBusy(true);

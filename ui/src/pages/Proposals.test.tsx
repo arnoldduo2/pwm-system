@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -100,6 +101,38 @@ function show(project: string | null = "p1") {
       >
         <Proposals />
       </ShellContext>
+    </MemoryRouter>,
+  );
+}
+
+/** The page under a shell whose project and refresh key can change, as in the app. */
+function live() {
+  function Live() {
+    const [project, setProject] = useState("p1");
+    const [refreshKey, setKey] = useState(0);
+    const refresh = (): void => {
+      setKey((n) => n + 1);
+    };
+    return (
+      <ShellContext value={{ project, refreshKey, report: vi.fn(), refresh, announce: vi.fn() }}>
+        <button
+          type="button"
+          onClick={() => {
+            setProject("p2");
+          }}
+        >
+          other project
+        </button>
+        <button type="button" onClick={refresh}>
+          load again
+        </button>
+        <Proposals />
+      </ShellContext>
+    );
+  }
+  return render(
+    <MemoryRouter initialEntries={["/proposals"]}>
+      <Live />
     </MemoryRouter>,
   );
 }
@@ -325,13 +358,63 @@ describe("Proposals page", () => {
     expect(get).toHaveBeenCalledWith("/api/proposals?status=open&page=1");
   });
 
-  it("says the list is not available yet when the route answers 404, without an alert", async () => {
+  it("shows a 404 as the failure it is: an unknown project is not an empty or missing list", async () => {
     get.mockRejectedValue(new ApiError("not-found"));
     show();
-    const note = await screen.findByText(/not available yet/i);
-    expect(note.getAttribute("role")).toBe("status");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toBe("This item is not in the store.");
+    expect(screen.queryByText(/not available/i)).toBeNull();
     expect(screen.getAllByRole("tab")).toHaveLength(4);
+  });
+
+  it("starts again from page 1 when the project changes", async () => {
+    live();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("text of p50");
+    fireEvent.click(screen.getByRole("button", { name: "other project" }));
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledWith("/api/proposals?project=p2&status=open&page=1");
+    });
+    expect(await screen.findByText("Page 1 of 2")).toBeTruthy();
+    expect(get).not.toHaveBeenCalledWith("/api/proposals?project=p2&status=open&page=2");
+  });
+
+  it("goes to the last page there is when the last row of the last page was decided", async () => {
+    let decided = false;
+    get.mockImplementation((path) => {
+      const url = new URL(path, "http://x");
+      const page = Number(url.searchParams.get("page") ?? "1");
+      // The real server: page 2 no longer exists, and asking for it gives no rows.
+      if (decided && page === 2) {
+        return Promise.resolve({ rows: [], page, pages: 1, total: 50, counts: COUNTS } as never);
+      }
+      return Promise.resolve(reply(url) as never);
+    });
+    live();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("text of p50");
+    decided = true;
+    fireEvent.click(screen.getByRole("button", { name: "load again" }));
+    await waitFor(() => {
+      expect(screen.queryByText("text of p50")).toBeNull();
+    });
+    expect(await screen.findByRole("button", { name: "Open proposal p1" })).toBeTruthy();
+    expect(screen.queryByText("No pending proposals.")).toBeNull();
+    expect(get).toHaveBeenLastCalledWith("/api/proposals?project=p1&status=open&page=1");
+  });
+
+  it("opens on the tab a link asked for", async () => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/proposals", state: { tab: "approved" } }]}>
+        <Proposals />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("table", { name: "Proposals" });
+    expect(screen.getByRole("tab", { name: /Approved/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(get).toHaveBeenCalledWith("/api/proposals?status=approved&page=1");
   });
 
   it("shows an alert for any other failure", async () => {

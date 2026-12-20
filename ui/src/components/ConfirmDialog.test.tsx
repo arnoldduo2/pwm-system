@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -142,7 +142,55 @@ describe("confirm dialog", () => {
     });
     expect(announce).toHaveBeenCalledWith("Approved proposal p12.");
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(opener);
+    // The focus goes back in the effect's cleanup, which runs after the dialog has left.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opener);
+    });
+  });
+
+  it("posts once when the confirm button is pressed twice before the page has drawn again", async () => {
+    show(proposalChange("approve", 12));
+    await screen.findByText(/New text/);
+    const button = confirmButton("Approve proposal p12");
+    // Two native clicks in one task: React has not drawn the busy state between them.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the text again when the same dialog is given another target", async () => {
+    get.mockImplementation((path) =>
+      Promise.resolve(preview({ shown: `text for ${path}`, shownHash: `hash of ${path}` })),
+    );
+    const view = render(
+      <ShellContext value={{ project: null, refreshKey: 0, report: vi.fn(), refresh, announce }}>
+        <ConfirmDialog spec={proposalChange("undo", 12)} onClose={() => undefined} />
+      </ShellContext>,
+    );
+    await screen.findByText("text for /api/changes/preview?action=undo&target=12");
+    view.rerender(
+      <ShellContext value={{ project: null, refreshKey: 0, report: vi.fn(), refresh, announce }}>
+        <ConfirmDialog spec={proposalChange("undo", 13)} onClose={() => undefined} />
+      </ShellContext>,
+    );
+    // The text of the other target is not shown as this one's, and cannot be confirmed.
+    expect(screen.queryByText(/target=12/)).toBeNull();
+    expect(confirmButton("Undo the decision on proposal p13").disabled).toBe(true);
+    await screen.findByText("text for /api/changes/preview?action=undo&target=13");
+    fireEvent.click(confirmButton("Undo the decision on proposal p13"));
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith("/api/changes", {
+        action: "undo",
+        target: "13",
+        args: {},
+        shownHash: "hash of /api/changes/preview?action=undo&target=13",
+      });
+    });
   });
 
   it("collects args first, previews again when one changes, and posts the previewed args", async () => {
@@ -332,7 +380,9 @@ describe("confirm dialog", () => {
     await screen.findByText(/New text/);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opener);
+    });
     fireEvent.click(opener);
     await screen.findByText(/New text/);
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));

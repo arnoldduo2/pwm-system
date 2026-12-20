@@ -85,6 +85,14 @@ const lastMount = () => {
   return call[0];
 };
 
+/** The canvas is mounted in an effect, after the picture is on the page: wait for it. */
+const mounted = async () => {
+  await waitFor(() => {
+    expect(mountGraph).toHaveBeenCalled();
+  });
+  return lastMount();
+};
+
 beforeEach(() => {
   get.mockReset();
   get.mockResolvedValue(REPLY);
@@ -154,7 +162,7 @@ describe("graph page", () => {
   it("opens a details drawer for a node picked on the canvas, with its page and links", async () => {
     show();
     await screen.findByRole("img");
-    lastMount().onPick("entry:e1");
+    (await mounted()).onPick("entry:e1");
     const drawer = await screen.findByRole("region", { name: "Use <b>cents</b> for totals" });
     expect(drawer.querySelector("b")).toBeNull();
     expect(within(drawer).getByText("entry:e1")).toBeTruthy();
@@ -186,7 +194,7 @@ describe("graph page", () => {
   it("ignores a pick of a missing node", async () => {
     show();
     await screen.findByRole("img");
-    lastMount().onPick("missing:document:1");
+    (await mounted()).onPick("missing:document:1");
     lastMount().onPick("entry:gone");
     await waitFor(() => {
       expect(handle.select).toHaveBeenCalled();
@@ -272,7 +280,7 @@ describe("graph page", () => {
     show("/graph/entry%3Ae1", null);
     await screen.findByRole("img");
     expect(get).toHaveBeenCalledWith("/api/graph?around=entry%3Ae1&depth=1");
-    expect(lastMount().centre).toBe("entry:e1");
+    expect((await mounted()).centre).toBe("entry:e1");
     // The centre's details are open, and it does not offer to centre on itself.
     const drawer = await screen.findByRole("region", { name: "Use <b>cents</b> for totals" });
     expect(within(drawer).queryByRole("link", { name: "Centre here" })).toBeNull();
@@ -291,7 +299,7 @@ describe("graph page", () => {
   it("follows Centre here to the node's address", async () => {
     show();
     await screen.findByRole("img");
-    lastMount().onPick("session:s1");
+    (await mounted()).onPick("session:s1");
     const drawer = await screen.findByRole("region", { name: "Wave 3 wrap-up" });
     fireEvent.click(within(drawer).getByRole("link", { name: "Centre here" }));
     expect(screen.getByTestId("where").textContent).toBe("/graph/session%3As1");

@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SystemReply } from "../../../src/ui/types";
 import * as api from "../api";
@@ -118,6 +118,31 @@ describe("system page", () => {
     expect(within(table).getByRole("link", { name: "Documents" }).getAttribute("href")).toBe(
       "/documents",
     );
+  });
+
+  it("sends each count that has one to the matching tab of its page", async () => {
+    function Where() {
+      const location = useLocation();
+      const state: unknown = location.state;
+      return <p data-testid="where">{`${location.pathname} ${JSON.stringify(state)}`}</p>;
+    }
+    const at = async (link: string) => {
+      const view = render(
+        <MemoryRouter initialEntries={["/system"]}>
+          <Routes>
+            <Route path="/system" element={<System />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByRole("link", { name: link }));
+      const where = screen.getByTestId("where").textContent;
+      view.unmount();
+      return where;
+    };
+    expect(await at("Review items, open")).toBe('/review {"tab":"items"}');
+    expect(await at("Proposals, open")).toBe('/proposals {"tab":"pending"}');
+    expect(await at("Notice board findings")).toBe('/review {"tab":"findings"}');
   });
 
   it("words the findings count as a ceiling", async () => {
