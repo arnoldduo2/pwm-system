@@ -146,11 +146,24 @@ const io: CliIo = {
     const first = ui.link();
     process.stdout.write(`Project Brain is at ${first}\n`);
     if (options.open) openInBrowser(first);
-    process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
-    const lines = readline.createInterface({ input: process.stdin });
-    lines.on("line", terminal.onLine);
+    if (process.stdin.isTTY) {
+      process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
+    }
+    // `brain ui` starts only from a real terminal (the CLI checks stdin and stdout), so stdin is
+    // the owner's keyboard. If it is not a terminal anyway, a line on it is not the owner's key
+    // press: it is not read at all, and the first link is the only one of this run.
+    const lines =
+      process.stdin.isTTY ? readline.createInterface({ input: process.stdin }) : null;
+    if (lines === null) {
+      process.stdout.write(
+        "No terminal on stdin: a second connection and the cut-off key are not available in this run.\n",
+      );
+    } else {
+      lines.on("line", terminal.onLine);
+    }
     const stop = () => {
-      lines.close();
+      lines?.close();
+      terminal.close();
       void ui.close().then(() => process.exit(0));
     };
     process.once("SIGINT", stop);

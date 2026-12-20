@@ -15,6 +15,8 @@ export interface Auth {
    * for after this one.
    */
   exchange(code: string): string | null;
+  /** How many unused, unexpired codes are out. */
+  pending(): number;
   /** Every secret and every code stops working; the owner's way to cut a connection off. */
   revokeAll(): void;
   check(req: IncomingMessage, port: number): CheckResult;
@@ -54,6 +56,12 @@ export function createAuth(now: () => Date = () => new Date()): Auth {
       const secret = token();
       secrets.add(secret);
       return secret;
+    },
+    pending() {
+      const at = now().getTime();
+      let n = 0;
+      for (const issued of codes.values()) if (at - issued <= CODE_LIFETIME_MS) n += 1;
+      return n;
     },
     revokeAll() {
       secrets.clear();

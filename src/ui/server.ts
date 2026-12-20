@@ -13,7 +13,7 @@ import { registerSystemRoutes } from "./queries/system.js";
 import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import { COMMON_HEADERS, serveStatic } from "./static.js";
-import { BadRequest, Refused, ShownMismatch } from "./types.js";
+import { BadRequest, Refused, Revoked, ShownMismatch } from "./types.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -176,6 +176,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
     const body = req.method === "POST" ? await readBody(req) : undefined;
     if (exchange) {
       const code = (body as { code?: unknown } | null | undefined)?.code;
+      const cancelled = Math.max(0, auth.pending() - 1);
       const secret = typeof code === "string" ? auth.exchange(code) : null;
       if (typeof code !== "string") fail(res, 400, "bad-request");
       else if (secret === null) {
@@ -183,11 +184,15 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
         fail(res, 401, "no-secret");
       } else {
         connections += 1;
-        options.onEvent?.({ kind: "connected", number: connections });
+        options.onEvent?.({ kind: "connected", number: connections, cancelled });
         send(res, 200, { secret });
       }
       return;
     }
+    // The secret was checked before the body arrived; the owner may have cut connections off
+    // since, so it is checked again, immediately before anything runs.
+    const authorised = (): boolean => auth.check(req, port) === "ok";
+    if (!authorised()) throw new Revoked();
     const found = match(req.method ?? "", url.pathname);
     if (found === null) {
       fail(res, 404, "not-found");
@@ -202,6 +207,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
         url,
         body,
         params: found.params,
+        authorised,
       });
       send(res, 200, result ?? null);
     } finally {
@@ -215,6 +221,8 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
         res.destroy();
       } else if (err instanceof BadRequest) {
         fail(res, 400, "bad-request");
+      } else if (err instanceof Revoked) {
+        fail(res, 401, "no-secret");
       } else if (err instanceof ShownMismatch) {
         fail(res, 409, "shown-mismatch");
       } else if (err instanceof Refused) {
@@ -262,6 +270,8 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
     link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
     revoke: () => {
       auth.revokeAll();
+      // The next browser is the first of the new run of connections.
+      connections = 0;
     },
     close: () =>
       new Promise<void>((resolve) => {

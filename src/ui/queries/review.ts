@@ -166,10 +166,9 @@ export function labelledProposal(view: ProposalView): ProposalView {
     ...(patch === undefined
       ? {}
       : {
+          // The blind patch already holds only its own keys, each as the label: add none.
           patch: {
             ...patch,
-            text: SENSITIVE_LABEL,
-            triggers: [SENSITIVE_LABEL],
             ...patchRule(view.payload.patch?.action, SENSITIVE_LABEL),
           },
         }),
@@ -385,7 +384,16 @@ export function registerReviewRoutes(add: Register): void {
       sensitive: hidden,
       assessments: detail.assessments.map((a) =>
         hidden || (detail.entryId !== null && sensitiveRevisions(view, detail.entryId).size > 0)
-          ? { ...a, reasoning: "" }
+          ? {
+              id: a.id,
+              itemId: a.itemId,
+              verdict: a.verdict,
+              reasoning: "",
+              assessor: a.assessor,
+              sessionId: a.sessionId,
+              processSessionId: a.processSessionId,
+              createdAt: a.createdAt,
+            }
           : a,
       ),
     };

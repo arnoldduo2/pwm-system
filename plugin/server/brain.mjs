@@ -61066,6 +61066,12 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
       secrets.add(secret);
       return secret;
     },
+    pending() {
+      const at = now().getTime();
+      let n = 0;
+      for (const issued of codes.values()) if (at - issued <= CODE_LIFETIME_MS) n += 1;
+      return n;
+    },
     revokeAll() {
       secrets.clear();
       codes.clear();
@@ -61096,6 +61102,8 @@ var BadRequest = class extends Error {
 var Refused = class extends Error {
 };
 var ShownMismatch = class extends Error {
+};
+var Revoked = class extends Error {
 };
 var DOCUMENT_CONTENT_LIMIT = 6e4;
 var SESSION_CHECKPOINT_LIMIT = 1e3;
@@ -61478,11 +61486,27 @@ function entryPage(db, id) {
     linkedFrom: linkedFrom(db, id),
     decision: entry.type === "decision" ? (() => {
       const made = decisionOf(db, entry, db.now());
-      return secret.size > 0 ? { ...made, rationale: "" } : made;
+      return secret.size > 0 ? {
+        ref: made.ref,
+        state: made.state,
+        rationale: "",
+        effectiveAt: made.effectiveAt,
+        text: made.text
+      } : made;
     })() : null,
     skill: entry.type === "skill" ? (() => {
       const made = skillRecordOf(db, entry);
-      return secret.size > 0 ? { ...made, recentNotes: [], ownerNote: "", origin: "" } : made;
+      return secret.size > 0 ? {
+        origin: "",
+        uses: made.uses,
+        lastUsed: made.lastUsed,
+        succeeded: made.succeeded,
+        failed: made.failed,
+        recentNotes: [],
+        notesAre: made.notesAre,
+        ownerNote: "",
+        standing: made.standing
+      } : made;
     })() : null
   };
   return placeholder(page);
@@ -61579,10 +61603,9 @@ function labelledProposal(view) {
       }
     },
     ...patch === void 0 ? {} : {
+      // The blind patch already holds only its own keys, each as the label: add none.
       patch: {
         ...patch,
-        text: SENSITIVE_LABEL,
-        triggers: [SENSITIVE_LABEL],
         ...patchRule(view.payload.patch?.action, SENSITIVE_LABEL)
       }
     },
@@ -61767,7 +61790,16 @@ function registerReviewRoutes(add) {
       createdAt: detail2.createdAt,
       sensitive: hidden,
       assessments: detail2.assessments.map(
-        (a) => hidden || detail2.entryId !== null && sensitiveRevisions(view, detail2.entryId).size > 0 ? { ...a, reasoning: "" } : a
+        (a) => hidden || detail2.entryId !== null && sensitiveRevisions(view, detail2.entryId).size > 0 ? {
+          id: a.id,
+          itemId: a.itemId,
+          verdict: a.verdict,
+          reasoning: "",
+          assessor: a.assessor,
+          sessionId: a.sessionId,
+          processSessionId: a.processSessionId,
+          createdAt: a.createdAt
+        } : a
       )
     };
     return {
@@ -62153,7 +62185,7 @@ function registerChangeRoutes(add) {
       sensitive: result.sensitive
     };
   });
-  add("POST", "/api/changes", ({ service, body }) => {
+  add("POST", "/api/changes", ({ service, body, authorised }) => {
     if (typeof body !== "object" || body === null) throw new BadRequest("no body");
     const input2 = body;
     const action = actionOf(input2["action"]);
@@ -62171,6 +62203,7 @@ function registerChangeRoutes(add) {
     const call = {
       via: "owner-ui",
       guard: (wdb) => {
+        if (!authorised()) throw new Revoked();
         const current = preview(wdb, action, target, rawArgs);
         if (current.expected === null || given === "" || !same3(given, current.expected)) {
           throw new ShownMismatch("shown text changed");
@@ -63619,6 +63652,7 @@ async function startUiServer(options) {
     const body = req.method === "POST" ? await readBody(req) : void 0;
     if (exchange) {
       const code = body?.code;
+      const cancelled = Math.max(0, auth.pending() - 1);
       const secret = typeof code === "string" ? auth.exchange(code) : null;
       if (typeof code !== "string") fail(res, 400, "bad-request");
       else if (secret === null) {
@@ -63626,11 +63660,13 @@ async function startUiServer(options) {
         fail(res, 401, "no-secret");
       } else {
         connections += 1;
-        options.onEvent?.({ kind: "connected", number: connections });
+        options.onEvent?.({ kind: "connected", number: connections, cancelled });
         send(res, 200, { secret });
       }
       return;
     }
+    const authorised = () => auth.check(req, port) === "ok";
+    if (!authorised()) throw new Revoked();
     const found = match(req.method ?? "", url2.pathname);
     if (found === null) {
       fail(res, 404, "not-found");
@@ -63644,7 +63680,8 @@ async function startUiServer(options) {
         service,
         url: url2,
         body,
-        params: found.params
+        params: found.params,
+        authorised
       });
       send(res, 200, result ?? null);
     } finally {
@@ -63657,6 +63694,8 @@ async function startUiServer(options) {
         res.destroy();
       } else if (err instanceof BadRequest) {
         fail(res, 400, "bad-request");
+      } else if (err instanceof Revoked) {
+        fail(res, 401, "no-secret");
       } else if (err instanceof ShownMismatch) {
         fail(res, 409, "shown-mismatch");
       } else if (err instanceof Refused) {
@@ -63700,6 +63739,7 @@ async function startUiServer(options) {
     link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
     revoke: () => {
       auth.revokeAll();
+      connections = 0;
     },
     close: () => new Promise((resolve) => {
       lock.release();
@@ -63720,26 +63760,37 @@ function createTerminal(ui, write2, now = () => /* @__PURE__ */ new Date()) {
   let lastRefused = Number.NEGATIVE_INFINITY;
   let held = 0;
   let connected = 0;
-  const onEvent = (event) => {
-    const at = now();
-    if (event.kind === "connected") {
-      connected += 1;
-      write2(
-        `${clock(at)} Browser connection ${String(event.number)} opened. Not you? Type ${REVOKE_KEY} and press Enter to cut every connection off and print a new link.`
-      );
-      if (connected === 1) write2(LINK_HELP);
-      return;
-    }
-    if (at.getTime() - lastRefused < REFUSED_LINE_GAP_MS) {
-      held += 1;
-      return;
-    }
+  let timer = null;
+  const refusedLine = (at) => {
     lastRefused = at.getTime();
     const more = held === 0 ? "" : ` ${String(held)} more were not shown.`;
     held = 0;
     write2(
       `${clock(at)} A connection attempt was refused (a code that is unknown, used or out of time).${more}`
     );
+  };
+  const onEvent = (event) => {
+    const at = now();
+    if (event.kind === "connected") {
+      connected += 1;
+      const cancelled = event.cancelled > 0 ? ` ${String(event.cancelled)} unused link(s) were cancelled by it; press Enter for a new one.` : "";
+      write2(
+        `${clock(at)} Browser connection ${String(event.number)} opened. Not you? Type ${REVOKE_KEY} and press Enter to cut every connection off and print a new link.${cancelled}`
+      );
+      if (connected === 1) write2(LINK_HELP);
+      return;
+    }
+    const wait = REFUSED_LINE_GAP_MS - (at.getTime() - lastRefused);
+    if (wait > 0) {
+      held += 1;
+      timer ??= setTimeout(() => {
+        timer = null;
+        if (held > 0) refusedLine(now());
+      }, wait);
+      timer.unref();
+      return;
+    }
+    refusedLine(at);
   };
   const onLine = (line2) => {
     if (line2.trim().toLowerCase() === REVOKE_KEY) {
@@ -63754,7 +63805,11 @@ function createTerminal(ui, write2, now = () => /* @__PURE__ */ new Date()) {
     }
     write2(ui.link());
   };
-  return { onEvent, onLine };
+  const close = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return { onEvent, onLine, close };
 }
 
 // src/index.ts
@@ -63867,11 +63922,20 @@ var io = {
     process.stdout.write(`Project Brain is at ${first}
 `);
     if (options.open) openInBrowser(first);
-    process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
-    const lines = readline.createInterface({ input: process.stdin });
-    lines.on("line", terminal.onLine);
+    if (process.stdin.isTTY) {
+      process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
+    }
+    const lines = process.stdin.isTTY ? readline.createInterface({ input: process.stdin }) : null;
+    if (lines === null) {
+      process.stdout.write(
+        "No terminal on stdin: a second connection and the cut-off key are not available in this run.\n"
+      );
+    } else {
+      lines.on("line", terminal.onLine);
+    }
     const stop = () => {
-      lines.close();
+      lines?.close();
+      terminal.close();
       void ui.close().then(() => process.exit(0));
     };
     process.once("SIGINT", stop);

@@ -17,7 +17,7 @@ import {
   type OwnerCall,
 } from "../storage/store.js";
 import { labelledProposal, proposalSensitive } from "./queries/review.js";
-import { BadRequest, Refused, ShownMismatch } from "./types.js";
+import { BadRequest, Refused, Revoked, ShownMismatch } from "./types.js";
 import type { ChangeReply, PreviewReply, Route } from "./types.js";
 import { SENSITIVE_LABEL, maskedEntryRule, pairIsTerminalOnly, shownHash, viewOf } from "./visible.js";
 
@@ -447,7 +447,7 @@ export function registerChangeRoutes(add: Register): void {
     };
   });
 
-  add("POST", "/api/changes", ({ service, body }): ChangeReply => {
+  add("POST", "/api/changes", ({ service, body, authorised }): ChangeReply => {
     if (typeof body !== "object" || body === null) throw new BadRequest("no body");
     const input = body as Record<string, unknown>;
     const action = actionOf(input["action"]);
@@ -467,6 +467,8 @@ export function registerChangeRoutes(add: Register): void {
     const call: OwnerCall = {
       via: "owner-ui",
       guard: (wdb) => {
+        // Inside the write, beside the hash: a revoke since the request began is caught here.
+        if (!authorised()) throw new Revoked();
         const current = preview(wdb, action, target, rawArgs);
         if (current.expected === null || given === "" || !same(given, current.expected)) {
           throw new ShownMismatch("shown text changed");

@@ -38,6 +38,8 @@ export interface RouteContext {
   readonly body: unknown;
   /** The `:name` segments of the route pattern. */
   readonly params: Readonly<Record<string, string>>;
+  /** Whether the caller's secret still stands: false once the owner has cut connections off. */
+  readonly authorised: () => boolean;
 }
 
 /** A route returns what is sent back as JSON, or throws. */
@@ -45,7 +47,12 @@ export type Route = (ctx: RouteContext) => unknown;
 
 /** What the server tells the terminal about connections. Never carries a code or a secret. */
 export type UiEvent =
-  | { readonly kind: "connected"; readonly number: number }
+  | {
+      readonly kind: "connected";
+      readonly number: number;
+      /** Unused links that this connection made dead. */
+      readonly cancelled: number;
+    }
   | { readonly kind: "refused" };
 
 export interface UiServerOptions {
@@ -223,6 +230,9 @@ export class Refused extends Error {}
 
 /** The text the owner confirmed is not what the store holds now: answered 409 `shown-mismatch`. */
 export class ShownMismatch extends Error {}
+
+/** The caller's secret was revoked while its request was in flight: answered 401 `no-secret`. */
+export class Revoked extends Error {}
 
 export type ProposalStatusName = "open" | "approved" | "rejected" | "withdrawn";
 

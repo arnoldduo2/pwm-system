@@ -1,5 +1,5 @@
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTerminal, LINK_HELP, REFUSED_LINE_GAP_MS } from "../src/ui/announce.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
 import { startUiServer } from "../src/ui/server.js";
@@ -8,6 +8,7 @@ import { cleanup, testBrain, tmpDir } from "./helpers.js";
 import { authed, call, closeServers, servers } from "./ui-helpers.js";
 
 afterEach(async () => {
+  vi.useRealTimers();
   await closeServers();
   cleanup();
 });
@@ -44,7 +45,7 @@ describe("browser connections", () => {
     const { ui, events } = await start();
     const reply = await exchange(ui, codeOf(ui));
     expect(reply.status).toBe(200);
-    expect(events).toEqual([{ kind: "connected", number: 1 }]);
+    expect(events).toEqual([{ kind: "connected", number: 1, cancelled: 0 }]);
   });
 
   it("a code minted before the first exchange is dead after it", async () => {
@@ -53,7 +54,7 @@ describe("browser connections", () => {
     const second = codeOf(ui);
     expect((await exchange(ui, first)).status).toBe(200);
     expect((await exchange(ui, second)).status).toBe(401);
-    expect(events).toEqual([{ kind: "connected", number: 1 }, { kind: "refused" }]);
+    expect(events).toEqual([{ kind: "connected", number: 1, cancelled: 1 }, { kind: "refused" }]);
   });
 
   it("a second connection works only after the owner asks for a link", async () => {
@@ -117,12 +118,12 @@ describe("the terminal lines", () => {
   it("announces a connection, says how to cut it off, and says it once", () => {
     const at = { now: T0 };
     const { t, lines } = terminal(at);
-    t.onEvent({ kind: "connected", number: 1 });
-    t.onEvent({ kind: "connected", number: 2 });
+    t.onEvent({ kind: "connected", number: 1, cancelled: 0 });
+    t.onEvent({ kind: "connected", number: 2, cancelled: 2 });
     expect(lines).toEqual([
       "10:00:00 UTC Browser connection 1 opened. Not you? Type r and press Enter to cut every connection off and print a new link.",
       LINK_HELP,
-      "10:00:00 UTC Browser connection 2 opened. Not you? Type r and press Enter to cut every connection off and print a new link.",
+      "10:00:00 UTC Browser connection 2 opened. Not you? Type r and press Enter to cut every connection off and print a new link. 2 unused link(s) were cancelled by it; press Enter for a new one.",
     ]);
   });
 
@@ -146,7 +147,7 @@ describe("the terminal lines", () => {
     const { t, lines, calls } = terminal(at);
     t.onLine("");
     expect(lines).toEqual(["http://127.0.0.1:1/#code=CODE1"]);
-    t.onEvent({ kind: "connected", number: 1 });
+    t.onEvent({ kind: "connected", number: 1, cancelled: 0 });
     lines.length = 0;
     t.onLine("");
     expect(lines).toEqual([
@@ -176,5 +177,54 @@ describe("the terminal lines", () => {
     expect(printed).not.toContain(secret);
     expect(printed).not.toContain("wrong-code-value");
     expect(lines.length).toBeGreaterThan(0);
+  });
+});
+
+describe("held refusals and the connection number", () => {
+  it("the held count is said when the gap is over, with no further attempt", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T10:00:00Z"));
+    const lines: string[] = [];
+    const t = createTerminal({ link: () => "L", revoke: () => undefined }, (l) => lines.push(l));
+    for (let i = 0; i < 3; i += 1) t.onEvent({ kind: "refused" });
+    expect(lines).toHaveLength(1);
+    vi.advanceTimersByTime(REFUSED_LINE_GAP_MS);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(
+      "10:00:10 UTC A connection attempt was refused (a code that is unknown, used or out of time). 2 more were not shown.",
+    );
+    // Nothing is held now, so nothing more is said.
+    vi.advanceTimersByTime(60_000);
+    expect(lines).toHaveLength(2);
+  });
+
+  it("closing the terminal cancels the timer", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T10:00:00Z"));
+    const lines: string[] = [];
+    const t = createTerminal({ link: () => "L", revoke: () => undefined }, (l) => lines.push(l));
+    t.onEvent({ kind: "refused" });
+    t.onEvent({ kind: "refused" });
+    t.close();
+    vi.advanceTimersByTime(60_000);
+    expect(lines).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("after a revoke the next browser is connection 1 again", async () => {
+    const { ui, events } = await start();
+    await exchange(ui, codeOf(ui));
+    await exchange(ui, codeOf(ui));
+    ui.revoke();
+    await exchange(ui, codeOf(ui));
+    expect(events.flatMap((e) => (e.kind === "connected" ? [e.number] : []))).toEqual([1, 2, 1]);
+  });
+
+  it("a connection says how many unused links it cancelled", async () => {
+    const { ui, events } = await start();
+    codeOf(ui);
+    codeOf(ui);
+    await exchange(ui, codeOf(ui));
+    expect(events).toEqual([{ kind: "connected", number: 1, cancelled: 2 }]);
   });
 });

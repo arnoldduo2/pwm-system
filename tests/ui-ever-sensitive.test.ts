@@ -143,20 +143,26 @@ describe("an entry that was ever sensitive", () => {
       "/api/tree?project=shop&by=kind",
       "/api/graph?project=shop",
       `/api/graph?around=${s.entry}`,
-      ...s.proposals.flatMap((id) => [
-        `/api/changes/preview?action=undo&target=${String(id)}`,
-        `/api/changes/preview?action=verify&target=${String(id)}`,
-        `/api/changes/preview?action=approve&target=${String(id)}`,
-        `/api/changes/preview?action=reject&target=${String(id)}`,
-      ]),
     ];
     for (const url of urls) {
       const reply = await get(w, url);
-      expect(
-        reply.status === 200 || reply.status === 400 || reply.status === 404,
-        `${url} ${String(reply.status)}`,
-      ).toBe(true);
+      expect(reply.status, url).toBe(200);
       leaks(url, reply.body);
+    }
+    // The previews of every change that can name a proposal, each with arguments the route accepts.
+    for (const id of [...s.proposals, s.blind]) {
+      for (const action of ["undo", "approve", "reject"]) {
+        const url = `/api/changes/preview?action=${action}&target=${String(id)}`;
+        const reply = await get<{ shown: string }>(w, url);
+        expect(reply.status, url).toBe(200);
+        expect(reply.body.shown, url).not.toBe("");
+        leaks(url, reply.body);
+      }
+      const verify = `/api/changes/preview?action=verify&target=${String(id)}&evidenceKind=file&evidencePointer=checked.txt`;
+      const reply = await get<{ shown: string }>(w, verify);
+      expect(reply.status, verify).toBe(200);
+      expect(reply.body.shown, verify).toContain("checked.txt");
+      leaks(verify, reply.body);
     }
     const page = await get<{ text: string; sensitive: boolean }>(w, `/api/entries/${s.entry}`);
     expect(page.body.sensitive).toBe(false);

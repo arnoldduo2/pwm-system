@@ -324,7 +324,15 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
         ? (() => {
             const made = decisionOf(db, entry, db.now());
             // The rationale can fall back to the reason of the proposal that created the entry.
-            return secret.size > 0 ? { ...made, rationale: "" } : made;
+            return secret.size > 0
+              ? {
+                  ref: made.ref,
+                  state: made.state,
+                  rationale: "",
+                  effectiveAt: made.effectiveAt,
+                  text: made.text,
+                }
+              : made;
           })()
         : null,
     skill:
@@ -332,7 +340,19 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
         ? (() => {
             const made = skillRecordOf(db, entry);
             // Notes and the origin are words written about the skill: none once it was sensitive.
-            return secret.size > 0 ? { ...made, recentNotes: [], ownerNote: "", origin: "" } : made;
+            return secret.size > 0
+              ? {
+                  origin: "",
+                  uses: made.uses,
+                  lastUsed: made.lastUsed,
+                  succeeded: made.succeeded,
+                  failed: made.failed,
+                  recentNotes: [],
+                  notesAre: made.notesAre,
+                  ownerNote: "",
+                  standing: made.standing,
+                }
+              : made;
           })()
         : null,
   };
