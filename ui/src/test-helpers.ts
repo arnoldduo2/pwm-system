@@ -23,6 +23,7 @@ export function makePage(over: Partial<EntryPage> = {}): EntryPage {
     confidence: 4,
     updatedAt: "2026-12-04T10:00:00Z",
     source: { host: "claude-code", sessionId: "s1" },
+    allowed: [],
     triggers: ["store choice", "sqlite"],
     revisions: [
       { revision: 1, at: "2026-12-01T09:00:00Z", reason: null },

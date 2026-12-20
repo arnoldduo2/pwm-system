@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import type { EntryPage } from "../../../src/ui/types";
+import type { EntryChangeAction, EntryPage } from "../../../src/ui/types";
 import { entryChange, type ChangeSpec, type EntryAction } from "../changes";
 import { centreHref } from "../graph/model";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -14,10 +14,49 @@ const LABELS: Readonly<Record<EntryAction, string>> = {
   reinstate: "Reinstate",
 };
 
-/** What the server's change route takes for an entry, by the state it is in. */
-function actionsFor(state: string): readonly EntryAction[] {
-  if (state === "archived" || state === "superseded") return ["reinstate"];
-  return ["confirm", "contradict", "mark", "dispute", "archive"];
+/** The order the buttons stand in. Which of them are shown is the server's `allowed` list. */
+const ORDER: readonly EntryAction[] = [
+  "confirm",
+  "contradict",
+  "mark",
+  "dispute",
+  "archive",
+  "reinstate",
+];
+
+/**
+ * One button per change the server says it would not certainly refuse for this entry. Nothing is
+ * decided here from the entry's state, and the preview stays the authority on each change.
+ */
+export function EntryChangeButtons({
+  entryId,
+  allowed,
+  disabled = false,
+  onChoose,
+}: {
+  readonly entryId: string;
+  readonly allowed: readonly EntryChangeAction[];
+  readonly disabled?: boolean;
+  readonly onChoose: (action: EntryAction) => void;
+}) {
+  return (
+    <>
+      {ORDER.filter((action) => allowed.includes(action)).map((action) => (
+        <button
+          key={action}
+          type="button"
+          className={action === "archive" || action === "contradict" ? "btn-bad" : undefined}
+          disabled={disabled}
+          aria-label={`${LABELS[action]} entry ${entryId}`}
+          onClick={() => {
+            onChoose(action);
+          }}
+        >
+          {LABELS[action]}
+        </button>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -36,20 +75,14 @@ export function EntryActions({
   const locked = page.sensitive && revealHash === null;
   return (
     <>
-      {actionsFor(page.state).map((action) => (
-        <button
-          key={action}
-          type="button"
-          className={action === "archive" || action === "contradict" ? "btn-bad" : undefined}
-          disabled={locked}
-          aria-label={`${LABELS[action]} entry ${page.id}`}
-          onClick={() => {
-            setSpec(entryChange(action, page.id, page.sensitive ? revealHash : null));
-          }}
-        >
-          {LABELS[action]}
-        </button>
-      ))}
+      <EntryChangeButtons
+        entryId={page.id}
+        allowed={page.allowed}
+        disabled={locked}
+        onChoose={(action) => {
+          setSpec(entryChange(action, page.id, page.sensitive ? revealHash : null));
+        }}
+      />
       <Link className="btn" to={centreHref(`entry:${page.id}`)}>
         Show in graph
       </Link>

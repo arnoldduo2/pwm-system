@@ -180,10 +180,6 @@ export function ConfirmDialog({
             setRound((n) => n + 1);
             return;
           }
-          if (error instanceof ApiError && error.code === "refused") {
-            setFailure({ kind: "refused", text: error.note ?? "The change was refused." });
-            return;
-          }
           report(error);
           setFailure({ kind: "error", text: describeError(error) });
         },

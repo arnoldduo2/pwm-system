@@ -1,8 +1,8 @@
 import { Link } from "react-router";
-import type { Ref } from "../../../src/ui/types";
+import type { DisputeSide, Ref } from "../../../src/ui/types";
 
 /** Where a pointer leads, or null when there is no page for it (proposals, projects). */
-export function refHref(ref: Ref): string | null {
+export function refHref(ref: Ref | DisputeSide): string | null {
   const id = encodeURIComponent(ref.id);
   switch (ref.kind) {
     case "entry":
@@ -20,7 +20,7 @@ export function refHref(ref: Ref): string | null {
 }
 
 /** A pointer to something in the store: a link, or text when it cannot be followed. */
-export function RefLink({ ref }: { readonly ref: Ref }) {
+export function RefLink({ ref }: { readonly ref: Ref | DisputeSide }) {
   const href = ref.missing === true ? null : refHref(ref);
   return (
     <span className="ref">

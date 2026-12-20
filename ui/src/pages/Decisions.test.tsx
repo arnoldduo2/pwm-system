@@ -22,7 +22,13 @@ function serve(): void {
   get.mockImplementation((path) => {
     const url = new URL(path, "http://x");
     if (url.pathname === "/api/entries/d1") {
-      return Promise.resolve(makePage({ id: "d1", text: "Use tables for lists" }) as never);
+      return Promise.resolve(
+        makePage({
+          id: "d1",
+          text: "Use tables for lists",
+          allowed: ["mark", "confirm", "contradict", "archive", "dispute"],
+        }) as never,
+      );
     }
     if (url.pathname !== "/api/entries") return Promise.reject(new ApiError("not-found"));
     if (url.searchParams.get("page") === "2") {
@@ -171,7 +177,7 @@ describe("Decisions page", () => {
     expect(
       screen.getByRole("link", { name: "Use tables for lists" }).getAttribute("aria-current"),
     ).toBe("true");
-    // The owner's changes to an active entry, each behind the confirm dialog; nothing is posted.
+    // The changes the server allows on this entry, each behind the confirm dialog; nothing is posted.
     for (const name of ["Confirm", "Contradict", "Mark", "Dispute", "Archive"]) {
       expect(within(entry).getByRole("button", { name: `${name} entry d1` })).toBeTruthy();
     }

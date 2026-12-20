@@ -1,24 +1,31 @@
 import { useId, useState } from "react";
+import type {
+  DisputeRow,
+  EntryChangeAction,
+  FindingRow,
+  PageReply,
+  ReviewDetailItem,
+  ReviewDetailReply,
+  ReviewListRow,
+} from "../../../src/ui/types";
 import {
   closeChange,
+  entryChange,
   proposalChange,
   settleChange,
   verifyChange,
   type ChangeSpec,
 } from "../changes";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EntryChangeButtons } from "../components/EntryActions";
 import { CloseIcon, LockIcon } from "../components/icons";
 import { KindDot, Tag } from "../components/Pill";
 import { RefLink } from "../components/RefLink";
 import { Tabs, tabId } from "../components/Tabs";
-import type { DisputeRow, FindingRow, ReviewDetail, ReviewItem, Rows } from "../review-types";
 import { useShell } from "../shell";
 import { useLoad, type Loaded } from "../useLoad";
 
 type Tab = "items" | "disputes" | "findings";
-
-/** The label the server gives an entry whose words it will not send. */
-const SENSITIVE_LABEL = "sensitive entry";
 
 const KIND_WORDS: Readonly<Record<string, string>> = {
   discovery: "proposal",
@@ -26,12 +33,18 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   flag: "failed check",
 };
 
-const day = (at: string | undefined): string => (at === undefined ? "" : at.slice(0, 10));
+const day = (at: string): string => at.slice(0, 10);
 
 type Ask = (spec: ChangeSpec) => void;
 
 /** The owner's choices for one review item: decide its proposal, or close what a mark raised. */
-function ItemActions({ item, ask }: { readonly item: ReviewItem; readonly ask: Ask }) {
+function ItemActions({
+  item,
+  ask,
+}: {
+  readonly item: ReviewListRow | ReviewDetailItem;
+  readonly ask: Ask;
+}) {
   if (item.proposalId !== null) {
     const id = item.proposalId;
     const name = `proposal p${String(id)}`;
@@ -79,17 +92,25 @@ function ItemDrawer({
   ask,
   onClose,
 }: {
-  readonly row: ReviewItem;
+  readonly row: ReviewListRow;
   readonly ask: Ask;
   readonly onClose: () => void;
 }) {
   const headingId = useId();
-  const detail = useLoad<ReviewDetail>(`/api/review/${String(row.id)}`);
+  const detail = useLoad<ReviewDetailReply>(`/api/review/${String(row.id)}`);
   const data = detail !== undefined && "data" in detail ? detail.data : null;
   const item = data?.item ?? row;
   const proposal = data?.proposal ?? null;
-  const words = proposal?.payload?.entry?.text ?? proposal?.payload?.patch?.text ?? "";
+  const words = proposal?.payload.entry?.text ?? proposal?.payload.patch?.text ?? "";
+  const reason = proposal?.payload.reason ?? "";
   const assessments = data?.item.assessments ?? [];
+  // After a change the server still serves the item, as closed; it only leaves the list. Until
+  // the list has caught up and this drawer goes with its row, nothing more is offered on it.
+  const closed = item.state === "closed";
+  // The entry the item shows (its own, or its proposal's target) and what the server says the
+  // change route would not certainly refuse for it. Known only once the details have come.
+  const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
+  const allowed: readonly EntryChangeAction[] = data?.allowed ?? [];
   return (
     <section className="drawer" aria-labelledby={headingId}>
       <button
@@ -107,11 +128,29 @@ function ItemDrawer({
           </h2>
           <Tag>{KIND_WORDS[item.kind] ?? item.kind}</Tag>
           {item.state === "escalated" && <Tag tone="wait">escalated to you</Tag>}
+          {closed && <Tag>closed</Tag>}
           {item.sensitive && <Tag>sensitive</Tag>}
         </div>
         <p className="entry-text">{item.headline}</p>
-        <ItemActions item={item} ask={ask} />
-        {item.sensitive && (
+        {closed ? (
+          <p role="status" className="muted">
+            This item is closed. Nothing more waits on it.
+          </p>
+        ) : (
+          <ItemActions item={item} ask={ask} />
+        )}
+        {!closed && entryId !== null && allowed.length > 0 && (
+          <div className="drawer-actions" role="group" aria-label={`Changes to entry ${entryId}`}>
+            <EntryChangeButtons
+              entryId={entryId}
+              allowed={allowed}
+              onChoose={(action) => {
+                ask(entryChange(action, entryId, null));
+              }}
+            />
+          </div>
+        )}
+        {item.sensitive && !closed && (
           <p className="muted sensitive-note">
             <LockIcon />{" "}
             {item.proposalId !== null
@@ -158,12 +197,8 @@ function ItemDrawer({
           )}
           <dt>Project</dt>
           <dd className="mono">{item.projectId ?? "none"}</dd>
-          {item.createdAt !== undefined && (
-            <>
-              <dt>Raised</dt>
-              <dd className="mono">{item.createdAt}</dd>
-            </>
-          )}
+          <dt>Raised</dt>
+          <dd className="mono">{item.createdAt}</dd>
         </dl>
         {detail === undefined && (
           <p role="status" className="pane-note">
@@ -181,13 +216,13 @@ function ItemDrawer({
             <p className="entry-text">{words}</p>
           </>
         )}
-        {!item.sensitive && proposal?.payload?.reason !== undefined && (
+        {!item.sensitive && reason !== "" && (
           <>
             <h3>Reason given</h3>
-            <p>{proposal.payload.reason}</p>
+            <p>{reason}</p>
           </>
         )}
-        {data?.why?.origin !== undefined && (
+        {data !== null && data.why !== null && (
           <>
             <h3>Where it came from</h3>
             <p>{data.why.origin}</p>
@@ -222,7 +257,6 @@ function DisputeDrawer({
   readonly onClose: () => void;
 }) {
   const headingId = useId();
-  const hidden = row.a.label === SENSITIVE_LABEL || row.b.label === SENSITIVE_LABEL;
   const sides = [
     [row.a, row.b],
     [row.b, row.a],
@@ -249,10 +283,16 @@ function DisputeDrawer({
           {sides.map(([side]) => (
             <li key={side.id}>
               <RefLink ref={side} /> <span className="mono muted">{side.id}</span>
+              {side.sensitive && (
+                <>
+                  {" "}
+                  <Tag>sensitive</Tag>
+                </>
+              )}
             </li>
           ))}
         </ul>
-        {hidden ? (
+        {row.terminalOnly ? (
           <p className="muted sensitive-note">
             <LockIcon /> A sensitive entry is involved, so its text cannot be shown for this change.
             Do this in the terminal.
@@ -350,7 +390,7 @@ function FindingDrawer({
             <KindDot kind={row.type} /> {row.type}
           </dd>
           <dt>Host</dt>
-          <dd>{row.host ?? "unknown"}</dd>
+          <dd>{row.host}</dd>
           {row.contradicts !== null && (
             <>
               <dt>Disagrees with</dt>
@@ -406,7 +446,7 @@ function Pager({
   );
 }
 
-const totalOf = (load: Loaded<Rows<unknown>> | undefined): number | null =>
+const totalOf = (load: Loaded<PageReply<unknown>> | undefined): number | null =>
   load !== undefined && "data" in load ? load.data.total : null;
 
 /** What waits on the owner: review items, open disputes, and findings on the notice board. */
@@ -423,11 +463,13 @@ export function Review() {
   const [spec, setSpec] = useState<ChangeSpec | null>(null);
 
   const scope = project === null ? "" : `project=${encodeURIComponent(project)}&`;
-  const items = useLoad<Rows<ReviewItem>>(`/api/review?${scope}page=${String(pages.items)}`);
-  const disputes = useLoad<Rows<DisputeRow>>(
+  const items = useLoad<PageReply<ReviewListRow>>(
+    `/api/review?${scope}page=${String(pages.items)}`,
+  );
+  const disputes = useLoad<PageReply<DisputeRow>>(
     `/api/disputes?${scope}page=${String(pages.disputes)}`,
   );
-  const findings = useLoad<Rows<FindingRow>>(
+  const findings = useLoad<PageReply<FindingRow>>(
     project === null ? "/api/findings" : `/api/findings?project=${encodeURIComponent(project)}`,
   );
 
@@ -648,7 +690,7 @@ export function Review() {
                           </span>
                         </td>
                         <td className="cell-text">{row.text}</td>
-                        <td>{row.host ?? <span className="muted">unknown</span>}</td>
+                        <td>{row.host}</td>
                         <td className="mono">{day(row.when)}</td>
                         <td>{row.verified ? "checked" : "not checked"}</td>
                       </tr>

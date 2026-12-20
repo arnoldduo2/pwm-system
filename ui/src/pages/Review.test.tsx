@@ -1,9 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { ApiError } from "../api";
-import type { DisputeRow, FindingRow, ReviewItem } from "../review-types";
+import type {
+  DisputeRow,
+  EntryChangeAction,
+  FindingRow,
+  ReviewListRow,
+} from "../../../src/ui/types";
 import { ShellContext } from "../shell";
 import { Review } from "./Review";
 
@@ -17,7 +23,7 @@ const post = vi.mocked(api.post);
 const refresh = vi.fn();
 const announce = vi.fn();
 
-const item = (over: Partial<ReviewItem> & { id: number }): ReviewItem => ({
+const item = (over: Partial<ReviewListRow> & { id: number }): ReviewListRow => ({
   kind: "discovery",
   reason: "proposal",
   state: "open",
@@ -25,13 +31,17 @@ const item = (over: Partial<ReviewItem> & { id: number }): ReviewItem => ({
   projectId: "p1",
   entryId: null,
   proposalId: null,
+  feedbackId: null,
   headline: `headline of ${String(over.id)}`,
+  blocks: 0,
+  assessments: 0,
   createdAt: "2026-12-19T08:00:00Z",
+  proposal: null,
   sensitive: false,
   ...over,
 });
 
-const ITEMS: ReviewItem[] = [
+const ITEMS: ReviewListRow[] = [
   item({
     id: 11,
     proposalId: 377,
@@ -59,15 +69,26 @@ const ITEMS: ReviewItem[] = [
 const DISPUTES: DisputeRow[] = [
   {
     id: 3,
-    a: { id: "e1", kind: "entry", label: "Compact after 120k tokens" },
-    b: { id: "e2", kind: "entry", label: "Compact after 80k tokens" },
+    a: { id: "e1", kind: "entry", label: "Compact after 120k tokens", sensitive: false },
+    b: { id: "e2", kind: "entry", label: "Compact after 80k tokens", sensitive: false },
     openedAt: "2026-12-15T10:00:00Z",
+    terminalOnly: false,
   },
   {
     id: 4,
-    a: { id: "e3", kind: "entry", label: "sensitive entry" },
-    b: { id: "e4", kind: "entry", label: "WAL mode is on" },
+    // The flags decide, not the label: this label is not the server's placeholder.
+    a: { id: "e3", kind: "entry", label: "an entry kept from view", sensitive: true },
+    b: { id: "e4", kind: "entry", label: "WAL mode is on", sensitive: false },
     openedAt: "2026-12-16T10:00:00Z",
+    terminalOnly: true,
+  },
+  {
+    id: 5,
+    // An ordinary entry whose own text happens to read like the placeholder: still settled here.
+    a: { id: "e6", kind: "entry", label: "sensitive entry", sensitive: false },
+    b: { id: "e7", kind: "entry", label: "Keep the audit log", sensitive: false },
+    openedAt: "2026-12-17T10:00:00Z",
+    terminalOnly: false,
   },
 ];
 
@@ -86,13 +107,16 @@ const FINDINGS: FindingRow[] = [
     proposalId: 365,
     type: "procedure",
     text: "Compact every 500 edges",
-    host: null,
+    host: "Codex",
     when: "2026-12-18T08:00:00Z",
     verified: true,
     contradicts: "e1",
     projectId: "p1",
   },
 ];
+
+/** What `/api/review/:id` says for the items not spelled out below; a test may change it. */
+let detailOf: Record<number, { state?: string; allowed?: EntryChangeAction[] | null }> = {};
 
 const PREVIEW = {
   shown: "The change as the store words it",
@@ -133,14 +157,22 @@ function serve(): void {
             entry: { type: "decision", text: "Use <b>mono</b> ids" },
           },
         },
+        allowed: null,
       } as never);
     }
     if (url.pathname.startsWith("/api/review/")) {
       const found = ITEMS.find((i) => `/api/review/${String(i.id)}` === url.pathname);
+      if (found === undefined) return Promise.reject(new ApiError("not-found"));
+      const said = detailOf[found.id] ?? {};
       return Promise.resolve({
-        item: { ...found, assessments: [] },
+        item: {
+          ...found,
+          assessments: [],
+          ...(said.state === undefined ? {} : { state: said.state }),
+        },
         why: null,
         proposal: null,
+        allowed: said.allowed ?? null,
       } as never);
     }
     if (url.pathname === "/api/disputes") return rows(DISPUTES);
@@ -165,6 +197,7 @@ beforeEach(() => {
   post.mockReset();
   refresh.mockReset();
   announce.mockReset();
+  detailOf = {};
   serve();
   post.mockResolvedValue({ outcome: "approved" });
 });
@@ -180,7 +213,7 @@ describe("review queue page", () => {
         within(screen.getByRole("tablist", { name: "What waits" }))
           .getAllByRole("tab")
           .map((t) => t.textContent),
-      ).toEqual(["Review items (4)", "Disputes (2)", "Findings (2)"]);
+      ).toEqual(["Review items (4)", "Disputes (3)", "Findings (2)"]);
     });
     expect(get).toHaveBeenCalledWith("/api/review?project=p1&page=1");
     expect(get).toHaveBeenCalledWith("/api/disputes?project=p1&page=1");
@@ -307,7 +340,7 @@ describe("review queue page", () => {
     await screen.findByRole("table", { name: "Review items" });
     fireEvent.click(screen.getByRole("tab", { name: /Disputes/ }));
     const table = await screen.findByRole("table", { name: "Disputes" });
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Open dispute 3" }));
     const drawer = within(screen.getByRole("region", { name: "Dispute 3" }));
     fireEvent.click(drawer.getByRole("button", { name: "Keep e2" }));
@@ -320,7 +353,134 @@ describe("review queue page", () => {
     const hidden = within(screen.getByRole("region", { name: "Dispute 4" }));
     expect(hidden.getByText(/Do this in the terminal/)).toBeTruthy();
     expect(hidden.queryByRole("button", { name: /^Keep/ })).toBeNull();
+    expect(hidden.getAllByText("sensitive")).toHaveLength(1);
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("reads a dispute's flags, not its labels, to decide what can be settled here", async () => {
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("tab", { name: /Disputes/ }));
+    await screen.findByRole("table", { name: "Disputes" });
+    fireEvent.click(screen.getByRole("button", { name: "Open dispute 5" }));
+    const drawer = within(screen.getByRole("region", { name: "Dispute 5" }));
+    expect(drawer.getByRole("button", { name: "Keep e6" })).toBeTruthy();
+    expect(drawer.getByRole("button", { name: "Keep e7" })).toBeTruthy();
+    expect(drawer.queryByText(/Do this in the terminal/)).toBeNull();
+    expect(drawer.queryByText("sensitive")).toBeNull();
+  });
+
+  it("offers on an item's entry only the changes its details allow", async () => {
+    detailOf = { 13: { allowed: ["mark", "archive"] } };
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Open review item 13" }));
+    const drawer = within(screen.getByRole("region", { name: "Review item 13" }));
+    const group = within(await drawer.findByRole("group", { name: "Changes to entry e5" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mark", "Archive"]);
+    expect(
+      drawer.queryByRole("button", { name: /^(Confirm|Contradict|Reinstate) entry/ }),
+    ).toBeNull();
+    fireEvent.click(group.getByRole("button", { name: "Archive entry e5" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Archive entry e5?" }));
+    await dialog.findByText("The change as the store words it");
+    expect(get).toHaveBeenCalledWith("/api/changes/preview?action=archive&target=e5");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("offers no entry change when the details allow none or show no entry", async () => {
+    detailOf = { 13: { allowed: [] } };
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Open review item 13" }));
+    const drawer = within(screen.getByRole("region", { name: "Review item 13" }));
+    await waitFor(() => {
+      expect(drawer.queryByText("Loading the details…")).toBeNull();
+    });
+    expect(drawer.queryByRole("group")).toBeNull();
+    expect(drawer.getByRole("button", { name: "Close review item 13" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open review item 11" }));
+    const proposal = within(screen.getByRole("region", { name: "Review item 11" }));
+    await proposal.findByText("Seen twice");
+    expect(proposal.queryByRole("group")).toBeNull();
+  });
+
+  it("shows an item the server now serves as closed without any change on it", async () => {
+    detailOf = { 13: { state: "closed", allowed: ["mark", "archive"] } };
+    show();
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Open review item 13" }));
+    const drawer = within(screen.getByRole("region", { name: "Review item 13" }));
+    expect(await drawer.findByText(/This item is closed/)).toBeTruthy();
+    expect(drawer.getByText("closed")).toBeTruthy();
+    expect(drawer.queryByRole("button", { name: /Close review item/ })).toBeNull();
+    expect(drawer.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("after a change closes an item, asks again for that same item and closes its drawer once it has left the list", async () => {
+    // The real server: the closed item is still served (200, state closed) and is off the list.
+    let done = false;
+    const before = get.getMockImplementation();
+    get.mockImplementation((path) => {
+      const url = new URL(path, "http://x");
+      if (done && url.pathname === "/api/review") {
+        const left = ITEMS.filter((i) => i.id !== 13);
+        return Promise.resolve({ rows: left, page: 1, pages: 1, total: left.length } as never);
+      }
+      return before === undefined ? Promise.reject(new ApiError("internal")) : before(path);
+    });
+    post.mockImplementation(() => {
+      done = true;
+      detailOf = { 13: { state: "closed", allowed: ["mark"] } };
+      return Promise.resolve({ closed: 13, outcome: "confirmed" } as never);
+    });
+    const report = vi.fn();
+    function Live() {
+      const [refreshKey, setKey] = useState(0);
+      return (
+        <ShellContext
+          value={{
+            project: "p1",
+            refreshKey,
+            report,
+            refresh: () => {
+              setKey((n) => n + 1);
+            },
+            announce,
+          }}
+        >
+          <Review />
+        </ShellContext>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={["/review"]}>
+        <Live />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("table", { name: "Review items" });
+    fireEvent.click(screen.getByRole("button", { name: "Open review item 13" }));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Review item 13" })).getByRole("button", {
+        name: "Close review item 13",
+      }),
+    );
+    const dialog = within(screen.getByRole("dialog", { name: "Close review item 13?" }));
+    fireEvent.change(dialog.getByLabelText("Close it as"), { target: { value: "confirmed" } });
+    await dialog.findByText("The change as the store words it");
+    fireEvent.click(dialog.getByRole("button", { name: "Close review item 13" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Review item 13" })).toBeNull();
+    });
+    expect(screen.queryByRole("button", { name: "Open review item 13" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(report).not.toHaveBeenCalled();
+    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/review/"))).toEqual([
+      ["/api/review/13"],
+      ["/api/review/13"],
+    ]);
+    expect(announce).toHaveBeenCalledWith("Closed review item 13.");
   });
 
   it("lists findings and offers a check only on one not yet checked", async () => {

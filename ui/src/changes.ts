@@ -1,4 +1,10 @@
-import { get, post } from "./api";
+import type {
+  ChangeOutcome,
+  ChangeReply,
+  EntryChangeAction,
+  PreviewReply,
+} from "../../src/ui/types";
+import { ApiError, get, post } from "./api";
 
 /**
  * The owner changes the server takes, and nothing else: forgetting an entry and deleting a
@@ -29,14 +35,11 @@ export interface ChangeRequest {
   readonly args: ChangeArgs;
 }
 
-/** What the server will do, in its own words, and the hash a confirmation must carry. */
-export interface Preview {
-  readonly shown: string;
-  /** Empty when the target is a sensitive entry: the hash is then bound to its revealed text. */
-  readonly shownHash: string;
-  readonly warning: string | null;
-  readonly sensitive: boolean;
-}
+/**
+ * What the server will do, in its own words, and the hash a confirmation must carry. The hash is
+ * empty when the target is a sensitive entry: it is then bound to its revealed text.
+ */
+export type Preview = PreviewReply;
 
 /** Asks the server for the exact text of a change. Nothing is written. */
 export function previewChange(change: ChangeRequest): Promise<Preview> {
@@ -50,14 +53,28 @@ export function previewChange(change: ChangeRequest): Promise<Preview> {
   return get<Preview>(`/api/changes/preview?${params.toString()}`);
 }
 
-/** Makes the change: the same action, target and args that were previewed, plus the hash. */
-export function applyChange(change: ChangeRequest, shownHash: string): Promise<unknown> {
-  return post<unknown>("/api/changes", {
-    action: change.action,
-    target: change.target,
-    args: change.args,
-    shownHash,
-  });
+/**
+ * Makes the change: the same action, target and args that were previewed, plus the hash. A
+ * refusal the server answers with 422 comes back as a value, beside one said inside a 200:
+ * `refusalNote` reads either. Every other failure is thrown.
+ */
+export async function applyChange(
+  change: ChangeRequest,
+  shownHash: string,
+): Promise<ChangeOutcome> {
+  try {
+    return await post<ChangeReply>("/api/changes", {
+      action: change.action,
+      target: change.target,
+      args: change.args,
+      shownHash,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "refused" && error.note !== null) {
+      return { error: "refused", note: error.note };
+    }
+    throw error;
+  }
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -78,12 +95,13 @@ export function revealEntry(id: string): Promise<{ text: string; shownHash: stri
   return post<{ text: string; shownHash: string }>(`/api/entries/${encodeURIComponent(id)}/reveal`);
 }
 
-/** An owner method can answer 200 and still decline: its result then says `refused`, with a note. */
-export function refusalNote(result: unknown): string | null {
-  if (typeof result !== "object" || result === null) return null;
-  const { outcome, note } = result as { outcome?: unknown; note?: unknown };
-  if (outcome !== "refused") return null;
-  return typeof note === "string" && note !== "" ? note : "The change was refused.";
+/**
+ * Why a change was declined, in the server's words, or null when it was made. An owner method can
+ * answer 200 and still decline (`outcome: "refused"`), or the route answers 422: both carry a note.
+ */
+export function refusalNote(result: ChangeOutcome): string | null {
+  if ("error" in result) return result.note;
+  return "outcome" in result && result.outcome === "refused" ? result.note : null;
 }
 
 // ---------- what each change asks for, and how its dialog is worded ----------
@@ -191,7 +209,11 @@ export function proposalChange(action: "approve" | "reject" | "undo", id: number
   };
 }
 
-export type EntryAction = "confirm" | "contradict" | "archive" | "mark" | "dispute" | "reinstate";
+/**
+ * The entry changes a page can ask for by itself. Settling needs the other entry of the dispute,
+ * so it is offered where both are known: the Disputes tab.
+ */
+export type EntryAction = Exclude<EntryChangeAction, "settle">;
 
 const ENTRY_WORDS: Readonly<Record<EntryAction, readonly [verb: string, done: string]>> = {
   confirm: ["Confirm", "Confirmed"],

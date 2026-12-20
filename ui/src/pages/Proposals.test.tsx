@@ -30,6 +30,7 @@ function makeProposal(over: Partial<ProposalRow> & { id: number }): ProposalRow 
     createdAt: "2026-12-10T08:00:00Z",
     decidedAt: null,
     undone: false,
+    canUndo: false,
     ...over,
   };
 }
@@ -41,7 +42,16 @@ function reply(url: URL): ProposalReply {
   const page = Number(url.searchParams.get("page") ?? "1");
   if (status === "approved") {
     return {
-      rows: [makeProposal({ id: 9, status: "approved", decidedAt: "2026-12-11T09:00:00Z" })],
+      rows: [
+        makeProposal({
+          id: 9,
+          status: "approved",
+          decidedAt: "2026-12-11T09:00:00Z",
+          canUndo: true,
+        }),
+        // Approved and not undone, but its entry has moved on: the server says undo is refused.
+        makeProposal({ id: 10, status: "approved", decidedAt: "2026-12-11T09:05:00Z" }),
+      ],
       page,
       pages: 1,
       total: 2,
@@ -273,7 +283,7 @@ describe("Proposals page", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("offers only undo on a decided proposal, and nothing on one already undone", async () => {
+  it("offers undo only where the server says it would be accepted", async () => {
     show();
     await screen.findByRole("table", { name: "Proposals" });
     fireEvent.click(screen.getByRole("tab", { name: /Approved/ }));
@@ -281,6 +291,32 @@ describe("Proposals page", () => {
     const panel = within(screen.getByRole("region", { name: "Proposal p9" }));
     expect(panel.getByRole("button", { name: "Undo the decision on proposal p9" })).toBeTruthy();
     expect(panel.queryByRole("button", { name: /^(approve|reject)/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p10" }));
+    const moved = within(screen.getByRole("region", { name: "Proposal p10" }));
+    expect(moved.queryByRole("button")?.getAttribute("aria-label")).toBe("Close the proposal");
+    expect(moved.queryByRole("button", { name: /undo/i })).toBeNull();
+  });
+
+  it("does not offer undo on an open proposal, and follows the flag over the status", async () => {
+    get.mockResolvedValue({
+      rows: [
+        makeProposal({ id: 1 }),
+        makeProposal({ id: 2, status: "rejected", undone: true, canUndo: true }),
+      ],
+      page: 1,
+      pages: 1,
+      total: 2,
+      counts: COUNTS,
+    });
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p1" }));
+    const open = within(screen.getByRole("region", { name: "Proposal p1" }));
+    expect(open.getByRole("button", { name: "Approve proposal p1" })).toBeTruthy();
+    expect(open.queryByRole("button", { name: /undo/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p2" }));
+    const flagged = within(screen.getByRole("region", { name: "Proposal p2" }));
+    expect(flagged.getByRole("button", { name: "Undo the decision on proposal p2" })).toBeTruthy();
   });
 
   it("asks for every project when none is chosen", async () => {

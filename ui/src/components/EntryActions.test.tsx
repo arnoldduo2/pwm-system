@@ -32,7 +32,10 @@ function show(page = makePage(), revealHash: string | null = null) {
   );
 }
 
-const names = () => screen.getAllByRole("button").map((b) => b.textContent);
+const names = () => screen.queryAllByRole("button").map((b) => b.textContent);
+
+/** What the server lists for an entry in use, in its own order (not the order of the buttons). */
+const IN_USE = ["mark", "confirm", "contradict", "archive", "dispute"] as const;
 
 beforeEach(() => {
   get.mockReset();
@@ -42,8 +45,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("entry actions", () => {
-  it("offers the changes the server takes for an entry in use, and never forget or delete", () => {
-    show();
+  it("offers the changes the server allows for an entry in use, and never forget or delete", () => {
+    show(makePage({ allowed: [...IN_USE] }));
     expect(names()).toEqual(["Confirm", "Contradict", "Mark", "Dispute", "Archive"]);
     expect(screen.getByRole("button", { name: "Archive entry e1" }).className).toBe("btn-bad");
     expect(screen.queryByRole("button", { name: /forget|delete/i })).toBeNull();
@@ -52,25 +55,41 @@ describe("entry actions", () => {
     );
   });
 
-  it("offers only reinstate for an entry that is out of use", () => {
-    show(makePage({ state: "archived" }));
+  it("offers exactly what the reply's allowed list names, whatever the entry's state", () => {
+    show(makePage({ state: "archived", allowed: ["reinstate"] }));
     expect(names()).toEqual(["Reinstate"]);
     cleanup();
-    show(makePage({ state: "superseded" }));
-    expect(names()).toEqual(["Reinstate"]);
+    // A bedrock fact: the server leaves out confirm and contradict.
+    show(makePage({ state: "active", allowed: ["mark", "archive", "dispute"] }));
+    expect(names()).toEqual(["Mark", "Dispute", "Archive"]);
     cleanup();
-    show(makePage({ state: "disputed" }));
+    // The state alone offers nothing: an active entry with an empty list has no change button.
+    show(makePage({ state: "active", allowed: [] }));
+    expect(names()).toEqual([]);
+    expect(screen.getByRole("link", { name: "Show in graph" })).toBeTruthy();
+    cleanup();
+    // The list wins over the state the old page read.
+    show(makePage({ state: "archived", allowed: ["archive"] }));
+    expect(names()).toEqual(["Archive"]);
+  });
+
+  it("leaves settling to the Disputes tab, where the other entry is known", () => {
+    show(makePage({ state: "disputed", allowed: [...IN_USE, "settle"] }));
     expect(names()).toEqual(["Confirm", "Contradict", "Mark", "Dispute", "Archive"]);
+    expect(screen.queryByRole("button", { name: /settle/i })).toBeNull();
   });
 
   it("keeps a sensitive entry's buttons off until its text has been shown", () => {
-    show(makePage({ sensitive: true }));
+    show(makePage({ sensitive: true, allowed: ["mark", "confirm", "contradict", "archive"] }));
     for (const button of screen.getAllByRole<HTMLButtonElement>("button")) {
       expect(button.disabled).toBe(true);
     }
     expect(screen.getByText("Show the text first to change it.")).toBeTruthy();
     cleanup();
-    show(makePage({ sensitive: true }), "reveal-hash");
+    show(
+      makePage({ sensitive: true, allowed: ["mark", "confirm", "contradict", "archive"] }),
+      "reveal-hash",
+    );
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Confirm entry e1" }).disabled,
     ).toBe(false);
@@ -78,7 +97,7 @@ describe("entry actions", () => {
   });
 
   it("opens the confirm dialog for the chosen change and posts nothing by itself", async () => {
-    show();
+    show(makePage({ allowed: [...IN_USE] }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm entry e1" }));
     expect(screen.getByRole("dialog", { name: "Confirm entry e1?" })).toBeTruthy();
     expect(await screen.findByText("Confirm e1")).toBeTruthy();

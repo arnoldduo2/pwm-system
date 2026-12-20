@@ -57,7 +57,6 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
   const headingId = useId();
   const [spec, setSpec] = useState<ChangeSpec | null>(null);
   const name = `proposal p${String(row.id)}`;
-  const decided = (row.status === "approved" || row.status === "rejected") && !row.undone;
   return (
     <section className="drawer" aria-labelledby={headingId}>
       <button
@@ -81,7 +80,7 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
         <p className="entry-text">
           <Words row={row} full />
         </p>
-        {(row.status === "open" || decided) && (
+        {(row.status === "open" || row.canUndo) && (
           <div className="drawer-actions">
             {row.status === "open" && (
               <>
@@ -106,7 +105,7 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
                 </button>
               </>
             )}
-            {decided && (
+            {row.canUndo && (
               <button
                 type="button"
                 aria-label={`Undo the decision on ${name}`}

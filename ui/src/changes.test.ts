@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
+import { ApiError } from "./api";
 import {
   applyChange,
   argsOf,
@@ -74,9 +75,22 @@ describe("changes client", () => {
     expect(refusalNote({ outcome: "refused", why: "not-open", note: "It is not open." })).toBe(
       "It is not open.",
     );
-    expect(refusalNote({ outcome: "refused" })).toBe("The change was refused.");
-    expect(refusalNote({ outcome: "approved" })).toBeNull();
-    expect(refusalNote(null)).toBeNull();
+    expect(refusalNote({ error: "refused", note: "Proposal 7 is not open." })).toBe(
+      "Proposal 7 is not open.",
+    );
+    expect(refusalNote({ outcome: "undone", proposalId: 7, note: "Undone." })).toBeNull();
+    expect(refusalNote({ disputed: ["e1", "e2"] })).toBeNull();
+  });
+
+  it("hands back a 422 refusal as a value with the server's note, and throws anything else", async () => {
+    const change = { action: "approve", target: "7", args: {} } as const;
+    post.mockRejectedValueOnce(new ApiError("refused", "Proposal 7 is not open."));
+    expect(await applyChange(change, "h")).toEqual({
+      error: "refused",
+      note: "Proposal 7 is not open.",
+    });
+    post.mockRejectedValueOnce(new ApiError("shown-mismatch"));
+    await expect(applyChange(change, "h")).rejects.toMatchObject({ code: "shown-mismatch" });
   });
 
   it("builds args from what was filled in, and waits while something needed is missing", () => {
