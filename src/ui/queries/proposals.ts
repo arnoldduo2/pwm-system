@@ -26,6 +26,16 @@ function payloadOf(raw: unknown): ProposalPayload {
   return { reason: "" };
 }
 
+/** The entry kind a proposal is about: its new entry's type, else its target's. */
+function kindOf(
+  proposalKind: string,
+  payload: ProposalPayload,
+  target: EntryFacts | undefined,
+): string | null {
+  if (proposalKind === "new-entry") return payload.entry?.type ?? null;
+  return target?.type ?? payload.entry?.type ?? null;
+}
+
 /** The words a proposal carries, as a list row shows them. */
 function wordsOf(payload: ProposalPayload): string | null {
   if (payload.pitfall !== undefined) {
@@ -34,19 +44,26 @@ function wordsOf(payload: ProposalPayload): string | null {
   return payload.entry?.text ?? payload.patch?.text ?? null;
 }
 
-/** Whether each entry the page touches is sensitive: one query, by the same current revision. */
-function sensitiveEntries(db: BrainDb, ids: readonly string[]): ReadonlySet<string> {
-  const found = new Set<string>();
+interface EntryFacts {
+  readonly type: string;
+  readonly sensitive: boolean;
+}
+
+/** The kind and sensitivity of each entry the page touches: one query, current revision. */
+function entryFacts(db: BrainDb, ids: readonly string[]): ReadonlyMap<string, EntryFacts> {
+  const found = new Map<string, EntryFacts>();
   if (ids.length === 0) return found;
   const marks = ids.map(() => "?").join(",");
   const rows = db.sqlite
     .prepare(
-      `SELECT e.id AS id FROM entry e
+      `SELECT e.id AS id, e.type AS type, r.sensitive AS sensitive FROM entry e
        JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
-       WHERE r.sensitive = 1 AND e.id IN (${marks})`,
+       WHERE e.id IN (${marks})`,
     )
     .all(...ids);
-  for (const r of rows) found.add(asText(r["id"]));
+  for (const r of rows) {
+    found.set(asText(r["id"]), { type: asText(r["type"]), sensitive: r["sensitive"] === 1 });
+  }
   return found;
 }
 
@@ -95,7 +112,7 @@ export function registerProposalRoutes(add: Register): void {
         if (id !== null) touched.add(id);
       }
     }
-    const sensitiveIds = sensitiveEntries(view, [...touched]);
+    const facts = entryFacts(view, [...touched]);
     const titles = newestRecordTitles(view);
 
     const rows = found.map((r): ProposalRow => {
@@ -105,11 +122,12 @@ export function registerProposalRoutes(add: Register): void {
       const sensitive = proposalSensitiveWith(
         payload,
         [targetId, resultId],
-        (id) => sensitiveIds.has(id),
+        (id) => facts.get(id)?.sensitive === true,
       );
       const subject = resultId ?? targetId;
       const sessionId = asNullable(r["session_id"]);
       const host = asNullable(r["host"]);
+      // A session whose row is gone has no host and no title to show: no link.
       const session: Ref | null =
         sessionId === null || host === null
           ? null
@@ -127,6 +145,9 @@ export function registerProposalRoutes(add: Register): void {
         status: STATUSES.find((s) => s === r["status"]) ?? "open",
         sensitive,
         private: r["visibility"] === "private",
+        // A sensitive entry's placeholder keeps its type, so the kind stays.
+        entryKind:
+          kindOf(asText(r["kind"]), payload, targetId === null ? undefined : facts.get(targetId)),
         text: sensitive ? null : wordsOf(payload),
         target: subject === null ? null : refFor(view, subject),
         session,

@@ -5,6 +5,7 @@ import { skillRecordOf } from "../../memory/skills.js";
 import type { BrainDb } from "../../storage/db.js";
 import { unconfirmedIds } from "../../storage/learn-write.js";
 import { NotFoundError, ftsMatch, getEntry, revisionHistory } from "../../storage/store.js";
+import { BadRequest } from "../types.js";
 import type { Route } from "../types.js";
 import type { EntryPage, EntryRow, EntryRowState, Ref } from "../types.js";
 import { placeholder, refFor, shownHash, viewOf } from "../visible.js";
@@ -113,9 +114,14 @@ function rowOf(db: BrainDb, meta: Meta): EntryRow {
   return placeholder({ ...meta, text: entry?.text ?? "" });
 }
 
+/** No list has more pages than this; a larger number is a bad request, never an OFFSET. */
+const MAX_PAGE = 1_000_000;
+
 export const pageOf = (url: URL): number => {
   const n = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
-  return Number.isFinite(n) && n >= 1 ? n : 1;
+  if (!Number.isFinite(n) || n < 1) return 1;
+  if (n > MAX_PAGE) throw new BadRequest("bad page");
+  return n;
 };
 
 const flag = (url: URL, name: string): boolean => {

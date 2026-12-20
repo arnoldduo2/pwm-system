@@ -52365,20 +52365,23 @@ var Refusal = class extends Error {
   note;
 };
 var BOARD_PAGE = 50;
-function promptView(db, view) {
+function promptView(db, view, maskEntry = (entry) => entry) {
   const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
   const owner = projectOfScope(view.scope, view.scopeKey);
+  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
+  const conflictsWith = conflict?.entryId == null ? null : getEntry(db, conflict.entryId);
   return {
     proposal: view,
-    target: view.targetEntryId === null ? null : getEntry(db, view.targetEntryId),
-    conflictsWith: conflict?.entryId == null ? null : getEntry(db, conflict.entryId),
+    target: target === null ? null : maskEntry(target),
+    conflictsWith: conflictsWith === null ? null : maskEntry(conflictsWith),
     projectName: owner === null ? null : getProject(db, owner)?.name ?? null
   };
 }
-function describeProposalOn(db, id, action, mask) {
-  const view = getProposal(db, id);
+function describeProposalOn(db, id, action, masks) {
+  const view = masks?.view ?? getProposal(db, id);
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return renderDecisionPrompt(promptView(db, mask === void 0 ? view : mask(view)), action);
+  const shown4 = masks?.proposal === void 0 ? view : masks.proposal(view);
+  return renderDecisionPrompt(promptView(db, shown4, masks?.entry), action);
 }
 function createLearningOps(ctx) {
   function hostActingSession(db, where) {
@@ -61095,9 +61098,12 @@ function rowOf2(db, meta3) {
   const entry = getEntry(db, meta3.id);
   return placeholder({ ...meta3, text: entry?.text ?? "" });
 }
+var MAX_PAGE = 1e6;
 var pageOf = (url2) => {
   const n = Number.parseInt(url2.searchParams.get("page") ?? "1", 10);
-  return Number.isFinite(n) && n >= 1 ? n : 1;
+  if (!Number.isFinite(n) || n < 1) return 1;
+  if (n > MAX_PAGE) throw new BadRequest("bad page");
+  return n;
 };
 var flag = (url2, name) => {
   const v = url2.searchParams.get(name);
@@ -61264,12 +61270,24 @@ function proposalSensitive(db, view) {
     (id) => getEntry(db, id)?.sensitive === true
   );
 }
+function maskRule(rule, word) {
+  return word === null ? { action: rule.action, commands: [] } : { action: rule.action, commands: [word], instead: word };
+}
+var entryRule = (rule, word) => rule === void 0 ? {} : { action: maskRule(rule, word) };
+var patchRule = (rule, word) => rule === void 0 ? {} : { action: rule === null ? null : maskRule(rule, word) };
+function maskedEntryRule(entry) {
+  if (!entry.sensitive || entry.action === null) return entry;
+  return {
+    ...entry,
+    action: maskRule(entry.action, SENSITIVE_LABEL)
+  };
+}
 function bareProposal(view) {
   const { entry, patch } = view.payload;
   const payload = {
     reason: "",
-    ...entry === void 0 ? {} : { entry: { ...entry, text: "", triggers: [], examples: [] } },
-    ...patch === void 0 ? {} : { patch: { ...patch, text: "", triggers: [] } }
+    ...entry === void 0 ? {} : { entry: { ...entry, text: "", triggers: [], examples: [], ...entryRule(entry.action, null) } },
+    ...patch === void 0 ? {} : { patch: { ...patch, text: "", triggers: [], ...patchRule(patch.action, null) } }
   };
   return {
     ...view,
@@ -61283,8 +61301,22 @@ function labelledProposal(view) {
   const { entry, patch } = bare.payload;
   const payload = {
     reason: SENSITIVE_LABEL,
-    ...entry === void 0 ? {} : { entry: { ...entry, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } },
-    ...patch === void 0 ? {} : { patch: { ...patch, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } },
+    ...entry === void 0 ? {} : {
+      entry: {
+        ...entry,
+        text: SENSITIVE_LABEL,
+        triggers: [SENSITIVE_LABEL],
+        ...entryRule(view.payload.entry?.action, SENSITIVE_LABEL)
+      }
+    },
+    ...patch === void 0 ? {} : {
+      patch: {
+        ...patch,
+        text: SENSITIVE_LABEL,
+        triggers: [SENSITIVE_LABEL],
+        ...patchRule(view.payload.patch?.action, SENSITIVE_LABEL)
+      }
+    },
     ...view.payload.pitfall === void 0 ? {} : { pitfall: SENSITIVE_LABEL },
     ...view.payload.instead === void 0 ? {} : { instead: SENSITIVE_LABEL }
   };
@@ -61489,7 +61521,12 @@ function proposalPrompt(db, id, action) {
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
   const sensitive = proposalSensitive(db, view);
   return {
-    text: describeProposalOn(db, id, action, sensitive ? labelledProposal : void 0),
+    text: describeProposalOn(
+      db,
+      id,
+      action,
+      sensitive ? { view, proposal: labelledProposal, entry: maskedEntryRule } : { view, entry: maskedEntryRule }
+    ),
     sensitive
   };
 }
@@ -61910,22 +61947,28 @@ function payloadOf2(raw) {
   }
   return { reason: "" };
 }
+function kindOf(proposalKind, payload, target) {
+  if (proposalKind === "new-entry") return payload.entry?.type ?? null;
+  return target?.type ?? payload.entry?.type ?? null;
+}
 function wordsOf(payload) {
   if (payload.pitfall !== void 0) {
     return `Avoid: ${payload.pitfall}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}`;
   }
   return payload.entry?.text ?? payload.patch?.text ?? null;
 }
-function sensitiveEntries(db, ids3) {
-  const found = /* @__PURE__ */ new Set();
+function entryFacts2(db, ids3) {
+  const found = /* @__PURE__ */ new Map();
   if (ids3.length === 0) return found;
   const marks2 = ids3.map(() => "?").join(",");
   const rows4 = db.sqlite.prepare(
-    `SELECT e.id AS id FROM entry e
+    `SELECT e.id AS id, e.type AS type, r.sensitive AS sensitive FROM entry e
        JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
-       WHERE r.sensitive = 1 AND e.id IN (${marks2})`
+       WHERE e.id IN (${marks2})`
   ).all(...ids3);
-  for (const r of rows4) found.add(asText4(r["id"]));
+  for (const r of rows4) {
+    found.set(asText4(r["id"]), { type: asText4(r["type"]), sensitive: r["sensitive"] === 1 });
+  }
   return found;
 }
 function registerProposalRoutes(add) {
@@ -61966,7 +62009,7 @@ function registerProposalRoutes(add) {
         if (id !== null) touched.add(id);
       }
     }
-    const sensitiveIds = sensitiveEntries(view, [...touched]);
+    const facts = entryFacts2(view, [...touched]);
     const titles = newestRecordTitles(view);
     const rows4 = found.map((r) => {
       const payload = payloadOf2(r["payload"]);
@@ -61975,7 +62018,7 @@ function registerProposalRoutes(add) {
       const sensitive = proposalSensitiveWith(
         payload,
         [targetId, resultId],
-        (id) => sensitiveIds.has(id)
+        (id) => facts.get(id)?.sensitive === true
       );
       const subject = resultId ?? targetId;
       const sessionId = asNullable(r["session_id"]);
@@ -61994,6 +62037,8 @@ function registerProposalRoutes(add) {
         status: STATUSES.find((s) => s === r["status"]) ?? "open",
         sensitive,
         private: r["visibility"] === "private",
+        // A sensitive entry's placeholder keeps its type, so the kind stays.
+        entryKind: kindOf(asText4(r["kind"]), payload, targetId === null ? void 0 : facts.get(targetId)),
         text: sensitive ? null : wordsOf(payload),
         target: subject === null ? null : refFor(view, subject),
         session,
