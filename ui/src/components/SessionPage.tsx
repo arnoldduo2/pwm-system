@@ -1,25 +1,11 @@
-import type { RecordRow, SessionRow } from "../../../src/ui/types";
+import { SESSION_CHECKPOINT_LIMIT, type SessionPageReply } from "../../../src/ui/types";
 import { useLoad } from "../useLoad";
 import { StatusPill } from "./Pill";
 import { RefLink } from "./RefLink";
 
-interface SessionData {
-  readonly session: SessionRow;
-  readonly checkpoints: readonly {
-    id: number;
-    kind: string;
-    area: string;
-    summary: string;
-    createdAt: string;
-  }[];
-  readonly records: readonly RecordRow[];
-  /** The session has more checkpoints than are listed: the newest are kept. */
-  readonly truncated: boolean;
-}
-
 /** One session: its details, its checkpoints in time order, and its records. */
 export function SessionPage({ id }: { readonly id: string }) {
-  const loaded = useLoad<SessionData>(`/api/sessions/${encodeURIComponent(id)}`);
+  const loaded = useLoad<SessionPageReply>(`/api/sessions/${encodeURIComponent(id)}`);
   if (loaded === undefined) {
     return (
       <p role="status" className="pane-note">
@@ -66,7 +52,10 @@ export function SessionPage({ id }: { readonly id: string }) {
       <section>
         <h3 id="session-checkpoints">Checkpoints</h3>
         {loaded.data.truncated && (
-          <p className="muted">Only the newest checkpoints are shown: the session has more.</p>
+          <p className="muted">
+            Only the newest {SESSION_CHECKPOINT_LIMIT.toLocaleString("en")} checkpoints are shown:
+            the session has more.
+          </p>
         )}
         {checkpoints.length === 0 ? (
           <p className="muted">None.</p>

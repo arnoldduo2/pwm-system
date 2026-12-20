@@ -85,6 +85,19 @@ describe("api client", () => {
     await expect(get("/api/status")).rejects.toMatchObject({ code: "internal" });
   });
 
+  it("says no-secret for any call once the terminal has revoked the link", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { secret: SECRET }));
+    await connect();
+    fetchMock.mockResolvedValue(json(401, { error: "no-secret" }));
+    await expect(get("/api/changes/preview?action=undo&target=7")).rejects.toMatchObject({
+      code: "no-secret",
+    });
+    fetchMock.mockResolvedValue(json(401, { error: "no-secret" }));
+    await expect(post("/api/changes", { action: "undo", target: "7" })).rejects.toMatchObject({
+      code: "no-secret",
+    });
+  });
+
   it("keeps the secret out of storage, cookies and the address", async () => {
     fetchMock.mockResolvedValueOnce(json(200, { secret: SECRET }));
     await connect();

@@ -1,21 +1,6 @@
-import type { DocumentRow, Ref } from "../../../src/ui/types";
+import { DOCUMENT_CONTENT_LIMIT, type DocumentPageReply, type Ref } from "../../../src/ui/types";
 import { useLoad } from "../useLoad";
 import { RefLink } from "./RefLink";
-
-interface DocumentData {
-  readonly document: DocumentRow;
-  readonly versions: readonly {
-    version: number;
-    contentHash: string;
-    size: number;
-    capturedAt: string;
-  }[];
-  readonly sessions: readonly Ref[];
-  readonly entries: readonly Ref[];
-  readonly content: string | null;
-  /** The content was cut at the server's limit. */
-  readonly truncated: boolean;
-}
 
 function Refs({
   id,
@@ -46,7 +31,7 @@ function Refs({
 
 /** One tracked document: its details, versions, what links to it, and its content as text. */
 export function DocumentPage({ id }: { readonly id: string }) {
-  const loaded = useLoad<DocumentData>(`/api/documents/${encodeURIComponent(id)}`);
+  const loaded = useLoad<DocumentPageReply>(`/api/documents/${encodeURIComponent(id)}`);
   if (loaded === undefined) {
     return (
       <p role="status" className="pane-note">
@@ -110,7 +95,8 @@ export function DocumentPage({ id }: { readonly id: string }) {
           <>
             {truncated && (
               <p className="muted">
-                Only the start of the content is shown: the document is longer.
+                Only the first {DOCUMENT_CONTENT_LIMIT.toLocaleString("en")} characters are shown:
+                the document is longer.
               </p>
             )}
             {/* It scrolls, so the keyboard must be able to reach it. */}

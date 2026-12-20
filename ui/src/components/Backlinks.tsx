@@ -64,7 +64,10 @@ export function Backlinks({ page }: { readonly page: EntryPage }) {
             {item.ref !== undefined ? (
               <RefLink ref={item.ref} />
             ) : (
-              <span className="pointer">{item.pointer ?? "hidden"}</span>
+              // No pointer (a sensitive entry) or an empty one (an entry that once was): hidden.
+              <span className="pointer">
+                {item.pointer === null || item.pointer === "" ? "hidden" : item.pointer}
+              </span>
             )}
           </li>
         ))}

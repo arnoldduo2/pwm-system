@@ -200,7 +200,7 @@ describe("Sessions page", () => {
   });
 
   it("says older checkpoints were left out only when the server says so", async () => {
-    const note = /Only the newest checkpoints are shown/;
+    const note = "Only the newest 1,000 checkpoints are shown: the session has more.";
     const first = show("/sessions/s1");
     await screen.findByRole("heading", { level: 2, name: "Wave 3 wrap-up" });
     expect(screen.queryByText(note)).toBeNull();

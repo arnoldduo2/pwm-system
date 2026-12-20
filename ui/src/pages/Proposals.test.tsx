@@ -266,6 +266,7 @@ describe("Proposals page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open proposal p2" }));
     const panel = screen.getByRole("region", { name: "Proposal p2" });
     expect(panel.textContent).toContain("sensitive proposal");
+    expect(within(panel).getByText("sensitive")).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: /show text/i })).toBeNull();
   });
 
