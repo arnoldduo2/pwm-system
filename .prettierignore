@@ -5,3 +5,6 @@ pnpm-lock.yaml
 tests/fixtures/
 plugin/ui/
 ui/pnpm-lock.yaml
+ui/test-results/
+ui/playwright-report/
+ui/blob-report/
