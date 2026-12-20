@@ -67,19 +67,19 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Review queue" })).toBeTruthy();
   });
 
-  it("marks the pages that are not built, and says so when one is opened", async () => {
+  it("marks the page that is not built, and says so when it is opened", async () => {
     connect.mockResolvedValue();
     get.mockResolvedValue([]);
     show();
-    const graph = await screen.findByRole("link", { name: "Graph" });
-    const note = document.getElementById(graph.getAttribute("aria-describedby") ?? "");
+    const review = await screen.findByRole("link", { name: "Review queue" });
+    const note = document.getElementById(review.getAttribute("aria-describedby") ?? "");
     expect(note?.textContent).toBe("not built yet");
     expect(screen.getByRole("link", { name: "Vault" }).hasAttribute("aria-describedby")).toBe(
       false,
     );
-    fireEvent.click(graph);
-    expect(await screen.findByText("This page is not built yet.")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1, name: "Graph" })).toBeTruthy();
+    fireEvent.click(review);
+    expect(await screen.findByRole("heading", { level: 1, name: "Review queue" })).toBeTruthy();
+    expect(screen.getByText("This page is not built yet.")).toBeTruthy();
   });
 
   it("focuses the search field on Ctrl K and opens the vault with the words searched", async () => {

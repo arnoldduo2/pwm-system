@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -32,6 +34,9 @@ import { System } from "./pages/System";
 import { Vault } from "./pages/Vault";
 import { ShellContext, type Shell } from "./shell";
 
+/** The graph page brings cytoscape with it, so it is fetched only when it is opened. */
+const Graph = lazy(() => import("./pages/Graph").then((m) => ({ default: m.Graph })));
+
 /** The states that replace the whole page: nothing on it can work until they are cleared. */
 const FULL_PAGE: Readonly<Record<string, string>> = {
   "no-secret": "Open a fresh link: press Enter in the terminal running brain ui.",
@@ -51,7 +56,7 @@ interface PageLink {
 }
 
 const PAGES: readonly PageLink[] = [
-  { path: "/graph", label: "Graph", icon: <GraphIcon />, built: false },
+  { path: "/graph", label: "Graph", icon: <GraphIcon />, built: true },
   { path: "/vault", label: "Vault", icon: <VaultIcon />, built: true },
   { path: "/decisions", label: "Decisions", icon: <DecisionIcon />, built: true },
   {
@@ -308,6 +313,20 @@ export function App() {
             <Route path="/documents/:id?" element={<Documents />} />
             <Route path="/decisions/:id?" element={<Decisions />} />
             <Route path="/proposals" element={<Proposals />} />
+            <Route
+              path="/graph/:nodeId?"
+              element={
+                <Suspense
+                  fallback={
+                    <p role="status" className="pane-note graph-note">
+                      Loading the graph…
+                    </p>
+                  }
+                >
+                  <Graph />
+                </Suspense>
+              }
+            />
             <Route path="/system" element={<System />} />
             {PAGES.filter((page) => !page.built).map((page) => (
               <Route

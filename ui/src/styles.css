@@ -1398,6 +1398,256 @@ h2.id-chip {
   font-size: 0.86rem;
 }
 
+/* ---------- graph ---------- */
+
+.graph-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-head {
+  margin: 0;
+  padding: 1.25rem 1.5rem 0;
+}
+
+.graph-head .page-sub {
+  margin-bottom: 0.75rem;
+}
+
+.graph-head .tabs {
+  margin-bottom: 0;
+}
+
+.graph-note {
+  margin: 1rem 1.5rem;
+}
+
+.graph-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.graph-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.graph-panel > .pane-note,
+.graph-cut {
+  margin: 0.75rem 1.5rem;
+}
+
+.graph-cut {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--s-wait) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--s-wait) 10%, var(--panel));
+  color: var(--s-wait-text);
+}
+
+.graph-panel-list {
+  padding: 0 1.5rem 2rem;
+  overflow: auto;
+}
+
+.graph-panel-list > .pane-note,
+.graph-panel-list > .graph-cut {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.list-head {
+  margin: 1.25rem 0 0.5rem;
+}
+
+.graph-stage {
+  position: relative;
+  flex: 1;
+  min-height: 22rem;
+}
+
+/* The canvas pans and zooms without end; the dot grid follows it (set from the graph module). */
+.graph-canvas {
+  position: absolute;
+  inset: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+  cursor: grab;
+}
+
+.graph-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.graph-zoom button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 999px;
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 1.5rem;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 0.86rem;
+}
+
+.legend-title {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.swatch {
+  flex: none;
+  vertical-align: -2px;
+  fill: var(--tone, var(--k-document));
+  stroke: none;
+}
+
+.swatch-accent {
+  --tone: var(--accent);
+}
+.swatch-decision {
+  --tone: var(--k-decision);
+}
+.swatch-fact {
+  --tone: var(--k-fact);
+}
+.swatch-procedure {
+  --tone: var(--k-procedure);
+}
+.swatch-constraint {
+  --tone: var(--k-constraint);
+}
+.swatch-session {
+  --tone: var(--k-session);
+}
+.swatch-document {
+  --tone: var(--k-document);
+}
+.swatch-wait {
+  --tone: var(--s-wait);
+}
+.swatch-bad {
+  --tone: var(--s-bad);
+}
+
+.swatch-missing {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+
+.swatch-line {
+  stroke: var(--tone, var(--k-document));
+  stroke-width: 2;
+}
+
+.line-dashed {
+  stroke-dasharray: 5 3;
+}
+
+.line-dotted {
+  stroke-dasharray: 1.5 3;
+  stroke-linecap: round;
+}
+
+.chip-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.chip-button[aria-pressed="false"] {
+  color: var(--text-2);
+  border-style: dashed;
+}
+
+.node-label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.node-title {
+  margin: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+
+.node-title:focus {
+  outline: none;
+}
+
+.drawer-actions,
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.drawer-actions {
+  margin: 1rem 0;
+}
+
+.row-actions {
+  white-space: nowrap;
+}
+
+/* A link that is an action of the page, drawn as the buttons are. */
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+a.btn:hover {
+  background: var(--raised);
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.link-row .link-button {
+  text-align: left;
+}
+
 /* ---------- small screens: one column, the page scrolls ---------- */
 
 @media (max-width: 56rem) {

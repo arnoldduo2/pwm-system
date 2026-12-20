@@ -7,6 +7,9 @@ settings:
 importers:
   .:
     dependencies:
+      cytoscape:
+        specifier: 3.35.1
+        version: 3.35.1
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -720,6 +723,13 @@ packages:
       {
         integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==,
       }
+
+  cytoscape@3.35.1:
+    resolution:
+      {
+        integrity: sha512-Eq7vF+RzjDVmUrfm/FpgVHHhnHKEjHLhbLlvbLfsUnDYgQHZ3WoQzMUWPz5F5OCDSBmoobMmL5xGqvrPOmzcAg==,
+      }
+    engines: { node: ">=0.10" }
 
   data-urls@8.0.0:
     resolution:
@@ -2084,6 +2094,8 @@ snapshots:
       which: 2.0.2
 
   csstype@3.2.4: {}
+
+  cytoscape@3.35.1: {}
 
   data-urls@8.0.0:
     dependencies:
