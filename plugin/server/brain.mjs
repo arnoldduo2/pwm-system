@@ -60979,21 +60979,55 @@ function shownHash(text4) {
 function viewOf(read4, now = () => /* @__PURE__ */ new Date()) {
   return { sqlite: read4.sqlite, file: "", now, close: () => void 0 };
 }
+function maskRule(rule, word) {
+  return word === null ? { action: rule.action, commands: [] } : {
+    action: rule.action,
+    commands: [word],
+    ...rule.instead === void 0 ? {} : { instead: word }
+  };
+}
+function maskedEntryRule(entry) {
+  if (!entry.sensitive || entry.action === null) return entry;
+  return { ...entry, action: maskRule(entry.action, SENSITIVE_LABEL) };
+}
+var PLACEHOLDER_KEPT = /* @__PURE__ */ new Set([
+  "id",
+  "type",
+  "scope",
+  "scopeKey",
+  "projectId",
+  "state",
+  "supersededBy",
+  "variantOf",
+  "revision",
+  "stability",
+  "source",
+  "confidence",
+  "critical",
+  "sensitive",
+  "createdAt",
+  "lastConfirmed",
+  "updatedAt",
+  "unconfirmed",
+  "private",
+  "replaces",
+  "replacedBy",
+  "dependsOn",
+  "disputes",
+  "linkedFrom"
+]);
 function placeholder(row3) {
   if (!row3.sensitive) return row3;
-  const bare = { ...row3 };
-  for (const key of ["text", "snippet", "decision", "skill"]) {
-    if (key in bare) bare[key] = null;
-  }
-  if ("triggers" in bare) bare["triggers"] = [];
-  if (Array.isArray(bare["evidence"])) {
-    bare["evidence"] = bare["evidence"].map((e) => ({
-      kind: e.kind,
-      pointer: null
-    }));
-  }
-  if (Array.isArray(bare["revisions"])) {
-    bare["revisions"] = bare["revisions"].map((r) => ({ ...r, reason: null }));
+  const bare = {};
+  for (const [key, value] of Object.entries(row3)) {
+    if (PLACEHOLDER_KEPT.has(key)) bare[key] = value;
+    else if (key === "action") {
+      bare[key] = maskedEntryRule({ sensitive: true, action: value }).action;
+    } else if (key === "evidence" && Array.isArray(value)) {
+      bare[key] = value.map((e) => ({ kind: e.kind, pointer: null }));
+    } else if (key === "revisions" && Array.isArray(value)) {
+      bare[key] = value.map((r) => ({ ...r, reason: null }));
+    } else bare[key] = Array.isArray(value) ? [] : null;
   }
   return bare;
 }
@@ -61270,18 +61304,8 @@ function proposalSensitive(db, view) {
     (id) => getEntry(db, id)?.sensitive === true
   );
 }
-function maskRule(rule, word) {
-  return word === null ? { action: rule.action, commands: [] } : { action: rule.action, commands: [word], instead: word };
-}
 var entryRule = (rule, word) => rule === void 0 ? {} : { action: maskRule(rule, word) };
 var patchRule = (rule, word) => rule === void 0 ? {} : { action: rule === null ? null : maskRule(rule, word) };
-function maskedEntryRule(entry) {
-  if (!entry.sensitive || entry.action === null) return entry;
-  return {
-    ...entry,
-    action: maskRule(entry.action, SENSITIVE_LABEL)
-  };
-}
 function bareProposal(view) {
   const { entry, patch } = view.payload;
   const payload = {

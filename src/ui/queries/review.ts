@@ -13,7 +13,7 @@ import type { Notice } from "../../domain/pack.js";
 import { BadRequest } from "../types.js";
 import type { Ref, Route } from "../types.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
-import { SENSITIVE_LABEL, placeholder, refFor, viewOf } from "../visible.js";
+import { SENSITIVE_LABEL, maskRule, placeholder, refFor, viewOf } from "../visible.js";
 
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
@@ -41,29 +41,11 @@ export function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
   );
 }
 
-/** A command rule with its commands and its other way replaced by `word`, or dropped. */
-function maskRule(rule: CommandRule, word: string | null): CommandRule {
-  return word === null
-    ? { action: rule.action, commands: [] }
-    : { action: rule.action, commands: [word], instead: word };
-}
-
 const entryRule = (rule: CommandRule | undefined, word: string | null) =>
   rule === undefined ? {} : { action: maskRule(rule, word) };
 
 const patchRule = (rule: CommandRule | null | undefined, word: string | null) =>
   rule === undefined ? {} : { action: rule === null ? null : maskRule(rule, word) };
-
-/** An entry's command rule, its commands and other way replaced by the label when it is sensitive. */
-export function maskedEntryRule<E extends { sensitive: boolean; action: CommandRule | null }>(
-  entry: E,
-): E {
-  if (!entry.sensitive || entry.action === null) return entry;
-  return {
-    ...entry,
-    action: maskRule(entry.action, SENSITIVE_LABEL),
-  };
-}
 
 /** A proposal without the words it carries. */
 function bareProposal(view: ProposalView): ProposalView {
