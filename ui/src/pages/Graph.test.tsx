@@ -246,11 +246,13 @@ describe("graph page", () => {
     expect(e1.getByText("decision, active")).toBeTruthy();
     expect(
       e1
-        .getByRole("link", { name: "Open the page of Use <b>cents</b> for totals" })
+        .getByRole("link", { name: "Open page of Use <b>cents</b> for totals" })
         .getAttribute("href"),
     ).toBe("/vault/entry/e1");
     expect(
-      e1.getByRole("link", { name: "Centre on Use <b>cents</b> for totals" }).getAttribute("href"),
+      e1
+        .getByRole("link", { name: "Centre here on Use <b>cents</b> for totals" })
+        .getAttribute("href"),
     ).toBe("/graph/entry%3Ae1");
     // Missing rows: named, with no action and no address.
     expect(within(row("gone")).getByText("no longer in the store")).toBeTruthy();

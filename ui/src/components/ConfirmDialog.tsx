@@ -277,7 +277,12 @@ export function ConfirmDialog({
       ) : (
         // The server's text, as it came: plain text in a pre, never markup. A link warning and
         // the status line are part of it, so neither is drawn again or cut.
-        <pre className="confirm-shown" tabIndex={0} aria-labelledby={`${baseId}-shown`}>
+        <pre
+          className="confirm-shown"
+          role="group"
+          tabIndex={0}
+          aria-labelledby={`${baseId}-shown`}
+        >
           {preview.shown}
         </pre>
       )}
@@ -313,7 +318,12 @@ export function ConfirmDialog({
       {needsReveal && revealed !== null && (
         <>
           <h3 id={`${baseId}-revealed`}>The entry’s text</h3>
-          <pre className="confirm-shown" tabIndex={0} aria-labelledby={`${baseId}-revealed`}>
+          <pre
+            className="confirm-shown"
+            role="group"
+            tabIndex={0}
+            aria-labelledby={`${baseId}-revealed`}
+          >
             {revealed.text}
           </pre>
         </>

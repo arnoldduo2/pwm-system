@@ -100,7 +100,12 @@ export function DocumentPage({ id }: { readonly id: string }) {
               </p>
             )}
             {/* It scrolls, so the keyboard must be able to reach it. */}
-            <pre className="doc-content" tabIndex={0} aria-labelledby="document-content">
+            <pre
+              className="doc-content"
+              role="group"
+              tabIndex={0}
+              aria-labelledby="document-content"
+            >
               {content}
             </pre>
           </>

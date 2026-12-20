@@ -65,7 +65,7 @@ describe("app shell", () => {
       ),
     );
     show();
-    expect(await screen.findByRole("link", { name: "Proposals, 3 open" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Proposals 3 open" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Review queue" })).toBeTruthy();
   });
 

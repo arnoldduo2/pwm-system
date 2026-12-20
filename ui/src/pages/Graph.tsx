@@ -25,6 +25,7 @@ import {
   type Tone,
 } from "../graph/model";
 import { useShell } from "../shell";
+import { useDrawer } from "../useDrawer";
 import { useLoad } from "../useLoad";
 
 type View = "graph" | "list";
@@ -308,6 +309,8 @@ function NodeDrawer({
   readonly onClose: () => void;
 }) {
   const headingId = useId();
+  // Before the heading takes focus: what is focused now is what opened the drawer.
+  const onKey = useDrawer(node.id, onClose);
   const heading = useRef<HTMLHeadingElement>(null);
   const links = linksOf(reply, node.id);
   const href = nodeHref(node);
@@ -317,7 +320,7 @@ function NodeDrawer({
   }, [focus, node.id]);
 
   return (
-    <section className="drawer" aria-labelledby={headingId}>
+    <section className="drawer" aria-labelledby={headingId} onKeyDown={onKey}>
       <button
         type="button"
         className="drawer-close btn-quiet"
@@ -429,12 +432,15 @@ function ListView({
                           Details
                         </button>
                         {href !== null && (
-                          <Link to={href} aria-label={`Open the page of ${node.label}`}>
+                          <Link to={href} aria-label={`Open page of ${node.label}`}>
                             Open page
                           </Link>
                         )}
                         {centre !== node.id && (
-                          <Link to={centreHref(node.id)} aria-label={`Centre on ${node.label}`}>
+                          <Link
+                            to={centreHref(node.id)}
+                            aria-label={`Centre here on ${node.label}`}
+                          >
                             Centre here
                           </Link>
                         )}

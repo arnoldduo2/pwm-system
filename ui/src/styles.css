@@ -148,6 +148,13 @@ a {
   text-decoration: none;
 }
 
+/* A link beside plain text is told apart by more than its colour (WCAG 1.4.1). */
+p a,
+.results a,
+.plain a {
+  text-decoration: underline;
+}
+
 a:hover {
   text-decoration: underline;
 }
@@ -1639,6 +1646,19 @@ h2.id-chip {
 
 .row-actions {
   white-space: nowrap;
+}
+
+/* The actions wrap in a narrow table: the cell grows with them and no row lies over the next. */
+.grid td.row-actions {
+  height: auto;
+  min-height: var(--row);
+}
+
+/* A target of at least 24 by 24 pixels (WCAG 2.5.8). */
+.row-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
 }
 
 /* A link that is an action of the page, drawn as the buttons are. */

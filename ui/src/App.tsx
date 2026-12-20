@@ -282,13 +282,18 @@ export function App() {
               const count = page.badge === undefined ? null : badges[page.badge];
               return (
                 <li key={page.path}>
-                  <NavLink
-                    to={page.path}
-                    aria-label={count === null ? undefined : `${page.label}, ${String(count)} open`}
-                  >
+                  <NavLink to={page.path}>
                     {page.icon}
                     <span className="nav-label">{page.label}</span>
-                    {count !== null && <span className="nav-badge">{count}</span>}
+                    {/* The count is read with the label: "Proposals 2 open". */}
+                    {count !== null && (
+                      <>
+                        {" "}
+                        <span className="nav-badge">
+                          {count} <span className="visually-hidden">open</span>
+                        </span>
+                      </>
+                    )}
                   </NavLink>
                 </li>
               );

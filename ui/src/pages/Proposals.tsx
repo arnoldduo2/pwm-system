@@ -14,6 +14,7 @@ import {
   type ProposalTab,
 } from "../proposal-types";
 import { useShell } from "../shell";
+import { useDrawer } from "../useDrawer";
 
 const PLACEHOLDER = "sensitive proposal";
 
@@ -63,8 +64,9 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
   const headingId = useId();
   const [spec, setSpec] = useState<ChangeSpec | null>(null);
   const name = `proposal p${String(row.id)}`;
+  const onKey = useDrawer(row.id, onClose);
   return (
-    <section className="drawer" aria-labelledby={headingId}>
+    <section className="drawer" aria-labelledby={headingId} onKeyDown={onKey}>
       <button
         type="button"
         className="drawer-close btn-quiet"

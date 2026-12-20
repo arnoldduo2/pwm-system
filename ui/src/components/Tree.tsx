@@ -421,6 +421,7 @@ function TreeView({ by, project, selectedId, onOpen }: TreeProps) {
               {row.node.label}
             </span>
             {row.node.count > 0 && <span className="tree-count">({row.node.count})</span>}
+            {ref?.private === true && " "}
             {ref?.private === true && (
               <span className="tag tag-private" id={idOf(row.path, "tag")}>
                 private

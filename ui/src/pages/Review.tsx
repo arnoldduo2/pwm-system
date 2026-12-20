@@ -29,6 +29,7 @@ import { KindDot, Tag } from "../components/Pill";
 import { RefLink } from "../components/RefLink";
 import { Tabs, tabId } from "../components/Tabs";
 import { useShell } from "../shell";
+import { useDrawer } from "../useDrawer";
 import { useLoad, type Loaded } from "../useLoad";
 
 type Tab = "items" | "disputes" | "findings";
@@ -130,8 +131,9 @@ function ItemDrawer({
   // change route would not certainly refuse for it. Known only once the details have come.
   const entryId = item.entryId ?? proposal?.targetEntryId ?? null;
   const allowed: readonly EntryChangeAction[] = data?.allowed ?? [];
+  const onKey = useDrawer(row.id, onClose);
   return (
-    <section className="drawer" aria-labelledby={headingId}>
+    <section className="drawer" aria-labelledby={headingId} onKeyDown={onKey}>
       <button
         type="button"
         className="drawer-close btn-quiet"
@@ -280,8 +282,9 @@ function DisputeDrawer({
     [row.a, row.b],
     [row.b, row.a],
   ] as const;
+  const onKey = useDrawer(row.id, onClose);
   return (
-    <section className="drawer" aria-labelledby={headingId}>
+    <section className="drawer" aria-labelledby={headingId} onKeyDown={onKey}>
       <button
         type="button"
         className="drawer-close btn-quiet"
@@ -351,8 +354,9 @@ function FindingDrawer({
 }) {
   const headingId = useId();
   const name = `proposal p${String(row.proposalId)}`;
+  const onKey = useDrawer(row.proposalId, onClose);
   return (
-    <section className="drawer" aria-labelledby={headingId}>
+    <section className="drawer" aria-labelledby={headingId} onKeyDown={onKey}>
       <button
         type="button"
         className="drawer-close btn-quiet"
