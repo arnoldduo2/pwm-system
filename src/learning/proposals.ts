@@ -615,11 +615,17 @@ export function decide(
   });
 }
 
+/** What the undo rule reads of a proposal: a list row can supply it without a second read. */
+export type UndoFacts = Pick<
+  ProposalView,
+  "id" | "kind" | "status" | "undoneAt" | "resultEntryId" | "resultRevision"
+>;
+
 /**
  * Why an undo would be refused now, or null when it would be accepted. Reads only: the one rule
  * `undoApproval` applies and the UI's `canUndo` shows.
  */
-export function undoRefusal(db: BrainDb, view: ProposalView): string | null {
+export function undoRefusal(db: BrainDb, view: UndoFacts): string | null {
   if (view.status === "rejected") {
     return hasBlockToLift(db, view.id) ? null : `Proposal ${String(view.id)} left no block to lift.`;
   }

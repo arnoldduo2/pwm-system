@@ -1,5 +1,5 @@
-import type { ProposalPayload } from "../../domain/learning.js";
-import { getProposal, undoRefusal } from "../../learning/proposals.js";
+import type { ProposalKind, ProposalPayload } from "../../domain/learning.js";
+import { undoRefusal } from "../../learning/proposals.js";
 import { NotFoundError, getProject } from "../../storage/store.js";
 import type { BrainDb } from "../../storage/db.js";
 import { BadRequest } from "../types.js";
@@ -95,7 +95,7 @@ export function registerProposalRoutes(add: Register): void {
     const found = db.sqlite
       .prepare(
         `SELECT p.id, p.kind, p.payload, p.status, p.project_id, p.session_id, p.target_entry_id,
-                p.result_entry_id, p.created_at, p.decided_at, p.undone_at,
+                p.result_entry_id, p.result_revision, p.created_at, p.decided_at, p.undone_at,
                 s.host AS host, s.started_at AS started_at, pr.visibility AS visibility
          FROM proposal p
          LEFT JOIN session s ON s.id = p.session_id
@@ -129,11 +129,11 @@ export function registerProposalRoutes(add: Register): void {
       const sessionId = asNullable(r["session_id"]);
       const host = asNullable(r["host"]);
       const proposalStatus = STATUSES.find((s) => s === r["status"]) ?? "open";
-      // Only a decided proposal can be undone; asked of the owner method's own rule.
-      const stored =
-        proposalStatus === "approved" || proposalStatus === "rejected"
-          ? getProposal(view, Number(r["id"]))
-          : null;
+      // Only a rejected proposal, or an approved one not yet undone, can be undone: the status
+      // alone settles every other row. The rest is asked of the owner method's own rule, from
+      // the row already read.
+      const undoable =
+        proposalStatus === "rejected" || (proposalStatus === "approved" && r["undone_at"] === null);
       // A session whose row is gone has no host and no title to show: no link.
       const session: Ref | null =
         sessionId === null || host === null
@@ -163,7 +163,16 @@ export function registerProposalRoutes(add: Register): void {
         createdAt: asText(r["created_at"]),
         decidedAt: asNullable(r["decided_at"]),
         undone: r["undone_at"] !== null,
-        canUndo: stored !== null && undoRefusal(view, stored) === null,
+        canUndo:
+          undoable &&
+          undoRefusal(view, {
+            id: Number(r["id"]),
+            kind: asText(r["kind"]) as ProposalKind,
+            status: proposalStatus,
+            undoneAt: asNullable(r["undone_at"]),
+            resultEntryId: resultId,
+            resultRevision: typeof r["result_revision"] === "number" ? r["result_revision"] : null,
+          }) === null,
       };
     });
     return { rows, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total, counts };

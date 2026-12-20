@@ -326,6 +326,30 @@ describe("gap 5: canUndo", () => {
   });
 });
 
+describe("canUndo: an earlier revision that is gone", () => {
+  it("is false for a revision proposal whose earlier revision is missing", async () => {
+    const w = learningWorld();
+    const id = queuedId(w.propose("A fact to revise, about valves.", { triggers: ["valve"] }));
+    const done = w.service.ownerDecide({ id, action: "approve" });
+    if (done.outcome !== "approved") throw new Error("not approved");
+    w.withDb((db) =>
+      db.sqlite.prepare("UPDATE proposal SET kind = 'revision' WHERE id = ?").run(id),
+    );
+    const rows = (await get<Page<ProposalRow>>(w, "/api/proposals")).body.rows;
+    expect(rows.find((r) => r.id === id)?.canUndo).toBe(false);
+    expect(w.service.ownerUndo(id).outcome).toBe("refused");
+  });
+});
+
+describe("every refusal helper gives a note", () => {
+  it("for each refused shape", () => {
+    for (const why of [undefined, "invalid", ""]) {
+      const reply = withRefusalNote({ outcome: "refused", ...(why === undefined ? {} : { why }), note: "  " });
+      expect((reply as unknown as { note: string }).note.trim()).not.toBe("");
+    }
+  });
+});
+
 describe("gap 6: allowed actions by state", () => {
   const allowedOf = async (w: LearningWorld, id: string) =>
     [...(await get<EntryPage>(w, `/api/entries/${id}`)).body.allowed].sort();
@@ -373,14 +397,47 @@ describe("gap 6: allowed actions by state", () => {
     const w = learningWorld();
     addEntry(w, "shop-secret", { sensitive: true });
     const page = (await get<EntryPage>(w, "/api/entries/shop-secret")).body;
-    expect([...page.allowed].sort()).toEqual([
-      "archive",
-      "confirm",
-      "contradict",
-      "dispute",
-      "mark",
-    ]);
+    expect([...page.allowed].sort()).toEqual(["archive", "confirm", "contradict", "mark"]);
     expect(JSON.stringify(page)).not.toContain(SECRET);
+  });
+
+  it("agrees with terminalOnly: no settle when every dispute is with a sensitive entry", async () => {
+    const w = learningWorld();
+    addEntry(w, "shop-secret", { sensitive: true });
+    addEntry(w, "shop-plain");
+    w.withDb((db) => openDispute(db, "shop-plain", "shop-secret"));
+    expect(await allowedOf(w, "shop-plain")).toEqual(["archive", "confirm", "contradict", "dispute", "mark"]);
+    const secretPage = (await get<EntryPage>(w, "/api/entries/shop-secret")).body;
+    expect(secretPage.allowed).not.toContain("settle");
+    // The route does refuse it: the preview carries no hash for a pair with a sensitive entry.
+    const shown = await preview(w, "settle", "shop-plain", "&loser=shop-secret");
+    expect(shown.shownHash).toBe("");
+  });
+
+  it("an entry with one ordinary dispute and one sensitive one still gets settle", async () => {
+    const w = learningWorld();
+    addEntry(w, "shop-secret", { sensitive: true });
+    addEntry(w, "shop-plain");
+    w.withDb((db) => {
+      openDispute(db, "shop-plain", "shop-secret");
+      openDispute(db, "shop-plain", "shop-ledger");
+    });
+    expect(await allowedOf(w, "shop-plain")).toContain("settle");
+  });
+
+  it("left out is right: bedrock confirm and a settle with no dispute are refused", async () => {
+    const w = learningWorld();
+    addEntry(w, "shop-bedrock", { stability: "bedrock" });
+    expect((await change(w, "confirm", "shop-bedrock")).body).toMatchObject({ outcome: "refused" });
+    expect((await change(w, "contradict", "shop-bedrock")).body).toMatchObject({ outcome: "refused" });
+    const shown = await preview(w, "settle", "shop-deploy", "&loser=shop-ledger");
+    const reply = await post(w, {
+      action: "settle",
+      target: "shop-deploy",
+      args: { loser: "shop-ledger" },
+      shownHash: shown.shownHash,
+    });
+    expect(reply.status).toBe(404);
   });
 
   it("an action left out is one the owner route refuses; one let in is accepted", async () => {

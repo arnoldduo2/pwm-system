@@ -1,6 +1,8 @@
 import type { EntryRecord } from "../domain/entry.js";
 import { openDisputesOf } from "../memory/records.js";
 import type { BrainDb } from "../storage/db.js";
+import { getEntry } from "../storage/store.js";
+import { pairIsTerminalOnly } from "./visible.js";
 import type { EntryChangeAction } from "./types.js";
 
 /**
@@ -21,10 +23,16 @@ export function allowedActions(db: BrainDb, entry: EntryRecord): EntryChangeActi
     if (entry.stability !== "bedrock") found.push("confirm", "contradict");
     // archiveEntry: "Only an active entry can be archived."
     found.push("archive");
-    // openDispute (memory/records.ts mustBeActive): both sides must be active.
-    found.push("dispute");
-    // settle (memory/disputes.ts): needs an open dispute with this entry as the winner, active.
-    if (openDisputesOf(db, [entry.id]).length > 0) found.push("settle");
+    // openDispute (memory/records.ts mustBeActive): both sides must be active. A sensitive entry
+    // is terminal-only: the preview gives a pair with it no hash, so the UI cannot confirm.
+    if (!entry.sensitive) found.push("dispute");
+    // settle (memory/disputes.ts): needs an open dispute with this entry as the winner, active;
+    // and one with a side the UI can confirm (neither entry sensitive).
+    const settleable = openDisputesOf(db, [entry.id]).some((d) => {
+      const other = getEntry(db, d.a === entry.id ? d.b : d.a);
+      return !pairIsTerminalOnly(entry.sensitive, other?.sensitive === true);
+    });
+    if (settleable) found.push("settle");
   }
   // reinstateEntry: "Only an archived or replaced one comes back."
   if (entry.state === "archived" || entry.state === "superseded") found.push("reinstate");

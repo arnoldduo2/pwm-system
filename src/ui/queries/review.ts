@@ -20,7 +20,7 @@ import type {
 } from "../types.js";
 import { allowedActions } from "../allowed.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
-import { SENSITIVE_LABEL, maskRule, placeholder, refFor, viewOf } from "../visible.js";
+import { SENSITIVE_LABEL, maskRule, pairIsTerminalOnly, placeholder, refFor, viewOf } from "../visible.js";
 
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
@@ -237,7 +237,7 @@ export function registerReviewRoutes(add: Register): void {
         a: { ...a, sensitive: a.sensitive === true },
         b: { ...b, sensitive: b.sensitive === true },
         openedAt: String(r["opened_at"]),
-        terminalOnly: a.sensitive === true || b.sensitive === true,
+        terminalOnly: pairIsTerminalOnly(a.sensitive === true, b.sensitive === true),
       };
     });
   });

@@ -12,7 +12,7 @@ import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../sto
 import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { ChangeReply, PreviewReply, Route } from "./types.js";
-import { SENSITIVE_LABEL, maskedEntryRule, shownHash, viewOf } from "./visible.js";
+import { SENSITIVE_LABEL, maskedEntryRule, pairIsTerminalOnly, shownHash, viewOf } from "./visible.js";
 
 /**
  * Every change the web UI can make: the owner actions the command line already has. Forgetting an
@@ -282,7 +282,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
         action === "dispute"
           ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.`
           : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
-      const either = first.sensitive || second.sensitive;
+      const either = pairIsTerminalOnly(first.sensitive, second.sensitive);
       const shown = `${sentence}\n\n${target}: ${first.text}\n${other}: ${second.text}`;
       return {
         shown,

@@ -436,3 +436,10 @@ export type ChangeDoneReply =
  * (`ChangeRefusedError`); the pages handle both.
  */
 export type ChangeReply = ChangeDoneReply | ChangeRefusedReply;
+
+/**
+ * Everything `POST /api/changes` can say about a change that was understood: `ChangeReply` arrives
+ * with HTTP 200 (done, or refused in its result), `ChangeRefusedError` with HTTP 422. A page that
+ * folds both into one value can branch on this and read `note` for either kind of refusal.
+ */
+export type ChangeOutcome = ChangeReply | ChangeRefusedError;

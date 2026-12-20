@@ -60980,20 +60980,6 @@ var Refused = class extends Error {
 var ShownMismatch = class extends Error {
 };
 
-// src/ui/allowed.ts
-function allowedActions(db, entry) {
-  const found = [];
-  if (entry.state === "active") {
-    found.push("mark");
-    if (entry.stability !== "bedrock") found.push("confirm", "contradict");
-    found.push("archive");
-    found.push("dispute");
-    if (openDisputesOf(db, [entry.id]).length > 0) found.push("settle");
-  }
-  if (entry.state === "archived" || entry.state === "superseded") found.push("reinstate");
-  return found;
-}
-
 // src/ui/visible.ts
 var SENSITIVE_LABEL = "sensitive entry";
 var LABEL_CHARS = 80;
@@ -61063,6 +61049,7 @@ function placeholder(row3) {
   }
   return bare;
 }
+var pairIsTerminalOnly = (first, second) => first || second;
 function labelOf(text4) {
   const line2 = text4.trim().split(/\r?\n/, 1)[0] ?? "";
   return line2.length > LABEL_CHARS ? `${line2.slice(0, LABEL_CHARS - 1)}\u2026` : line2;
@@ -61093,6 +61080,24 @@ function refFor(db, id) {
     ...isPrivateProject(db, entry.projectId) ? { private: true } : {},
     ...entry.sensitive ? { sensitive: true } : {}
   };
+}
+
+// src/ui/allowed.ts
+function allowedActions(db, entry) {
+  const found = [];
+  if (entry.state === "active") {
+    found.push("mark");
+    if (entry.stability !== "bedrock") found.push("confirm", "contradict");
+    found.push("archive");
+    if (!entry.sensitive) found.push("dispute");
+    const settleable = openDisputesOf(db, [entry.id]).some((d) => {
+      const other = getEntry(db, d.a === entry.id ? d.b : d.a);
+      return !pairIsTerminalOnly(entry.sensitive, other?.sensitive === true);
+    });
+    if (settleable) found.push("settle");
+  }
+  if (entry.state === "archived" || entry.state === "superseded") found.push("reinstate");
+  return found;
 }
 
 // src/ui/queries/entries.ts
@@ -61490,7 +61495,7 @@ function registerReviewRoutes(add) {
         a: { ...a, sensitive: a.sensitive === true },
         b: { ...b, sensitive: b.sensitive === true },
         openedAt: String(r["opened_at"]),
-        terminalOnly: a.sensitive === true || b.sensitive === true
+        terminalOnly: pairIsTerminalOnly(a.sensitive === true, b.sensitive === true)
       };
     });
   });
@@ -61723,7 +61728,7 @@ ${prompt.text}${statusLine(db, id)}`;
       const first = entryText(db, target);
       const second = entryText(db, other);
       const sentence3 = action === "dispute" ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.` : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
-      const either = first.sensitive || second.sensitive;
+      const either = pairIsTerminalOnly(first.sensitive, second.sensitive);
       const shown4 = `${sentence3}
 
 ${target}: ${first.text}
@@ -62470,7 +62475,7 @@ function registerProposalRoutes(add) {
     const total = status === void 0 ? STATUSES.reduce((n, s) => n + counts[s], 0) : counts[status];
     const found = db.sqlite.prepare(
       `SELECT p.id, p.kind, p.payload, p.status, p.project_id, p.session_id, p.target_entry_id,
-                p.result_entry_id, p.created_at, p.decided_at, p.undone_at,
+                p.result_entry_id, p.result_revision, p.created_at, p.decided_at, p.undone_at,
                 s.host AS host, s.started_at AS started_at, pr.visibility AS visibility
          FROM proposal p
          LEFT JOIN session s ON s.id = p.session_id
@@ -62501,7 +62506,7 @@ function registerProposalRoutes(add) {
       const sessionId = asNullable2(r["session_id"]);
       const host = asNullable2(r["host"]);
       const proposalStatus = STATUSES.find((s) => s === r["status"]) ?? "open";
-      const stored = proposalStatus === "approved" || proposalStatus === "rejected" ? getProposal(view, Number(r["id"])) : null;
+      const undoable = proposalStatus === "rejected" || proposalStatus === "approved" && r["undone_at"] === null;
       const session = sessionId === null || host === null ? null : {
         id: sessionId,
         kind: "session",
@@ -62526,7 +62531,14 @@ function registerProposalRoutes(add) {
         createdAt: asText5(r["created_at"]),
         decidedAt: asNullable2(r["decided_at"]),
         undone: r["undone_at"] !== null,
-        canUndo: stored !== null && undoRefusal(view, stored) === null
+        canUndo: undoable && undoRefusal(view, {
+          id: Number(r["id"]),
+          kind: asText5(r["kind"]),
+          status: proposalStatus,
+          undoneAt: asNullable2(r["undone_at"]),
+          resultEntryId: resultId,
+          resultRevision: typeof r["result_revision"] === "number" ? r["result_revision"] : null
+        }) === null
       };
     });
     return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total, counts };

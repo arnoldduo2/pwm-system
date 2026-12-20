@@ -121,6 +121,12 @@ export function placeholder<T extends { sensitive: boolean }>(row: T): T {
   return bare as T;
 }
 
+/**
+ * A change on two entries cannot be confirmed in the UI when either is sensitive: no reveal covers
+ * a pair. The one rule behind the dispute preview, `DisputeRow.terminalOnly` and `allowed`.
+ */
+export const pairIsTerminalOnly = (first: boolean, second: boolean): boolean => first || second;
+
 /** The first line of a text, cut to a label. */
 export function labelOf(text: string): string {
   const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
