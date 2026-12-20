@@ -184,3 +184,91 @@ export interface ProposalRow {
   readonly decidedAt: string | null;
   readonly undone: boolean;
 }
+
+/** The kinds of thing the memory graph draws. A node's `id` is `<kind>:<id of the row>`. */
+export type GraphNodeKind = "project" | "entry" | "session" | "record" | "document" | "proposal";
+
+export interface GraphNode {
+  readonly id: string;
+  readonly kind: GraphNodeKind;
+  /** What to call it. `"sensitive entry"` for a sensitive entry: its words never travel here. */
+  readonly label: string;
+  /** A short second line for a tooltip: kinds and states, never an entry's words. */
+  readonly sub?: string;
+  /** Something links to it, but the row is gone or was forgotten. Drawn dashed, not clickable. */
+  readonly missing?: true;
+  /** It is, or belongs to, a private project. */
+  readonly private?: true;
+  /** Proposal nodes only: the proposal holds a sensitive entry's words (same rule as the list). */
+  readonly sensitive?: boolean;
+}
+
+export type GraphEdgeKind =
+  | "replaced-by"
+  | "variant-of"
+  | "depends-on"
+  | "disputes"
+  | "evidence"
+  | "belongs-to"
+  | "record-of"
+  | "mentions"
+  | "proposes"
+  | "produced-in";
+
+export interface GraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: GraphEdgeKind;
+}
+
+/** `GET /api/graph`: one project, or the neighbourhood of one node. */
+export interface GraphReply {
+  readonly nodes: GraphNode[];
+  readonly edges: GraphEdge[];
+  /** Nodes or edges were cut: `total` says how many there really were. */
+  readonly truncated: boolean;
+  /** What matched the filters before the cut. */
+  readonly total: { readonly nodes: number; readonly edges: number };
+  /** The caps this server applies. */
+  readonly limit: { readonly nodes: number; readonly edges: number };
+}
+
+export type SystemHostId = "claude-code" | "codex" | "opencode" | "antigravity" | "mcp";
+
+/** `GET /api/system`: the numbers the flow picture shows. */
+export interface SystemReply {
+  readonly hosts: {
+    readonly id: SystemHostId;
+    readonly label: string;
+    /**
+     * True when this store has recorded a session from the host. The store holds no install
+     * state (`brain hosts` lists what each host can do, not which are set up), so false means
+     * "never seen here", not "not installed".
+     */
+    readonly seen: boolean;
+    /** When the newest session of the host was last active; null when `seen` is false. */
+    readonly lastSeenAt: string | null;
+    readonly sessions7d: number;
+  }[];
+  readonly store: {
+    readonly entriesByState: Record<EntryRowState, number>;
+    readonly documents: number;
+    readonly sessionRecords: number;
+    readonly openReviewItems: number;
+    readonly openProposals: number;
+    readonly traces7d: number;
+  };
+  readonly out: {
+    readonly openHandoffs: number;
+    /**
+     * A ceiling, not the notice board's count: open proposals of kind new-entry or pitfall in
+     * project or area scope, which is what could stand on the board. The board also hides one
+     * that rests on content a session read, or on a sensitive entry, or is outside the task, and
+     * that test needs the proposal's evidence and text, so this number may be higher than what
+     * the board shows.
+     */
+    readonly findingsMax: number;
+  };
+  /** The window `sessions7d` and `traces7d` count over. */
+  readonly windowDays: 7;
+}

@@ -5,9 +5,11 @@ import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
 import { registerChangeRoutes } from "./changes.js";
 import { registerDocumentRoutes } from "./queries/documents.js";
 import { registerEntryRoutes } from "./queries/entries.js";
+import { registerGraphRoutes } from "./queries/graph.js";
 import { registerProposalRoutes } from "./queries/proposals.js";
 import { registerReviewRoutes } from "./queries/review.js";
 import { registerSessionRoutes } from "./queries/sessions.js";
+import { registerSystemRoutes } from "./queries/system.js";
 import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import { serveStatic } from "./static.js";
@@ -57,6 +59,8 @@ registerDocumentRoutes(registerRoute);
 registerTreeRoutes(registerRoute);
 registerReviewRoutes(registerRoute);
 registerProposalRoutes(registerRoute);
+registerGraphRoutes(registerRoute);
+registerSystemRoutes(registerRoute);
 registerChangeRoutes(registerRoute);
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {

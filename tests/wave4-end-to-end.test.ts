@@ -235,7 +235,18 @@ function shellRun(w: World, shell: "powershell" | "bash", profile: string, comma
   const result = spawnSync(
     (shell === "powershell" ? POWERSHELL : BASH) ?? "",
     shell === "powershell" ? ["-NoLogo", "-NoProfile"] : ["--norc", "--noprofile", "-i"],
-    { input: script, encoding: "utf8", timeout: 90_000, env: { ...w.env, HISTFILE: "" } },
+    {
+      input: script,
+      encoding: "utf8",
+      timeout: 90_000,
+      // With USERPROFILE moved, PowerShell wrote its module cache to a relative folder in the
+      // checkout (Microsoft/Windows/PowerShell). Keep it in the temp home.
+      env: {
+        ...w.env,
+        HISTFILE: "",
+        PSModuleAnalysisCachePath: path.join(w.home, "ModuleAnalysisCache"),
+      },
+    },
   );
   return `${result.stdout}${result.stderr}`;
 }

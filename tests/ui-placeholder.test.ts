@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { MarkResult } from "../src/domain/learning.js";
 import { createEntry, getEntry, reviseEntry } from "../src/storage/store.js";
-import { PLACEHOLDER_BLANKED, PLACEHOLDER_KEPT, placeholder } from "../src/ui/visible.js";
+import {
+  PLACEHOLDER_BLANKED,
+  PLACEHOLDER_KEPT,
+  maskRule,
+  maskedEntryRule,
+  placeholder,
+} from "../src/ui/visible.js";
 import { cleanup } from "./helpers.js";
 import { learningWorld, queuedId, type LearningWorld } from "./learning-world.js";
 import { authed, call, closeServers, get, sessionOf } from "./ui-helpers.js";
@@ -131,5 +137,24 @@ describe("a sensitive entry, wherever a placeholder is returned", () => {
     expect(row.brandNew).toBeNull();
     expect(row.brandNewList).toEqual([]);
     expect(row.id).toBe("x");
+  });
+  it("hides a member added to a revision item, and keeps only its named keys", () => {
+    const row = placeholder({
+      sensitive: true,
+      revisions: [{ revision: 2, at: "2026-01-01", reason: "quince-reason", newMember: "quince-new" }],
+    });
+    expect(row.revisions).toEqual([{ revision: 2, at: "2026-01-01", reason: null }]);
+    expect(JSON.stringify(row)).not.toContain("quince");
+  });
+
+  it("returns a missing action unchanged instead of throwing", () => {
+    const none = { sensitive: true, action: undefined as never };
+    expect(maskedEntryRule(none)).toBe(none);
+    const nul = { sensitive: true, action: null };
+    expect(maskedEntryRule(nul)).toBe(nul);
+    expect(maskRule(undefined as never, "sensitive entry")).toBeUndefined();
+    expect(maskRule(null as never, "sensitive entry")).toBeNull();
+    const row = placeholder({ sensitive: true, action: undefined as never });
+    expect(row.action).toBeUndefined();
   });
 });
