@@ -15,57 +15,61 @@ vi.mock("../api", async (original) => {
 const get = vi.mocked(api.get);
 const post = vi.mocked(api.post);
 
-function makeProposal(over: Partial<ProposalRow> & { id: string }): ProposalRow {
+function makeProposal(over: Partial<ProposalRow> & { id: number }): ProposalRow {
   return {
     kind: "decision",
-    status: "pending",
+    status: "open",
     sensitive: false,
     private: false,
-    text: `text of ${over.id}`,
+    text: `text of p${String(over.id)}`,
     target: null,
     session: { id: "s1", kind: "session", label: "Wave 3 wrap-up" },
     host: "claude-code",
     projectId: "p1",
     createdAt: "2026-12-10T08:00:00Z",
+    decidedAt: null,
+    undone: false,
     ...over,
   };
 }
 
-const COUNTS = { pending: 60, approved: 2, rejected: 1, withdrawn: 0 };
+const COUNTS = { open: 60, approved: 2, rejected: 1, withdrawn: 0 };
 
 function reply(url: URL): ProposalReply {
   const status = url.searchParams.get("status") ?? "";
   const page = Number(url.searchParams.get("page") ?? "1");
   if (status === "approved") {
     return {
-      items: [makeProposal({ id: "p9", status: "approved", reason: "agreed" })],
+      rows: [makeProposal({ id: 9, status: "approved", decidedAt: "2026-12-11T09:00:00Z" })],
+      page,
+      pages: 1,
       total: 2,
       counts: COUNTS,
-      page,
     };
   }
   if (page === 2) {
-    return { items: [makeProposal({ id: "p50" })], total: 60, counts: COUNTS, page };
+    return { rows: [makeProposal({ id: 50 })], page, pages: 2, total: 60, counts: COUNTS };
   }
   return {
-    items: [
+    rows: [
       makeProposal({
-        id: "p1",
+        id: 1,
         text: "Use <b>tables</b> for lists",
         target: { id: "e7", kind: "entry", label: "Old rule" },
       }),
-      makeProposal({ id: "p2", kind: "fact", sensitive: true, text: null, private: true }),
+      makeProposal({ id: 2, kind: "fact", sensitive: true, text: null, private: true }),
       makeProposal({
-        id: "p3",
+        id: 3,
         kind: "constraint",
         target: { id: "e8", kind: "entry", label: "gone", missing: true },
         session: null,
         host: null,
       }),
     ],
+    page,
+    pages: 2,
     total: 60,
     counts: COUNTS,
-    page,
   };
 }
 
@@ -101,7 +105,7 @@ describe("Proposals page", () => {
       "Withdrawn (0)",
     ]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=pending&page=1");
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=open&page=1");
   });
 
   it("lists id, kind, text, target, session, host, date and status in a real table", async () => {
@@ -141,6 +145,21 @@ describe("Proposals page", () => {
     expect(row.textContent).not.toContain("null");
   });
 
+  it("labels a proposal whose decision was undone", async () => {
+    get.mockResolvedValue({
+      rows: [makeProposal({ id: 1 }), makeProposal({ id: 2, undone: true })],
+      page: 1,
+      pages: 1,
+      total: 2,
+      counts: COUNTS,
+    });
+    show();
+    const table = await screen.findByRole("table", { name: "Proposals" });
+    const rows = within(table).getAllByRole("row");
+    expect((rows[1] as HTMLElement).textContent).not.toContain("undone");
+    expect((rows[2] as HTMLElement).textContent).toContain("undone");
+  });
+
   it("marks a dangling target as missing and a proposal with no session as owner / seed", async () => {
     show();
     const table = await screen.findByRole("table", { name: "Proposals" });
@@ -178,7 +197,7 @@ describe("Proposals page", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     await screen.findByText("text of p50");
-    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=pending&page=2");
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=open&page=2");
     expect(screen.getByRole("button", { name: "Next page" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -219,7 +238,7 @@ describe("Proposals page", () => {
   it("asks for every project when none is chosen", async () => {
     show(null);
     await screen.findByRole("table", { name: "Proposals" });
-    expect(get).toHaveBeenCalledWith("/api/proposals?status=pending&page=1");
+    expect(get).toHaveBeenCalledWith("/api/proposals?status=open&page=1");
   });
 
   it("says the list is not available yet when the route answers 404, without an alert", async () => {
@@ -238,7 +257,7 @@ describe("Proposals page", () => {
   });
 
   it("says so when a tab is empty", async () => {
-    get.mockResolvedValue({ items: [], total: 0, counts: COUNTS, page: 1 });
+    get.mockResolvedValue({ rows: [], page: 1, pages: 1, total: 0, counts: COUNTS });
     show();
     expect(await screen.findByText("No pending proposals.")).toBeTruthy();
   });

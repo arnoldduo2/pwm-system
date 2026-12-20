@@ -5,7 +5,6 @@ import { KindDot, StatusPill, Tag } from "../components/Pill";
 import { RefLink } from "../components/RefLink";
 import { describeError } from "../errors";
 import {
-  PROPOSAL_PAGE_SIZE,
   PROPOSAL_TABS,
   type ProposalReply,
   type ProposalRow,
@@ -64,10 +63,11 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
       <div className="detail">
         <div className="badges">
           <h2 id={headingId} className="id-chip">
-            Proposal {row.id}
+            Proposal p{row.id}
           </h2>
           <StatusPill status={row.status} of="proposal" />
           {row.private && <Tag>private</Tag>}
+          {row.undone && <Tag>undone</Tag>}
         </div>
         <h3>Proposal</h3>
         <p className="entry-text">
@@ -92,16 +92,10 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
           <dd className="mono">{row.projectId ?? "none"}</dd>
           <dt>Raised</dt>
           <dd className="mono">{row.createdAt}</dd>
-          {typeof row.decidedAt === "string" && (
+          {row.decidedAt !== null && (
             <>
               <dt>Decided</dt>
               <dd className="mono">{row.decidedAt}</dd>
-            </>
-          )}
-          {typeof row.reason === "string" && row.reason !== "" && !row.sensitive && (
-            <>
-              <dt>Reason</dt>
-              <dd>{row.reason}</dd>
             </>
           )}
         </dl>
@@ -116,7 +110,7 @@ export function Proposals() {
   const baseId = useId();
   const [tab, setTab] = useState<ProposalTab>("pending");
   const [page, setPage] = useState(1);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const [load, setLoad] = useState<Load | null>(null);
   const [counts, setCounts] = useState<Readonly<Record<string, number>> | null>(null);
   const tabRefs = useRef(new Map<ProposalTab, HTMLButtonElement>());
@@ -139,7 +133,7 @@ export function Proposals() {
       },
       (error: unknown) => {
         if (!live) return;
-        // The route is not built yet: an unknown address is "not available", not a failure.
+        // An older build has no such route: an unknown address is "not available", not a failure.
         if (error instanceof ApiError && error.code === "not-found") {
           setLoad({ key, status: "unavailable" });
           return;
@@ -185,9 +179,9 @@ export function Proposals() {
   };
 
   const current = load?.key === key ? load : null;
-  const rows = current?.status === "ready" ? current.reply.items : [];
+  const rows = current?.status === "ready" ? current.reply.rows : [];
   const total = current?.status === "ready" ? current.reply.total : 0;
-  const pages = Math.max(1, Math.ceil(total / PROPOSAL_PAGE_SIZE));
+  const pages = current?.status === "ready" ? Math.max(1, current.reply.pages) : 1;
   const open = rows.find((r) => r.id === openId) ?? null;
   const tabId = (t: ProposalTab): string => `${baseId}-tab-${t}`;
 
@@ -267,13 +261,13 @@ export function Proposals() {
                             <button
                               type="button"
                               className="link-button mono"
-                              aria-label={`Open proposal ${row.id}`}
+                              aria-label={`Open proposal p${String(row.id)}`}
                               aria-expanded={row.id === openId}
                               onClick={() => {
                                 setOpenId(row.id);
                               }}
                             >
-                              {row.id}
+                              p{row.id}
                             </button>
                           </th>
                           <td>
@@ -282,7 +276,8 @@ export function Proposals() {
                             </span>
                           </td>
                           <td className="cell-text">
-                            <Words row={row} /> {row.private && <Tag>private</Tag>}
+                            <Words row={row} /> {row.private && <Tag>private</Tag>}{" "}
+                            {row.undone && <Tag>undone</Tag>}
                           </td>
                           <td>
                             <Target row={row} />

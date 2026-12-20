@@ -1,8 +1,8 @@
 import type { Ref } from "../../src/ui/types";
 
 /**
- * The contract of `GET /api/proposals?project=<id>&status=<status>&page=<n>`. The route is not
- * built yet; these types live here, not in the server's types, until it is.
+ * The contract of `GET /api/proposals?project=<id>&status=<status>&page=<n>`, as the server
+ * session fixed it. These types live here until the server's `ProposalRow` reaches this branch.
  */
 
 /** The four tabs of the Proposals page. */
@@ -10,21 +10,21 @@ export type ProposalTab = "pending" | "approved" | "rejected" | "withdrawn";
 
 /**
  * The one place that maps a tab onto the status the route is asked for (and the key its count
- * comes back under). If the store's names differ, e.g. `open` for pending, change `status` here.
+ * comes back under). The store's names are `open`, `approved`, `rejected` and `withdrawn`.
  */
 export const PROPOSAL_TABS: readonly {
   readonly tab: ProposalTab;
   readonly label: string;
   readonly status: string;
 }[] = [
-  { tab: "pending", label: "Pending", status: "pending" },
+  { tab: "pending", label: "Pending", status: "open" },
   { tab: "approved", label: "Approved", status: "approved" },
   { tab: "rejected", label: "Rejected", status: "rejected" },
   { tab: "withdrawn", label: "Withdrawn", status: "withdrawn" },
 ];
 
 export interface ProposalRow {
-  readonly id: string;
+  readonly id: number;
   /** The kind of entry proposed: decision, fact, procedure, constraint… */
   readonly kind: string;
   readonly status: string;
@@ -40,17 +40,17 @@ export interface ProposalRow {
   readonly host: string | null;
   readonly projectId: string | null;
   readonly createdAt: string;
-  readonly decidedAt?: string | null;
-  readonly reason?: string | null;
+  readonly decidedAt: string | null;
+  /** The owner's decision on it was undone later. */
+  readonly undone: boolean;
 }
 
 export interface ProposalReply {
-  readonly items: ProposalRow[];
+  readonly rows: ProposalRow[];
+  readonly page: number;
+  readonly pages: number;
   /** Rows matching the asked status, over all pages. */
   readonly total: number;
-  /** Rows per status, keyed by the status names of `PROPOSAL_TABS`. */
+  /** Rows per status, whatever status was asked for, keyed as in `PROPOSAL_TABS`. */
   readonly counts: Readonly<Record<string, number>>;
-  readonly page: number;
 }
-
-export const PROPOSAL_PAGE_SIZE = 50;
