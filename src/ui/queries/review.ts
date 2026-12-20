@@ -18,11 +18,25 @@ type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
 const KINDS: readonly ReviewKind[] = ["discovery", "mark", "flag"];
 
+/**
+ * Does this proposal hold a sensitive entry's words? The one rule, over a payload and the ids of
+ * the entries it touches; `entrySensitive` says whether an entry is sensitive.
+ */
+export function proposalSensitiveWith(
+  payload: ProposalPayload,
+  entryIds: readonly (string | null)[],
+  entrySensitive: (id: string) => boolean,
+): boolean {
+  if (payload.entry?.sensitive === true || payload.patch?.sensitive === true) return true;
+  return entryIds.some((id) => id !== null && entrySensitive(id));
+}
+
 /** Does this proposal's text or target hold a sensitive entry's words? */
-function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
-  if (view.payload.entry?.sensitive === true || view.payload.patch?.sensitive === true) return true;
-  return [view.targetEntryId, view.resultEntryId].some(
-    (id) => id !== null && getEntry(db, id)?.sensitive === true,
+export function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
+  return proposalSensitiveWith(
+    view.payload,
+    [view.targetEntryId, view.resultEntryId],
+    (id) => getEntry(db, id)?.sensitive === true,
   );
 }
 
@@ -39,6 +53,31 @@ function bareProposal(view: ProposalView): ProposalView {
     payload,
     decisionReason: null,
     evidence: view.evidence.map((e) => ({ ...e, pointer: "" })),
+  };
+}
+
+/**
+ * A sensitive proposal as a confirm text may show it: the text, triggers, reason and evidence
+ * pointers are each the sensitive label, so the words never leave except by the entry reveal.
+ */
+export function labelledProposal(view: ProposalView): ProposalView {
+  const bare = bareProposal(view);
+  const { entry, patch } = bare.payload;
+  const payload: ProposalPayload = {
+    reason: SENSITIVE_LABEL,
+    ...(entry === undefined
+      ? {}
+      : { entry: { ...entry, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } }),
+    ...(patch === undefined
+      ? {}
+      : { patch: { ...patch, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } }),
+    ...(view.payload.pitfall === undefined ? {} : { pitfall: SENSITIVE_LABEL }),
+    ...(view.payload.instead === undefined ? {} : { instead: SENSITIVE_LABEL }),
+  };
+  return {
+    ...bare,
+    payload,
+    evidence: view.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL })),
   };
 }
 

@@ -52375,10 +52375,10 @@ function promptView(db, view) {
     projectName: owner === null ? null : getProject(db, owner)?.name ?? null
   };
 }
-function describeProposalOn(db, id, action) {
+function describeProposalOn(db, id, action, mask) {
   const view = getProposal(db, id);
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return renderDecisionPrompt(promptView(db, view), action);
+  return renderDecisionPrompt(promptView(db, mask === void 0 ? view : mask(view)), action);
 }
 function createLearningOps(ctx) {
   function hostActingSession(db, where) {
@@ -61025,395 +61025,18 @@ function refFor(db, id) {
   };
 }
 
-// src/ui/changes.ts
-var CHANGE_ACTIONS = [
-  "approve",
-  "reject",
-  "undo",
-  "mark",
-  "confirm",
-  "contradict",
-  "archive",
-  "dispute",
-  "settle",
-  "reinstate",
-  "close",
-  "verify"
-];
-var Reason2 = external_exports.string().max(600);
-var Id3 = external_exports.string().min(1).max(200);
-var ARGS2 = {
-  approve: external_exports.strictObject({
-    reason: Reason2.optional(),
-    confidence: external_exports.number().int().min(1).max(5).optional(),
-    entryId: Id3.optional(),
-    onConflict: external_exports.enum(["supersede", "keep-both", "dispute"]).optional(),
-    block: external_exports.boolean().optional()
-  }),
-  reject: external_exports.strictObject({ reason: Reason2.optional(), block: external_exports.boolean().optional() }),
-  undo: external_exports.strictObject({}),
-  mark: external_exports.strictObject({
-    kind: external_exports.enum(["helpful", "harmful"]),
-    severity: external_exports.number().int().min(1).max(5).optional(),
-    reason: Reason2.optional()
-  }),
-  confirm: external_exports.strictObject({}),
-  contradict: external_exports.strictObject({}),
-  archive: external_exports.strictObject({ block: external_exports.boolean().optional() }),
-  dispute: external_exports.strictObject({ other: Id3 }),
-  settle: external_exports.strictObject({ loser: Id3 }),
-  reinstate: external_exports.strictObject({}),
-  close: external_exports.strictObject({
-    outcome: external_exports.enum(["confirmed", "rejected", "approved", "withdrawn", "restored", "retired"]),
-    reason: Reason2.optional()
-  }),
-  verify: external_exports.strictObject({
-    evidence: external_exports.strictObject({
-      kind: external_exports.string().min(1).max(40),
-      pointer: external_exports.string().min(1).max(300)
-    })
-  })
-};
-function parseArgs2(action, raw) {
-  const parsed = ARGS2[action].safeParse(raw ?? {});
-  if (!parsed.success) throw new BadRequest("bad args");
-  return parsed.data;
-}
-function statusLine(db, id) {
-  const found = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(id);
-  if (found === void 0) throw new NotFoundError(`Proposal ${String(id)}`);
-  return `
-Status: ${String(found["status"])}.`;
-}
-var proposalNumber = (target) => {
-  if (!/^[1-9][0-9]{0,8}$/.test(target)) throw new BadRequest("bad target");
-  return Number(target);
-};
-function entryTarget(value) {
-  if (!Id3.safeParse(value).success) throw new BadRequest("bad target");
-  return value;
-}
-function said(args, ...keys) {
-  const labels = {
-    reason: "Reason",
-    confidence: "Confidence",
-    entryId: "Entry id"
-  };
-  return keys.filter((key) => args[key] !== void 0).map((key) => `
-${labels[key] ?? key}: ${String(args[key])}`).join("");
-}
-function entryText(db, id) {
-  entryTarget(id);
-  const entry = getEntry(db, id);
-  const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
-  if (forgotten) throw new NotFoundError(`Entry ${id}`);
-  return entry.sensitive ? { text: SENSITIVE_LABEL, sensitive: true, revealed: entry.text } : { text: entry.text, sensitive: false, revealed: entry.text };
-}
-function single(db, sentence3, entryId, warning) {
-  const entry = entryText(db, entryId);
-  const shown4 = `${sentence3}
-
-${entry.text}`;
-  return {
-    shown: shown4,
-    // A sensitive entry: the hash binds what the reveal returned to this very confirm text, so a
-    // reveal alone authorises nothing and a hash for one action fits no other.
-    expected: shownHash(entry.sensitive ? `${shown4}
-${shownHash(entry.revealed)}` : shown4),
-    sensitive: entry.sensitive,
-    warning
-  };
-}
-function plain2(preview2) {
-  return { ...preview2, expected: shownHash(preview2.shown) };
-}
-function preview(db, action, target, rawArgs) {
-  switch (action) {
-    case "approve":
-    case "reject": {
-      const args = parseArgs2(action, rawArgs);
-      const id = proposalNumber(target);
-      let shown4 = describeProposalOn(db, id, action) + statusLine(db, id);
-      const onConflict = "onConflict" in args ? args.onConflict : void 0;
-      if (onConflict !== void 0) shown4 += `
-If it conflicts: ${onConflict}.`;
-      if (args.block === false) shown4 += "\nThe text is not added to the block list.";
-      shown4 += said(args, "reason", "confidence", "entryId");
-      const change = action === "approve" ? {
-        action: "approve",
-        proposalId: id,
-        ...onConflict === void 0 ? {} : { onConflict }
-      } : null;
-      return plain2({
-        shown: shown4,
-        sensitive: false,
-        warning: change === null ? null : linkWarning(db, change)
-      });
-    }
-    case "undo": {
-      parseArgs2(action, rawArgs);
-      const id = proposalNumber(target);
-      const shown4 = `Undo the decision on proposal ${String(id)}.
-
-${describeProposalOn(db, id, "approve")}${statusLine(db, id)}`;
-      return plain2({
-        shown: shown4,
-        sensitive: false,
-        warning: linkWarning(db, { action: "undo", proposalId: id })
-      });
-    }
-    case "verify": {
-      const args = parseArgs2(action, rawArgs);
-      const id = proposalNumber(target);
-      const shown4 = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}
-
-${describeProposalOn(db, id, "approve")}${statusLine(db, id)}`;
-      return plain2({ shown: shown4, sensitive: false, warning: null });
-    }
-    case "mark": {
-      const args = parseArgs2(action, rawArgs);
-      const severity = args.severity === void 0 ? "" : `, severity ${String(args.severity)}`;
-      return single(
-        db,
-        `Mark ${target} as ${args.kind}${severity}.${said(args, "reason")}`,
-        target,
-        null
-      );
-    }
-    case "confirm":
-      parseArgs2(action, rawArgs);
-      return single(db, `Confirm ${target}: you restate it as still true.`, target, null);
-    case "contradict":
-      parseArgs2(action, rawArgs);
-      return single(db, `Contradict ${target}: you say it is no longer true.`, target, null);
-    case "archive": {
-      const args = parseArgs2(action, rawArgs);
-      const block = args.block === true ? " Its text is also blocked from being proposed again." : "";
-      return single(
-        db,
-        `Archive ${target}. It leaves use; reinstating brings it back.${block}`,
-        target,
-        linkWarning(db, { action: "archive", entryId: entryTarget(target) })
-      );
-    }
-    case "reinstate":
-      parseArgs2(action, rawArgs);
-      return single(
-        db,
-        `Reinstate ${target}: it comes back into use.`,
-        target,
-        linkWarning(db, { action: "reinstate", entryId: entryTarget(target) })
-      );
-    case "dispute":
-    case "settle": {
-      const args = parseArgs2(action, rawArgs);
-      const other = "other" in args ? args.other : args.loser;
-      const first = entryText(db, target);
-      const second = entryText(db, other);
-      const sentence3 = action === "dispute" ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.` : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
-      const either = first.sensitive || second.sensitive;
-      const shown4 = `${sentence3}
-
-${target}: ${first.text}
-${other}: ${second.text}`;
-      return {
-        shown: shown4,
-        // No reveal covers two entries, so a pair holding a sensitive one cannot be confirmed here.
-        expected: either ? null : shownHash(shown4),
-        sensitive: either,
-        warning: action === "settle" ? linkWarning(db, { action: "settle", winner: target, loser: other }) : null
-      };
-    }
-    case "close": {
-      const args = parseArgs2(action, rawArgs);
-      const id = proposalNumber(target);
-      const item = getItemRow(db, id);
-      if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
-      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}`;
-      if (item.entryId === null) return plain2({ shown: sentence3, sensitive: false, warning: null });
-      return single(db, sentence3, item.entryId, null);
-    }
-  }
-}
-var asText = (value) => typeof value === "string" ? value : "";
-function queryArgs(url2) {
-  const args = {};
-  for (const [key, value] of url2.searchParams) {
-    if (["action", "target", "evidenceKind", "evidencePointer"].includes(key)) continue;
-    if (value === "true" || value === "false") args[key] = value === "true";
-    else if (/^[0-9]+$/.test(value) && (key === "severity" || key === "confidence")) {
-      args[key] = Number(value);
-    } else args[key] = value;
-  }
-  const kind = url2.searchParams.get("evidenceKind");
-  const pointer2 = url2.searchParams.get("evidencePointer");
-  if (kind !== null || pointer2 !== null) {
-    args["evidence"] = { kind: kind ?? "", pointer: pointer2 ?? "" };
-  }
-  return args;
-}
-function actionOf(value) {
-  const found = CHANGE_ACTIONS.find((a) => a === value);
-  if (found === void 0) throw new BadRequest("unknown action");
-  return found;
-}
-function same3(a, b) {
-  const left = crypto8.createHash("sha256").update(a).digest();
-  const right = crypto8.createHash("sha256").update(b).digest();
-  return crypto8.timingSafeEqual(left, right);
-}
-var KNOWN_REFUSALS = [
-  /^Entry .+ is \w+\. Only an active entry can be archived\.$/,
-  /^Entry .+ is \w+\. Only an archived or replaced one comes back\.$/,
-  /^Review item \d+ waits on a proposal\./,
-  /^An item a mark raised closes as one of:/,
-  /^Entry .+ is \w+; only an active entry can be used here\.$/,
-  /^An entry cannot be linked to itself\.$/,
-  /belong to different projects\. Knowledge is never linked across projects\.$/,
-  /^Entry .+ is .+; only an active entry can win\.$/,
-  /^.+ is not a side of dispute \d+\.$/,
-  /^Entry .+ is \w+, not (active|superseded)\.$/
-];
-function isKnownRefusal(err) {
-  if (err instanceof StaleWriteError || err instanceof AlreadyMarkedError) return true;
-  if (err instanceof PayloadRefusedError) return true;
-  return err instanceof Error && err.constructor === Error && KNOWN_REFUSALS.some((known) => known.test(err.message));
-}
-function refusal(err) {
-  if (err instanceof ZodError) throw new BadRequest("bad args");
-  if (isKnownRefusal(err)) throw new Refused(err.message);
-  throw err;
-}
-function registerChangeRoutes(add) {
-  add("GET", "/api/changes/preview", ({ db, url: url2 }) => {
-    const action = actionOf(url2.searchParams.get("action"));
-    const target = (url2.searchParams.get("target") ?? "").trim();
-    if (target === "") throw new BadRequest("no target");
-    const result = preview(viewOf(db), action, target, queryArgs(url2));
-    return {
-      shown: result.shown,
-      shownHash: result.sensitive ? "" : result.expected ?? "",
-      warning: result.warning,
-      sensitive: result.sensitive
-    };
-  });
-  add("POST", "/api/changes", ({ service, body }) => {
-    if (typeof body !== "object" || body === null) throw new BadRequest("no body");
-    const input2 = body;
-    const action = actionOf(input2["action"]);
-    const target = asText(input2["target"]).trim();
-    const given = asText(input2["shownHash"]);
-    if (target === "") throw new BadRequest("no target");
-    const sent = input2["args"];
-    const rawArgs = sent === void 0 ? {} : sent;
-    if (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs)) {
-      throw new BadRequest("bad args");
-    }
-    parseArgs2(action, rawArgs);
-    if (["approve", "reject", "undo", "verify", "close"].includes(action)) proposalNumber(target);
-    else entryTarget(target);
-    const call = {
-      via: "owner-ui",
-      guard: (wdb) => {
-        const current = preview(wdb, action, target, rawArgs);
-        if (current.expected === null || given === "" || !same3(given, current.expected)) {
-          throw new ShownMismatch("shown text changed");
-        }
-      }
-    };
-    try {
-      return apply(service, action, target, rawArgs, call);
-    } catch (err) {
-      return refusal(err);
-    }
-  });
-}
-function apply(service, action, target, rawArgs, via) {
-  switch (action) {
-    case "approve": {
-      const args = parseArgs2(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via);
-    }
-    case "reject": {
-      const args = parseArgs2(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via);
-    }
-    case "undo":
-      return service.ownerUndo(proposalNumber(target), via);
-    case "mark": {
-      const args = parseArgs2(action, rawArgs);
-      return service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via);
-    }
-    case "confirm":
-      return service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via);
-    case "contradict":
-      return service.ownerSignal({ entryId: target, signal: "overridden" }, via);
-    case "archive": {
-      const args = parseArgs2(action, rawArgs);
-      return service.archiveEntry({ id: target, ...args }, via);
-    }
-    case "dispute":
-      return service.openDispute({ first: target, second: parseArgs2(action, rawArgs).other }, via);
-    case "settle":
-      return service.settleDispute(
-        { winner: target, loser: parseArgs2(action, rawArgs).loser },
-        via
-      );
-    case "reinstate":
-      return service.reinstate({ id: target }, via);
-    case "close": {
-      const args = parseArgs2(action, rawArgs);
-      service.ownerCloseItem({ id: proposalNumber(target), ...args }, via);
-      return { closed: proposalNumber(target), outcome: args.outcome };
-    }
-    case "verify":
-      return service.ownerVerifyFinding(
-        { proposalId: proposalNumber(target), evidence: parseArgs2(action, rawArgs).evidence },
-        via
-      );
-  }
-}
-
-// src/ui/session-title.ts
-var HOSTS2 = [
-  ["claude-code", "Claude Code"],
-  ["codex", "Codex"],
-  ["opencode", "OpenCode"],
-  ["antigravity", "Antigravity"],
-  ["mcp", "MCP"]
-];
-var hostLabel = (host) => HOSTS2.find(([id]) => id === host)?.[1] ?? host;
-function newestRecordTitles(db, sessionId) {
-  const rows4 = db.sqlite.prepare(
-    `SELECT r.session_id AS session_id, r.title AS title FROM session_record r
-       WHERE r.seq = (SELECT MAX(seq) FROM session_record WHERE session_id = r.session_id)
-       ${sessionId === void 0 ? "" : "AND r.session_id = ?"}`
-  ).all(...sessionId === void 0 ? [] : [sessionId]);
-  const titles = /* @__PURE__ */ new Map();
-  for (const r of rows4) {
-    if (typeof r["session_id"] === "string" && typeof r["title"] === "string") {
-      titles.set(r["session_id"], r["title"]);
-    }
-  }
-  return titles;
-}
-function sessionTitle(session, newest) {
-  if (newest !== void 0 && newest.trim() !== "") return newest;
-  return `${hostLabel(session.host)} session, ${session.startedAt.slice(0, 10)}`;
-}
-
 // src/ui/queries/entries.ts
 var PAGE_SIZE = 50;
-var asText2 = (value) => typeof value === "string" ? value : "";
+var asText = (value) => typeof value === "string" ? value : "";
 var asNumber = (value) => typeof value === "number" ? value : 0;
 function sourcesOf(db) {
   const found = /* @__PURE__ */ new Map();
   const take = (sql) => {
     for (const r of db.sqlite.prepare(sql).all()) {
-      const id = asText2(r["entry_id"]);
+      const id = asText(r["entry_id"]);
       if (found.has(id)) continue;
       found.set(id, {
-        sessionId: asText2(r["session_id"]),
+        sessionId: asText(r["session_id"]),
         host: typeof r["host"] === "string" ? r["host"] : null
       });
     }
@@ -61439,7 +61062,7 @@ function allMeta(db) {
        LEFT JOIN project p ON p.id = e.project_id
        WHERE e.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`
   ).all();
-  const ids3 = found.map((r) => asText2(r["id"]));
+  const ids3 = found.map((r) => asText(r["id"]));
   const waiting = unconfirmedIds(db, ids3);
   const disputed = /* @__PURE__ */ new Set();
   for (const d of openDisputesOf(db, ids3)) {
@@ -61448,14 +61071,14 @@ function allMeta(db) {
   }
   const sources = sourcesOf(db);
   return found.map((r) => {
-    const id = asText2(r["id"]);
-    const stored = asText2(r["state"]);
+    const id = asText(r["id"]);
+    const stored = asText(r["state"]);
     const state = stored === "archived" || stored === "superseded" ? stored : disputed.has(id) ? "disputed" : "active";
     const from = sources.get(id);
     return {
       id,
-      type: asText2(r["type"]),
-      scope: asText2(r["scope"]),
+      type: asText(r["type"]),
+      scope: asText(r["scope"]),
       projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
       state,
       critical: r["critical"] === 1,
@@ -61463,7 +61086,7 @@ function allMeta(db) {
       sensitive: r["sensitive"] === 1,
       private: r["visibility"] === "private",
       confidence: asNumber(r["confidence"]),
-      updatedAt: asText2(r["updated_at"]),
+      updatedAt: asText(r["updated_at"]),
       source: from === void 0 ? { host: null, sessionId: null } : { ...from }
     };
   });
@@ -61526,7 +61149,7 @@ function searchEntryRows(db, url2) {
   const metas = new Map(allMeta(db).map((m) => [m.id, m]));
   const rows4 = [];
   for (const r of found) {
-    const meta3 = metas.get(asText2(r["id"]));
+    const meta3 = metas.get(asText(r["id"]));
     if (meta3 === void 0) continue;
     rows4.push(
       placeholder({
@@ -61541,7 +61164,7 @@ function refsTo(db, ids3) {
   return ids3.map((id) => refFor(db, id));
 }
 function column(db, sql, ...params) {
-  return db.sqlite.prepare(sql).all(...params).map((r) => asText2(Object.values(r)[0]));
+  return db.sqlite.prepare(sql).all(...params).map((r) => asText(Object.values(r)[0]));
 }
 function linkedFrom(db, id) {
   const found = /* @__PURE__ */ new Map();
@@ -61575,7 +61198,7 @@ function linkedFrom(db, id) {
        WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.entries') WHERE value = ?)
        ORDER BY created_at`
   ).all(id)) {
-    add({ id: asText2(r["id"]), kind: "record", label: asText2(r["title"]) });
+    add({ id: asText(r["id"]), kind: "record", label: asText(r["title"]) });
   }
   return [...found.values()];
 }
@@ -61593,8 +61216,8 @@ function entryPage(db, id) {
       reason: r.reason
     })),
     evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => {
-      const kind = asText2(r["kind"]);
-      const pointer2 = asText2(r["pointer"]);
+      const kind = asText(r["kind"]);
+      const pointer2 = asText(r["pointer"]);
       return kind === "entry" ? { kind, pointer: pointer2, ref: refFor(db, pointer2) } : { kind, pointer: pointer2 };
     }),
     replaces: refsTo(
@@ -61628,98 +61251,17 @@ function registerEntryRoutes(add) {
   });
 }
 
-// src/ui/queries/documents.ts
-var asText3 = (value) => typeof value === "string" ? value : "";
-var CONTENT_CHARS = 6e4;
-var rowOf3 = (a) => ({
-  id: a.id,
-  projectId: a.projectId,
-  kind: a.kind,
-  title: a.title,
-  path: a.originPath,
-  changedAt: a.updatedAt,
-  versions: a.versions
-});
-var SORTS2 = {
-  date: (a, b) => b.changedAt.localeCompare(a.changedAt),
-  kind: (a, b) => a.kind.localeCompare(b.kind),
-  project: (a, b) => a.projectId.localeCompare(b.projectId),
-  title: (a, b) => a.title.localeCompare(b.title)
-};
-function listDocumentRows(db, url2) {
-  const project = url2.searchParams.get("project") ?? "";
-  const sort = SORTS2[url2.searchParams.get("sort") ?? ""] ?? SORTS2["date"];
-  const found = db.sqlite.prepare(`SELECT id FROM artifact ${project === "" ? "" : "WHERE project_id = ?"}`).all(...project === "" ? [] : [project]);
-  const hits = [];
-  for (const r of found) {
-    const a = getArtifact(db, asText3(r["id"]));
-    if (a !== null) hits.push(rowOf3(a));
-  }
-  hits.sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
-  const page = pageOf(url2);
-  return {
-    rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    page,
-    pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
-    total: hits.length
-  };
-}
-function sessionRef(db, id) {
-  const s = db.sqlite.prepare("SELECT host, started_at FROM session WHERE id = ?").get(id);
-  if (s === void 0) return { id, kind: "session", label: id, missing: true };
-  const title = sessionTitle(
-    { host: asText3(s["host"]), startedAt: asText3(s["started_at"]) },
-    newestRecordTitles(db, id).get(id)
-  );
-  return { id, kind: "session", label: title };
-}
-function documentPage(db, id) {
-  const artifact = getArtifact(db, id);
-  if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
-  const read4 = readArtifact(db, id, { maxChars: CONTENT_CHARS });
-  const sessionIds = /* @__PURE__ */ new Set();
-  const own2 = db.sqlite.prepare("SELECT session_id FROM artifact WHERE id = ?").get(id);
-  if (typeof own2?.["session_id"] === "string" && own2["session_id"] !== "") {
-    sessionIds.add(own2["session_id"]);
-  }
-  for (const r of db.sqlite.prepare(
-    `SELECT DISTINCT session_id FROM session_record
-       WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.artifacts') WHERE value = ?)`
-  ).all(id)) {
-    sessionIds.add(asText3(r["session_id"]));
-  }
-  const entryIds = db.sqlite.prepare(
-    `SELECT DISTINCT entry_id FROM evidence_reference
-       WHERE kind = 'artifact' AND pointer = ? AND entry_id IS NOT NULL ORDER BY entry_id`
-  ).all(id).map((r) => asText3(r["entry_id"]));
-  return {
-    document: rowOf3(artifact),
-    versions: artifactVersions(db, id).map((v) => ({
-      version: v.version,
-      contentHash: v.contentHash,
-      size: v.size,
-      capturedAt: v.capturedAt
-    })),
-    sessions: [...sessionIds].map((s) => sessionRef(db, s)),
-    entries: entryIds.map((e) => refFor(db, e)),
-    content: read4.from === "none" ? null : read4.text
-  };
-}
-function registerDocumentRoutes(add) {
-  add("GET", "/api/documents", ({ db, url: url2 }) => listDocumentRows(viewOf(db), url2));
-  add(
-    "GET",
-    "/api/documents/:id",
-    ({ db, params }) => documentPage(viewOf(db), params["id"] ?? "")
-  );
-}
-
 // src/ui/queries/review.ts
 var KINDS = ["discovery", "mark", "flag"];
+function proposalSensitiveWith(payload, entryIds, entrySensitive) {
+  if (payload.entry?.sensitive === true || payload.patch?.sensitive === true) return true;
+  return entryIds.some((id) => id !== null && entrySensitive(id));
+}
 function proposalSensitive(db, view) {
-  if (view.payload.entry?.sensitive === true || view.payload.patch?.sensitive === true) return true;
-  return [view.targetEntryId, view.resultEntryId].some(
-    (id) => id !== null && getEntry(db, id)?.sensitive === true
+  return proposalSensitiveWith(
+    view.payload,
+    [view.targetEntryId, view.resultEntryId],
+    (id) => getEntry(db, id)?.sensitive === true
   );
 }
 function bareProposal(view) {
@@ -61734,6 +61276,22 @@ function bareProposal(view) {
     payload,
     decisionReason: null,
     evidence: view.evidence.map((e) => ({ ...e, pointer: "" }))
+  };
+}
+function labelledProposal(view) {
+  const bare = bareProposal(view);
+  const { entry, patch } = bare.payload;
+  const payload = {
+    reason: SENSITIVE_LABEL,
+    ...entry === void 0 ? {} : { entry: { ...entry, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } },
+    ...patch === void 0 ? {} : { patch: { ...patch, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } },
+    ...view.payload.pitfall === void 0 ? {} : { pitfall: SENSITIVE_LABEL },
+    ...view.payload.instead === void 0 ? {} : { instead: SENSITIVE_LABEL }
+  };
+  return {
+    ...bare,
+    payload,
+    evidence: view.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL }))
   };
 }
 function proposalOf(db, view) {
@@ -61858,8 +61416,600 @@ function registerReviewRoutes(add) {
   });
 }
 
-// src/ui/queries/sessions.ts
+// src/ui/changes.ts
+var CHANGE_ACTIONS = [
+  "approve",
+  "reject",
+  "undo",
+  "mark",
+  "confirm",
+  "contradict",
+  "archive",
+  "dispute",
+  "settle",
+  "reinstate",
+  "close",
+  "verify"
+];
+var Reason2 = external_exports.string().max(600);
+var Id3 = external_exports.string().min(1).max(200);
+var ARGS2 = {
+  approve: external_exports.strictObject({
+    reason: Reason2.optional(),
+    confidence: external_exports.number().int().min(1).max(5).optional(),
+    entryId: Id3.optional(),
+    onConflict: external_exports.enum(["supersede", "keep-both", "dispute"]).optional(),
+    block: external_exports.boolean().optional()
+  }),
+  reject: external_exports.strictObject({ reason: Reason2.optional(), block: external_exports.boolean().optional() }),
+  undo: external_exports.strictObject({}),
+  mark: external_exports.strictObject({
+    kind: external_exports.enum(["helpful", "harmful"]),
+    severity: external_exports.number().int().min(1).max(5).optional(),
+    reason: Reason2.optional()
+  }),
+  confirm: external_exports.strictObject({}),
+  contradict: external_exports.strictObject({}),
+  archive: external_exports.strictObject({ block: external_exports.boolean().optional() }),
+  dispute: external_exports.strictObject({ other: Id3 }),
+  settle: external_exports.strictObject({ loser: Id3 }),
+  reinstate: external_exports.strictObject({}),
+  close: external_exports.strictObject({
+    outcome: external_exports.enum(["confirmed", "rejected", "approved", "withdrawn", "restored", "retired"]),
+    reason: Reason2.optional()
+  }),
+  verify: external_exports.strictObject({
+    evidence: external_exports.strictObject({
+      kind: external_exports.string().min(1).max(40),
+      pointer: external_exports.string().min(1).max(300)
+    })
+  })
+};
+function parseArgs2(action, raw) {
+  const parsed = ARGS2[action].safeParse(raw ?? {});
+  if (!parsed.success) throw new BadRequest("bad args");
+  return parsed.data;
+}
+function statusLine(db, id) {
+  const found = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(id);
+  if (found === void 0) throw new NotFoundError(`Proposal ${String(id)}`);
+  return `
+Status: ${String(found["status"])}.`;
+}
+var proposalNumber = (target) => {
+  if (!/^[1-9][0-9]{0,8}$/.test(target)) throw new BadRequest("bad target");
+  return Number(target);
+};
+function entryTarget(value) {
+  if (!Id3.safeParse(value).success) throw new BadRequest("bad target");
+  return value;
+}
+function proposalPrompt(db, id, action) {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  const sensitive = proposalSensitive(db, view);
+  return {
+    text: describeProposalOn(db, id, action, sensitive ? labelledProposal : void 0),
+    sensitive
+  };
+}
+function said(args, ...keys) {
+  const labels = {
+    reason: "Reason",
+    confidence: "Confidence",
+    entryId: "Entry id"
+  };
+  return keys.filter((key) => args[key] !== void 0).map((key) => `
+${labels[key] ?? key}: ${JSON.stringify(args[key])}`).join("");
+}
+function entryText(db, id) {
+  entryTarget(id);
+  const entry = getEntry(db, id);
+  const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
+  if (forgotten) throw new NotFoundError(`Entry ${id}`);
+  return entry.sensitive ? { text: SENSITIVE_LABEL, sensitive: true, revealed: entry.text } : { text: entry.text, sensitive: false, revealed: entry.text };
+}
+function single(db, sentence3, entryId, warning) {
+  const entry = entryText(db, entryId);
+  const shown4 = `${sentence3}
+
+${entry.text}`;
+  return {
+    shown: shown4,
+    // A sensitive entry: the hash binds what the reveal returned to this very confirm text, so a
+    // reveal alone authorises nothing and a hash for one action fits no other.
+    expected: shownHash(entry.sensitive ? `${shown4}
+${shownHash(entry.revealed)}` : shown4),
+    sensitive: entry.sensitive,
+    warning
+  };
+}
+function plain2(preview2) {
+  return { ...preview2, expected: shownHash(preview2.shown) };
+}
+function preview(db, action, target, rawArgs) {
+  switch (action) {
+    case "approve":
+    case "reject": {
+      const args = parseArgs2(action, rawArgs);
+      const id = proposalNumber(target);
+      const prompt = proposalPrompt(db, id, action);
+      let shown4 = prompt.text + statusLine(db, id);
+      const onConflict = "onConflict" in args ? args.onConflict : void 0;
+      if (onConflict !== void 0) shown4 += `
+If it conflicts: ${onConflict}.`;
+      if (args.block === false) shown4 += "\nThe text is not added to the block list.";
+      shown4 += said(args, "reason", "confidence", "entryId");
+      const change = action === "approve" ? {
+        action: "approve",
+        proposalId: id,
+        ...onConflict === void 0 ? {} : { onConflict }
+      } : null;
+      return plain2({
+        shown: shown4,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
+        warning: change === null ? null : linkWarning(db, change)
+      });
+    }
+    case "undo": {
+      parseArgs2(action, rawArgs);
+      const id = proposalNumber(target);
+      const prompt = proposalPrompt(db, id, "approve");
+      const shown4 = `Undo the decision on proposal ${String(id)}.
+
+${prompt.text}${statusLine(db, id)}`;
+      return plain2({
+        shown: shown4,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
+        warning: linkWarning(db, { action: "undo", proposalId: id })
+      });
+    }
+    case "verify": {
+      const args = parseArgs2(action, rawArgs);
+      const id = proposalNumber(target);
+      const prompt = proposalPrompt(db, id, "approve");
+      const shown4 = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}
+
+${prompt.text}${statusLine(db, id)}`;
+      return plain2({
+        shown: shown4,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
+        warning: null
+      });
+    }
+    case "mark": {
+      const args = parseArgs2(action, rawArgs);
+      const severity = args.severity === void 0 ? "" : `, severity ${String(args.severity)}`;
+      return single(
+        db,
+        `Mark ${target} as ${args.kind}${severity}.${said(args, "reason")}`,
+        target,
+        null
+      );
+    }
+    case "confirm":
+      parseArgs2(action, rawArgs);
+      return single(db, `Confirm ${target}: you restate it as still true.`, target, null);
+    case "contradict":
+      parseArgs2(action, rawArgs);
+      return single(db, `Contradict ${target}: you say it is no longer true.`, target, null);
+    case "archive": {
+      const args = parseArgs2(action, rawArgs);
+      const block = args.block === true ? " Its text is also blocked from being proposed again." : "";
+      return single(
+        db,
+        `Archive ${target}. It leaves use; reinstating brings it back.${block}`,
+        target,
+        linkWarning(db, { action: "archive", entryId: entryTarget(target) })
+      );
+    }
+    case "reinstate":
+      parseArgs2(action, rawArgs);
+      return single(
+        db,
+        `Reinstate ${target}: it comes back into use.`,
+        target,
+        linkWarning(db, { action: "reinstate", entryId: entryTarget(target) })
+      );
+    case "dispute":
+    case "settle": {
+      const args = parseArgs2(action, rawArgs);
+      const other = "other" in args ? args.other : args.loser;
+      const first = entryText(db, target);
+      const second = entryText(db, other);
+      const sentence3 = action === "dispute" ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.` : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
+      const either = first.sensitive || second.sensitive;
+      const shown4 = `${sentence3}
+
+${target}: ${first.text}
+${other}: ${second.text}`;
+      return {
+        shown: shown4,
+        // No reveal covers two entries, so a pair holding a sensitive one cannot be confirmed here.
+        expected: either ? null : shownHash(shown4),
+        sensitive: either,
+        warning: action === "settle" ? linkWarning(db, { action: "settle", winner: target, loser: other }) : null
+      };
+    }
+    case "close": {
+      const args = parseArgs2(action, rawArgs);
+      const id = proposalNumber(target);
+      const item = getItemRow(db, id);
+      if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
+      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}`;
+      if (item.entryId === null) return plain2({ shown: sentence3, sensitive: false, warning: null });
+      return single(db, sentence3, item.entryId, null);
+    }
+  }
+}
+var asText2 = (value) => typeof value === "string" ? value : "";
+function queryArgs(url2) {
+  const args = {};
+  for (const [key, value] of url2.searchParams) {
+    if (["action", "target", "evidenceKind", "evidencePointer"].includes(key)) continue;
+    if (value === "true" || value === "false") args[key] = value === "true";
+    else if (/^[0-9]+$/.test(value) && (key === "severity" || key === "confidence")) {
+      args[key] = Number(value);
+    } else args[key] = value;
+  }
+  const kind = url2.searchParams.get("evidenceKind");
+  const pointer2 = url2.searchParams.get("evidencePointer");
+  if (kind !== null || pointer2 !== null) {
+    args["evidence"] = { kind: kind ?? "", pointer: pointer2 ?? "" };
+  }
+  return args;
+}
+function actionOf(value) {
+  const found = CHANGE_ACTIONS.find((a) => a === value);
+  if (found === void 0) throw new BadRequest("unknown action");
+  return found;
+}
+function same3(a, b) {
+  const left = crypto8.createHash("sha256").update(a).digest();
+  const right = crypto8.createHash("sha256").update(b).digest();
+  return crypto8.timingSafeEqual(left, right);
+}
+var KNOWN_REFUSALS = [
+  /^Entry .+ is \w+\. Only an active entry can be archived\.$/,
+  /^Entry .+ is \w+\. Only an archived or replaced one comes back\.$/,
+  /^Review item \d+ waits on a proposal\./,
+  /^An item a mark raised closes as one of:/,
+  /^Entry .+ is \w+; only an active entry can be used here\.$/,
+  /^An entry cannot be linked to itself\.$/,
+  /belong to different projects\. Knowledge is never linked across projects\.$/,
+  /^Entry .+ is .+; only an active entry can win\.$/,
+  /^.+ is not a side of dispute \d+\.$/,
+  /^Entry .+ is \w+, not (active|superseded)\.$/
+];
+function isKnownRefusal(err) {
+  if (err instanceof StaleWriteError || err instanceof AlreadyMarkedError) return true;
+  if (err instanceof PayloadRefusedError) return true;
+  return err instanceof Error && err.constructor === Error && KNOWN_REFUSALS.some((known) => known.test(err.message));
+}
+function refusal(err) {
+  if (err instanceof ZodError) throw new BadRequest("bad args");
+  if (isKnownRefusal(err)) throw new Refused(err.message);
+  throw err;
+}
+function registerChangeRoutes(add) {
+  add("GET", "/api/changes/preview", ({ db, url: url2 }) => {
+    const action = actionOf(url2.searchParams.get("action"));
+    const target = (url2.searchParams.get("target") ?? "").trim();
+    if (target === "") throw new BadRequest("no target");
+    const result = preview(viewOf(db), action, target, queryArgs(url2));
+    return {
+      shown: result.shown,
+      shownHash: result.sensitive && result.blind !== true ? "" : result.expected ?? "",
+      warning: result.warning,
+      sensitive: result.sensitive
+    };
+  });
+  add("POST", "/api/changes", ({ service, body }) => {
+    if (typeof body !== "object" || body === null) throw new BadRequest("no body");
+    const input2 = body;
+    const action = actionOf(input2["action"]);
+    const target = asText2(input2["target"]).trim();
+    const given = asText2(input2["shownHash"]);
+    if (target === "") throw new BadRequest("no target");
+    const sent = input2["args"];
+    const rawArgs = sent === void 0 ? {} : sent;
+    if (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs)) {
+      throw new BadRequest("bad args");
+    }
+    parseArgs2(action, rawArgs);
+    if (["approve", "reject", "undo", "verify", "close"].includes(action)) proposalNumber(target);
+    else entryTarget(target);
+    const call = {
+      via: "owner-ui",
+      guard: (wdb) => {
+        const current = preview(wdb, action, target, rawArgs);
+        if (current.expected === null || given === "" || !same3(given, current.expected)) {
+          throw new ShownMismatch("shown text changed");
+        }
+      }
+    };
+    try {
+      return apply(service, action, target, rawArgs, call);
+    } catch (err) {
+      return refusal(err);
+    }
+  });
+}
+function apply(service, action, target, rawArgs, via) {
+  switch (action) {
+    case "approve": {
+      const args = parseArgs2(action, rawArgs);
+      return service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via);
+    }
+    case "reject": {
+      const args = parseArgs2(action, rawArgs);
+      return service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via);
+    }
+    case "undo":
+      return service.ownerUndo(proposalNumber(target), via);
+    case "mark": {
+      const args = parseArgs2(action, rawArgs);
+      return service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via);
+    }
+    case "confirm":
+      return service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via);
+    case "contradict":
+      return service.ownerSignal({ entryId: target, signal: "overridden" }, via);
+    case "archive": {
+      const args = parseArgs2(action, rawArgs);
+      return service.archiveEntry({ id: target, ...args }, via);
+    }
+    case "dispute":
+      return service.openDispute({ first: target, second: parseArgs2(action, rawArgs).other }, via);
+    case "settle":
+      return service.settleDispute(
+        { winner: target, loser: parseArgs2(action, rawArgs).loser },
+        via
+      );
+    case "reinstate":
+      return service.reinstate({ id: target }, via);
+    case "close": {
+      const args = parseArgs2(action, rawArgs);
+      service.ownerCloseItem({ id: proposalNumber(target), ...args }, via);
+      return { closed: proposalNumber(target), outcome: args.outcome };
+    }
+    case "verify":
+      return service.ownerVerifyFinding(
+        { proposalId: proposalNumber(target), evidence: parseArgs2(action, rawArgs).evidence },
+        via
+      );
+  }
+}
+
+// src/ui/session-title.ts
+var HOSTS2 = [
+  ["claude-code", "Claude Code"],
+  ["codex", "Codex"],
+  ["opencode", "OpenCode"],
+  ["antigravity", "Antigravity"],
+  ["mcp", "MCP"]
+];
+var hostLabel = (host) => HOSTS2.find(([id]) => id === host)?.[1] ?? host;
+function newestRecordTitles(db, sessionId) {
+  const rows4 = db.sqlite.prepare(
+    `SELECT r.session_id AS session_id, r.title AS title FROM session_record r
+       WHERE r.seq = (SELECT MAX(seq) FROM session_record WHERE session_id = r.session_id)
+       ${sessionId === void 0 ? "" : "AND r.session_id = ?"}`
+  ).all(...sessionId === void 0 ? [] : [sessionId]);
+  const titles = /* @__PURE__ */ new Map();
+  for (const r of rows4) {
+    if (typeof r["session_id"] === "string" && typeof r["title"] === "string") {
+      titles.set(r["session_id"], r["title"]);
+    }
+  }
+  return titles;
+}
+function sessionTitle(session, newest) {
+  if (newest !== void 0 && newest.trim() !== "") return newest;
+  return `${hostLabel(session.host)} session, ${session.startedAt.slice(0, 10)}`;
+}
+
+// src/ui/queries/documents.ts
+var asText3 = (value) => typeof value === "string" ? value : "";
+var CONTENT_CHARS = 6e4;
+var rowOf3 = (a) => ({
+  id: a.id,
+  projectId: a.projectId,
+  kind: a.kind,
+  title: a.title,
+  path: a.originPath,
+  changedAt: a.updatedAt,
+  versions: a.versions
+});
+var SORTS2 = {
+  date: (a, b) => b.changedAt.localeCompare(a.changedAt),
+  kind: (a, b) => a.kind.localeCompare(b.kind),
+  project: (a, b) => a.projectId.localeCompare(b.projectId),
+  title: (a, b) => a.title.localeCompare(b.title)
+};
+function listDocumentRows(db, url2) {
+  const project = url2.searchParams.get("project") ?? "";
+  const sort = SORTS2[url2.searchParams.get("sort") ?? ""] ?? SORTS2["date"];
+  const found = db.sqlite.prepare(`SELECT id FROM artifact ${project === "" ? "" : "WHERE project_id = ?"}`).all(...project === "" ? [] : [project]);
+  const hits = [];
+  for (const r of found) {
+    const a = getArtifact(db, asText3(r["id"]));
+    if (a !== null) hits.push(rowOf3(a));
+  }
+  hits.sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  const page = pageOf(url2);
+  return {
+    rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    page,
+    pages: Math.max(1, Math.ceil(hits.length / PAGE_SIZE)),
+    total: hits.length
+  };
+}
+function sessionRef(db, id) {
+  const s = db.sqlite.prepare("SELECT host, started_at FROM session WHERE id = ?").get(id);
+  if (s === void 0) return { id, kind: "session", label: id, missing: true };
+  const title = sessionTitle(
+    { host: asText3(s["host"]), startedAt: asText3(s["started_at"]) },
+    newestRecordTitles(db, id).get(id)
+  );
+  return { id, kind: "session", label: title };
+}
+function documentPage(db, id) {
+  const artifact = getArtifact(db, id);
+  if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
+  const read4 = readArtifact(db, id, { maxChars: CONTENT_CHARS });
+  const sessionIds = /* @__PURE__ */ new Set();
+  const own2 = db.sqlite.prepare("SELECT session_id FROM artifact WHERE id = ?").get(id);
+  if (typeof own2?.["session_id"] === "string" && own2["session_id"] !== "") {
+    sessionIds.add(own2["session_id"]);
+  }
+  for (const r of db.sqlite.prepare(
+    `SELECT DISTINCT session_id FROM session_record
+       WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.artifacts') WHERE value = ?)`
+  ).all(id)) {
+    sessionIds.add(asText3(r["session_id"]));
+  }
+  const entryIds = db.sqlite.prepare(
+    `SELECT DISTINCT entry_id FROM evidence_reference
+       WHERE kind = 'artifact' AND pointer = ? AND entry_id IS NOT NULL ORDER BY entry_id`
+  ).all(id).map((r) => asText3(r["entry_id"]));
+  return {
+    document: rowOf3(artifact),
+    versions: artifactVersions(db, id).map((v) => ({
+      version: v.version,
+      contentHash: v.contentHash,
+      size: v.size,
+      capturedAt: v.capturedAt
+    })),
+    sessions: [...sessionIds].map((s) => sessionRef(db, s)),
+    entries: entryIds.map((e) => refFor(db, e)),
+    content: read4.from === "none" ? null : read4.text
+  };
+}
+function registerDocumentRoutes(add) {
+  add("GET", "/api/documents", ({ db, url: url2 }) => listDocumentRows(viewOf(db), url2));
+  add(
+    "GET",
+    "/api/documents/:id",
+    ({ db, params }) => documentPage(viewOf(db), params["id"] ?? "")
+  );
+}
+
+// src/ui/queries/proposals.ts
+var STATUSES = ["open", "approved", "rejected", "withdrawn"];
 var asText4 = (value) => typeof value === "string" ? value : "";
+var asNullable = (value) => typeof value === "string" ? value : null;
+function payloadOf2(raw) {
+  try {
+    const parsed = JSON.parse(asText4(raw));
+    if (typeof parsed === "object" && parsed !== null) return parsed;
+  } catch {
+  }
+  return { reason: "" };
+}
+function wordsOf(payload) {
+  if (payload.pitfall !== void 0) {
+    return `Avoid: ${payload.pitfall}${payload.instead === void 0 ? "" : ` Instead: ${payload.instead}`}`;
+  }
+  return payload.entry?.text ?? payload.patch?.text ?? null;
+}
+function sensitiveEntries(db, ids3) {
+  const found = /* @__PURE__ */ new Set();
+  if (ids3.length === 0) return found;
+  const marks2 = ids3.map(() => "?").join(",");
+  const rows4 = db.sqlite.prepare(
+    `SELECT e.id AS id FROM entry e
+       JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
+       WHERE r.sensitive = 1 AND e.id IN (${marks2})`
+  ).all(...ids3);
+  for (const r of rows4) found.add(asText4(r["id"]));
+  return found;
+}
+function registerProposalRoutes(add) {
+  add("GET", "/api/proposals", ({ db, url: url2 }) => {
+    const project = url2.searchParams.get("project") ?? "";
+    const named2 = url2.searchParams.get("status");
+    const status = STATUSES.find((s) => s === named2);
+    if (named2 !== null && status === void 0) throw new BadRequest("bad status");
+    const view = viewOf(db);
+    if (project !== "" && getProject(view, project) === null) {
+      throw new NotFoundError(`Project ${project}`);
+    }
+    const page = pageOf(url2);
+    const counts = { open: 0, approved: 0, rejected: 0, withdrawn: 0 };
+    for (const r of db.sqlite.prepare(
+      `SELECT status, COUNT(*) AS n FROM proposal
+         WHERE (? = '' OR project_id = ?) GROUP BY status`
+    ).all(project, project)) {
+      const s = STATUSES.find((x) => x === r["status"]);
+      if (s !== void 0) counts[s] = Number(r["n"]);
+    }
+    const total = status === void 0 ? STATUSES.reduce((n, s) => n + counts[s], 0) : counts[status];
+    const found = db.sqlite.prepare(
+      `SELECT p.id, p.kind, p.payload, p.status, p.project_id, p.session_id, p.target_entry_id,
+                p.result_entry_id, p.created_at, p.decided_at, p.undone_at,
+                s.host AS host, s.started_at AS started_at, pr.visibility AS visibility
+         FROM proposal p
+         LEFT JOIN session s ON s.id = p.session_id
+         LEFT JOIN project pr ON pr.id = p.project_id
+         WHERE (? = '' OR p.project_id = ?) AND (? = '' OR p.status = ?)
+         ORDER BY p.created_at DESC, p.id DESC
+         LIMIT ? OFFSET ?`
+    ).all(project, project, status ?? "", status ?? "", PAGE_SIZE, (page - 1) * PAGE_SIZE);
+    const touched = /* @__PURE__ */ new Set();
+    for (const r of found) {
+      for (const key of ["target_entry_id", "result_entry_id"]) {
+        const id = asNullable(r[key]);
+        if (id !== null) touched.add(id);
+      }
+    }
+    const sensitiveIds = sensitiveEntries(view, [...touched]);
+    const titles = newestRecordTitles(view);
+    const rows4 = found.map((r) => {
+      const payload = payloadOf2(r["payload"]);
+      const targetId = asNullable(r["target_entry_id"]);
+      const resultId = asNullable(r["result_entry_id"]);
+      const sensitive = proposalSensitiveWith(
+        payload,
+        [targetId, resultId],
+        (id) => sensitiveIds.has(id)
+      );
+      const subject = resultId ?? targetId;
+      const sessionId = asNullable(r["session_id"]);
+      const host = asNullable(r["host"]);
+      const session = sessionId === null || host === null ? null : {
+        id: sessionId,
+        kind: "session",
+        label: sessionTitle(
+          { host, startedAt: asText4(r["started_at"]) },
+          titles.get(sessionId)
+        )
+      };
+      return {
+        id: Number(r["id"]),
+        kind: asText4(r["kind"]),
+        status: STATUSES.find((s) => s === r["status"]) ?? "open",
+        sensitive,
+        private: r["visibility"] === "private",
+        text: sensitive ? null : wordsOf(payload),
+        target: subject === null ? null : refFor(view, subject),
+        session,
+        host: host === null ? null : hostLabel(host),
+        projectId: asNullable(r["project_id"]),
+        createdAt: asText4(r["created_at"]),
+        decidedAt: asNullable(r["decided_at"]),
+        undone: r["undone_at"] !== null
+      };
+    });
+    return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)), total, counts };
+  });
+}
+
+// src/ui/queries/sessions.ts
+var asText5 = (value) => typeof value === "string" ? value : "";
 var asNumber2 = (value) => typeof value === "number" ? value : 0;
 function recordRow(info) {
   return {
@@ -61889,7 +62039,7 @@ function sessionRow(db, id, titles = newestRecordTitles(db, id)) {
     endedAt: s.endedAt,
     state: s.state,
     records: asNumber2(count2?.["n"]),
-    latest: last === void 0 ? null : { kind: asText4(last["kind"]), summary: asText4(last["summary"]) }
+    latest: last === void 0 ? null : { kind: asText5(last["kind"]), summary: asText5(last["summary"]) }
   };
 }
 var SORTS3 = {
@@ -61909,7 +62059,7 @@ function listSessionRows(db, url2) {
   const all = [];
   const titles = newestRecordTitles(db);
   for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
-    const row3 = sessionRow(db, asText4(r["id"]), titles);
+    const row3 = sessionRow(db, asText5(r["id"]), titles);
     if (row3 !== null) all.push(row3);
   }
   const hits = all.filter(
@@ -61975,13 +62125,13 @@ function searchSessionRows(db, url2) {
   ).all(...params, (page - 1) * PAGE_SIZE);
   const rows4 = [];
   for (const r of found) {
-    const info = getSessionRecord(db, asText4(r["record_id"]))?.info;
+    const info = getSessionRecord(db, asText5(r["record_id"]))?.info;
     if (info === void 0) continue;
-    const snippet = asText4(r["snippet"]);
+    const snippet = asText5(r["snippet"]);
     rows4.push({
       ...recordRow(info),
       snippet: snippet === "" ? info.title : snippet,
-      host: asText4(r["host"])
+      host: asText5(r["host"])
     });
   }
   return { rows: rows4, page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
@@ -61994,7 +62144,7 @@ function registerSessionRoutes(add) {
 }
 
 // src/ui/queries/tree.ts
-var asText5 = (value) => typeof value === "string" ? value : "";
+var asText6 = (value) => typeof value === "string" ? value : "";
 var asNumber3 = (value) => typeof value === "number" ? value : 0;
 var SEED_LABEL = "owner / seed";
 var KINDS2 = [
@@ -62048,7 +62198,7 @@ function countsBySession(db, table, project) {
     `SELECT session_id, COUNT(*) AS n FROM ${table}
        WHERE project_id = ? AND session_id IS NOT NULL ${open2} GROUP BY session_id`
   ).all(project)) {
-    counts.set(asText5(r["session_id"]), asNumber3(r["n"]));
+    counts.set(asText6(r["session_id"]), asNumber3(r["n"]));
   }
   return counts;
 }
@@ -62057,17 +62207,17 @@ function scopeOf(db, project) {
   if (exists === void 0) throw new NotFoundError(`Project ${project}`);
   const sessions = /* @__PURE__ */ new Map();
   for (const r of db.sqlite.prepare("SELECT id, host, project_id, started_at, last_seen_at FROM session").all()) {
-    const id = asText5(r["id"]);
+    const id = asText6(r["id"]);
     sessions.set(id, {
       id,
-      host: asText5(r["host"]),
+      host: asText6(r["host"]),
       projectId: typeof r["project_id"] === "string" ? r["project_id"] : null,
-      startedAt: asText5(r["started_at"]),
-      lastSeenAt: asText5(r["last_seen_at"])
+      startedAt: asText6(r["started_at"]),
+      lastSeenAt: asText6(r["last_seen_at"])
     });
   }
   const documents = db.sqlite.prepare("SELECT id, session_id FROM artifact WHERE project_id = ? ORDER BY id").all(project).map((r) => ({
-    id: asText5(r["id"]),
+    id: asText6(r["id"]),
     sessionId: typeof r["session_id"] === "string" && r["session_id"] !== "" ? r["session_id"] : null
   }));
   return {
@@ -62205,10 +62355,10 @@ function sessionGroupLeaves(scope, id, which, url2) {
          ORDER BY created_at DESC, id LIMIT ? OFFSET ?`
     ).all(id, scope.project, PAGE_SIZE, offset).map((r) => {
       const project = typeof r["project_id"] === "string" ? r["project_id"] : null;
-      return leaf(`record:${asText5(r["id"])}`, {
-        id: asText5(r["id"]),
+      return leaf(`record:${asText6(r["id"])}`, {
+        id: asText6(r["id"]),
         kind: "record",
-        label: asText5(r["title"]),
+        label: asText6(r["title"]),
         ...isPrivateProject(db, project) ? { private: true } : {}
       });
     });
@@ -62303,15 +62453,15 @@ function listProjectRows(db) {
   const counts = (table) => new Map(
     db.sqlite.prepare(
       `SELECT project_id, COUNT(*) AS n FROM ${table} WHERE project_id IS NOT NULL GROUP BY project_id`
-    ).all().map((r) => [asText5(r["project_id"]), asNumber3(r["n"])])
+    ).all().map((r) => [asText6(r["project_id"]), asNumber3(r["n"])])
   );
   const sessions = counts("session");
   const documents = counts("artifact");
   return db.sqlite.prepare("SELECT id, name, visibility FROM project ORDER BY id").all().map((r) => {
-    const id = asText5(r["id"]);
+    const id = asText6(r["id"]);
     return {
       id,
-      name: asText5(r["name"]),
+      name: asText6(r["name"]),
       private: r["visibility"] === "private",
       entries: entries.get(id) ?? 0,
       sessions: sessions.get(id) ?? 0,
@@ -62462,6 +62612,7 @@ registerSessionRoutes(registerRoute);
 registerDocumentRoutes(registerRoute);
 registerTreeRoutes(registerRoute);
 registerReviewRoutes(registerRoute);
+registerProposalRoutes(registerRoute);
 registerChangeRoutes(registerRoute);
 function readBody(req) {
   return new Promise((resolve, reject) => {

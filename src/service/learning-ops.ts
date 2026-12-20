@@ -606,10 +606,16 @@ function promptView(db: BrainDb, view: ProposalView): DecisionPromptView {
 }
 
 /** What the owner is shown before confirming a decision, read on the given handle. */
-export function describeProposalOn(db: BrainDb, id: number, action: "approve" | "reject"): string {
+export function describeProposalOn(
+  db: BrainDb,
+  id: number,
+  action: "approve" | "reject",
+  /** Rewrites the proposal before it is rendered; the command line passes none. */
+  mask?: (view: ProposalView) => ProposalView,
+): string {
   const view = getProposal(db, id);
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return renderDecisionPrompt(promptView(db, view), action);
+  return renderDecisionPrompt(promptView(db, mask === undefined ? view : mask(view)), action);
 }
 
 export function createLearningOps(ctx: LearningOpsContext): LearningOps {

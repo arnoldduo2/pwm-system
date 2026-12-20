@@ -2,12 +2,14 @@ import crypto from "node:crypto";
 import { z, ZodError } from "zod";
 import { AlreadyMarkedError } from "../learning/feedback.js";
 import { getItemRow } from "../learning/review.js";
+import { getProposal } from "../learning/proposals.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
 import { PayloadRefusedError } from "../safety/text.js";
 import type { BrainService } from "../service/brain-service.js";
 import { describeProposalOn } from "../service/learning-ops.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../storage/store.js";
+import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { Route } from "./types.js";
 import { SENSITIVE_LABEL, shownHash, viewOf } from "./visible.js";
@@ -85,6 +87,11 @@ interface Preview {
   readonly expected: string | null;
   readonly sensitive: boolean;
   readonly warning: string | null;
+  /**
+   * A sensitive proposal is decided blind, as at the terminal: no reveal exists for it, so the
+   * hash over the blanked text is given though `sensitive` is true.
+   */
+  readonly blind?: boolean;
 }
 
 /** The proposal's state, said in the confirm text so a decision made meanwhile changes the hash. */
@@ -105,6 +112,24 @@ function entryTarget(value: string): string {
   return value;
 }
 
+/**
+ * The confirm text of a proposal, and whether it is sensitive. A sensitive proposal's words,
+ * triggers, reason and evidence are each the sensitive label here.
+ */
+function proposalPrompt(
+  db: BrainDb,
+  id: number,
+  action: "approve" | "reject",
+): { text: string; sensitive: boolean } {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  const sensitive = proposalSensitive(db, view);
+  return {
+    text: describeProposalOn(db, id, action, sensitive ? labelledProposal : undefined),
+    sensitive,
+  };
+}
+
 /** The args that will be stored, said in the confirm text so they enter the hash. */
 function said(args: Record<string, unknown>, ...keys: string[]): string {
   const labels: Record<string, string> = {
@@ -114,7 +139,7 @@ function said(args: Record<string, unknown>, ...keys: string[]): string {
   };
   return keys
     .filter((key) => args[key] !== undefined)
-    .map((key) => `\n${labels[key] ?? key}: ${String(args[key])}`)
+    .map((key) => `\n${labels[key] ?? key}: ${JSON.stringify(args[key])}`)
     .join("");
 }
 
@@ -159,7 +184,8 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
     case "reject": {
       const args = parseArgs(action, rawArgs);
       const id = proposalNumber(target);
-      let shown = describeProposalOn(db, id, action) + statusLine(db, id);
+      const prompt = proposalPrompt(db, id, action);
+      let shown = prompt.text + statusLine(db, id);
       const onConflict = "onConflict" in args ? args.onConflict : undefined;
       if (onConflict !== undefined) shown += `\nIf it conflicts: ${onConflict}.`;
       if (args.block === false) shown += "\nThe text is not added to the block list.";
@@ -174,25 +200,34 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
           : null;
       return plain({
         shown,
-        sensitive: false,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
         warning: change === null ? null : linkWarning(db, change),
       });
     }
     case "undo": {
       parseArgs(action, rawArgs);
       const id = proposalNumber(target);
-      const shown = `Undo the decision on proposal ${String(id)}.\n\n${describeProposalOn(db, id, "approve")}${statusLine(db, id)}`;
+      const prompt = proposalPrompt(db, id, "approve");
+      const shown = `Undo the decision on proposal ${String(id)}.\n\n${prompt.text}${statusLine(db, id)}`;
       return plain({
         shown,
-        sensitive: false,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
         warning: linkWarning(db, { action: "undo", proposalId: id }),
       });
     }
     case "verify": {
       const args = parseArgs(action, rawArgs);
       const id = proposalNumber(target);
-      const shown = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}\n\n${describeProposalOn(db, id, "approve")}${statusLine(db, id)}`;
-      return plain({ shown, sensitive: false, warning: null });
+      const prompt = proposalPrompt(db, id, "approve");
+      const shown = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}\n\n${prompt.text}${statusLine(db, id)}`;
+      return plain({
+        shown,
+        sensitive: prompt.sensitive,
+        blind: prompt.sensitive,
+        warning: null,
+      });
     }
     case "mark": {
       const args = parseArgs(action, rawArgs);
@@ -335,7 +370,7 @@ export function registerChangeRoutes(add: Register): void {
     const result = preview(viewOf(db), action, target, queryArgs(url));
     return {
       shown: result.shown,
-      shownHash: result.sensitive ? "" : (result.expected ?? ""),
+      shownHash: result.sensitive && result.blind !== true ? "" : (result.expected ?? ""),
       warning: result.warning,
       sensitive: result.sensitive,
     };

@@ -160,3 +160,25 @@ export class Refused extends Error {}
 
 /** The text the owner confirmed is not what the store holds now: answered 409 `shown-mismatch`. */
 export class ShownMismatch extends Error {}
+
+export type ProposalStatusName = "open" | "approved" | "rejected" | "withdrawn";
+
+/** A proposal as the UI lists it. Its words, triggers and reason never travel when sensitive. */
+export interface ProposalRow {
+  readonly id: number;
+  /** The proposal's type as the store names it: new-entry, revision, supersede, ... */
+  readonly kind: string;
+  readonly status: ProposalStatusName;
+  readonly sensitive: boolean;
+  readonly private: boolean;
+  /** Null when the proposal is sensitive. */
+  readonly text: string | null;
+  /** The entry the proposal created, or would replace or change. */
+  readonly target: Ref | null;
+  readonly session: Ref | null;
+  readonly host: string | null;
+  readonly projectId: string | null;
+  readonly createdAt: string;
+  readonly decidedAt: string | null;
+  readonly undone: boolean;
+}

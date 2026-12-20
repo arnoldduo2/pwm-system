@@ -5,6 +5,7 @@ import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
 import { registerChangeRoutes } from "./changes.js";
 import { registerDocumentRoutes } from "./queries/documents.js";
 import { registerEntryRoutes } from "./queries/entries.js";
+import { registerProposalRoutes } from "./queries/proposals.js";
 import { registerReviewRoutes } from "./queries/review.js";
 import { registerSessionRoutes } from "./queries/sessions.js";
 import { registerTreeRoutes } from "./queries/tree.js";
@@ -55,6 +56,7 @@ registerSessionRoutes(registerRoute);
 registerDocumentRoutes(registerRoute);
 registerTreeRoutes(registerRoute);
 registerReviewRoutes(registerRoute);
+registerProposalRoutes(registerRoute);
 registerChangeRoutes(registerRoute);
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {

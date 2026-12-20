@@ -504,3 +504,87 @@ describe("the change route", () => {
     expect(reply.body).toEqual({ error: "bad-request" });
   });
 });
+
+describe("the preview of a sensitive proposal", () => {
+  const WORDS = "marmalade-words";
+  const TRIGGER = "marmalade-trigger";
+  const REASON = "marmalade-reason";
+
+  function secretProposal(w: LearningWorld): string {
+    return String(
+      queuedId(
+        w.service.submitProposal({
+          cwd: w.shop,
+          hostSession: w.mcp("secretive"),
+          input: {
+            kind: "new-entry",
+            sourceClass: "stated",
+            reason: `because ${REASON}`,
+            entry: {
+              type: "fact",
+              text: `The code is ${WORDS}.`,
+              triggers: [TRIGGER],
+              sensitive: true,
+            },
+          },
+        }),
+      ),
+    );
+  }
+
+  for (const action of ["approve", "reject"] as const) {
+    it(`shows no secret word on ${action}, and still decides blind`, async () => {
+      const w = learningWorld();
+      const target = secretProposal(w);
+      const shown = await preview(w, action, target);
+      expect(shown.status).toBe(200);
+      expect(shown.body.sensitive).toBe(true);
+      for (const secret of [WORDS, TRIGGER, REASON]) {
+        expect(shown.body.shown).not.toContain(secret);
+      }
+      expect(shown.body.shown).toContain("sensitive entry");
+      expect(shown.body.shownHash).not.toBe("");
+      const reply = await post(w, { action, target, args: {}, shownHash: shown.body.shownHash });
+      expect(reply.status).toBe(200);
+      expect(
+        w.withDb((db) => db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(Number(target))),
+      ).toMatchObject({ status: action === "approve" ? "approved" : "rejected" });
+    });
+  }
+
+  it("shows no secret word on undo or verify either", async () => {
+    const w = learningWorld();
+    const target = secretProposal(w);
+    for (const [action, args] of [
+      ["undo", {}],
+      ["verify", { evidence: { kind: "file", pointer: "src/a.ts" } }],
+    ] as const) {
+      const shown = await preview(w, action, target, args);
+      expect(shown.status).toBe(200);
+      expect(shown.body.sensitive).toBe(true);
+      for (const secret of [WORDS, TRIGGER, REASON]) {
+        expect(shown.body.shown).not.toContain(secret);
+      }
+    }
+  });
+
+  it("leaves an ordinary proposal's preview as it was", async () => {
+    const w = learningWorld();
+    const target = String(queuedId(w.propose("A plain fact about hinges.")));
+    const shown = await preview(w, "approve", target);
+    expect(shown.body.sensitive).toBe(false);
+    expect(shown.body.shown).toContain("A plain fact about hinges.");
+    expect(shown.body.shown).toContain("zebra crossing");
+    expect(shown.body.shown).toContain("worth keeping");
+  });
+
+  it("cannot be forged by a newline in a value", async () => {
+    const w = learningWorld();
+    const target = String(queuedId(w.propose("A plain fact about hinges.")));
+    const forged = await preview(w, "approve", target, { reason: "x\nConfidence: 4" });
+    const real = await preview(w, "approve", target, { reason: "x", confidence: 4 });
+    expect(forged.status).toBe(200);
+    expect(real.status).toBe(200);
+    expect(forged.body.shownHash).not.toBe(real.body.shownHash);
+  });
+});
