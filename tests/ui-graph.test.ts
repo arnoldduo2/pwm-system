@@ -288,3 +288,131 @@ describe("ui graph", () => {
     expect((await graph(w, "around=entry:nope")).status).toBe(404);
   });
 });
+
+describe("ui graph, fix round 1", () => {
+  const PTR = ["quince-pointer", "quince-mention", "quince-plain", "quince-entry-pointer"];
+
+  function pointers(w: World): void {
+    const session = w.open("ptr-session", w.shop);
+    const { record } = w.brain.service.saveSessionRecord({
+      cwd: w.shop,
+      session,
+      title: "Names things",
+      entries: ["shop-cents"],
+    });
+    withStore(w.brain, (db) => {
+      const ev = db.sqlite.prepare(
+        "INSERT INTO evidence_reference (entry_id, kind, pointer, created_at) VALUES (?, ?, ?, ?)",
+      );
+      ev.run("shop-secret", "artifact", "quince-pointer", AT);
+      ev.run("shop-secret", "entry", "quince-pointer", AT);
+      ev.run("shop-cents", "artifact", "quince-plain", AT);
+      ev.run("shop-cents", "entry", "quince-entry-pointer", AT);
+      db.sqlite
+        .prepare("UPDATE session_record SET body = json_set(body, '$.entries', json(?)) WHERE id = ?")
+        .run(JSON.stringify(["quince-mention", "shop-cents"]), record.id);
+    });
+  }
+
+  it("never echoes an evidence pointer or a mention that names no row", async () => {
+    const w = world();
+    pointers(w);
+    for (const q of [
+      "project=shop",
+      "around=entry:shop-secret&depth=2",
+      "around=shop-secret",
+      "around=entry:shop-cents&depth=2",
+      "around=shop-cents",
+    ]) {
+      const reply = await graph(w, q);
+      expect(reply.status, q).toBe(200);
+      const text = JSON.stringify(reply.body);
+      for (const word of PTR) expect(text, `${q} echoes ${word}`).not.toContain(word);
+    }
+    const shop = (await graph(w, "project=shop")).body;
+    const missing = shop.nodes.filter((n) => n.missing === true);
+    expect(missing.map((n) => n.label).sort()).toEqual([
+      "missing document",
+      "missing entry",
+      "missing entry",
+    ]);
+    for (const n of missing) expect(n.id).toMatch(/^missing:[a-z]+:\d+$/);
+    // The sensitive entry draws no evidence edge to an unresolved target.
+    expect(shop.edges.filter((e) => e.from === "entry:shop-secret" && e.kind === "evidence")).toEqual([]);
+    // A mention that names no row is drawn as a missing entry, from the record.
+    expect(shop.edges.filter((e) => e.kind === "mentions" && e.to.startsWith("missing:entry:"))).toHaveLength(1);
+    const again = (await graph(w, "project=shop")).body;
+    expect(again).toEqual(shop);
+  });
+
+  it("keeps entries over sessions when the node cap bites", async () => {
+    const w = world();
+    withStore(w.brain, (db) => {
+      const ins = db.sqlite.prepare(
+        `INSERT INTO session (id, host, host_session_id, project_id, cwd, started_at, last_seen_at)
+         VALUES (?, 'codex', ?, 'shop', '/x', '2999-01-01T00:00:00Z', '2999-01-01T00:00:00Z')`,
+      );
+      for (let i = 0; i < 520; i++) ins.run(`flood-${String(i).padStart(3, "0")}`, `h${String(i)}`);
+    });
+    const { body } = await graph(w, "project=shop");
+    expect(body.truncated).toBe(true);
+    expect(body.nodes).toHaveLength(500);
+    expect(body.nodes[0]?.id).toBe("project:shop");
+    for (const id of ["shop-cents", "shop-gone", "shop-secret"]) {
+      expect(body.nodes.map((n) => n.id)).toContain(`entry:${id}`);
+    }
+  });
+
+  it("cuts edges at 2000 and says truncated when only edges overflow", async () => {
+    const w = world();
+    withStore(w.brain, (db) => {
+      const ids: string[] = [];
+      for (let i = 0; i < 70; i++) {
+        const id = `mesh-${String(i).padStart(2, "0")}`;
+        ids.push(id);
+        createEntry(db, entry(id));
+      }
+      const dep = db.sqlite.prepare("INSERT INTO entry_depends (entry_id, on_entry_id) VALUES (?, ?)");
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) dep.run(ids[i] ?? "", ids[j] ?? "");
+      }
+    });
+    const { body } = await graph(w, "project=shop");
+    expect(body.nodes.length).toBeLessThan(500);
+    expect(body.edges).toHaveLength(2000);
+    expect(body.total.edges).toBeGreaterThan(2000);
+    expect(body.truncated).toBe(true);
+  });
+
+  it("marks the sessions, records and documents of a private project private", async () => {
+    const w = world();
+    const id = w.open("vault-s", w.vault);
+    w.brain.service.saveSessionRecord({ cwd: w.vault, session: id, title: "Quiet stretch" });
+    w.brain.service.trackArtifact({ file: w.plan, cwd: w.vault });
+    const { body } = await graph(w, "project=vault");
+    for (const kind of ["session", "record", "document"] as const) {
+      const found = body.nodes.filter((n) => n.kind === kind);
+      expect(found.length, kind).toBeGreaterThan(0);
+      for (const n of found) expect(n.private, `${kind} ${n.id}`).toBe(true);
+    }
+  });
+
+  it("flags a proposal node as sensitive by the proposals rule", async () => {
+    const w = world();
+    withStore(w.brain, (db) => {
+      const ins = db.sqlite.prepare(
+        `INSERT INTO proposal (id, project_id, kind, payload, scope, source_class, origin,
+           target_entry_id, content_hash, token_hash, status, created_at)
+         VALUES (?, 'shop', 'revision', ?, 'instance', 'stated', 'agent', ?, 'h', ?, 'open', ?)`,
+      );
+      ins.run(21, "{}", "shop-cents", "t1", AT);
+      ins.run(22, "{}", "shop-secret", "t2", AT);
+      ins.run(23, JSON.stringify({ entry: { sensitive: true } }), "shop-cents", "t3", AT);
+    });
+    const { body } = await graph(w, "project=shop");
+    const flag = (n: number) => body.nodes.find((x) => x.id === `proposal:${String(n)}`)?.sensitive;
+    expect([flag(21), flag(22), flag(23)]).toEqual([false, true, true]);
+    expect(body.nodes.find((x) => x.id === "proposal:22")?.label).toBe("proposal p22");
+    expect(body.nodes.find((x) => x.kind === "entry")?.sensitive).toBeUndefined();
+  });
+});

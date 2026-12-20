@@ -199,6 +199,8 @@ export interface GraphNode {
   readonly missing?: true;
   /** It is, or belongs to, a private project. */
   readonly private?: true;
+  /** Proposal nodes only: the proposal holds a sensitive entry's words (same rule as the list). */
+  readonly sensitive?: boolean;
 }
 
 export type GraphEdgeKind =
@@ -239,10 +241,13 @@ export interface SystemReply {
     readonly id: SystemHostId;
     readonly label: string;
     /**
-     * True when this store has recorded a session from the host. Null when it has recorded none:
-     * the store cannot say whether the host is set up, only that it has never been seen.
+     * True when this store has recorded a session from the host. The store holds no install
+     * state (`brain hosts` lists what each host can do, not which are set up), so false means
+     * "never seen here", not "not installed".
      */
-    readonly installed: boolean | null;
+    readonly seen: boolean;
+    /** When the newest session of the host was last active; null when `seen` is false. */
+    readonly lastSeenAt: string | null;
     readonly sessions7d: number;
   }[];
   readonly store: {
@@ -253,7 +258,17 @@ export interface SystemReply {
     readonly openProposals: number;
     readonly traces7d: number;
   };
-  readonly out: { readonly openHandoffs: number; readonly findings: number };
+  readonly out: {
+    readonly openHandoffs: number;
+    /**
+     * A ceiling, not the notice board's count: open proposals of kind new-entry or pitfall in
+     * project or area scope, which is what could stand on the board. The board also hides one
+     * that rests on content a session read, or on a sensitive entry, or is outside the task, and
+     * that test needs the proposal's evidence and text, so this number may be higher than what
+     * the board shows.
+     */
+    readonly findingsMax: number;
+  };
   /** The window `sessions7d` and `traces7d` count over. */
   readonly windowDays: 7;
 }

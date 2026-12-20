@@ -21,10 +21,10 @@ function count(db: BrainDb, sql: string, ...params: string[]): number {
  * The numbers behind the flow picture, all read from the store: nothing here is a guess.
  *
  * - `sessions7d`: sessions of that host seen (last activity) in the last 7 days.
- * - `installed`: true when the store has ever recorded a session from the host, else null. The
- *   store cannot tell whether a host is set up (`brain hosts` lists what each host can do, not
- *   which are present), so "never seen" is not reported as "not installed".
- * - `findings`: open proposals that could stand on the notice board: a new entry or a pitfall of
+ * - `seen`, `lastSeenAt`: whether the store has ever recorded a session from the host, and when the
+ *   newest one was last active. The store holds no install state (`brain hosts` lists what each
+ *   host can do, not which are present), so this is all it can say.
+ * - `findingsMax`: open proposals that could stand on the notice board: a new entry or a pitfall of
  *   a project or area. The board shows fewer when it hides one resting on content a session read.
  */
 export function systemOf(db: BrainDb): SystemReply {
@@ -36,16 +36,17 @@ export function systemOf(db: BrainDb): SystemReply {
     .all(since)) {
     recent.set(String(r["host"]), Number(r["n"]));
   }
-  const ever = new Set(
-    db.sqlite
-      .prepare("SELECT DISTINCT host FROM session")
-      .all()
-      .map((r) => String(r["host"])),
-  );
+  const latest = new Map<string, string>();
+  for (const r of db.sqlite
+    .prepare("SELECT host, MAX(last_seen_at) AS at FROM session GROUP BY host")
+    .all()) {
+    latest.set(String(r["host"]), String(r["at"]));
+  }
   const hosts = HOSTS.map(([id, label]) => ({
     id: id as SystemHostId,
     label,
-    installed: ever.has(id) ? true : null,
+    seen: latest.has(id),
+    lastSeenAt: latest.get(id) ?? null,
     sessions7d: recent.get(id) ?? 0,
   }));
 
@@ -69,7 +70,7 @@ export function systemOf(db: BrainDb): SystemReply {
     },
     out: {
       openHandoffs: count(db, "SELECT COUNT(*) AS n FROM handoff WHERE state = 'open'"),
-      findings: count(
+      findingsMax: count(
         db,
         `SELECT COUNT(*) AS n FROM proposal
          WHERE status = 'open' AND kind IN ('new-entry', 'pitfall') AND scope IN ('project', 'area')`,

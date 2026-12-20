@@ -32338,10 +32338,10 @@ var require__2020 = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
-  function fmtDef(validate2, compare) {
+  function fmtDef(validate2, compare2) {
     return {
       validate: validate2,
-      compare
+      compare: compare2
     };
   }
   exports.fullFormats = {
@@ -45410,13 +45410,13 @@ function resolveContext(db, request) {
   const suppressed = [];
   const trackOf = skillTracks(db);
   const unconfirmedOf = unconfirmedTracker(db);
-  const compare = comparing(trackOf, unconfirmedOf);
+  const compare2 = comparing(trackOf, unconfirmedOf);
   const floored = [];
   const offered = candidates.map((e) => score(e, taskSet, now, standing.get(e.id) ?? null, before.get(e.id))).filter((s) => s !== null).filter((s) => {
     if (s.standing?.suppressed !== true) return true;
     suppressed.push(s.entry.id);
     return false;
-  }).sort(compare);
+  }).sort(compare2);
   const view = {
     target,
     lookup: lookup !== null,
@@ -45485,7 +45485,7 @@ function resolveContext(db, request) {
     if (!belowFloor(s)) return true;
     floored.push(s.entry.id);
     return false;
-  }).sort(compare);
+  }).sort(compare2);
   function forRole(taken) {
     const role = knownRole(request.role);
     if (role === null || target === null) return [];
@@ -45508,7 +45508,7 @@ function resolveContext(db, request) {
     return pool.filter((e) => states.get(e.id)?.suppressed !== true && !disputed.has(e.id)).flatMap((e) => {
       const s = score(e, wider, now, states.get(e.id) ?? null, effective.get(e.id));
       return s === null || !s.strong || belowFloor(s) ? [] : [{ ...s, role }];
-    }).sort(compare).slice(0, ROLE_ENTRIES);
+    }).sort(compare2).slice(0, ROLE_ENTRIES);
   }
   const anySolid = matched.some((s) => s.solid);
   const scored = anySolid ? matched.filter((s) => s.solid || s.entry.critical && s.topical) : [
@@ -61993,6 +61993,14 @@ var EDGE_KINDS = [
 ];
 var asText4 = (value) => typeof value === "string" ? value : "";
 var asNullable = (value) => typeof value === "string" && value !== "" ? value : null;
+function payloadOf2(raw) {
+  try {
+    const parsed = JSON.parse(asText4(raw));
+    if (typeof parsed === "object" && parsed !== null) return parsed;
+  } catch {
+  }
+  return { reason: "" };
+}
 function universe(db) {
   const projects = /* @__PURE__ */ new Map();
   for (const r of db.sqlite.prepare("SELECT id, name, visibility FROM project").all()) {
@@ -62031,7 +62039,7 @@ function universe(db) {
   }
   const proposals = /* @__PURE__ */ new Map();
   for (const r of db.sqlite.prepare(
-    `SELECT id, project_id, kind, target_entry_id, result_entry_id, created_at
+    `SELECT id, project_id, kind, payload, target_entry_id, result_entry_id, created_at
        FROM proposal WHERE status = 'open'`
   ).all()) {
     proposals.set(String(r["id"]), {
@@ -62039,12 +62047,14 @@ function universe(db) {
       recency: asText4(r["created_at"]),
       kind: asText4(r["kind"]),
       target: asNullable(r["target_entry_id"]),
-      result: asNullable(r["result_entry_id"])
+      result: asNullable(r["result_entry_id"]),
+      payload: payloadOf2(r["payload"])
     });
   }
   return { projects, metas, sessions, documents, records, proposals };
 }
 var nodeId = (kind, id) => `${kind}:${id}`;
+var compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 function factsOf(u, kind, raw) {
   switch (kind) {
     case "project":
@@ -62066,6 +62076,7 @@ function factsOf(u, kind, raw) {
 function build2(db, u, scope) {
   const cands = /* @__PURE__ */ new Map();
   const edges = /* @__PURE__ */ new Map();
+  const unresolved = [];
   const cand = (kind, raw, found) => {
     const id = nodeId(kind, raw);
     if (!cands.has(id)) {
@@ -62073,10 +62084,15 @@ function build2(db, u, scope) {
     }
   };
   const inScope = (found) => found !== null && (scope === null || found.projectId === scope);
-  const add = (kind, fromKind, from, toKind, to) => {
+  const add = (kind, fromKind, from, toKind, to, free = false) => {
     const source = factsOf(u, fromKind, from);
     if (!inScope(source)) return;
     const target = factsOf(u, toKind, to);
+    if (free && target === null) {
+      if (fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
+      unresolved.push({ kind, fromKind, from, toKind, text: to });
+      return;
+    }
     if (target !== null && !inScope(target)) return;
     if (target === null && toKind !== "entry" && toKind !== "document" && toKind !== "record" && toKind !== "session") {
       return;
@@ -62112,7 +62128,7 @@ function build2(db, u, scope) {
        WHERE entry_id IS NOT NULL AND kind IN ('entry', 'artifact', 'session-record')`
   ).all()) {
     const to = evidenceKind[asText4(r["kind"])];
-    if (to !== void 0) add("evidence", "entry", asText4(r["entry_id"]), to, asText4(r["pointer"]));
+    if (to !== void 0) add("evidence", "entry", asText4(r["entry_id"]), to, asText4(r["pointer"]), true);
   }
   for (const [id, m] of u.metas) {
     if (m.projectId !== null) add("belongs-to", "entry", id, "project", m.projectId);
@@ -62122,7 +62138,7 @@ function build2(db, u, scope) {
   }
   for (const [id, d] of u.documents) {
     if (d.projectId !== null) add("belongs-to", "document", id, "project", d.projectId);
-    if (d.sessionId !== null) add("produced-in", "document", id, "session", d.sessionId);
+    if (d.sessionId !== null) add("produced-in", "document", id, "session", d.sessionId, true);
   }
   for (const [id, r] of u.records) add("record-of", "record", id, "session", r.sessionId);
   for (const r of db.sqlite.prepare(
@@ -62137,12 +62153,28 @@ function build2(db, u, scope) {
          WHERE j.type = 'text' AND j.fullkey LIKE '$.artifacts[%'`
   ).all()) {
     const kind = r["kind"] === "document" ? "document" : "entry";
-    add("mentions", "record", asText4(r["id"]), kind, asText4(r["target"]));
+    add("mentions", "record", asText4(r["id"]), kind, asText4(r["target"]), true);
   }
   for (const [id, p] of u.proposals) {
     for (const target of /* @__PURE__ */ new Set([p.target, p.result])) {
       if (target !== null) add("proposes", "proposal", id, "entry", target);
     }
+  }
+  const distinct = [...new Set(unresolved.map((x) => `${x.toKind}\0${x.text}`))].sort(compare);
+  const numbered = new Map(distinct.map((key, n) => [key, n + 1]));
+  for (const x of unresolved) {
+    const n = numbered.get(`${x.toKind}\0${x.text}`) ?? 0;
+    const id = `missing:${x.toKind}:${String(n)}`;
+    if (!cands.has(id)) {
+      cands.set(id, { id, kind: x.toKind, raw: id, recency: "", missing: true, label: `missing ${x.toKind}` });
+    }
+    const source = factsOf(u, x.fromKind, x.from);
+    cand(x.fromKind, x.from, source);
+    edges.set(`${x.from}|${x.kind}|${id}|${x.fromKind}|${x.toKind}`, {
+      from: nodeId(x.fromKind, x.from),
+      to: id,
+      kind: x.kind
+    });
   }
   return { cands, edges };
 }
@@ -62192,13 +62224,14 @@ function neighbourhood(built, centre, depth2) {
   }
   return { found: new Set(steps.keys()), steps };
 }
-var byRecency = (a, b) => b.recency.localeCompare(a.recency) || a.id.localeCompare(b.id);
+var rank = (c) => c.missing ? 2 : c.kind === "entry" ? 0 : 1;
+var byKeep = (a, b) => rank(a) - rank(b) || compare(b.recency, a.recency) || compare(a.id, b.id);
 function describe3(db, u, kept) {
   const titles = newestRecordTitles(db);
   const privateProject = (projectId) => projectId !== null && u.projects.get(projectId)?.private === true;
   return kept.map((c) => {
     const base = { id: c.id, kind: c.kind };
-    if (c.missing) return { ...base, label: c.raw, missing: true };
+    if (c.missing) return { ...base, label: c.label ?? c.raw, missing: true };
     switch (c.kind) {
       case "project": {
         const p = u.projects.get(c.raw);
@@ -62255,6 +62288,11 @@ function describe3(db, u, kept) {
           ...base,
           label: `proposal p${c.raw}`,
           sub: p?.kind ?? "",
+          sensitive: p !== void 0 && proposalSensitiveWith(
+            p.payload,
+            [p.target, p.result],
+            (id) => u.metas.get(id)?.sensitive === true
+          ),
           ...privateProject(p?.projectId ?? null) ? { private: true } : {}
         };
       }
@@ -62311,13 +62349,13 @@ function graphOf(db, url2) {
     });
   }
   const wanted = candidates.filter((c) => around !== null && c.id === primary || kinds.has(c.kind));
-  wanted.sort((a, b) => a.id === primary ? -1 : b.id === primary ? 1 : byRecency(a, b));
+  wanted.sort((a, b) => a.id === primary ? -1 : b.id === primary ? 1 : byKeep(a, b));
   const kept = wanted.slice(0, GRAPH_NODE_CAP);
   const keptIds = new Set(kept.map((c) => c.id));
   const allIds = new Set(wanted.map((c) => c.id));
   const order = (e) => EDGE_KINDS.indexOf(e.kind);
   const matching = [...built.edges.values()].filter((e) => edgeKinds.has(e.kind) && allIds.has(e.from) && allIds.has(e.to)).sort(
-    (a, b) => order(a) - order(b) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)
+    (a, b) => order(a) - order(b) || compare(a.from, b.from) || compare(a.to, b.to)
   );
   const inside3 = matching.filter((e) => keptIds.has(e.from) && keptIds.has(e.to));
   const edges = inside3.slice(0, GRAPH_EDGE_CAP);
@@ -62337,7 +62375,7 @@ function registerGraphRoutes(add) {
 var STATUSES = ["open", "approved", "rejected", "withdrawn"];
 var asText5 = (value) => typeof value === "string" ? value : "";
 var asNullable2 = (value) => typeof value === "string" ? value : null;
-function payloadOf2(raw) {
+function payloadOf3(raw) {
   try {
     const parsed = JSON.parse(asText5(raw));
     if (typeof parsed === "object" && parsed !== null) return parsed;
@@ -62410,7 +62448,7 @@ function registerProposalRoutes(add) {
     const facts = entryFacts2(view, [...touched]);
     const titles = newestRecordTitles(view);
     const rows4 = found.map((r) => {
-      const payload = payloadOf2(r["payload"]);
+      const payload = payloadOf3(r["payload"]);
       const targetId = asNullable2(r["target_entry_id"]);
       const resultId = asNullable2(r["result_entry_id"]);
       const sensitive = proposalSensitiveWith(
@@ -62598,13 +62636,15 @@ function systemOf(db) {
   for (const r of db.sqlite.prepare("SELECT host, COUNT(*) AS n FROM session WHERE last_seen_at >= ? GROUP BY host").all(since)) {
     recent.set(String(r["host"]), Number(r["n"]));
   }
-  const ever = new Set(
-    db.sqlite.prepare("SELECT DISTINCT host FROM session").all().map((r) => String(r["host"]))
-  );
+  const latest = /* @__PURE__ */ new Map();
+  for (const r of db.sqlite.prepare("SELECT host, MAX(last_seen_at) AS at FROM session GROUP BY host").all()) {
+    latest.set(String(r["host"]), String(r["at"]));
+  }
   const hosts = HOSTS2.map(([id, label]) => ({
     id,
     label,
-    installed: ever.has(id) ? true : null,
+    seen: latest.has(id),
+    lastSeenAt: latest.get(id) ?? null,
     sessions7d: recent.get(id) ?? 0
   }));
   const entriesByState = {
@@ -62626,7 +62666,7 @@ function systemOf(db) {
     },
     out: {
       openHandoffs: count2(db, "SELECT COUNT(*) AS n FROM handoff WHERE state = 'open'"),
-      findings: count2(
+      findingsMax: count2(
         db,
         `SELECT COUNT(*) AS n FROM proposal
          WHERE status = 'open' AND kind IN ('new-entry', 'pitfall') AND scope IN ('project', 'area')`

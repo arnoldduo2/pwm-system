@@ -28,7 +28,7 @@ function stamp(w: World, id: string, when: string): void {
 }
 
 describe("ui system", () => {
-  it("lists the five hosts in order, with a null installed for one the store never saw", async () => {
+  it("lists the five hosts in order, with seen false for one the store never saw", async () => {
     const w = world();
     const { status, body } = await system(w);
     expect(status).toBe(200);
@@ -39,7 +39,7 @@ describe("ui system", () => {
       ["antigravity", "Antigravity"],
       ["mcp", "MCP"],
     ]);
-    for (const h of body.hosts) expect(h).toMatchObject({ installed: null, sessions7d: 0 });
+    for (const h of body.hosts) expect(h).toMatchObject({ seen: false, lastSeenAt: null, sessions7d: 0 });
     expect(body.windowDays).toBe(7);
   });
 
@@ -50,12 +50,14 @@ describe("ui system", () => {
     const old = w.open("c3", w.shop, "claude-code");
     stamp(w, old, ago(8));
     const fresh = w.open("x1", w.shop, "codex");
-    stamp(w, fresh, ago(6));
+    const fresh_at = ago(6);
+    stamp(w, fresh, fresh_at);
     const oldCodex = w.open("x2", w.vault, "codex");
     stamp(w, oldCodex, ago(30));
     w.open("o1", w.shop, "opencode");
     const only = w.open("m1", w.shop, "mcp");
-    stamp(w, only, ago(40));
+    const mcp_at = ago(40);
+    stamp(w, only, mcp_at);
     w.brain.service.saveSessionRecord({ cwd: w.shop, session: fresh, title: "A stretch" });
     w.brain.service.trackArtifact({ file: w.plan, cwd: w.shop });
     withStore(w.brain, (db) => {
@@ -119,11 +121,13 @@ describe("ui system", () => {
       trace.run("t-old", ago(8));
     });
     const { body } = await system(w);
-    expect(host(body, "claude-code")).toMatchObject({ installed: true, sessions7d: 2 });
-    expect(host(body, "codex")).toMatchObject({ installed: true, sessions7d: 1 });
-    expect(host(body, "opencode")).toMatchObject({ installed: true, sessions7d: 1 });
-    expect(host(body, "mcp")).toMatchObject({ installed: true, sessions7d: 0 });
-    expect(host(body, "antigravity")).toMatchObject({ installed: null, sessions7d: 0 });
+    expect(host(body, "claude-code")).toMatchObject({ seen: true, sessions7d: 2 });
+    expect(host(body, "codex")).toMatchObject({ seen: true, sessions7d: 1 });
+    expect(host(body, "codex").lastSeenAt).not.toBeNull();
+    expect(host(body, "mcp").lastSeenAt).toBe(mcp_at);
+    expect(host(body, "opencode")).toMatchObject({ seen: true, sessions7d: 1 });
+    expect(host(body, "mcp")).toMatchObject({ seen: true, sessions7d: 0 });
+    expect(host(body, "antigravity")).toMatchObject({ seen: false, lastSeenAt: null, sessions7d: 0 });
     expect(body.store).toEqual({
       entriesByState: { active: 3, archived: 1, superseded: 0, disputed: 0 },
       documents: 1,
@@ -132,7 +136,7 @@ describe("ui system", () => {
       openProposals: 3,
       traces7d: 2,
     });
-    expect(body.out).toEqual({ openHandoffs: 2, findings: 2 });
+    expect(body.out).toEqual({ openHandoffs: 2, findingsMax: 2 });
   });
 
   it("counts a disputed entry as disputed, not active", async () => {
@@ -174,7 +178,7 @@ describe("ui system", () => {
     expect(status).toBe(200);
     const text = JSON.stringify(body);
     for (const word of WORDS) expect(text).not.toContain(word);
-    expect(body.out.findings).toBe(1);
+    expect(body.out.findingsMax).toBe(1);
   });
 
   it("writes nothing: every table keeps its row count", async () => {
