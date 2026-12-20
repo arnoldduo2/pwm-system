@@ -9,10 +9,10 @@ import type { BrainService } from "../service/brain-service.js";
 import { describeProposalOn } from "../service/learning-ops.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../storage/store.js";
-import { labelledProposal, maskedEntryRule, proposalSensitive } from "./queries/review.js";
+import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { Route } from "./types.js";
-import { SENSITIVE_LABEL, shownHash, viewOf } from "./visible.js";
+import { SENSITIVE_LABEL, maskedEntryRule, shownHash, viewOf } from "./visible.js";
 
 /**
  * Every change the web UI can make: the owner actions the command line already has. Forgetting an

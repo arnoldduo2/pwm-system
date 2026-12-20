@@ -6,8 +6,7 @@ import type { BrainDb } from "../../storage/db.js";
 import { unconfirmedIds } from "../../storage/learn-write.js";
 import { NotFoundError, ftsMatch, getEntry, revisionHistory } from "../../storage/store.js";
 import { BadRequest } from "../types.js";
-import type { Route } from "../types.js";
-import type { EntryPage, EntryRow, EntryRowState, Ref } from "../types.js";
+import type { EntryPage, EntryRow, EntryRowState, Ref, Route } from "../types.js";
 import { placeholder, refFor, shownHash, viewOf } from "../visible.js";
 
 /** One page of rows, in every list the UI shows. */

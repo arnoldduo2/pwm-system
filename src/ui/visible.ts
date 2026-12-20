@@ -1,3 +1,4 @@
+import type { CommandRule } from "../domain/action.js";
 import { sha256 } from "../safety/hash.js";
 import type { BrainDb } from "../storage/db.js";
 import { getArtifact, getEntry } from "../storage/store.js";
@@ -19,25 +20,86 @@ export function viewOf(read: ReadDb, now: () => Date = () => new Date()): BrainD
   return { sqlite: read.sqlite, file: "", now, close: () => undefined };
 }
 
+/** A command rule with its commands and its other way replaced by `word`, or dropped. */
+export function maskRule(rule: CommandRule, word: string | null): CommandRule {
+  return word === null
+    ? { action: rule.action, commands: [] }
+    : {
+        action: rule.action,
+        commands: [word],
+        ...(rule.instead === undefined ? {} : { instead: word }),
+      };
+}
+
+/** An entry's command rule, its commands and other way replaced by the label when it is sensitive. */
+export function maskedEntryRule<E extends { sensitive: boolean; action: CommandRule | null }>(
+  entry: E,
+): E {
+  if (!entry.sensitive || entry.action === null) return entry;
+  return { ...entry, action: maskRule(entry.action, SENSITIVE_LABEL) };
+}
+
+/** Fields of a row that name no words: ids, kinds, states, numbers, flags, dates, pointers. */
+export const PLACEHOLDER_KEPT: ReadonlySet<string> = new Set([
+  "id",
+  "type",
+  "scope",
+  "scopeKey",
+  "projectId",
+  "state",
+  "supersededBy",
+  "variantOf",
+  "revision",
+  "stability",
+  "source",
+  "confidence",
+  "critical",
+  "sensitive",
+  "createdAt",
+  "lastConfirmed",
+  "updatedAt",
+  "unconfirmed",
+  "private",
+  "replaces",
+  "replacedBy",
+  "dependsOn",
+  "disputes",
+  "linkedFrom",
+]);
+
+/** Fields that can quote the words, and what they become. */
+export const PLACEHOLDER_BLANKED: ReadonlySet<string> = new Set([
+  "text",
+  "snippet",
+  "decision",
+  "skill",
+  "triggers",
+  "examples",
+  "verify",
+  "fits",
+  "reason",
+  "action",
+  "evidence",
+  "revisions",
+]);
+
 /**
- * A sensitive row without its words: no text, no triggers, no evidence pointers, no decision or
- * skill record, no search snippet. Any other row is returned as it is.
+ * A sensitive row without its words: built from the fields named above, so a field added later
+ * is blanked until someone names it safe. Fields stay present: text null, lists empty. Any other
+ * row is returned as it is.
  */
 export function placeholder<T extends { sensitive: boolean }>(row: T): T {
   if (!row.sensitive) return row;
-  const bare: Record<string, unknown> = { ...row };
-  for (const key of ["text", "snippet", "decision", "skill"]) {
-    if (key in bare) bare[key] = null;
-  }
-  if ("triggers" in bare) bare["triggers"] = [];
-  if (Array.isArray(bare["evidence"])) {
-    bare["evidence"] = (bare["evidence"] as { kind: unknown }[]).map((e) => ({
-      kind: e.kind,
-      pointer: null,
-    }));
-  }
-  if (Array.isArray(bare["revisions"])) {
-    bare["revisions"] = (bare["revisions"] as object[]).map((r) => ({ ...r, reason: null }));
+  const bare: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (PLACEHOLDER_KEPT.has(key)) bare[key] = value;
+    else if (key === "action") {
+      bare[key] = maskedEntryRule({ sensitive: true, action: value as unknown as CommandRule | null }).action;
+    } else if (key === "evidence" && Array.isArray(value)) {
+      bare[key] = (value as { kind: unknown }[]).map((e) => ({ kind: e.kind, pointer: null }));
+    } else if (key === "revisions" && Array.isArray(value)) {
+      bare[key] = (value as object[]).map((r) => ({ ...r, reason: null }));
+    } else bare[key] = Array.isArray(value) ? [] : null;
   }
   return bare as T;
 }
