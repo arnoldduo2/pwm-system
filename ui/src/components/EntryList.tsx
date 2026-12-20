@@ -111,6 +111,10 @@ export function EntryList({
     // `key` stands for every input of the request.
   }, [key, report]);
 
+  /** A search is sorted here; rows already shown keep their place, new ones follow in order. */
+  const arranged = (rows: readonly Row[], by: Sort): Row[] =>
+    search && by !== "relevance" ? [...rows].sort(COMPARE[by]) : [...rows];
+
   const more = (): void => {
     if (state?.key !== key || state.status !== "ready") return;
     const base = state;
@@ -122,7 +126,13 @@ export function EntryList({
           const seen = new Set(now.rows.map((r) => r.id));
           return {
             ...now,
-            rows: [...now.rows, ...reply.rows.filter((r) => !seen.has(r.id))],
+            rows: [
+              ...now.rows,
+              ...arranged(
+                reply.rows.filter((r) => !seen.has(r.id)),
+                sort,
+              ),
+            ],
             page: reply.page,
             pages: reply.pages,
             moreBusy: false,
@@ -143,13 +153,19 @@ export function EntryList({
   const options: Sort[] = search ? ["relevance", ...SORTS] : [...SORTS];
   const picker = (
     <div className="sort">
-      <label htmlFor={sortId}>Sort by</label>
+      <label htmlFor={sortId}>{search ? "Sort loaded results" : "Sort by"}</label>
       <select
         id={sortId}
         value={sort}
         onChange={(e) => {
           const next = options.find((o) => o === e.target.value);
-          if (next !== undefined) setSort(next);
+          if (next === undefined) return;
+          setSort(next);
+          if (search) {
+            setState((now) =>
+              now?.status === "ready" ? { ...now, rows: arranged(now.rows, next) } : now,
+            );
+          }
         }}
       >
         {options.map((o) => (
@@ -182,8 +198,7 @@ export function EntryList({
     );
   }
 
-  const order = sort === "relevance" || !search ? undefined : COMPARE[sort];
-  const rows = order === undefined ? state.rows : [...state.rows].sort(order);
+  const rows = state.rows;
   return (
     <>
       {picker}

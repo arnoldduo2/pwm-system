@@ -23,13 +23,16 @@ afterEach(cleanup);
 /** Holds the revealed text the way the page that owns an EntryPage does. */
 function Holder({ id, onRevealed }: { readonly id: string; readonly onRevealed?: () => void }) {
   const [revealed, setRevealed] = useState<string | null>(null);
+  const [triggers, setTriggers] = useState<readonly string[] | null>(null);
   return (
     <MemoryRouter>
       <EntryPage
         id={id}
         revealed={revealed}
-        onRevealed={(text, hash) => {
+        revealedTriggers={triggers}
+        onRevealed={(text, hash, found) => {
           setRevealed(text);
+          setTriggers(found);
           onRevealed?.();
           expect(hash).toBe("hash-1");
         }}
@@ -88,13 +91,17 @@ describe("EntryPage", () => {
         evidence: [{ kind: "file", pointer: null }],
       }),
     );
-    post.mockResolvedValue({ text: "the real words", triggers: [], shownHash: "hash-1" });
+    post.mockResolvedValue({ text: "the real words", triggers: ["t-one"], shownHash: "hash-1" });
     const seen = vi.fn();
     render(<Holder id="e1" onRevealed={seen} />);
     expect(await screen.findByText("sensitive entry")).toBeTruthy();
     expect(screen.queryByText("the real words")).toBeNull();
+    expect(screen.getByText("Hidden until shown.")).toBeTruthy();
+    expect(screen.queryByText("None.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show text" }));
     expect(await screen.findByText("the real words")).toBeTruthy();
+    expect(screen.getByText("t-one")).toBeTruthy();
+    expect(screen.queryByText("Hidden until shown.")).toBeNull();
     expect(post).toHaveBeenCalledWith("/api/entries/e1/reveal");
     expect(seen).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Show text" })).toBeNull();

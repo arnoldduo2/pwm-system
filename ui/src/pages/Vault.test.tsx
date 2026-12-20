@@ -96,16 +96,25 @@ describe("Vault page", () => {
   });
 
   it("revealed text is gone after navigating away and back", async () => {
-    post.mockResolvedValue({ text: "the real words", triggers: [], shownHash: "h" });
+    post.mockResolvedValue({
+      text: "the real words",
+      triggers: ["secret trigger"],
+      shownHash: "h",
+    });
     show("/vault/entry/e1");
+    expect(await screen.findByText("Hidden until shown.")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Show text" }));
     await screen.findByText("the real words");
+    expect(screen.getByText("secret trigger")).toBeTruthy();
+    expect(screen.queryByText("Hidden until shown.")).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "to e2" }));
     await screen.findByText("second entry text");
     expect(screen.queryByText("the real words")).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "to e1" }));
     expect(await screen.findByRole("button", { name: "Show text" })).toBeTruthy();
     expect(screen.queryByText("the real words")).toBeNull();
+    expect(screen.queryByText("secret trigger")).toBeNull();
+    expect(screen.getByText("Hidden until shown.")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show text" }));
     await screen.findByText("the real words");
@@ -114,6 +123,7 @@ describe("Vault page", () => {
     fireEvent.click(screen.getByRole("link", { name: "to e1" }));
     expect(await screen.findByRole("button", { name: "Show text" })).toBeTruthy();
     expect(screen.queryByText("the real words")).toBeNull();
+    expect(screen.queryByText("secret trigger")).toBeNull();
   });
 
   it("opens the entry in the address when a tree leaf is chosen", async () => {

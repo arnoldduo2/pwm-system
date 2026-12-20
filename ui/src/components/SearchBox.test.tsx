@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -73,7 +73,7 @@ describe("SearchBox", () => {
     expect(screen.getByText("sensitive entry")).toBeTruthy();
     expect(screen.queryByText("null")).toBeNull();
 
-    const sort = screen.getByLabelText("Sort by");
+    const sort = screen.getByLabelText("Sort loaded results");
     fireEvent.change(sort, { target: { value: "date" } });
     expect(order()).toEqual(["/vault/entry/b", "/vault/entry/c", "/vault/entry/a"]);
     fireEvent.change(sort, { target: { value: "kind" } });
@@ -81,6 +81,31 @@ describe("SearchBox", () => {
     fireEvent.change(sort, { target: { value: "host" } });
     expect(order()).toEqual(["/vault/entry/b", "/vault/entry/a", "/vault/entry/c"]);
     fireEvent.change(sort, { target: { value: "project" } });
+    expect(order()).toEqual(["/vault/entry/b", "/vault/entry/c", "/vault/entry/a"]);
+  });
+
+  it("keeps shown rows in place across Show more, and sorts everything loaded on request", async () => {
+    const early = makeRow({ id: "a", updatedAt: "2026-12-01T00:00:00Z" });
+    const mid = makeRow({ id: "b", updatedAt: "2026-12-05T00:00:00Z" });
+    const late = makeRow({ id: "c", updatedAt: "2026-12-03T00:00:00Z" });
+    get.mockImplementation((path) =>
+      Promise.resolve(
+        (path.endsWith("page=1")
+          ? { rows: [early, mid], page: 1, pages: 2 }
+          : { rows: [late], page: 2, pages: 2 }) as never,
+      ),
+    );
+    show();
+    fireEvent.change(screen.getByLabelText("Search entries"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("list", { name: "Results" });
+    fireEvent.change(screen.getByLabelText("Sort loaded results"), { target: { value: "date" } });
+    expect(order()).toEqual(["/vault/entry/b", "/vault/entry/a"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show more results" }));
+    await waitFor(() => {
+      expect(order()).toEqual(["/vault/entry/b", "/vault/entry/a", "/vault/entry/c"]);
+    });
+    fireEvent.change(screen.getByLabelText("Sort loaded results"), { target: { value: "date" } });
     expect(order()).toEqual(["/vault/entry/b", "/vault/entry/c", "/vault/entry/a"]);
   });
 

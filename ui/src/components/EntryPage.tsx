@@ -10,8 +10,10 @@ export interface EntryPageProps {
   readonly id: string;
   /** The text the owner revealed for this entry in this page view; null until then. */
   readonly revealed: string | null;
-  /** Called with the revealed text and the hash of exactly that text. */
-  readonly onRevealed: (text: string, shownHash: string) => void;
+  /** The triggers that came with the revealed text; null until then. */
+  readonly revealedTriggers?: readonly string[] | null | undefined;
+  /** Called with the revealed text, the hash of exactly that text, and its triggers. */
+  readonly onRevealed: (text: string, shownHash: string, triggers: readonly string[]) => void;
   /** A slot in the page header for the change buttons. */
   readonly actions?:
     ReactNode | ((page: EntryData, revealed: string | null) => ReactNode) | undefined;
@@ -43,7 +45,13 @@ function RecordBlock({ title, value }: { readonly title: string; readonly value:
 }
 
 /** One entry: its words, its details, its history, and the links around it. */
-export function EntryPage({ id, revealed, onRevealed, actions }: EntryPageProps) {
+export function EntryPage({
+  id,
+  revealed,
+  revealedTriggers = null,
+  onRevealed,
+  actions,
+}: EntryPageProps) {
   const { refreshKey, report } = useShell();
   const [load, setLoad] = useState<Load | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,11 +85,13 @@ export function EntryPage({ id, revealed, onRevealed, actions }: EntryPageProps)
   const reveal = (): void => {
     setBusy(true);
     setRevealError(null);
-    post<{ text: string; shownHash: string }>(`/api/entries/${encodeURIComponent(id)}/reveal`).then(
+    post<{ text: string; shownHash: string; triggers?: readonly string[] }>(
+      `/api/entries/${encodeURIComponent(id)}/reveal`,
+    ).then(
       (reply) => {
         if (!alive.current) return;
         setBusy(false);
-        onRevealed(reply.text, reply.shownHash);
+        onRevealed(reply.text, reply.shownHash, reply.triggers ?? []);
       },
       (error: unknown) => {
         report(error);
@@ -109,6 +119,7 @@ export function EntryPage({ id, revealed, onRevealed, actions }: EntryPageProps)
 
   const page = load.page;
   const hidden = page.sensitive && revealed === null;
+  const triggers = page.sensitive ? (revealedTriggers ?? []) : page.triggers;
   const slot = typeof actions === "function" ? actions(page, revealed) : actions;
   return (
     <article className="entry" aria-labelledby="entry-heading">
@@ -166,11 +177,13 @@ export function EntryPage({ id, revealed, onRevealed, actions }: EntryPageProps)
           </dl>
           <section>
             <h3 id="entry-triggers">Triggers</h3>
-            {page.triggers.length === 0 ? (
+            {hidden ? (
+              <p className="muted">Hidden until shown.</p>
+            ) : triggers.length === 0 ? (
               <p className="muted">None.</p>
             ) : (
               <ul aria-labelledby="entry-triggers" className="chips">
-                {page.triggers.map((t, i) => (
+                {triggers.map((t, i) => (
                   <li key={`${String(i)}:${t}`}>{t}</li>
                 ))}
               </ul>
