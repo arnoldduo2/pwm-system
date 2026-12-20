@@ -60973,6 +60973,7 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
 import crypto8 from "node:crypto";
 
 // src/ui/types.ts
+var SENSITIVE_LABEL = "sensitive entry";
 var BadRequest = class extends Error {
 };
 var Refused = class extends Error {
@@ -60981,7 +60982,6 @@ var ShownMismatch = class extends Error {
 };
 
 // src/ui/visible.ts
-var SENSITIVE_LABEL = "sensitive entry";
 var LABEL_CHARS = 80;
 function shownHash(text4) {
   return sha256(text4);
@@ -61018,6 +61018,10 @@ var PLACEHOLDER_KEPT = /* @__PURE__ */ new Set([
   "confidence",
   "critical",
   "sensitive",
+  // The shapes of a proposal's entry and patch add these three; none holds words.
+  "area",
+  "domain",
+  "effectiveFrom",
   "createdAt",
   "lastConfirmed",
   "updatedAt",
@@ -61030,13 +61034,12 @@ var PLACEHOLDER_KEPT = /* @__PURE__ */ new Set([
   "linkedFrom",
   "allowed"
 ]);
-function placeholder(row3) {
-  if (!row3.sensitive) return row3;
+function bareFields(row3, ruleWord = SENSITIVE_LABEL) {
   const bare = {};
   for (const [key, value] of Object.entries(row3)) {
     if (PLACEHOLDER_KEPT.has(key)) bare[key] = value;
     else if (key === "action") {
-      bare[key] = maskedEntryRule({ sensitive: true, action: value }).action;
+      bare[key] = value === null || value === void 0 ? value : maskRule(value, ruleWord);
     } else if (key === "evidence" && Array.isArray(value)) {
       bare[key] = value.map((e) => ({ kind: e.kind, pointer: null }));
     } else if (key === "revisions" && Array.isArray(value)) {
@@ -61048,6 +61051,14 @@ function placeholder(row3) {
     } else bare[key] = Array.isArray(value) ? [] : null;
   }
   return bare;
+}
+function placeholder(row3) {
+  if (!row3.sensitive) return row3;
+  return bareFields(row3);
+}
+function sensitiveRevisions(db, entryId) {
+  const found = db.sqlite.prepare("SELECT revision FROM entry_revision WHERE entry_id = ? AND sensitive = 1").all(entryId);
+  return new Set(found.map((r) => Number(r["revision"])));
 }
 var pairIsTerminalOnly = (first, second) => first || second;
 function labelOf(text4) {
@@ -61285,6 +61296,7 @@ function entryPage(db, id) {
   const entry = getEntry(db, id);
   if (meta3 === void 0 || entry === null) throw new NotFoundError(`Entry ${id}`);
   const disputes = openDisputesOf(db, [id]).map((d) => d.a === id ? d.b : d.a);
+  const secret = sensitiveRevisions(db, id);
   const page = {
     ...rowOf2(db, meta3),
     allowed: allowedActions(db, entry),
@@ -61292,7 +61304,7 @@ function entryPage(db, id) {
     revisions: revisionHistory(db, id).map((r) => ({
       revision: r.revision,
       at: r.createdAt,
-      reason: r.reason
+      reason: secret.has(r.revision) ? null : r.reason
     })),
     evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => {
       const kind = asText(r["kind"]);
@@ -61315,7 +61327,10 @@ function entryPage(db, id) {
     ),
     disputes: refsTo(db, disputes),
     linkedFrom: linkedFrom(db, id),
-    decision: entry.type === "decision" ? decisionOf(db, entry, db.now()) : null,
+    decision: entry.type === "decision" ? (() => {
+      const made = decisionOf(db, entry, db.now());
+      return secret.size > 0 ? { ...made, rationale: "" } : made;
+    })() : null,
     skill: entry.type === "skill" ? skillRecordOf(db, entry) : null
   };
   return placeholder(page);
@@ -61345,18 +61360,51 @@ function proposalSensitive(db, view) {
 }
 var entryRule = (rule, word) => rule === void 0 ? {} : { action: maskRule(rule, word) };
 var patchRule = (rule, word) => rule === void 0 ? {} : { action: rule === null ? null : maskRule(rule, word) };
+function bareEntry(entry) {
+  return { ...bareFields(entry, null), text: "", triggers: [], examples: [] };
+}
+function barePatch(patch) {
+  return { ...bareFields(patch, null), text: "", triggers: [] };
+}
 function bareProposal(view) {
   const { entry, patch } = view.payload;
   const payload = {
     reason: "",
-    ...entry === void 0 ? {} : { entry: { ...entry, text: "", triggers: [], examples: [], ...entryRule(entry.action, null) } },
-    ...patch === void 0 ? {} : { patch: { ...patch, text: "", triggers: [], ...patchRule(patch.action, null) } }
+    ...entry === void 0 ? {} : { entry: bareEntry(entry) },
+    ...patch === void 0 ? {} : { patch: barePatch(patch) }
   };
   return {
-    ...view,
+    id: view.id,
+    projectId: view.projectId,
+    kind: view.kind,
     payload,
+    scope: view.scope,
+    scopeKey: view.scopeKey,
+    targetEntryId: view.targetEntryId,
+    targetRevision: view.targetRevision,
+    sourceClass: view.sourceClass,
+    origin: view.origin,
+    sessionId: view.sessionId,
+    processSessionId: view.processSessionId,
+    contentHash: "",
+    status: view.status,
+    assessment: view.assessment,
+    decidedBy: view.decidedBy,
+    decidedGrant: view.decidedGrant,
+    decidedSessionId: view.decidedSessionId,
+    decidedAt: view.decidedAt,
     decisionReason: null,
-    evidence: view.evidence.map((e) => ({ ...e, pointer: "" }))
+    resultEntryId: view.resultEntryId,
+    resultRevision: view.resultRevision,
+    undoneAt: view.undoneAt,
+    createdAt: view.createdAt,
+    evidence: view.evidence.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      pointer: "",
+      digest: null,
+      createdAt: e.createdAt
+    }))
   };
 }
 function labelledProposal(view) {
@@ -61386,7 +61434,7 @@ function labelledProposal(view) {
   return {
     ...bare,
     payload,
-    evidence: view.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL }))
+    evidence: bare.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL }))
   };
 }
 function proposalOf(db, view) {
@@ -61398,28 +61446,120 @@ function itemOf2(db, item) {
   const proposalHidden = item.proposal !== null && proposalSensitive(db, item.proposal);
   const sensitive = entrySensitive || proposalHidden;
   if (!sensitive) return { ...item, sensitive };
-  const rest = { ...item, verification: void 0 };
   const headline2 = item.proposal === null ? `${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}` : `${item.proposal.kind} proposal ${String(item.proposal.id)}: ${SENSITIVE_LABEL}`;
   return {
-    ...rest,
+    id: item.id,
+    kind: item.kind,
+    reason: item.reason,
+    state: item.state,
+    escalation: item.escalation,
+    projectId: item.projectId,
+    entryId: item.entryId,
+    proposalId: item.proposalId,
+    feedbackId: item.feedbackId,
     headline: headline2,
+    blocks: item.blocks,
+    assessments: item.assessments,
+    createdAt: item.createdAt,
     sensitive,
-    proposal: item.proposal === null ? null : bareProposal(item.proposal)
+    proposal: item.proposal === null ? null : bareProposal(item.proposal),
+    ...item.batch === void 0 ? {} : { batch: { id: item.batch.id, note: "", waiting: item.batch.waiting } }
   };
 }
+var HASH_BLANK = "";
 function bareWhy(db, report) {
-  const hidden = report.entry?.sensitive === true || report.proposal !== null && proposalSensitive(db, report.proposal);
-  if (!hidden) return report;
+  const proposalHidden = report.proposal !== null && proposalSensitive(db, report.proposal);
+  const entryHidden = report.entry?.sensitive === true;
+  const flagged = report.entry === null ? /* @__PURE__ */ new Set() : sensitiveRevisions(db, report.entry.id);
+  const hidden = entryHidden || proposalHidden;
+  const tainted = hidden || flagged.size > 0;
   return {
-    ...report,
+    subject: report.subject,
+    kind: report.kind,
+    origin: report.origin,
     entry: report.entry === null ? null : placeholder(report.entry),
-    proposal: report.proposal === null ? null : bareProposal(report.proposal),
-    proposals: report.proposals.map((p) => ({ ...p, decisionReason: null })),
-    evidence: report.evidence.map((e) => ({ ...e, pointer: "" })),
-    revisions: report.revisions.map((r) => ({ ...r, text: "", reason: null })),
-    marks: report.marks.map((m) => ({ ...m, reason: "" })),
-    assessments: report.assessments.map((a) => ({ ...a, reasoning: "" })),
-    audit: report.audit.map((a) => ({ ...a, detail: "{}" }))
+    proposal: report.proposal === null ? null : proposalHidden ? bareProposal(report.proposal) : report.proposal,
+    proposals: report.proposals.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      role: p.role,
+      origin: p.origin,
+      sourceClass: p.sourceClass,
+      sessionId: p.sessionId,
+      status: p.status,
+      createdAt: p.createdAt,
+      decidedBy: p.decidedBy,
+      decidedGrant: p.decidedGrant,
+      decidedSessionId: p.decidedSessionId,
+      decidedAt: p.decidedAt,
+      decisionReason: tainted ? null : p.decisionReason,
+      undoneAt: p.undoneAt,
+      approvedBy: p.approvedBy,
+      reviewerAdvice: p.reviewerAdvice
+    })),
+    evidence: report.evidence.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      pointer: tainted ? "" : e.pointer,
+      digest: tainted ? null : e.digest,
+      createdAt: e.createdAt
+    })),
+    revisions: report.revisions.map((r) => {
+      const secret = hidden || flagged.has(r.revision);
+      return {
+        entryId: r.entryId,
+        revision: r.revision,
+        text: secret ? "" : r.text,
+        status: r.status,
+        reason: secret ? null : r.reason,
+        contentHash: secret ? HASH_BLANK : r.contentHash,
+        createdAt: r.createdAt
+      };
+    }),
+    marks: report.marks.map((m) => ({
+      id: m.id,
+      entryId: m.entryId,
+      kind: m.kind,
+      severity: m.severity,
+      weight: m.weight,
+      reason: tainted ? "" : m.reason,
+      sessionId: m.sessionId,
+      processSessionId: m.processSessionId,
+      projectId: m.projectId,
+      source: m.source,
+      origin: m.origin,
+      status: m.status,
+      createdAt: m.createdAt
+    })),
+    standing: report.standing,
+    reviewItems: report.reviewItems.map((i) => ({
+      id: i.id,
+      kind: i.kind,
+      reason: i.reason,
+      state: i.state,
+      escalation: i.escalation,
+      outcome: i.outcome,
+      settledBy: i.settledBy,
+      createdAt: i.createdAt,
+      settledAt: i.settledAt
+    })),
+    assessments: report.assessments.map((a) => ({
+      id: a.id,
+      itemId: a.itemId,
+      verdict: a.verdict,
+      reasoning: tainted ? "" : a.reasoning,
+      assessor: a.assessor,
+      sessionId: a.sessionId,
+      processSessionId: a.processSessionId,
+      createdAt: a.createdAt
+    })),
+    audit: report.audit.map((a) => ({
+      at: a.at,
+      actor: a.actor,
+      kind: a.kind,
+      detail: tainted ? "{}" : a.detail
+    })),
+    blockedIn: [...report.blockedIn]
   };
 }
 function paged(all, url2, shape) {
@@ -61464,7 +61604,9 @@ function registerReviewRoutes(add) {
       blocks: detail2.blocks,
       createdAt: detail2.createdAt,
       sensitive: hidden,
-      assessments: detail2.assessments.map((a) => hidden ? { ...a, reasoning: "" } : a)
+      assessments: detail2.assessments.map(
+        (a) => hidden || detail2.entryId !== null && sensitiveRevisions(view, detail2.entryId).size > 0 ? { ...a, reasoning: "" } : a
+      )
     };
     return {
       item,
@@ -62133,9 +62275,9 @@ function build2(db, u, scope) {
   const add = (kind, fromKind, from, toKind, to, free = false) => {
     const source = factsOf(u, fromKind, from);
     if (!inScope(source)) return;
+    if (kind === "evidence" && fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
     const target = factsOf(u, toKind, to);
     if (free && target === null) {
-      if (fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
       unresolved.push({ kind, fromKind, from, toKind, text: to });
       return;
     }
@@ -62291,10 +62433,13 @@ function describe3(db, u, kept) {
         const ref = refFor(db, c.raw);
         const meta3 = u.metas.get(c.raw);
         const sub = meta3 === void 0 ? void 0 : meta3.sensitive ? SENSITIVE_LABEL : `${meta3.type}, ${meta3.state}`;
+        const shown4 = meta3 !== void 0 && !meta3.sensitive ? { entryType: meta3.type, state: meta3.state } : {};
         return {
           ...base,
           label: ref.label,
           ...sub === void 0 ? {} : { sub },
+          ...shown4,
+          ...meta3?.sensitive === true ? { sensitive: true } : {},
           ...ref.missing === true ? { missing: true } : {},
           ...ref.private === true ? { private: true } : {}
         };

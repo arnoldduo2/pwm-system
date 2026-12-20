@@ -212,11 +212,12 @@ function build(db: BrainDb, u: Universe, scope: string | null): Built {
   ): void => {
     const source = factsOf(u, fromKind, from);
     if (!inScope(source)) return;
+    // A sensitive entry's evidence pointers are hidden on its page, so no edge shows what it
+    // cites, whether the pointer names a row or not.
+    if (kind === "evidence" && fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
     const target = factsOf(u, toKind, to);
     if (free && target === null) {
-      // Free text (a pointer, a mention) that names no row: never a node of its own. A sensitive
-      // entry's pointers are hidden everywhere else, so none is drawn for it.
-      if (fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
+      // Free text (a pointer, a mention) that names no row: never a node of its own.
       unresolved.push({ kind, fromKind, from, toKind, text: to });
       return;
     }
@@ -404,10 +405,14 @@ function describe(db: BrainDb, u: Universe, kept: readonly Cand[]): GraphNode[] 
         const meta = u.metas.get(c.raw);
         const sub =
           meta === undefined ? undefined : meta.sensitive ? SENSITIVE_LABEL : `${meta.type}, ${meta.state}`;
+        // The kind and state say what `sub` says, so they go only where `sub` shows them.
+        const shown = meta !== undefined && !meta.sensitive ? { entryType: meta.type, state: meta.state } : {};
         return {
           ...base,
           label: ref.label,
           ...(sub === undefined ? {} : { sub }),
+          ...shown,
+          ...(meta?.sensitive === true ? { sensitive: true as const } : {}),
           ...(ref.missing === true ? { missing: true as const } : {}),
           ...(ref.private === true ? { private: true as const } : {}),
         };

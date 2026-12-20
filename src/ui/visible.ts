@@ -3,10 +3,10 @@ import { sha256 } from "../safety/hash.js";
 import type { BrainDb } from "../storage/db.js";
 import { getArtifact, getEntry } from "../storage/store.js";
 import type { ReadDb } from "./read-db.js";
-import type { Ref } from "./types.js";
+import { SENSITIVE_LABEL, type Ref } from "./types.js";
 
-/** What the owner is shown in place of a sensitive entry's words. */
-export const SENSITIVE_LABEL = "sensitive entry";
+/** What the owner is shown in place of a sensitive entry's words (named in `types.ts`). */
+export { SENSITIVE_LABEL };
 
 const LABEL_CHARS = 80;
 
@@ -66,6 +66,10 @@ export const PLACEHOLDER_KEPT: ReadonlySet<string> = new Set([
   "confidence",
   "critical",
   "sensitive",
+  // The shapes of a proposal's entry and patch add these three; none holds words.
+  "area",
+  "domain",
+  "effectiveFrom",
   "createdAt",
   "lastConfirmed",
   "updatedAt",
@@ -93,20 +97,23 @@ export const PLACEHOLDER_BLANKED: ReadonlySet<string> = new Set([
   "action",
   "evidence",
   "revisions",
+  // A proposed skill's origin is free text of up to 120 characters.
+  "origin",
 ]);
 
 /**
- * A sensitive row without its words: built from the fields named above, so a field added later
- * is blanked until someone names it safe. Fields stay present: text null, lists empty. Any other
- * row is returned as it is.
+ * A row's fields with the words taken out, built from the lists above: a field named in neither
+ * is blanked (a list becomes empty, anything else null), so a field added later stays hidden
+ * until someone names it safe. A command rule keeps its action and carries `ruleWord` (or no
+ * command at all when that is null) in place of its commands and its other way.
  */
-export function placeholder<T extends { sensitive: boolean }>(row: T): T {
-  if (!row.sensitive) return row;
+export function bareFields(row: object, ruleWord: string | null = SENSITIVE_LABEL): Record<string, unknown> {
   const bare: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (PLACEHOLDER_KEPT.has(key)) bare[key] = value;
     else if (key === "action") {
-      bare[key] = maskedEntryRule({ sensitive: true, action: value as unknown as CommandRule | null }).action;
+      bare[key] =
+        value === null || value === undefined ? value : maskRule(value as CommandRule, ruleWord);
     } else if (key === "evidence" && Array.isArray(value)) {
       bare[key] = (value as { kind: unknown }[]).map((e) => ({ kind: e.kind, pointer: null }));
     } else if (key === "revisions" && Array.isArray(value)) {
@@ -118,7 +125,24 @@ export function placeholder<T extends { sensitive: boolean }>(row: T): T {
       }));
     } else bare[key] = Array.isArray(value) ? [] : null;
   }
-  return bare as T;
+  return bare;
+}
+
+/**
+ * A sensitive row without its words: built from the fields named above. Fields stay present:
+ * text null, lists empty. Any other row is returned as it is.
+ */
+export function placeholder<T extends { sensitive: boolean }>(row: T): T {
+  if (!row.sensitive) return row;
+  return bareFields(row) as T;
+}
+
+/** The revisions of an entry whose own sensitive flag was set, whatever the entry is now. */
+export function sensitiveRevisions(db: BrainDb, entryId: string): ReadonlySet<number> {
+  const found = db.sqlite
+    .prepare("SELECT revision FROM entry_revision WHERE entry_id = ? AND sensitive = 1")
+    .all(entryId);
+  return new Set(found.map((r) => Number(r["revision"])));
 }
 
 /**

@@ -17,6 +17,18 @@ import type { OwnerQueueItem } from "../service/learning-ops.js";
 import type { ChangeAction } from "./changes.js";
 import type { ReadDb } from "./read-db.js";
 
+// What the pages import from here. Types come from the server's own definitions, so they cannot
+// drift; the two constants are values the pages need at run time, and a test holds them equal to
+// the server's own lists.
+export type { ChangeAction, ReviewKind };
+
+/** What the owner is shown in place of a sensitive entry's words; also a sensitive `Ref`'s label. */
+export const SENSITIVE_LABEL = "sensitive entry";
+
+/** The outcomes `close` takes: how a review item that a mark or a failed check raised can end. */
+export const MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"] as const;
+export type MarkOutcome = (typeof MARK_OUTCOMES)[number];
+
 /** What a route is given. `db` is a read-only connection opened for this one request. */
 export interface RouteContext {
   readonly db: ReadDb;
@@ -247,8 +259,15 @@ export interface GraphNode {
   readonly missing?: true;
   /** It is, or belongs to, a private project. */
   readonly private?: true;
-  /** Proposal nodes only: the proposal holds a sensitive entry's words (same rule as the list). */
+  /**
+   * A proposal node: always present, true when the proposal holds a sensitive entry's words (the
+   * same rule as the list). An entry node: `true` when the entry is sensitive, absent otherwise.
+   */
   readonly sensitive?: boolean;
+  /** An entry node that is not sensitive: its type (fact, decision, ...), as `sub` shows it. */
+  readonly entryType?: string;
+  /** An entry node that is not sensitive: its state, as `sub` shows it. */
+  readonly state?: EntryRowState;
 }
 
 export type GraphEdgeKind =

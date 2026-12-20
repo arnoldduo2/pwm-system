@@ -8,7 +8,7 @@ import { NotFoundError, ftsMatch, getEntry, revisionHistory } from "../../storag
 import { allowedActions } from "../allowed.js";
 import { BadRequest } from "../types.js";
 import type { EntryPage, EntryRow, EntryRowState, Ref, Route } from "../types.js";
-import { placeholder, refFor, shownHash, viewOf } from "../visible.js";
+import { placeholder, refFor, sensitiveRevisions, shownHash, viewOf } from "../visible.js";
 
 /** One page of rows, in every list the UI shows. */
 export const PAGE_SIZE = 50;
@@ -265,6 +265,8 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
   const entry = getEntry(db, id);
   if (meta === undefined || entry === null) throw new NotFoundError(`Entry ${id}`);
   const disputes = openDisputesOf(db, [id]).map((d) => (d.a === id ? d.b : d.a));
+  // A revision that was sensitive keeps no reason here, whatever the entry is now.
+  const secret = sensitiveRevisions(db, id);
   const page: EntryPage = {
     ...rowOf(db, meta),
     allowed: allowedActions(db, entry),
@@ -272,7 +274,7 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
     revisions: revisionHistory(db, id).map((r) => ({
       revision: r.revision,
       at: r.createdAt,
-      reason: r.reason,
+      reason: secret.has(r.revision) ? null : r.reason,
     })),
     evidence: db.sqlite
       .prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id")
@@ -298,7 +300,14 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
     ),
     disputes: refsTo(db, disputes),
     linkedFrom: linkedFrom(db, id),
-    decision: entry.type === "decision" ? decisionOf(db, entry, db.now()) : null,
+    decision:
+      entry.type === "decision"
+        ? (() => {
+            const made = decisionOf(db, entry, db.now());
+            // The rationale can fall back to the reason of the proposal that created the entry.
+            return secret.size > 0 ? { ...made, rationale: "" } : made;
+          })()
+        : null,
     skill: entry.type === "skill" ? skillRecordOf(db, entry) : null,
   };
   return placeholder(page);

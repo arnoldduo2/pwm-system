@@ -413,6 +413,8 @@ describe("ui graph, fix round 1", () => {
     const flag = (n: number) => body.nodes.find((x) => x.id === `proposal:${String(n)}`)?.sensitive;
     expect([flag(21), flag(22), flag(23)]).toEqual([false, true, true]);
     expect(body.nodes.find((x) => x.id === "proposal:22")?.label).toBe("proposal p22");
-    expect(body.nodes.find((x) => x.kind === "entry")?.sensitive).toBeUndefined();
+    // An entry node says it is sensitive when it is, and says nothing otherwise.
+    expect(body.nodes.find((x) => x.id === "entry:shop-cents")?.sensitive).toBeUndefined();
+    expect(body.nodes.find((x) => x.id === "entry:shop-secret")?.sensitive).toBe(true);
   });
 });

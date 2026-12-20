@@ -4,6 +4,7 @@ import type {
   ReviewKind,
   WhyReport,
 } from "../../domain/learning.js";
+import type { EntryPatchInput, ProposedEntry } from "../../domain/learning.js";
 import { noticesFor } from "../../learning/board.js";
 import { NotFoundError, getEntry, getProject } from "../../storage/store.js";
 import type { OwnerQueueItem } from "../../service/learning-ops.js";
@@ -20,7 +21,16 @@ import type {
 } from "../types.js";
 import { allowedActions } from "../allowed.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
-import { SENSITIVE_LABEL, maskRule, pairIsTerminalOnly, placeholder, refFor, viewOf } from "../visible.js";
+import {
+  SENSITIVE_LABEL,
+  bareFields,
+  maskRule,
+  pairIsTerminalOnly,
+  placeholder,
+  refFor,
+  sensitiveRevisions,
+  viewOf,
+} from "../visible.js";
 
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
@@ -54,23 +64,64 @@ const entryRule = (rule: CommandRule | undefined, word: string | null) =>
 const patchRule = (rule: CommandRule | null | undefined, word: string | null) =>
   rule === undefined ? {} : { action: rule === null ? null : maskRule(rule, word) };
 
-/** A proposal without the words it carries. */
-function bareProposal(view: ProposalView): ProposalView {
+/**
+ * A proposal's entry or patch payload without its words: the shared field lists decide, so a
+ * field no list names (and every free-text one) comes out blank, and a command rule keeps only
+ * its action.
+ */
+function bareEntry(entry: ProposedEntry): ProposedEntry {
+  return { ...bareFields(entry, null), text: "", triggers: [], examples: [] } as unknown as ProposedEntry;
+}
+
+function barePatch(patch: EntryPatchInput): EntryPatchInput {
+  return { ...bareFields(patch, null), text: "", triggers: [] };
+}
+
+/**
+ * A proposal without the words it carries. Every field of the view is named here, so one added
+ * later must be placed before this compiles: the payload is rebuilt from the shared lists, the
+ * reason and the evidence pointers are blank, and the content hash (an unsalted hash of what a
+ * short secret might be) is dropped.
+ */
+export function bareProposal(view: ProposalView): ProposalView {
   const { entry, patch } = view.payload;
   const payload: ProposalPayload = {
     reason: "",
-    ...(entry === undefined
-      ? {}
-      : { entry: { ...entry, text: "", triggers: [], examples: [], ...entryRule(entry.action, null) } }),
-    ...(patch === undefined
-      ? {}
-      : { patch: { ...patch, text: "", triggers: [], ...patchRule(patch.action, null) } }),
+    ...(entry === undefined ? {} : { entry: bareEntry(entry) }),
+    ...(patch === undefined ? {} : { patch: barePatch(patch) }),
   };
   return {
-    ...view,
+    id: view.id,
+    projectId: view.projectId,
+    kind: view.kind,
     payload,
+    scope: view.scope,
+    scopeKey: view.scopeKey,
+    targetEntryId: view.targetEntryId,
+    targetRevision: view.targetRevision,
+    sourceClass: view.sourceClass,
+    origin: view.origin,
+    sessionId: view.sessionId,
+    processSessionId: view.processSessionId,
+    contentHash: "",
+    status: view.status,
+    assessment: view.assessment,
+    decidedBy: view.decidedBy,
+    decidedGrant: view.decidedGrant,
+    decidedSessionId: view.decidedSessionId,
+    decidedAt: view.decidedAt,
     decisionReason: null,
-    evidence: view.evidence.map((e) => ({ ...e, pointer: "" })),
+    resultEntryId: view.resultEntryId,
+    resultRevision: view.resultRevision,
+    undoneAt: view.undoneAt,
+    createdAt: view.createdAt,
+    evidence: view.evidence.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      pointer: "",
+      digest: null,
+      createdAt: e.createdAt,
+    })),
   };
 }
 
@@ -109,7 +160,7 @@ export function labelledProposal(view: ProposalView): ProposalView {
   return {
     ...bare,
     payload,
-    evidence: view.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL })),
+    evidence: bare.evidence.map((e) => ({ ...e, pointer: SENSITIVE_LABEL })),
   };
 }
 
@@ -123,35 +174,141 @@ function itemOf(db: BrainDb, item: OwnerQueueItem): ReviewListRow {
   const proposalHidden = item.proposal !== null && proposalSensitive(db, item.proposal);
   const sensitive = entrySensitive || proposalHidden;
   if (!sensitive) return { ...item, sensitive };
-  const rest = { ...item, verification: undefined };
   const headline =
     item.proposal === null
       ? `${item.reason}${item.entryId === null ? "" : ` on ${item.entryId}`}`
       : `${item.proposal.kind} proposal ${String(item.proposal.id)}: ${SENSITIVE_LABEL}`;
+  // Every field of the item is named: the verification and a batch's note are free text.
   return {
-    ...rest,
+    id: item.id,
+    kind: item.kind,
+    reason: item.reason,
+    state: item.state,
+    escalation: item.escalation,
+    projectId: item.projectId,
+    entryId: item.entryId,
+    proposalId: item.proposalId,
+    feedbackId: item.feedbackId,
     headline,
+    blocks: item.blocks,
+    assessments: item.assessments,
+    createdAt: item.createdAt,
     sensitive,
     proposal: item.proposal === null ? null : bareProposal(item.proposal),
+    ...(item.batch === undefined
+      ? {}
+      : { batch: { id: item.batch.id, note: "", waiting: item.batch.waiting } }),
   };
 }
 
-/** A why report without the words of a sensitive entry or proposal. */
-function bareWhy(db: BrainDb, report: WhyReport): WhyReport {
-  const hidden =
-    report.entry?.sensitive === true ||
-    (report.proposal !== null && proposalSensitive(db, report.proposal));
-  if (!hidden) return report;
+const HASH_BLANK = "";
+
+/**
+ * The `why` reply, built from named fields. Where a sensitive entry or proposal is concerned, or
+ * the entry had a sensitive revision at any time, no revision text, reason or content hash, no
+ * reason a person gave (a decision, a mark, an assessment) and no audit detail travels: those
+ * fields can quote the words. Left as they are because they hold no words: `origin` (a sentence
+ * of ids, dates and the names of the session, host and grant), `standing` (numbers and flags),
+ * `reviewItems` (ids, kinds, states, dates) and `blockedIn` (scope names).
+ */
+export function bareWhy(db: BrainDb, report: WhyReport): WhyReport {
+  const proposalHidden = report.proposal !== null && proposalSensitive(db, report.proposal);
+  const entryHidden = report.entry?.sensitive === true;
+  const flagged = report.entry === null ? new Set<number>() : sensitiveRevisions(db, report.entry.id);
+  const hidden = entryHidden || proposalHidden;
+  const tainted = hidden || flagged.size > 0;
   return {
-    ...report,
+    subject: report.subject,
+    kind: report.kind,
+    origin: report.origin,
     entry: report.entry === null ? null : placeholder(report.entry),
-    proposal: report.proposal === null ? null : bareProposal(report.proposal),
-    proposals: report.proposals.map((p) => ({ ...p, decisionReason: null })),
-    evidence: report.evidence.map((e) => ({ ...e, pointer: "" })),
-    revisions: report.revisions.map((r) => ({ ...r, text: "", reason: null })),
-    marks: report.marks.map((m) => ({ ...m, reason: "" })),
-    assessments: report.assessments.map((a) => ({ ...a, reasoning: "" })),
-    audit: report.audit.map((a) => ({ ...a, detail: "{}" })),
+    proposal:
+      report.proposal === null
+        ? null
+        : proposalHidden
+          ? bareProposal(report.proposal)
+          : report.proposal,
+    proposals: report.proposals.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      role: p.role,
+      origin: p.origin,
+      sourceClass: p.sourceClass,
+      sessionId: p.sessionId,
+      status: p.status,
+      createdAt: p.createdAt,
+      decidedBy: p.decidedBy,
+      decidedGrant: p.decidedGrant,
+      decidedSessionId: p.decidedSessionId,
+      decidedAt: p.decidedAt,
+      decisionReason: tainted ? null : p.decisionReason,
+      undoneAt: p.undoneAt,
+      approvedBy: p.approvedBy,
+      reviewerAdvice: p.reviewerAdvice,
+    })),
+    evidence: report.evidence.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      pointer: tainted ? "" : e.pointer,
+      digest: tainted ? null : e.digest,
+      createdAt: e.createdAt,
+    })),
+    revisions: report.revisions.map((r) => {
+      const secret = hidden || flagged.has(r.revision);
+      return {
+        entryId: r.entryId,
+        revision: r.revision,
+        text: secret ? "" : r.text,
+        status: r.status,
+        reason: secret ? null : r.reason,
+        contentHash: secret ? HASH_BLANK : r.contentHash,
+        createdAt: r.createdAt,
+      };
+    }),
+    marks: report.marks.map((m) => ({
+      id: m.id,
+      entryId: m.entryId,
+      kind: m.kind,
+      severity: m.severity,
+      weight: m.weight,
+      reason: tainted ? "" : m.reason,
+      sessionId: m.sessionId,
+      processSessionId: m.processSessionId,
+      projectId: m.projectId,
+      source: m.source,
+      origin: m.origin,
+      status: m.status,
+      createdAt: m.createdAt,
+    })),
+    standing: report.standing,
+    reviewItems: report.reviewItems.map((i) => ({
+      id: i.id,
+      kind: i.kind,
+      reason: i.reason,
+      state: i.state,
+      escalation: i.escalation,
+      outcome: i.outcome,
+      settledBy: i.settledBy,
+      createdAt: i.createdAt,
+      settledAt: i.settledAt,
+    })),
+    assessments: report.assessments.map((a) => ({
+      id: a.id,
+      itemId: a.itemId,
+      verdict: a.verdict,
+      reasoning: tainted ? "" : a.reasoning,
+      assessor: a.assessor,
+      sessionId: a.sessionId,
+      processSessionId: a.processSessionId,
+      createdAt: a.createdAt,
+    })),
+    audit: report.audit.map((a) => ({
+      at: a.at,
+      actor: a.actor,
+      kind: a.kind,
+      detail: tainted ? "{}" : a.detail,
+    })),
+    blockedIn: [...report.blockedIn],
   };
 }
 
@@ -203,7 +360,11 @@ export function registerReviewRoutes(add: Register): void {
       blocks: detail.blocks,
       createdAt: detail.createdAt,
       sensitive: hidden,
-      assessments: detail.assessments.map((a) => (hidden ? { ...a, reasoning: "" } : a)),
+      assessments: detail.assessments.map((a) =>
+        hidden || (detail.entryId !== null && sensitiveRevisions(view, detail.entryId).size > 0)
+          ? { ...a, reasoning: "" }
+          : a,
+      ),
     };
     return {
       item,
