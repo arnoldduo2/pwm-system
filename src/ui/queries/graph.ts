@@ -11,7 +11,7 @@ import type {
   Route,
 } from "../types.js";
 import { hostLabel, newestRecordTitles, sessionTitle } from "../session-title.js";
-import { SENSITIVE_LABEL, refFor, viewOf } from "../visible.js";
+import { SENSITIVE_LABEL, everSensitiveIds, refFor, viewOf } from "../visible.js";
 import { allMeta, type Meta } from "./entries.js";
 import { proposalSensitiveWith } from "./review.js";
 import type { ProposalPayload } from "../../domain/learning.js";
@@ -62,6 +62,8 @@ interface Facts {
 interface Universe {
   readonly projects: Map<string, { name: string; private: boolean }>;
   readonly metas: Map<string, Meta>;
+  /** Entries that have or ever had a sensitive revision. */
+  readonly ever: Set<string>;
   readonly sessions: Map<string, Facts & { host: string; startedAt: string }>;
   readonly documents: Map<string, Facts & { kind: string; title: string; sessionId: string | null }>;
   readonly records: Map<string, Facts & { title: string; status: string; sessionId: string }>;
@@ -139,7 +141,7 @@ function universe(db: BrainDb): Universe {
       payload: payloadOf(r["payload"]),
     });
   }
-  return { projects, metas, sessions, documents, records, proposals };
+  return { projects, metas, ever: everSensitiveIds(db), sessions, documents, records, proposals };
 }
 
 const nodeId = (kind: GraphNodeKind, id: string): string => `${kind}:${id}`;
@@ -212,9 +214,9 @@ function build(db: BrainDb, u: Universe, scope: string | null): Built {
   ): void => {
     const source = factsOf(u, fromKind, from);
     if (!inScope(source)) return;
-    // A sensitive entry's evidence pointers are hidden on its page, so no edge shows what it
+    // An entry that is or was sensitive keeps no evidence pointers on its page, so no edge shows what it
     // cites, whether the pointer names a row or not.
-    if (kind === "evidence" && fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
+    if (kind === "evidence" && fromKind === "entry" && u.ever.has(from)) return;
     const target = factsOf(u, toKind, to);
     if (free && target === null) {
       // Free text (a pointer, a mention) that names no row: never a node of its own.
@@ -457,7 +459,7 @@ function describe(db: BrainDb, u: Universe, kept: readonly Cand[]): GraphNode[] 
             proposalSensitiveWith(
               p.payload,
               [p.target, p.result],
-              (id) => u.metas.get(id)?.sensitive === true,
+              (id) => u.ever.has(id),
             ),
           ...(privateProject(p?.projectId ?? null) ? { private: true as const } : {}),
         };

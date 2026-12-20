@@ -146,6 +146,35 @@ export function sensitiveRevisions(db: BrainDb, entryId: string): ReadonlySet<nu
 }
 
 /**
+ * The entries, among `ids` (all of them when none are given), that have or ever had a sensitive
+ * revision. One query for the lot, never one per row.
+ */
+export function everSensitiveIds(db: BrainDb, ids?: readonly string[]): Set<string> {
+  const found = new Set<string>();
+  if (ids === undefined) {
+    for (const r of db.sqlite
+      .prepare("SELECT DISTINCT entry_id FROM entry_revision WHERE sensitive = 1")
+      .all()) {
+      found.add(String(r["entry_id"]));
+    }
+    return found;
+  }
+  const wanted = [...new Set(ids)];
+  for (let i = 0; i < wanted.length; i += 500) {
+    const chunk = wanted.slice(i, i + 500);
+    const marks = chunk.map(() => "?").join(",");
+    for (const r of db.sqlite
+      .prepare(
+        `SELECT DISTINCT entry_id FROM entry_revision WHERE sensitive = 1 AND entry_id IN (${marks})`,
+      )
+      .all(...chunk)) {
+      found.add(String(r["entry_id"]));
+    }
+  }
+  return found;
+}
+
+/**
  * A change on two entries cannot be confirmed in the UI when either is sensitive: no reveal covers
  * a pair. The one rule behind the dispute preview, `DisputeRow.terminalOnly` and `allowed`.
  */

@@ -298,6 +298,8 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
       .all(id)
       .map((r) => {
         const kind = asText(r["kind"]);
+        // An entry that was ever sensitive keeps no pointer, as on its why page: one can quote it.
+        if (secret.size > 0) return { kind, pointer: "" };
         const pointer = asText(r["pointer"]);
         return kind === "entry" ? { kind, pointer, ref: refFor(db, pointer) } : { kind, pointer };
       }),
@@ -325,7 +327,14 @@ export function entryPage(db: BrainDb, id: string): EntryPage {
             return secret.size > 0 ? { ...made, rationale: "" } : made;
           })()
         : null,
-    skill: entry.type === "skill" ? skillRecordOf(db, entry) : null,
+    skill:
+      entry.type === "skill"
+        ? (() => {
+            const made = skillRecordOf(db, entry);
+            // Notes and the origin are words written about the skill: none once it was sensitive.
+            return secret.size > 0 ? { ...made, recentNotes: [], ownerNote: "", origin: "" } : made;
+          })()
+        : null,
   };
   return placeholder(page);
 }

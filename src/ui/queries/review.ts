@@ -26,6 +26,7 @@ import { PAGE_SIZE, pageOf } from "./entries.js";
 import {
   SENSITIVE_LABEL,
   bareFields,
+  everSensitiveIds,
   maskRule,
   pairIsTerminalOnly,
   placeholder,
@@ -39,25 +40,26 @@ type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 const KINDS: readonly ReviewKind[] = ["discovery", "mark", "flag"];
 
 /**
- * Does this proposal hold a sensitive entry's words? The one rule, over a payload and the ids of
- * the entries it touches; `entrySensitive` says whether an entry is sensitive.
+ * Does this proposal hold a sensitive entry's words? The one rule, for every caller. A proposal
+ * is sensitive when its payload sets the sensitive flag (a patch that names it at all counts, as
+ * the service's owner rule does), or when an entry it touches (its target or its result) has or
+ * ever had a sensitive revision. The result revision is one of that entry's, so it is covered.
+ * `everSensitive` says whether an entry is, or ever was, sensitive.
  */
 export function proposalSensitiveWith(
   payload: ProposalPayload,
   entryIds: readonly (string | null)[],
-  entrySensitive: (id: string) => boolean,
+  everSensitive: (id: string) => boolean,
 ): boolean {
-  if (payload.entry?.sensitive === true || payload.patch?.sensitive === true) return true;
-  return entryIds.some((id) => id !== null && entrySensitive(id));
+  if (payload.entry?.sensitive === true || payload.patch?.sensitive !== undefined) return true;
+  return entryIds.some((id) => id !== null && everSensitive(id));
 }
 
 /** Does this proposal's text or target hold a sensitive entry's words? */
 export function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
-  return proposalSensitiveWith(
-    view.payload,
-    [view.targetEntryId, view.resultEntryId],
-    (id) => getEntry(db, id)?.sensitive === true,
-  );
+  const touched = [view.targetEntryId, view.resultEntryId].filter((id): id is string => id !== null);
+  const ever = everSensitiveIds(db, touched);
+  return proposalSensitiveWith(view.payload, touched, (id) => ever.has(id));
 }
 
 const entryRule = (rule: CommandRule | undefined, word: string | null) =>

@@ -5,7 +5,7 @@ import type { BrainDb } from "../../storage/db.js";
 import { BadRequest } from "../types.js";
 import type { ProposalRow, Ref, Route } from "../types.js";
 import { hostLabel, newestRecordTitles, sessionTitle } from "../session-title.js";
-import { refFor, viewOf } from "../visible.js";
+import { everSensitiveIds, refFor, viewOf } from "../visible.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
 import { proposalSensitiveWith } from "./review.js";
 
@@ -114,6 +114,7 @@ export function registerProposalRoutes(add: Register): void {
       }
     }
     const facts = entryFacts(view, [...touched]);
+    const ever = everSensitiveIds(view, [...touched]);
     const titles = newestRecordTitles(view);
 
     const rows = found.map((r): ProposalRow => {
@@ -123,7 +124,7 @@ export function registerProposalRoutes(add: Register): void {
       const sensitive = proposalSensitiveWith(
         payload,
         [targetId, resultId],
-        (id) => facts.get(id)?.sensitive === true,
+        (id) => ever.has(id),
       );
       const subject = resultId ?? targetId;
       const sessionId = asNullable(r["session_id"]);

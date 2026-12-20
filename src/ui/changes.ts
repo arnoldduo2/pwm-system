@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { z, ZodError } from "zod";
 import { AlreadyMarkedError } from "../learning/feedback.js";
+import type { DecisionResult, MarkResult, SignalResult } from "../domain/learning.js";
 import { getItemRow } from "../learning/review.js";
 import { getProposal } from "../learning/proposals.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
@@ -476,6 +477,42 @@ export function registerChangeRoutes(add: Register): void {
   });
 }
 
+/** A decision's reply. The stored entry (its words, commands, examples) never leaves here. */
+function decisionReply(done: DecisionResult): ChangeReply {
+  switch (done.outcome) {
+    case "approved":
+      return {
+        outcome: "approved",
+        proposalId: done.proposalId,
+        entryId: done.entry.id,
+        revision: done.entry.revision,
+        note: `Approved as ${done.entry.id}, revision ${String(done.entry.revision)}.`,
+      };
+    case "refused":
+      return { outcome: "refused", why: done.why, note: done.note };
+    default:
+      return { outcome: done.outcome, proposalId: done.proposalId, note: done.note };
+  }
+}
+
+function markReply(done: MarkResult): ChangeReply {
+  if (done.outcome === "refused") return { outcome: "refused", why: done.why, note: done.note };
+  return {
+    outcome: done.outcome,
+    feedbackId: done.feedbackId,
+    reviewItemId: done.reviewItemId,
+    standing: done.standing,
+    note: done.note,
+  };
+}
+
+function signalReply(done: SignalResult): ChangeReply {
+  if (done.outcome === "refused") {
+    return { outcome: "refused", note: done.note, confidence: done.confidence };
+  }
+  return { outcome: "recorded", confidence: done.confidence, note: done.note };
+}
+
 function apply(
   service: BrainService,
   action: ChangeAction,
@@ -486,44 +523,66 @@ function apply(
   switch (action) {
     case "approve": {
       const args = parseArgs(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via);
+      return decisionReply(
+        service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via),
+      );
     }
     case "reject": {
       const args = parseArgs(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via);
+      return decisionReply(
+        service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via),
+      );
     }
     case "undo":
-      return service.ownerUndo(proposalNumber(target), via);
+      return decisionReply(service.ownerUndo(proposalNumber(target), via));
     case "mark": {
       const args = parseArgs(action, rawArgs);
-      return service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via);
+      return markReply(service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via));
     }
     case "confirm":
-      return service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via);
+      return signalReply(
+        service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via),
+      );
     case "contradict":
-      return service.ownerSignal({ entryId: target, signal: "overridden" }, via);
+      return signalReply(service.ownerSignal({ entryId: target, signal: "overridden" }, via));
     case "archive": {
       const args = parseArgs(action, rawArgs);
-      return service.archiveEntry({ id: target, ...args }, via);
+      const done = service.archiveEntry({ id: target, ...args }, via);
+      return { entryId: done.entryId, closedItems: done.closedItems, blocked: done.blocked };
     }
     case "dispute":
-      return service.openDispute({ first: target, second: parseArgs(action, rawArgs).other }, via);
-    case "settle":
-      return service.settleDispute(
+      return {
+        disputed: service.openDispute(
+          { first: target, second: parseArgs(action, rawArgs).other },
+          via,
+        ).disputed,
+      };
+    case "settle": {
+      const done = service.settleDispute(
         { winner: target, loser: parseArgs(action, rawArgs).loser },
         via,
       );
-    case "reinstate":
-      return service.reinstate({ id: target }, via);
+      return { winner: done.winner, replaced: done.replaced };
+    }
+    case "reinstate": {
+      const done = service.reinstate({ id: target }, via);
+      return {
+        entryId: done.entryId,
+        state: done.state,
+        ...(done.note === undefined ? {} : { note: done.note }),
+      };
+    }
     case "close": {
       const args = parseArgs(action, rawArgs);
       service.ownerCloseItem({ id: proposalNumber(target), ...args }, via);
       return { closed: proposalNumber(target), outcome: args.outcome };
     }
-    case "verify":
-      return service.ownerVerifyFinding(
+    case "verify": {
+      const done = service.ownerVerifyFinding(
         { proposalId: proposalNumber(target), evidence: parseArgs(action, rawArgs).evidence },
         via,
       );
+      return { outcome: done.outcome, note: done.note };
+    }
   }
 }

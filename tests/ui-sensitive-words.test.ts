@@ -370,6 +370,8 @@ describe("wording of a revision that was sensitive", () => {
       "/api/entries?project=shop",
       `/api/review/${String(itemId)}`,
       "/api/review",
+      "/api/proposals",
+      "/api/proposals?status=approved",
       "/api/search/entries?q=old",
       "/api/search/entries?q=never",
       "/api/search/entries?q=ordinary",

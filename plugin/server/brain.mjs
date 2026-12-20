@@ -61167,6 +61167,26 @@ function sensitiveRevisions(db, entryId) {
   const found = db.sqlite.prepare("SELECT revision FROM entry_revision WHERE entry_id = ? AND sensitive = 1").all(entryId);
   return new Set(found.map((r) => Number(r["revision"])));
 }
+function everSensitiveIds(db, ids3) {
+  const found = /* @__PURE__ */ new Set();
+  if (ids3 === void 0) {
+    for (const r of db.sqlite.prepare("SELECT DISTINCT entry_id FROM entry_revision WHERE sensitive = 1").all()) {
+      found.add(String(r["entry_id"]));
+    }
+    return found;
+  }
+  const wanted = [...new Set(ids3)];
+  for (let i = 0; i < wanted.length; i += 500) {
+    const chunk = wanted.slice(i, i + 500);
+    const marks2 = chunk.map(() => "?").join(",");
+    for (const r of db.sqlite.prepare(
+      `SELECT DISTINCT entry_id FROM entry_revision WHERE sensitive = 1 AND entry_id IN (${marks2})`
+    ).all(...chunk)) {
+      found.add(String(r["entry_id"]));
+    }
+  }
+  return found;
+}
 var pairIsTerminalOnly = (first, second) => first || second;
 function labelOf(text4) {
   const line2 = text4.trim().split(/\r?\n/, 1)[0] ?? "";
@@ -61422,6 +61442,7 @@ function entryPage(db, id) {
     })),
     evidence: db.sqlite.prepare("SELECT kind, pointer FROM evidence_reference WHERE entry_id = ? ORDER BY id").all(id).map((r) => {
       const kind = asText(r["kind"]);
+      if (secret.size > 0) return { kind, pointer: "" };
       const pointer2 = asText(r["pointer"]);
       return kind === "entry" ? { kind, pointer: pointer2, ref: refFor(db, pointer2) } : { kind, pointer: pointer2 };
     }),
@@ -61445,7 +61466,10 @@ function entryPage(db, id) {
       const made = decisionOf(db, entry, db.now());
       return secret.size > 0 ? { ...made, rationale: "" } : made;
     })() : null,
-    skill: entry.type === "skill" ? skillRecordOf(db, entry) : null
+    skill: entry.type === "skill" ? (() => {
+      const made = skillRecordOf(db, entry);
+      return secret.size > 0 ? { ...made, recentNotes: [], ownerNote: "", origin: "" } : made;
+    })() : null
   };
   return placeholder(page);
 }
@@ -61461,16 +61485,14 @@ function registerEntryRoutes(add) {
 
 // src/ui/queries/review.ts
 var KINDS = ["discovery", "mark", "flag"];
-function proposalSensitiveWith(payload, entryIds, entrySensitive) {
-  if (payload.entry?.sensitive === true || payload.patch?.sensitive === true) return true;
-  return entryIds.some((id) => id !== null && entrySensitive(id));
+function proposalSensitiveWith(payload, entryIds, everSensitive) {
+  if (payload.entry?.sensitive === true || payload.patch?.sensitive !== void 0) return true;
+  return entryIds.some((id) => id !== null && everSensitive(id));
 }
 function proposalSensitive(db, view) {
-  return proposalSensitiveWith(
-    view.payload,
-    [view.targetEntryId, view.resultEntryId],
-    (id) => getEntry(db, id)?.sensitive === true
-  );
+  const touched = [view.targetEntryId, view.resultEntryId].filter((id) => id !== null);
+  const ever = everSensitiveIds(db, touched);
+  return proposalSensitiveWith(view.payload, touched, (id) => ever.has(id));
 }
 var entryRule = (rule, word) => rule === void 0 ? {} : { action: maskRule(rule, word) };
 var patchRule = (rule, word) => rule === void 0 ? {} : { action: rule === null ? null : maskRule(rule, word) };
@@ -62134,49 +62156,103 @@ function registerChangeRoutes(add) {
     }
   });
 }
+function decisionReply(done) {
+  switch (done.outcome) {
+    case "approved":
+      return {
+        outcome: "approved",
+        proposalId: done.proposalId,
+        entryId: done.entry.id,
+        revision: done.entry.revision,
+        note: `Approved as ${done.entry.id}, revision ${String(done.entry.revision)}.`
+      };
+    case "refused":
+      return { outcome: "refused", why: done.why, note: done.note };
+    default:
+      return { outcome: done.outcome, proposalId: done.proposalId, note: done.note };
+  }
+}
+function markReply(done) {
+  if (done.outcome === "refused") return { outcome: "refused", why: done.why, note: done.note };
+  return {
+    outcome: done.outcome,
+    feedbackId: done.feedbackId,
+    reviewItemId: done.reviewItemId,
+    standing: done.standing,
+    note: done.note
+  };
+}
+function signalReply(done) {
+  if (done.outcome === "refused") {
+    return { outcome: "refused", note: done.note, confidence: done.confidence };
+  }
+  return { outcome: "recorded", confidence: done.confidence, note: done.note };
+}
 function apply(service, action, target, rawArgs, via) {
   switch (action) {
     case "approve": {
       const args = parseArgs2(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via);
+      return decisionReply(
+        service.ownerDecide({ id: proposalNumber(target), action: "approve", ...args }, via)
+      );
     }
     case "reject": {
       const args = parseArgs2(action, rawArgs);
-      return service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via);
+      return decisionReply(
+        service.ownerDecide({ id: proposalNumber(target), action: "reject", ...args }, via)
+      );
     }
     case "undo":
-      return service.ownerUndo(proposalNumber(target), via);
+      return decisionReply(service.ownerUndo(proposalNumber(target), via));
     case "mark": {
       const args = parseArgs2(action, rawArgs);
-      return service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via);
+      return markReply(service.ownerMark({ entryId: target, ...args, sourceClass: "stated" }, via));
     }
     case "confirm":
-      return service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via);
+      return signalReply(
+        service.ownerSignal({ entryId: target, signal: "approved-at-review" }, via)
+      );
     case "contradict":
-      return service.ownerSignal({ entryId: target, signal: "overridden" }, via);
+      return signalReply(service.ownerSignal({ entryId: target, signal: "overridden" }, via));
     case "archive": {
       const args = parseArgs2(action, rawArgs);
-      return service.archiveEntry({ id: target, ...args }, via);
+      const done = service.archiveEntry({ id: target, ...args }, via);
+      return { entryId: done.entryId, closedItems: done.closedItems, blocked: done.blocked };
     }
     case "dispute":
-      return service.openDispute({ first: target, second: parseArgs2(action, rawArgs).other }, via);
-    case "settle":
-      return service.settleDispute(
+      return {
+        disputed: service.openDispute(
+          { first: target, second: parseArgs2(action, rawArgs).other },
+          via
+        ).disputed
+      };
+    case "settle": {
+      const done = service.settleDispute(
         { winner: target, loser: parseArgs2(action, rawArgs).loser },
         via
       );
-    case "reinstate":
-      return service.reinstate({ id: target }, via);
+      return { winner: done.winner, replaced: done.replaced };
+    }
+    case "reinstate": {
+      const done = service.reinstate({ id: target }, via);
+      return {
+        entryId: done.entryId,
+        state: done.state,
+        ...done.note === void 0 ? {} : { note: done.note }
+      };
+    }
     case "close": {
       const args = parseArgs2(action, rawArgs);
       service.ownerCloseItem({ id: proposalNumber(target), ...args }, via);
       return { closed: proposalNumber(target), outcome: args.outcome };
     }
-    case "verify":
-      return service.ownerVerifyFinding(
+    case "verify": {
+      const done = service.ownerVerifyFinding(
         { proposalId: proposalNumber(target), evidence: parseArgs2(action, rawArgs).evidence },
         via
       );
+      return { outcome: done.outcome, note: done.note };
+    }
   }
 }
 
@@ -62380,7 +62456,7 @@ function universe(db) {
       payload: payloadOf2(r["payload"])
     });
   }
-  return { projects, metas, sessions, documents, records, proposals };
+  return { projects, metas, ever: everSensitiveIds(db), sessions, documents, records, proposals };
 }
 var nodeId = (kind, id) => `${kind}:${id}`;
 var compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -62416,7 +62492,7 @@ function build2(db, u, scope) {
   const add = (kind, fromKind, from, toKind, to, free = false) => {
     const source = factsOf(u, fromKind, from);
     if (!inScope(source)) return;
-    if (kind === "evidence" && fromKind === "entry" && u.metas.get(from)?.sensitive === true) return;
+    if (kind === "evidence" && fromKind === "entry" && u.ever.has(from)) return;
     const target = factsOf(u, toKind, to);
     if (free && target === null) {
       unresolved.push({ kind, fromKind, from, toKind, text: to });
@@ -62623,7 +62699,7 @@ function describe3(db, u, kept) {
           sensitive: p !== void 0 && proposalSensitiveWith(
             p.payload,
             [p.target, p.result],
-            (id) => u.metas.get(id)?.sensitive === true
+            (id) => u.ever.has(id)
           ),
           ...privateProject(p?.projectId ?? null) ? { private: true } : {}
         };
@@ -62778,6 +62854,7 @@ function registerProposalRoutes(add) {
       }
     }
     const facts = entryFacts2(view, [...touched]);
+    const ever = everSensitiveIds(view, [...touched]);
     const titles = newestRecordTitles(view);
     const rows4 = found.map((r) => {
       const payload = payloadOf3(r["payload"]);
@@ -62786,7 +62863,7 @@ function registerProposalRoutes(add) {
       const sensitive = proposalSensitiveWith(
         payload,
         [targetId, resultId],
-        (id) => facts.get(id)?.sensitive === true
+        (id) => ever.has(id)
       );
       const subject = resultId ?? targetId;
       const sessionId = asNullable2(r["session_id"]);

@@ -450,7 +450,14 @@ export interface ChangeRefusedError {
 
 /** What a change did, per action. Where the note is: `note` on a decision, mark, signal, verify and reinstate. */
 export type ChangeDoneReply =
-  | Exclude<DecisionResult, { outcome: "refused" }> // approve, reject, undo
+  | {
+      readonly outcome: "approved";
+      readonly proposalId: number;
+      readonly entryId: string;
+      readonly revision: number;
+      readonly note: string;
+    } // approve: the stored entry's words are not in the reply
+  | Exclude<DecisionResult, { outcome: "refused" | "approved" }> // reject, undo
   | Exclude<MarkResult, { outcome: "refused" }> // mark
   | Omit<SignalResult, "outcome"> & { readonly outcome: "recorded" } // confirm, contradict
   | { readonly outcome: "verified" | "already"; readonly note: string } // verify
