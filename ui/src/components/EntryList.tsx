@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { EntryRow } from "../../../src/ui/types";
 import { get } from "../api";
 import { describeError } from "../errors";
@@ -35,11 +35,24 @@ const COMPARE: Readonly<Record<Exclude<Sort, "relevance">, (a: Row, b: Row) => n
   project: (a, b) => (a.projectId ?? LAST).localeCompare(b.projectId ?? LAST),
 };
 
+/** A row with the place the server gave it (its rank), which Relevance restores. */
+interface Ranked {
+  readonly row: Row;
+  readonly rank: number;
+}
+
+/** One place that orders rows: a search is sorted here, anything else keeps server order. */
+function arrange(items: readonly Ranked[], by: Sort, search: boolean): Ranked[] {
+  if (!search) return [...items];
+  const compare = by === "relevance" ? undefined : COMPARE[by];
+  return [...items].sort((a, b) => (compare?.(a.row, b.row) ?? 0) || a.rank - b.rank);
+}
+
 type State =
   | {
       readonly key: string;
       readonly status: "ready";
-      readonly rows: readonly Row[];
+      readonly rows: readonly Ranked[];
       readonly page: number;
       readonly pages: number;
       readonly moreBusy: boolean;
@@ -66,6 +79,8 @@ export function EntryList({
   const search = source.kind === "search";
   const [sort, setSort] = useState<Sort>(search ? "relevance" : "date");
   const [state, setState] = useState<State | null>(null);
+  // The newest sort, for replies that arrive after the picker changed.
+  const sortRef = useRef(sort);
 
   const urlFor = (page: number): string => {
     const params = new URLSearchParams();
@@ -92,7 +107,11 @@ export function EntryList({
         setState({
           key,
           status: "ready",
-          rows: reply.rows,
+          rows: arrange(
+            reply.rows.map((row, rank) => ({ row, rank })),
+            sortRef.current,
+            search,
+          ),
           page: reply.page,
           pages: reply.pages,
           moreBusy: false,
@@ -111,10 +130,6 @@ export function EntryList({
     // `key` stands for every input of the request.
   }, [key, report]);
 
-  /** A search is sorted here; rows already shown keep their place, new ones follow in order. */
-  const arranged = (rows: readonly Row[], by: Sort): Row[] =>
-    search && by !== "relevance" ? [...rows].sort(COMPARE[by]) : [...rows];
-
   const more = (): void => {
     if (state?.key !== key || state.status !== "ready") return;
     const base = state;
@@ -123,16 +138,15 @@ export function EntryList({
       (reply) => {
         setState((now) => {
           if (now?.key !== key || now.status !== "ready") return now;
-          const seen = new Set(now.rows.map((r) => r.id));
+          const seen = new Set(now.rows.map((r) => r.row.id));
+          const start = now.rows.reduce((top, r) => Math.max(top, r.rank + 1), 0);
+          const fresh = reply.rows
+            .filter((r) => !seen.has(r.id))
+            .map((row, i) => ({ row, rank: start + i }));
+          // Rows already shown keep their place; the new ones follow, in the newest sort.
           return {
             ...now,
-            rows: [
-              ...now.rows,
-              ...arranged(
-                reply.rows.filter((r) => !seen.has(r.id)),
-                sort,
-              ),
-            ],
+            rows: [...now.rows, ...arrange(fresh, sortRef.current, search)],
             page: reply.page,
             pages: reply.pages,
             moreBusy: false,
@@ -160,10 +174,11 @@ export function EntryList({
         onChange={(e) => {
           const next = options.find((o) => o === e.target.value);
           if (next === undefined) return;
+          sortRef.current = next;
           setSort(next);
           if (search) {
             setState((now) =>
-              now?.status === "ready" ? { ...now, rows: arranged(now.rows, next) } : now,
+              now?.status === "ready" ? { ...now, rows: arrange(now.rows, next, true) } : now,
             );
           }
         }}
@@ -198,7 +213,7 @@ export function EntryList({
     );
   }
 
-  const rows = state.rows;
+  const rows = state.rows.map((r) => r.row);
   return (
     <>
       {picker}
