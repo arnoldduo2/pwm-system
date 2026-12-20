@@ -3,7 +3,9 @@ import type { EntryPage as EntryData } from "../../../src/ui/types";
 import { get, post } from "../api";
 import { describeError } from "../errors";
 import { useShell } from "../shell";
+import { LockIcon } from "./icons";
 import { Backlinks } from "./Backlinks";
+import { KindPill, StatusPill, Tag } from "./Pill";
 import { RefLink } from "./RefLink";
 
 export interface EntryPageProps {
@@ -124,21 +126,27 @@ export function EntryPage({
   return (
     <article className="entry" aria-labelledby="entry-heading">
       <header className="entry-header">
-        <h2 id="entry-heading">Entry {page.id}</h2>
         <div className="badges">
-          <span className="tag">{page.type}</span>
-          {page.critical && <span className="tag">critical</span>}
-          {page.unconfirmed && <span className="tag">unconfirmed</span>}
-          {page.sensitive && <span className="tag">sensitive</span>}
-          {page.private && <span className="tag tag-private">private</span>}
+          <KindPill kind={page.type} />
+          <Tag>{page.scope}</Tag>
+          {page.critical && <Tag tone="bad">critical</Tag>}
+          <StatusPill status={page.state} />
+          {page.unconfirmed && <Tag tone="wait">unconfirmed</Tag>}
+          {page.sensitive && <Tag>sensitive</Tag>}
+          {page.private && <Tag>private</Tag>}
         </div>
+        <h2 id="entry-heading" className="id-chip">
+          Entry {page.id}
+        </h2>
         {slot !== undefined && slot !== null && <div className="entry-actions">{slot}</div>}
       </header>
       <div className="entry-columns">
         <div className="entry-main">
           {hidden ? (
             <div className="entry-hidden">
-              <p className="entry-text">{PLACEHOLDER}</p>
+              <p className="entry-text">
+                <LockIcon /> {PLACEHOLDER}
+              </p>
               <button type="button" disabled={busy} onClick={reveal}>
                 Show text
               </button>
@@ -188,17 +196,6 @@ export function EntryPage({
                 ))}
               </ul>
             )}
-          </section>
-          <section>
-            <h3 id="entry-history">History</h3>
-            <ul aria-labelledby="entry-history">
-              {page.revisions.map((r) => (
-                <li key={r.revision}>
-                  revision {r.revision} · {r.at}
-                  {r.reason !== null && ` · ${r.reason}`}
-                </li>
-              ))}
-            </ul>
           </section>
           {!hidden && <RecordBlock title="Decision record" value={page.decision} />}
           {!hidden && <RecordBlock title="Skill record" value={page.skill} />}

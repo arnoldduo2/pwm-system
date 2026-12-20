@@ -25,7 +25,12 @@ function serve(): void {
           ? {
               rows: [
                 makeSession({ id: "s1", host: "claude-code", records: 2, title: "Wave 3 wrap-up" }),
-                makeSession({ id: "s2", host: "codex", state: "ended", title: "Codex session, 2026-12-10" }),
+                makeSession({
+                  id: "s2",
+                  host: "codex",
+                  state: "ended",
+                  title: "Codex session, 2026-12-10",
+                }),
               ],
               page: 1,
               pages: 2,
@@ -100,14 +105,19 @@ describe("Sessions page", () => {
   it("has one h1 and lists sessions with host, state and date", async () => {
     show("/sessions");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const rows = within(list).getAllByRole("listitem");
+    const table = await screen.findByRole("table", { name: "Sessions" });
+    expect(within(table).getAllByRole("columnheader").length).toBeGreaterThan(4);
+    const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("claude-code");
-    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "Wave 3 wrap-up" })
-      .getAttribute("href")).toBe("/sessions/s1");
-    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "Codex session, 2026-12-10" }))
-      .toBeTruthy();
+    expect(
+      within(rows[0] as HTMLElement)
+        .getByRole("link", { name: "Wave 3 wrap-up" })
+        .getAttribute("href"),
+    ).toBe("/sessions/s1");
+    expect(
+      within(rows[1] as HTMLElement).getByRole("link", { name: "Codex session, 2026-12-10" }),
+    ).toBeTruthy();
     expect(rows[1]?.textContent).toContain("ended");
     expect(rows[0]?.textContent).toContain("2026-12-10");
     expect(get).toHaveBeenCalledWith("/api/sessions?page=1");
@@ -115,13 +125,13 @@ describe("Sessions page", () => {
 
   it("asks again from page 1 when a filter changes, naming the server parameters", async () => {
     show("/sessions", "p1");
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByRole("table", { name: "Sessions" });
     fireEvent.change(screen.getByLabelText("Host"), { target: { value: "codex" } });
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByRole("table", { name: "Sessions" });
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "ended" } });
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-01" } });
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-31" } });
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByRole("table", { name: "Sessions" });
     const params = new URL(String(get.mock.lastCall?.[0]), "http://x").searchParams;
     expect(params.get("host")).toBe("codex");
     expect(params.get("status")).toBe("ended");
@@ -133,7 +143,7 @@ describe("Sessions page", () => {
 
   it("pages 50 at a time with Show more", async () => {
     show("/sessions");
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByRole("table", { name: "Sessions" });
     fireEvent.click(screen.getByRole("button", { name: "Show more sessions" }));
     await screen.findByText(/gemini/);
     expect(get).toHaveBeenCalledWith("/api/sessions?page=2");
@@ -142,7 +152,7 @@ describe("Sessions page", () => {
 
   it("shows record title, snippet, host and date for a search hit, with no sort picker", async () => {
     show("/sessions");
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByRole("table", { name: "Sessions" });
     fireEvent.change(screen.getByLabelText("Search session records"), {
       target: { value: "hand-off" },
     });
@@ -164,7 +174,8 @@ describe("Sessions page", () => {
     show("/sessions/s1");
     const heading = await screen.findByRole("heading", { level: 2, name: "Wave 3 wrap-up" });
     expect(heading).toBeTruthy();
-    expect(screen.getByText("s1")).toBeTruthy();
+    const page = within(heading.closest("article") as HTMLElement);
+    expect(page.getByText("s1")).toBeTruthy();
     const cps = within(screen.getByRole("list", { name: "Checkpoints" })).getAllByRole("listitem");
     expect(cps[0]?.textContent).toContain("began the pages");
     expect(cps[1]?.textContent).toContain("list done");
@@ -172,7 +183,7 @@ describe("Sessions page", () => {
       name: "Wave 3 wrap-up",
     });
     expect(link.getAttribute("href")).toBe("/records/r1");
-    expect(screen.getByText("claude-code")).toBeTruthy();
+    expect(page.getByText("claude-code")).toBeTruthy();
     expect(get).toHaveBeenCalledWith("/api/sessions/s1");
   });
 

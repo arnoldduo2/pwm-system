@@ -61,7 +61,7 @@ export function DocumentPage({ id }: { readonly id: string }) {
   }
   const { document: d, versions, sessions, entries, content } = loaded.data;
   return (
-    <article aria-labelledby="document-heading">
+    <article className="detail" aria-labelledby="document-heading">
       <h2 id="document-heading">{d.title}</h2>
       <dl className="details">
         <dt>Kind</dt>
@@ -77,7 +77,7 @@ export function DocumentPage({ id }: { readonly id: string }) {
       </dl>
       <section>
         <h3 id="document-versions">Versions</h3>
-        <table aria-labelledby="document-versions">
+        <table aria-labelledby="document-versions" className="grid">
           <thead>
             <tr>
               <th scope="col">Version</th>

@@ -1,8 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router";
 import type { ProjectRow } from "../../src/ui/types";
 import { ApiError, connect, get } from "./api";
+import {
+  BrainMark,
+  DecisionIcon,
+  DocumentIcon,
+  GraphIcon,
+  ProposalIcon,
+  RefreshIcon,
+  ReviewIcon,
+  SearchIcon,
+  SessionIcon,
+  SystemIcon,
+  VaultIcon,
+} from "./components/icons";
+import { Decisions } from "./pages/Decisions";
 import { Documents } from "./pages/Documents";
+import { Proposals } from "./pages/Proposals";
 import { Records } from "./pages/Records";
 import { Sessions } from "./pages/Sessions";
 import { Vault } from "./pages/Vault";
@@ -15,22 +38,102 @@ const FULL_PAGE: Readonly<Record<string, string>> = {
   "store-busy": "The store is busy. Retry.",
 };
 
-const PAGES = [
-  { path: "/vault", label: "Vault" },
-  { path: "/sessions", label: "Sessions" },
-  { path: "/documents", label: "Documents" },
-  { path: "/review", label: "Review queue" },
-  { path: "/graph", label: "Graph" },
-  { path: "/system", label: "System" },
-] as const;
+type Badge = "proposals" | "review";
+
+interface PageLink {
+  readonly path: string;
+  readonly label: string;
+  readonly icon: ReactNode;
+  /** The page exists; the others keep their place in the rail and say they are not built. */
+  readonly built: boolean;
+  readonly badge?: Badge;
+}
+
+const PAGES: readonly PageLink[] = [
+  { path: "/graph", label: "Graph", icon: <GraphIcon />, built: false },
+  { path: "/vault", label: "Vault", icon: <VaultIcon />, built: true },
+  { path: "/decisions", label: "Decisions", icon: <DecisionIcon />, built: true },
+  {
+    path: "/proposals",
+    label: "Proposals",
+    icon: <ProposalIcon />,
+    built: true,
+    badge: "proposals",
+  },
+  { path: "/sessions", label: "Sessions", icon: <SessionIcon />, built: true },
+  { path: "/documents", label: "Documents", icon: <DocumentIcon />, built: true },
+  { path: "/review", label: "Review queue", icon: <ReviewIcon />, built: false, badge: "review" },
+  { path: "/system", label: "System", icon: <SystemIcon />, built: false },
+];
+
+/** The open counts `/api/status` reports; a badge is shown only for a real number above zero. */
+function badgesOf(status: unknown): Readonly<Record<Badge, number | null>> {
+  const learning =
+    typeof status === "object" && status !== null && "learning" in status
+      ? (status.learning as { openProposals?: unknown; reviewItems?: unknown } | null)
+      : null;
+  const count = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  return { proposals: count(learning?.openProposals), review: count(learning?.reviewItems) };
+}
 
 type Gate = { phase: "connecting" | "ready" } | { phase: "blocked"; code: string };
 
-function Placeholder({ title }: { readonly title: string }) {
+function Placeholder({ title, note }: { readonly title: string; readonly note: string }) {
   return (
-    <section>
+    <section className="page page-plain">
       <h1>{title}</h1>
+      <p className="pane-note">{note}</p>
     </section>
+  );
+}
+
+/** The search field in the top bar: it opens the vault with the words searched. Ctrl K focuses it. */
+function TopSearch() {
+  const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        input.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  const submit = (event: SyntheticEvent): void => {
+    event.preventDefault();
+    const q = draft.trim();
+    if (q === "") return;
+    // The words travel in the router's state, not in the address.
+    void navigate("/vault", { state: { q } });
+  };
+
+  return (
+    <form role="search" aria-label="Search memory" className="top-search" onSubmit={submit}>
+      <SearchIcon />
+      <label htmlFor="top-search" className="visually-hidden">
+        Search memory
+      </label>
+      <input
+        id="top-search"
+        ref={input}
+        type="search"
+        placeholder="Search memory…"
+        aria-keyshortcuts="Control+K"
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+        }}
+      />
+      <kbd aria-hidden="true">Ctrl K</kbd>
+    </form>
   );
 }
 
@@ -56,6 +159,7 @@ export function App() {
   const [projects, setProjects] = useState<readonly ProjectRow[]>([]);
   const [project, setProject] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [status, setStatus] = useState<unknown>(null);
 
   useEffect(() => {
     let live = true;
@@ -90,6 +194,14 @@ export function App() {
         if (live) report(err);
       },
     );
+    get<unknown>("/api/status").then(
+      (reply) => {
+        if (live) setStatus(reply);
+      },
+      (err: unknown) => {
+        if (live) report(err);
+      },
+    );
     return () => {
       live = false;
     };
@@ -108,6 +220,8 @@ export function App() {
     [project, refreshKey, report],
   );
 
+  const badges = badgesOf(status);
+
   if (gate.phase === "connecting") {
     return (
       <main className="full-page">
@@ -123,9 +237,16 @@ export function App() {
         Skip to main content
       </a>
       <header className="topbar">
-        <span className="brand">Project Brain</span>
+        <span className="brand">
+          <span className="brand-mark">
+            <BrainMark />
+          </span>
+          Project Brain
+        </span>
         <div className="picker">
-          <label htmlFor="project-picker">Project</label>
+          <label htmlFor="project-picker" className="visually-hidden">
+            Project
+          </label>
           <select
             id="project-picker"
             value={project ?? ""}
@@ -141,18 +262,40 @@ export function App() {
             ))}
           </select>
         </div>
-        <button type="button" onClick={refresh}>
+        <TopSearch />
+        <button type="button" className="btn-quiet" onClick={refresh}>
+          <RefreshIcon />
           Refresh
         </button>
+        <span className="who">
+          <span className="dot tone-ok" aria-hidden="true" />
+          owner · local
+        </span>
       </header>
       <div className="layout">
         <nav aria-label="Pages" className="sidebar">
           <ul>
-            {PAGES.map((page) => (
-              <li key={page.path}>
-                <NavLink to={page.path}>{page.label}</NavLink>
-              </li>
-            ))}
+            {PAGES.map((page) => {
+              const count = page.badge === undefined ? null : badges[page.badge];
+              return (
+                <li key={page.path}>
+                  <NavLink
+                    to={page.path}
+                    aria-describedby={page.built ? undefined : `soon-${page.path.slice(1)}`}
+                    aria-label={count === null ? undefined : `${page.label}, ${String(count)} open`}
+                  >
+                    {page.icon}
+                    <span className="nav-label">{page.label}</span>
+                    {count !== null && <span className="nav-badge">{count}</span>}
+                  </NavLink>
+                  {!page.built && (
+                    <span id={`soon-${page.path.slice(1)}`} className="visually-hidden">
+                      not built yet
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </nav>
         <main id="main" tabIndex={-1}>
@@ -162,16 +305,19 @@ export function App() {
             <Route path="/sessions/:id?" element={<Sessions />} />
             <Route path="/records/:id" element={<Records />} />
             <Route path="/documents/:id?" element={<Documents />} />
-            {PAGES.filter((page) => !["/vault", "/sessions", "/documents"].includes(page.path)).map(
-              (page) => (
-                <Route
-                  key={page.path}
-                  path={`${page.path}/*`}
-                  element={<Placeholder title={page.label} />}
-                />
-              ),
-            )}
-            <Route path="*" element={<Placeholder title="Not found" />} />
+            <Route path="/decisions/:id?" element={<Decisions />} />
+            <Route path="/proposals" element={<Proposals />} />
+            {PAGES.filter((page) => !page.built).map((page) => (
+              <Route
+                key={page.path}
+                path={`${page.path}/*`}
+                element={<Placeholder title={page.label} note="This page is not built yet." />}
+              />
+            ))}
+            <Route
+              path="*"
+              element={<Placeholder title="Not found" note="There is no page at this address." />}
+            />
           </Routes>
         </main>
       </div>

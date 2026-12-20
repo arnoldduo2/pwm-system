@@ -37,11 +37,11 @@ function Section({
   );
 }
 
-/** The three lists beside an entry: what points at it, what it points at, and its evidence. */
+/** Beside an entry: what points at it, what it points at, its evidence and its revisions. */
 export function Backlinks({ page }: { readonly page: EntryPage }) {
   const to = linksTo(page);
   return (
-    <aside className="backlinks" aria-label="Links">
+    <aside className="backlinks" aria-label="Links and history">
       <Section title="Linked from" count={page.linkedFrom.length}>
         {page.linkedFrom.map((ref) => (
           <li key={`${ref.kind}:${ref.id}`}>
@@ -69,6 +69,18 @@ export function Backlinks({ page }: { readonly page: EntryPage }) {
           </li>
         ))}
       </Section>
+      <section className="backlink-list">
+        <h3 id="entry-history">History</h3>
+        <ul aria-labelledby="entry-history" className="history">
+          {page.revisions.map((r) => (
+            <li key={r.revision}>
+              <span className="mono">rev {r.revision}</span>
+              <span className="mono muted">{r.at.slice(0, 10)}</span>
+              {r.reason !== null && <span className="history-reason">{r.reason}</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
     </aside>
   );
 }

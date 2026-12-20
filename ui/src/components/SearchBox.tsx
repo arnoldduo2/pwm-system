@@ -1,18 +1,26 @@
-import { useId, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useState, type SyntheticEvent } from "react";
 import { EntryList } from "./EntryList";
 
 /** A box that searches entry text; its hits are listed below it and can be sorted. */
 export function SearchBox({
   project,
   onActive,
+  initialQuery = "",
 }: {
   readonly project: string | null;
+  /** Words to search for at once, as when they came from the top bar. */
+  readonly initialQuery?: string | undefined;
   /** Called with true when hits are shown and false when the search is cleared. */
   readonly onActive?: ((active: boolean) => void) | undefined;
 }) {
   const inputId = useId();
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+
+  useEffect(() => {
+    if (initialQuery !== "") onActive?.(true);
+    // Once, for the words this box was opened with.
+  }, []);
 
   const submit = (event: SyntheticEvent): void => {
     event.preventDefault();

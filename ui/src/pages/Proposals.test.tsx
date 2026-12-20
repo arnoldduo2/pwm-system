@@ -1,0 +1,245 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "../api";
+import { ApiError } from "../api";
+import type { ProposalReply, ProposalRow } from "../proposal-types";
+import { ShellContext } from "../shell";
+import { Proposals } from "./Proposals";
+
+vi.mock("../api", async (original) => {
+  const real = await original<typeof import("../api")>();
+  return { ...real, get: vi.fn(), post: vi.fn() };
+});
+
+const get = vi.mocked(api.get);
+const post = vi.mocked(api.post);
+
+function makeProposal(over: Partial<ProposalRow> & { id: string }): ProposalRow {
+  return {
+    kind: "decision",
+    status: "pending",
+    sensitive: false,
+    private: false,
+    text: `text of ${over.id}`,
+    target: null,
+    session: { id: "s1", kind: "session", label: "Wave 3 wrap-up" },
+    host: "claude-code",
+    projectId: "p1",
+    createdAt: "2026-12-10T08:00:00Z",
+    ...over,
+  };
+}
+
+const COUNTS = { pending: 60, approved: 2, rejected: 1, withdrawn: 0 };
+
+function reply(url: URL): ProposalReply {
+  const status = url.searchParams.get("status") ?? "";
+  const page = Number(url.searchParams.get("page") ?? "1");
+  if (status === "approved") {
+    return {
+      items: [makeProposal({ id: "p9", status: "approved", reason: "agreed" })],
+      total: 2,
+      counts: COUNTS,
+      page,
+    };
+  }
+  if (page === 2) {
+    return { items: [makeProposal({ id: "p50" })], total: 60, counts: COUNTS, page };
+  }
+  return {
+    items: [
+      makeProposal({
+        id: "p1",
+        text: "Use <b>tables</b> for lists",
+        target: { id: "e7", kind: "entry", label: "Old rule" },
+      }),
+      makeProposal({ id: "p2", kind: "fact", sensitive: true, text: null, private: true }),
+      makeProposal({
+        id: "p3",
+        kind: "constraint",
+        target: { id: "e8", kind: "entry", label: "gone", missing: true },
+        session: null,
+        host: null,
+      }),
+    ],
+    total: 60,
+    counts: COUNTS,
+    page,
+  };
+}
+
+beforeEach(() => {
+  get.mockReset();
+  post.mockReset();
+  get.mockImplementation((path) => Promise.resolve(reply(new URL(path, "http://x")) as never));
+});
+afterEach(cleanup);
+
+function show(project: string | null = "p1") {
+  return render(
+    <MemoryRouter initialEntries={["/proposals"]}>
+      <ShellContext value={{ project, refreshKey: 0, report: vi.fn() }}>
+        <Proposals />
+      </ShellContext>
+    </MemoryRouter>,
+  );
+}
+
+describe("Proposals page", () => {
+  it("has one h1, four tabs with the server's counts, and asks for pending first", async () => {
+    show();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    await screen.findByRole("table", { name: "Proposals" });
+    const tabs = within(screen.getByRole("tablist", { name: "Proposal status" })).getAllByRole(
+      "tab",
+    );
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Pending (60)",
+      "Approved (2)",
+      "Rejected (1)",
+      "Withdrawn (0)",
+    ]);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=pending&page=1");
+  });
+
+  it("lists id, kind, text, target, session, host, date and status in a real table", async () => {
+    show();
+    const table = await screen.findByRole("table", { name: "Proposals" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["ID", "Kind", "Proposal", "Target", "Session", "Host", "Date", "Status"]);
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    const first = rows[1] as HTMLElement;
+    expect(first.textContent).toContain("p1");
+    expect(first.textContent).toContain("decision");
+    expect(first.textContent).toContain("Use <b>tables</b> for lists");
+    expect(first.querySelector("b")).toBeNull();
+    expect(within(first).getByRole("link", { name: "Old rule" }).getAttribute("href")).toBe(
+      "/vault/entry/e7",
+    );
+    expect(within(first).getByRole("link", { name: "Wave 3 wrap-up" }).getAttribute("href")).toBe(
+      "/sessions/s1",
+    );
+    expect(first.textContent).toContain("claude-code");
+    expect(first.textContent).toContain("2026-12-10");
+    expect(first.textContent).toContain("pending");
+  });
+
+  it("shows a sensitive proposal as a placeholder with id and kind, and a private label", async () => {
+    show();
+    const table = await screen.findByRole("table", { name: "Proposals" });
+    const row = within(table).getAllByRole("row")[2] as HTMLElement;
+    expect(row.textContent).toContain("p2");
+    expect(row.textContent).toContain("fact");
+    expect(row.textContent).toContain("sensitive proposal");
+    expect(row.textContent).toContain("private");
+    expect(row.textContent).not.toContain("null");
+  });
+
+  it("marks a dangling target as missing and a proposal with no session as owner / seed", async () => {
+    show();
+    const table = await screen.findByRole("table", { name: "Proposals" });
+    const row = within(table).getAllByRole("row")[3] as HTMLElement;
+    expect(row.textContent).toContain("no longer in the store");
+    expect(row.textContent).toContain("owner / seed");
+    expect(within(row).queryByRole("link")).toBeNull();
+  });
+
+  it("switches tab by click and by arrow key, asking for that status from page 1", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("tab", { name: /Approved/ }));
+    await screen.findByText("text of p9");
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=approved&page=1");
+    expect(screen.getByRole("tab", { name: /Approved/ }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(
+      screen.getByRole("tab", { name: /Approved/ }).id,
+    );
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Approved/ }), { key: "ArrowRight" });
+    const rejected = screen.getByRole("tab", { name: /Rejected/ });
+    expect(rejected.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(rejected);
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=rejected&page=1");
+  });
+
+  it("pages 50 at a time", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous page" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("text of p50");
+    expect(get).toHaveBeenCalledWith("/api/proposals?project=p1&status=pending&page=2");
+    expect(screen.getByRole("button", { name: "Next page" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("opens a detail panel for the chosen proposal and closes it", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p1" }));
+    const panel = screen.getByRole("region", { name: "Proposal p1" });
+    expect(panel.textContent).toContain("Use <b>tables</b> for lists");
+    expect(within(panel).getByRole("link", { name: "Old rule" })).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Wave 3 wrap-up" })).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Close the proposal" }));
+    expect(screen.queryByRole("region", { name: "Proposal p1" })).toBeNull();
+  });
+
+  it("never shows sensitive text in the detail panel either", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p2" }));
+    const panel = screen.getByRole("region", { name: "Proposal p2" });
+    expect(panel.textContent).toContain("sensitive proposal");
+    expect(within(panel).queryByRole("button", { name: /show text/i })).toBeNull();
+  });
+
+  it("is read-only: no approve, reject or other change buttons, and nothing is posted", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p1" }));
+    expect(
+      screen.queryByRole("button", {
+        name: /^(approve|reject|confirm|contradict|archive|mark|dispute|withdraw)\b/i,
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("asks for every project when none is chosen", async () => {
+    show(null);
+    await screen.findByRole("table", { name: "Proposals" });
+    expect(get).toHaveBeenCalledWith("/api/proposals?status=pending&page=1");
+  });
+
+  it("says the list is not available yet when the route answers 404, without an alert", async () => {
+    get.mockRejectedValue(new ApiError("not-found"));
+    show();
+    const note = await screen.findByText(/not available yet/i);
+    expect(note.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+  });
+
+  it("shows an alert for any other failure", async () => {
+    get.mockRejectedValue(new ApiError("internal"));
+    show();
+    expect((await screen.findByRole("alert")).textContent).toBe("The request failed (internal).");
+  });
+
+  it("says so when a tab is empty", async () => {
+    get.mockResolvedValue({ items: [], total: 0, counts: COUNTS, page: 1 });
+    show();
+    expect(await screen.findByText("No pending proposals.")).toBeTruthy();
+  });
+});

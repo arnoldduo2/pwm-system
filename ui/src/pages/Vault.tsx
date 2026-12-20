@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Ref } from "../../../src/ui/types";
 import { EntryList } from "../components/EntryList";
-import { EntryPage } from "../components/EntryPage";
+import { EntryView } from "../components/EntryView";
 import { refHref } from "../components/RefLink";
 import { SearchBox } from "../components/SearchBox";
 import { Tree } from "../components/Tree";
@@ -27,35 +27,24 @@ function entryIdOf(pathname: string): string | null {
   }
 }
 
-/**
- * The open entry. The revealed text lives here and nowhere else: a new id or a refresh gives
- * this component a new key, so the text is dropped. `shownHash` is kept for the change buttons.
- */
-function EntryView({ id }: { readonly id: string }) {
-  const [revealed, setRevealed] = useState<{
-    text: string;
-    shownHash: string;
-    triggers: readonly string[];
-  } | null>(null);
-  return (
-    <EntryPage
-      id={id}
-      revealed={revealed?.text ?? null}
-      revealedTriggers={revealed?.triggers ?? null}
-      onRevealed={(text, shownHash, triggers) => {
-        setRevealed({ text, shownHash, triggers });
-      }}
-    />
-  );
+function askedOf(state: unknown): string {
+  if (typeof state !== "object" || state === null || !("q" in state)) return "";
+  return typeof state.q === "string" ? state.q.trim() : "";
 }
 
 export function Vault() {
   const { project, refreshKey } = useShell();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const state: unknown = location.state;
   const id = entryIdOf(pathname);
   const [view, setView] = useState<View>("kind");
   const [searching, setSearching] = useState(false);
+  // Words sent from the top bar's search field arrive in the router's state.
+  const asked = askedOf(state);
+  const [seed, setSeed] = useState(asked);
+  if (asked !== "" && asked !== seed) setSeed(asked);
 
   const open = (ref: Ref): void => {
     const href = refHref(ref);
@@ -63,11 +52,11 @@ export function Vault() {
   };
 
   return (
-    <section className="vault">
-      <h1>Vault</h1>
+    <section className="page vault">
+      <h1 className="visually-hidden">Vault</h1>
       <div className="vault-grid">
         <div className="vault-side">
-          <SearchBox project={project} onActive={setSearching} />
+          <SearchBox key={seed} initialQuery={seed} project={project} onActive={setSearching} />
           <div hidden={searching}>
             <div role="group" aria-label="Arrange the vault" className="view-switch">
               {VIEWS.map(([value, label]) => (

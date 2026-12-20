@@ -1,5 +1,6 @@
 import type { RecordRow, SessionRow } from "../../../src/ui/types";
 import { useLoad } from "../useLoad";
+import { StatusPill } from "./Pill";
 import { RefLink } from "./RefLink";
 
 interface SessionData {
@@ -36,17 +37,19 @@ export function SessionPage({ id }: { readonly id: string }) {
     (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
   );
   return (
-    <article aria-labelledby="session-heading">
+    <article className="detail" aria-labelledby="session-heading">
       <h2 id="session-heading">{s.title}</h2>
       <dl className="details">
         <dt>Id</dt>
-        <dd>{s.id}</dd>
+        <dd className="mono">{s.id}</dd>
         <dt>Host</dt>
         <dd>{s.host}</dd>
         <dt>Project</dt>
         <dd>{s.projectId ?? "none"}</dd>
         <dt>State</dt>
-        <dd>{s.state}</dd>
+        <dd>
+          <StatusPill status={s.state} of="session" />
+        </dd>
         <dt>Started</dt>
         <dd>{s.startedAt}</dd>
         <dt>Updated</dt>

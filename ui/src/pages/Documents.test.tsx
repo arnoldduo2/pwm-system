@@ -68,8 +68,9 @@ describe("Documents page", () => {
   it("has one h1 and lists documents with kind, version count and date", async () => {
     show("/documents");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    const list = await screen.findByRole("list", { name: "Documents" });
-    const items = within(list).getAllByRole("listitem");
+    const list = await screen.findByRole("table", { name: "Documents" });
+    expect(within(list).getAllByRole("columnheader").length).toBeGreaterThan(4);
+    const items = within(list).getAllByRole("row").slice(1);
     expect(items).toHaveLength(2);
     expect(within(list).getByRole("link", { name: "Build plan" }).getAttribute("href")).toBe(
       "/documents/d1",
@@ -81,9 +82,9 @@ describe("Documents page", () => {
 
   it("pages with Show more", async () => {
     show("/documents");
-    await screen.findByRole("list", { name: "Documents" });
+    await screen.findByRole("table", { name: "Documents" });
     fireEvent.click(screen.getByRole("button", { name: "Show more documents" }));
-    await screen.findAllByRole("listitem");
+    await screen.findAllByRole("row");
     expect(get).toHaveBeenCalledWith("/api/documents?project=p1&page=2");
   });
 

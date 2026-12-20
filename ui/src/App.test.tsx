@@ -35,13 +35,70 @@ describe("app shell", () => {
     ]);
     show();
     await screen.findByRole("navigation", { name: "Pages" });
-    for (const name of ["Vault", "Sessions", "Documents", "Review queue", "Graph", "System"]) {
+    for (const name of [
+      "Graph",
+      "Vault",
+      "Decisions",
+      "Proposals",
+      "Sessions",
+      "Documents",
+      "Review queue",
+      "System",
+    ]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toMatch(/^\//);
     }
     expect(screen.getByRole("link", { name: "Skip to main content" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
     expect(await screen.findByRole("option", { name: "Diary (private)" })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Vault" })).toBeTruthy();
+  });
+
+  it("shows open counts from /api/status as badges, and none when the count is zero", async () => {
+    connect.mockResolvedValue();
+    get.mockImplementation((path) =>
+      Promise.resolve(
+        (path === "/api/status"
+          ? { schema: 1, knowledge: {}, learning: { openProposals: 3, reviewItems: 0 } }
+          : []) as never,
+      ),
+    );
+    show();
+    expect(await screen.findByRole("link", { name: "Proposals, 3 open" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Review queue" })).toBeTruthy();
+  });
+
+  it("marks the pages that are not built, and says so when one is opened", async () => {
+    connect.mockResolvedValue();
+    get.mockResolvedValue([]);
+    show();
+    const graph = await screen.findByRole("link", { name: "Graph" });
+    const note = document.getElementById(graph.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toBe("not built yet");
+    expect(screen.getByRole("link", { name: "Vault" }).hasAttribute("aria-describedby")).toBe(
+      false,
+    );
+    fireEvent.click(graph);
+    expect(await screen.findByText("This page is not built yet.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Graph" })).toBeTruthy();
+  });
+
+  it("focuses the search field on Ctrl K and opens the vault with the words searched", async () => {
+    connect.mockResolvedValue();
+    get.mockImplementation((path) =>
+      Promise.resolve(
+        (path.startsWith("/api/search/entries") ? { rows: [], page: 1, pages: 1 } : []) as never,
+      ),
+    );
+    show();
+    const field = await screen.findByRole("searchbox", { name: "Search memory" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "sqlite" } });
+    fireEvent.submit(field.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledWith("/api/search/entries?q=sqlite&page=1");
+    });
+    expect(await screen.findByText("No entries matched.")).toBeTruthy();
   });
 
   it("announces no-secret as an alert and shows no page", async () => {

@@ -2,12 +2,20 @@ import { useId, useState } from "react";
 import type { SessionRow } from "../../../src/ui/types";
 import { usePaged } from "../usePaged";
 import { MoreButton } from "./MoreButton";
+import { StatusPill } from "./Pill";
 import { RefLink } from "./RefLink";
 
 const STATES = ["active", "recent", "expired", "ended"] as const;
 
 /** Every session, newest first, with filters for host, status and a range of start dates. */
-export function SessionList({ project }: { readonly project: string | null }) {
+export function SessionList({
+  project,
+  selectedId,
+}: {
+  readonly project: string | null;
+  /** The session open beside the table, if any. */
+  readonly selectedId?: string | undefined;
+}) {
   const ids = [useId(), useId(), useId(), useId()] as const;
   const [host, setHost] = useState("");
   const [status, setStatus] = useState("");
@@ -97,19 +105,43 @@ export function SessionList({ project }: { readonly project: string | null }) {
           <p className="pane-note">No sessions matched.</p>
         ) : (
           <>
-            <ul aria-label="Sessions" className="results">
-              {paged.rows.map((s) => (
-                <li key={s.id}>
-                  <RefLink ref={{ id: s.id, kind: "session", label: s.title }} />
-                  <span className="muted">
-                    {" "}
-                    {s.host} · {s.state} · {s.projectId ?? "no project"} · {s.startedAt.slice(0, 10)} ·{" "}
-                    {s.records} {s.records === 1 ? "record" : "records"}
-                  </span>
-                  {s.latest !== null && <span className="snippet">{s.latest.summary}</span>}
-                </li>
-              ))}
-            </ul>
+            <div className="table-wrap">
+              <table aria-label="Sessions" className="grid">
+                <thead>
+                  <tr>
+                    <th scope="col">Session</th>
+                    <th scope="col">Title</th>
+                    <th scope="col">Host</th>
+                    <th scope="col">Project</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Started</th>
+                    <th scope="col" className="num">
+                      Records
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paged.rows.map((s) => (
+                    <tr key={s.id} aria-current={s.id === selectedId ? "true" : undefined}>
+                      <td className="mono muted">{s.id}</td>
+                      <th scope="row">
+                        <RefLink ref={{ id: s.id, kind: "session", label: s.title }} />
+                        {s.latest !== null && <span className="snippet">{s.latest.summary}</span>}
+                      </th>
+                      <td>
+                        <span className="chip">{s.host}</span>
+                      </td>
+                      <td className="mono">{s.projectId ?? "no project"}</td>
+                      <td>
+                        <StatusPill status={s.state} of="session" />
+                      </td>
+                      <td className="mono">{s.startedAt.slice(0, 10)}</td>
+                      <td className="mono num">{s.records}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <MoreButton paged={paged} label="Show more sessions" />
           </>
         ))}

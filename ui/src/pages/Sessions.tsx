@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
+import { CloseIcon } from "../components/icons";
 import { SessionList } from "../components/SessionList";
 import { SessionPage } from "../components/SessionPage";
 import { SessionSearch } from "../components/SessionSearch";
@@ -10,23 +11,27 @@ export function Sessions() {
   const { id } = useParams();
   const [searching, setSearching] = useState(false);
   return (
-    <section className="vault">
-      <h1>Sessions</h1>
-      <div className="vault-grid">
-        <div className="vault-side">
-          <SessionSearch project={project} onActive={setSearching} />
-          <div hidden={searching}>
-            <SessionList project={project} />
-          </div>
-        </div>
-        <div className="vault-main">
-          {id === undefined ? (
-            <p className="pane-note">Open a session or a record from the list or search.</p>
-          ) : (
-            <SessionPage key={id} id={id} />
-          )}
+    <section className={id === undefined ? "page split" : "page split split-open"}>
+      <div className="split-main">
+        <header className="page-head">
+          <h1>Sessions</h1>
+          <p className="page-sub">Session history and summaries from every host.</p>
+        </header>
+        <SessionSearch project={project} onActive={setSearching} />
+        <div hidden={searching}>
+          <SessionList project={project} selectedId={id} />
         </div>
       </div>
+      {id === undefined ? (
+        <p className="visually-hidden">Open a session or a record from the list or search.</p>
+      ) : (
+        <div className="drawer">
+          <Link to="/sessions" className="drawer-close" aria-label="Close the session">
+            <CloseIcon />
+          </Link>
+          <SessionPage key={id} id={id} />
+        </div>
+      )}
     </section>
   );
 }

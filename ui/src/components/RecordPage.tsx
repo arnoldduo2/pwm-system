@@ -54,7 +54,7 @@ export function RecordPage({ id }: { readonly id: string }) {
   }
   const { record, body } = loaded.data;
   return (
-    <article aria-labelledby="record-heading">
+    <article className="detail" aria-labelledby="record-heading">
       <h2 id="record-heading">{record.title}</h2>
       <dl className="details">
         <dt>Session</dt>

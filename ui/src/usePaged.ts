@@ -7,6 +7,7 @@ interface Reply<Row> {
   readonly rows: Row[];
   readonly page: number;
   readonly pages: number;
+  readonly total?: number;
 }
 
 type State<Row> =
@@ -16,6 +17,7 @@ type State<Row> =
       readonly rows: readonly Row[];
       readonly page: number;
       readonly pages: number;
+      readonly total: number | null;
       readonly moreBusy: boolean;
       readonly moreError: string | null;
     }
@@ -32,6 +34,8 @@ export interface MoreState {
 export interface ReadyPaged<Row> extends MoreState {
   readonly status: "ready";
   readonly rows: readonly Row[];
+  /** How many rows match in all, when the server says. */
+  readonly total: number | null;
 }
 
 export type Paged<Row> =
@@ -63,6 +67,7 @@ export function usePaged<Row extends { readonly id: string }>(
           rows: reply.rows,
           page: reply.page,
           pages: reply.pages,
+          total: typeof reply.total === "number" ? reply.total : null,
           moreBusy: false,
           moreError: null,
         });
@@ -113,6 +118,7 @@ export function usePaged<Row extends { readonly id: string }>(
   return {
     status: "ready",
     rows: state.rows,
+    total: state.total,
     hasMore: state.page < state.pages,
     moreBusy: state.moreBusy,
     moreError: state.moreError,
