@@ -76,8 +76,16 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
         <dl className="details">
           <dt>Kind</dt>
           <dd>
-            <KindDot kind={row.kind} /> {row.kind}
+            {row.entryKind === null ? (
+              <span className="muted">none</span>
+            ) : (
+              <>
+                <KindDot kind={row.entryKind} /> {row.entryKind}
+              </>
+            )}
           </dd>
+          <dt>Type</dt>
+          <dd>{row.kind}</dd>
           <dt>Target</dt>
           <dd>
             <Target row={row} />
@@ -272,7 +280,8 @@ export function Proposals() {
                           </th>
                           <td>
                             <span className="kind-cell">
-                              <KindDot kind={row.kind} /> {row.kind}
+                              <KindDot kind={row.entryKind ?? row.kind} />{" "}
+                              {row.entryKind ?? row.kind}
                             </span>
                           </td>
                           <td className="cell-text">

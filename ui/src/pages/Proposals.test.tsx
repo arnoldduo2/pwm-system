@@ -17,7 +17,8 @@ const post = vi.mocked(api.post);
 
 function makeProposal(over: Partial<ProposalRow> & { id: number }): ProposalRow {
   return {
-    kind: "decision",
+    kind: "new-entry",
+    entryKind: "decision",
     status: "open",
     sensitive: false,
     private: false,
@@ -57,10 +58,11 @@ function reply(url: URL): ProposalReply {
         text: "Use <b>tables</b> for lists",
         target: { id: "e7", kind: "entry", label: "Old rule" },
       }),
-      makeProposal({ id: 2, kind: "fact", sensitive: true, text: null, private: true }),
+      makeProposal({ id: 2, entryKind: "fact", sensitive: true, text: null, private: true }),
       makeProposal({
         id: 3,
-        kind: "constraint",
+        kind: "revision",
+        entryKind: null,
         target: { id: "e8", kind: "entry", label: "gone", missing: true },
         session: null,
         host: null,
