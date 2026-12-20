@@ -7,7 +7,7 @@ export interface Shell {
   /** Changes when the owner presses Refresh: a page loads again when it changes. */
   readonly refreshKey: number;
   /** A page hands every failed call here: a state that stops the whole page is shown for it. */
-  report(error: unknown): void;
+  readonly report: (error: unknown) => void;
 }
 
 export const ShellContext = createContext<Shell>({

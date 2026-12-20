@@ -41,7 +41,7 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Skip to main content" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
     expect(await screen.findByRole("option", { name: "Diary (private)" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Vault" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Vault" })).toBeTruthy();
   });
 
   it("announces no-secret as an alert and shows no page", async () => {

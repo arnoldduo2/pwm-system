@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router";
 import type { ProjectRow } from "../../src/ui/types";
 import { ApiError, connect, get } from "./api";
+import { Vault } from "./pages/Vault";
 import { ShellContext, type Shell } from "./shell";
 
 /** The states that replace the whole page: nothing on it can work until they are cleared. */
@@ -154,7 +155,8 @@ export function App() {
         <main id="main" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Navigate to="/vault" replace />} />
-            {PAGES.map((page) => (
+            <Route path="/vault/*" element={<Vault />} />
+            {PAGES.filter((page) => page.path !== "/vault").map((page) => (
               <Route
                 key={page.path}
                 path={`${page.path}/*`}
