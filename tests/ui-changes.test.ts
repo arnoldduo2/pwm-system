@@ -5,7 +5,7 @@ import { sha256 } from "../src/safety/hash.js";
 import { CHANGE_ACTIONS, type ChangeAction } from "../src/ui/changes.js";
 import { cleanup } from "./helpers.js";
 import { learningWorld, queuedId, type LearningWorld } from "./learning-world.js";
-import { authed, call, closeServers, sessionOf } from "./ui-helpers.js";
+import { authed, call, closeServers, get, sessionOf } from "./ui-helpers.js";
 
 afterEach(async () => {
   await closeServers();
@@ -586,5 +586,105 @@ describe("the preview of a sensitive proposal", () => {
     expect(forged.status).toBe(200);
     expect(real.status).toBe(200);
     expect(forged.body.shownHash).not.toBe(real.body.shownHash);
+  });
+});
+
+describe("command rules in a sensitive proposal's preview", () => {
+  const CMD = "marmalade-cmd";
+  const INSTEAD = "marmalade-instead";
+  const TARGET_CMD = "gooseberry-cmd";
+  const TARGET_INSTEAD = "gooseberry-instead";
+
+  function ruled(w: LearningWorld): string {
+    return String(
+      queuedId(
+        w.service.submitProposal({
+          cwd: w.shop,
+          hostSession: w.mcp("ruler"),
+          input: {
+            kind: "new-entry",
+            sourceClass: "stated",
+            reason: "a rule",
+            entry: {
+              type: "constraint",
+              text: "Never run the thing without asking.",
+              triggers: ["thing run"],
+              sensitive: true,
+              action: { action: "ask-first", commands: [CMD], instead: INSTEAD },
+            },
+          },
+        }),
+      ),
+    );
+  }
+
+  function revisionOfSensitiveTarget(w: LearningWorld): string {
+    w.withDb((db) =>
+      createEntry(db, {
+        id: "shop-secret-rule",
+        type: "constraint",
+        scope: "project",
+        scopeKey: "shop",
+        text: "A private rule about gooseberries.",
+        triggers: ["gooseberry rule"],
+        stability: "decision",
+        sensitive: true,
+        action: { action: "ask-first", commands: [TARGET_CMD], instead: TARGET_INSTEAD },
+      }),
+    );
+    return String(
+      queuedId(
+        w.service.submitProposal({
+          cwd: w.shop,
+          hostSession: w.mcp("reviser"),
+          input: {
+            kind: "revision",
+            sourceClass: "stated",
+            reason: "tidy",
+            entryId: "shop-secret-rule",
+            expectedRevision: 1,
+            patch: { critical: true },
+          },
+        }),
+      ),
+    );
+  }
+
+  const SECRETS = [CMD, INSTEAD, TARGET_CMD, TARGET_INSTEAD];
+
+  async function everywhere(w: LearningWorld, target: string): Promise<void> {
+    for (const [action, args] of [
+      ["approve", {}],
+      ["reject", {}],
+      ["undo", {}],
+      ["verify", { evidence: { kind: "file", pointer: "src/a.ts" } }],
+    ] as const) {
+      const shown = await preview(w, action, target, args);
+      expect(shown.status).toBe(200);
+      expect(shown.body.sensitive).toBe(true);
+      for (const secret of SECRETS) expect(shown.body.shown).not.toContain(secret);
+    }
+    const queue = await get<{ rows: { id: number; proposalId: number | null }[] }>(
+      w,
+      "/api/review",
+    );
+    const bodies = [JSON.stringify(queue.body)];
+    for (const item of queue.body.rows) {
+      bodies.push(JSON.stringify((await get(w, `/api/review/${String(item.id)}`)).body));
+    }
+    for (const text of bodies) for (const secret of SECRETS) expect(text).not.toContain(secret);
+  }
+
+  it("hides the rule a sensitive proposal carries", async () => {
+    const w = learningWorld();
+    await everywhere(w, ruled(w));
+  });
+
+  it("hides the rule of a sensitive target entry", async () => {
+    const w = learningWorld();
+    await everywhere(w, revisionOfSensitiveTarget(w));
+    const page = await get(w, "/api/entries/shop-secret-rule");
+    expect(page.status).toBe(200);
+    for (const secret of SECRETS) expect(JSON.stringify(page.body)).not.toContain(secret);
   });
 });

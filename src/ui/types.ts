@@ -169,6 +169,8 @@ export interface ProposalRow {
   /** The proposal's type as the store names it: new-entry, revision, supersede, ... */
   readonly kind: string;
   readonly status: ProposalStatusName;
+  /** The kind of entry it is about (decision, fact, ...): the new entry's, else the target's. */
+  readonly entryKind: string | null;
   readonly sensitive: boolean;
   readonly private: boolean;
   /** Null when the proposal is sensitive. */

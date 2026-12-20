@@ -9,7 +9,7 @@ import type { BrainService } from "../service/brain-service.js";
 import { describeProposalOn } from "../service/learning-ops.js";
 import type { BrainDb } from "../storage/db.js";
 import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../storage/store.js";
-import { labelledProposal, proposalSensitive } from "./queries/review.js";
+import { labelledProposal, maskedEntryRule, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { Route } from "./types.js";
 import { SENSITIVE_LABEL, shownHash, viewOf } from "./visible.js";
@@ -125,7 +125,14 @@ function proposalPrompt(
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
   const sensitive = proposalSensitive(db, view);
   return {
-    text: describeProposalOn(db, id, action, sensitive ? labelledProposal : undefined),
+    text: describeProposalOn(
+      db,
+      id,
+      action,
+      sensitive
+        ? { view, proposal: labelledProposal, entry: maskedEntryRule }
+        : { view, entry: maskedEntryRule },
+    ),
     sensitive,
   };
 }

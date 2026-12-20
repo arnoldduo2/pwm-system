@@ -15,6 +15,7 @@ const REASON = "marmalade-reason";
 interface ProposalRow {
   id: number;
   kind: string;
+  entryKind: string | null;
   status: string;
   sensitive: boolean;
   private: boolean;
@@ -195,5 +196,102 @@ describe("GET /api/proposals", () => {
       headers: { host: `127.0.0.1:${String(ui.port)}` },
     });
     expect(reply.status).toBe(401);
+  });
+});
+
+describe("GET /api/proposals, edges", () => {
+  it("names the kind of entry: a new entry's, a revision's target", async () => {
+    const w = learningWorld();
+    const fresh = queuedId(w.propose("A decision about gaskets.", { type: "decision" }));
+    const revised = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("reviser"),
+        input: {
+          kind: "revision",
+          sourceClass: "stated",
+          reason: "tidy",
+          entryId: "shop-vat",
+          expectedRevision: 1,
+          patch: { text: "Round VAT per line, never per invoice." },
+        },
+      }),
+    );
+    const rows = (await get<Listed>(w, "/api/proposals")).body.rows;
+    expect(rows.find((r) => r.id === fresh)).toMatchObject({
+      kind: "new-entry",
+      entryKind: "decision",
+    });
+    expect(rows.find((r) => r.id === revised)).toMatchObject({
+      kind: "revision",
+      entryKind: "constraint",
+    });
+  });
+
+  it("gives text null for a proposal whose target entry is sensitive", async () => {
+    const w = learningWorld();
+    w.service.seed({
+      version: 1,
+      projects: [],
+      entries: [
+        {
+          id: "shop-secret",
+          scope: "project",
+          scopeKey: "shop",
+          type: "fact",
+          stability: "decision",
+          sensitive: true,
+          triggers: ["vault door"],
+          fact: "The vault door code is marmalade.",
+        },
+      ],
+    });
+    const id = queuedId(
+      w.service.submitProposal({
+        cwd: w.shop,
+        hostSession: w.mcp("reviser"),
+        input: {
+          kind: "revision",
+          sourceClass: "stated",
+          reason: "tidy",
+          entryId: "shop-secret",
+          expectedRevision: 1,
+          patch: { text: "A plainly worded replacement about doors." },
+        },
+      }),
+    );
+    const reply = await get<Listed>(w, "/api/proposals");
+    const row = reply.body.rows.find((r) => r.id === id);
+    expect(row).toMatchObject({ sensitive: true, text: null });
+    expect(JSON.stringify(reply.body)).not.toContain("plainly worded");
+  });
+
+  it("bounds the page: never a 500", async () => {
+    const w = learningWorld();
+    queuedId(w.propose("A plain fact about hinges."));
+    const huge = await get(w, "/api/proposals?page=99999999999999999999");
+    expect(huge.status).toBe(400);
+    const far = await get<Listed>(w, "/api/proposals?page=500");
+    expect(far.status).toBe(200);
+    expect(far.body).toMatchObject({ rows: [], total: 1, pages: 1 });
+    for (const odd of ["0", "-3", "abc", ""]) {
+      const reply = await get<Listed>(w, `/api/proposals?page=${odd}`);
+      expect(reply.status).toBe(200);
+      expect(reply.body.page).toBe(1);
+    }
+  });
+
+  it("bounds the page on the other paged routes too", async () => {
+    const w = learningWorld();
+    for (const url of [
+      "/api/entries?page=99999999999999999999",
+      "/api/sessions?page=99999999999999999999",
+      "/api/review?page=99999999999999999999",
+      "/api/documents?page=99999999999999999999",
+      "/api/search/entries?q=hinges&page=99999999999999999999",
+      "/api/search/sessions?q=hinges&page=99999999999999999999",
+    ]) {
+      expect((await get(w, url)).status).toBe(400);
+    }
   });
 });

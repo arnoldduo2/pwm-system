@@ -7,6 +7,7 @@ import type {
 import { noticesFor } from "../../learning/board.js";
 import { NotFoundError, getEntry, getProject } from "../../storage/store.js";
 import type { OwnerQueueItem } from "../../service/learning-ops.js";
+import type { CommandRule } from "../../domain/action.js";
 import type { BrainDb } from "../../storage/db.js";
 import type { Notice } from "../../domain/pack.js";
 import { BadRequest } from "../types.js";
@@ -40,13 +41,41 @@ export function proposalSensitive(db: BrainDb, view: ProposalView): boolean {
   );
 }
 
+/** A command rule with its commands and its other way replaced by `word`, or dropped. */
+function maskRule(rule: CommandRule, word: string | null): CommandRule {
+  return word === null
+    ? { action: rule.action, commands: [] }
+    : { action: rule.action, commands: [word], instead: word };
+}
+
+const entryRule = (rule: CommandRule | undefined, word: string | null) =>
+  rule === undefined ? {} : { action: maskRule(rule, word) };
+
+const patchRule = (rule: CommandRule | null | undefined, word: string | null) =>
+  rule === undefined ? {} : { action: rule === null ? null : maskRule(rule, word) };
+
+/** An entry's command rule, its commands and other way replaced by the label when it is sensitive. */
+export function maskedEntryRule<E extends { sensitive: boolean; action: CommandRule | null }>(
+  entry: E,
+): E {
+  if (!entry.sensitive || entry.action === null) return entry;
+  return {
+    ...entry,
+    action: maskRule(entry.action, SENSITIVE_LABEL),
+  };
+}
+
 /** A proposal without the words it carries. */
 function bareProposal(view: ProposalView): ProposalView {
   const { entry, patch } = view.payload;
   const payload: ProposalPayload = {
     reason: "",
-    ...(entry === undefined ? {} : { entry: { ...entry, text: "", triggers: [], examples: [] } }),
-    ...(patch === undefined ? {} : { patch: { ...patch, text: "", triggers: [] } }),
+    ...(entry === undefined
+      ? {}
+      : { entry: { ...entry, text: "", triggers: [], examples: [], ...entryRule(entry.action, null) } }),
+    ...(patch === undefined
+      ? {}
+      : { patch: { ...patch, text: "", triggers: [], ...patchRule(patch.action, null) } }),
   };
   return {
     ...view,
@@ -67,10 +96,24 @@ export function labelledProposal(view: ProposalView): ProposalView {
     reason: SENSITIVE_LABEL,
     ...(entry === undefined
       ? {}
-      : { entry: { ...entry, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } }),
+      : {
+          entry: {
+            ...entry,
+            text: SENSITIVE_LABEL,
+            triggers: [SENSITIVE_LABEL],
+            ...entryRule(view.payload.entry?.action, SENSITIVE_LABEL),
+          },
+        }),
     ...(patch === undefined
       ? {}
-      : { patch: { ...patch, text: SENSITIVE_LABEL, triggers: [SENSITIVE_LABEL] } }),
+      : {
+          patch: {
+            ...patch,
+            text: SENSITIVE_LABEL,
+            triggers: [SENSITIVE_LABEL],
+            ...patchRule(view.payload.patch?.action, SENSITIVE_LABEL),
+          },
+        }),
     ...(view.payload.pitfall === undefined ? {} : { pitfall: SENSITIVE_LABEL }),
     ...(view.payload.instead === undefined ? {} : { instead: SENSITIVE_LABEL }),
   };

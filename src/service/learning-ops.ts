@@ -594,13 +594,19 @@ class Refusal extends Error {
 /** How many findings `brain board` lists. */
 const BOARD_PAGE = 50;
 
-function promptView(db: BrainDb, view: ProposalView): DecisionPromptView {
+function promptView(
+  db: BrainDb,
+  view: ProposalView,
+  maskEntry: (entry: EntryRecord) => EntryRecord = (entry) => entry,
+): DecisionPromptView {
   const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
   const owner = projectOfScope(view.scope, view.scopeKey);
+  const target = view.targetEntryId === null ? null : getEntry(db, view.targetEntryId);
+  const conflictsWith = conflict?.entryId == null ? null : getEntry(db, conflict.entryId);
   return {
     proposal: view,
-    target: view.targetEntryId === null ? null : getEntry(db, view.targetEntryId),
-    conflictsWith: conflict?.entryId == null ? null : getEntry(db, conflict.entryId),
+    target: target === null ? null : maskEntry(target),
+    conflictsWith: conflictsWith === null ? null : maskEntry(conflictsWith),
     projectName: owner === null ? null : (getProject(db, owner)?.name ?? null),
   };
 }
@@ -610,12 +616,17 @@ export function describeProposalOn(
   db: BrainDb,
   id: number,
   action: "approve" | "reject",
-  /** Rewrites the proposal before it is rendered; the command line passes none. */
-  mask?: (view: ProposalView) => ProposalView,
+  /** What a UI changes before rendering; the command line passes none. */
+  masks?: {
+    readonly view?: ProposalView | null;
+    readonly proposal?: (view: ProposalView) => ProposalView;
+    readonly entry?: (entry: EntryRecord) => EntryRecord;
+  },
 ): string {
-  const view = getProposal(db, id);
+  const view = masks?.view ?? getProposal(db, id);
   if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
-  return renderDecisionPrompt(promptView(db, mask === undefined ? view : mask(view)), action);
+  const shown = masks?.proposal === undefined ? view : masks.proposal(view);
+  return renderDecisionPrompt(promptView(db, shown, masks?.entry), action);
 }
 
 export function createLearningOps(ctx: LearningOpsContext): LearningOps {
