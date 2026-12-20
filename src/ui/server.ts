@@ -2,13 +2,16 @@ import http from "node:http";
 import { NotFoundError } from "../storage/store.js";
 import { createAuth } from "./auth.js";
 import { PortInUseError, acquireUiLock, checkUiLock } from "./lock.js";
+import { registerChangeRoutes } from "./changes.js";
 import { registerDocumentRoutes } from "./queries/documents.js";
 import { registerEntryRoutes } from "./queries/entries.js";
+import { registerProposalRoutes } from "./queries/proposals.js";
+import { registerReviewRoutes } from "./queries/review.js";
 import { registerSessionRoutes } from "./queries/sessions.js";
 import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
 import { serveStatic } from "./static.js";
-import { BadRequest } from "./types.js";
+import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -52,6 +55,9 @@ registerEntryRoutes(registerRoute);
 registerSessionRoutes(registerRoute);
 registerDocumentRoutes(registerRoute);
 registerTreeRoutes(registerRoute);
+registerReviewRoutes(registerRoute);
+registerProposalRoutes(registerRoute);
+registerChangeRoutes(registerRoute);
 
 function readBody(req: http.IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -94,8 +100,8 @@ function send(res: http.ServerResponse, status: number, body: unknown): void {
   res.end(text);
 }
 
-const fail = (res: http.ServerResponse, status: number, error: string): void => {
-  send(res, status, { error });
+const fail = (res: http.ServerResponse, status: number, error: string, note?: string): void => {
+  send(res, status, note === undefined ? { error } : { error, note });
 };
 
 /**
@@ -161,6 +167,10 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
         res.destroy();
       } else if (err instanceof BadRequest) {
         fail(res, 400, "bad-request");
+      } else if (err instanceof ShownMismatch) {
+        fail(res, 409, "shown-mismatch");
+      } else if (err instanceof Refused) {
+        fail(res, 422, "refused", err.message);
       } else if (err instanceof NotFoundError) {
         fail(res, 404, "not-found");
       } else if (err instanceof StoreChangedError) {

@@ -158,6 +158,8 @@ import {
   privacyDelete,
   projectForPath,
   revisionHistory,
+  viaOwner,
+  type OwnerAs,
 } from "../storage/store.js";
 import { batchOfProposal } from "../storage/decision-batch.js";
 import { confirmLearnWrites } from "../storage/learn-write.js";
@@ -240,7 +242,7 @@ export interface LearningOps {
   /** A session says it checked another session's waiting finding. */
   verifyFinding(request: SessionWhere & VerifyRequest): VerifyReport;
   /** The owner, at a terminal. */
-  ownerVerifyFinding(request: VerifyRequest): VerifyReport;
+  ownerVerifyFinding(request: VerifyRequest, via?: OwnerAs): VerifyReport;
   /** Every finding waiting for this folder's project. */
   board(request: SessionWhere): Notice[];
   /** A session says how a use of a skill went. Same refusals as a mark. */
@@ -306,16 +308,19 @@ export interface LearningOps {
   }): { decision: "ask" | "deny"; reason: string } | null;
 
   // --- owner, at an interactive terminal: no folder rule; actor "owner-cli" --------------------
-  ownerDecide(request: {
-    id: number;
-    action: "approve" | "reject";
-    reason?: string | undefined;
-    confidence?: number | undefined;
-    entryId?: string | undefined;
-    onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
-    block?: boolean | undefined;
-  }): DecisionResult;
-  ownerUndo(id: number): DecisionResult;
+  ownerDecide(
+    request: {
+      id: number;
+      action: "approve" | "reject";
+      reason?: string | undefined;
+      confidence?: number | undefined;
+      entryId?: string | undefined;
+      onConflict?: "supersede" | "keep-both" | "dispute" | undefined;
+      block?: boolean | undefined;
+    },
+    via?: OwnerAs,
+  ): DecisionResult;
+  ownerUndo(id: number, via?: OwnerAs): DecisionResult;
   /**
    * The owner, in the web UI: the text and triggers of one entry as `getEntry` shows them at the
    * terminal, sensitive ones included. Writes one audit row (actor `owner-ui`) naming the id and
@@ -323,25 +328,31 @@ export interface LearningOps {
    */
   ownerReveal(request: { id: string }): { text: string; triggers: readonly string[] };
   /** The owner's own mark: weighs more than a session's, opens no review item, any project. */
-  ownerMark(request: MarkRequest): MarkResult;
+  ownerMark(request: MarkRequest, via?: OwnerAs): MarkResult;
   /** The owner, at a terminal. */
   ownerSkillOutcome(request: SkillRequest): SkillReport;
   ownerSkillNote(request: { entryId: string; note: string }): SkillRecord;
   /** The owner's own confirmation (`brain confirm`) or contradiction (`brain contradict`). */
-  ownerSignal(request: {
-    entryId: string;
-    signal: "approved-at-review" | "overridden";
-  }): SignalResult;
+  ownerSignal(
+    request: {
+      entryId: string;
+      signal: "approved-at-review" | "overridden";
+    },
+    via?: OwnerAs,
+  ): SignalResult;
   /**
    * Settle a review item that a mark raised. `restored` (or `confirmed`) leaves the mark
    * counted and ends its hold on the entry; `rejected` also strikes the mark out. A reason,
    * when given, is kept beside the item as the owner's assessment.
    */
-  ownerCloseItem(request: {
-    id: number;
-    outcome: ReviewOutcome;
-    reason?: string | undefined;
-  }): void;
+  ownerCloseItem(
+    request: {
+      id: number;
+      outcome: ReviewOutcome;
+      reason?: string | undefined;
+    },
+    via?: OwnerAs,
+  ): void;
   /** One review item in full, for the owner. */
   ownerItem(id: number): ReviewItemDetail;
   /**
@@ -350,9 +361,15 @@ export interface LearningOps {
    */
   addDependency(request: { entryId: string; onId: string }): { entryId: string; on: string };
   /** The owner's statement that two entries disagree. Both stay in use, marked as disputed. */
-  openDispute(request: { first: string; second: string }): { disputed: [string, string] };
+  openDispute(
+    request: { first: string; second: string },
+    via?: OwnerAs,
+  ): { disputed: [string, string] };
   /** The owner's answer to a dispute: the loser is replaced by the winner. */
-  settleDispute(request: { winner: string; loser: string }): { winner: string; replaced: string };
+  settleDispute(
+    request: { winner: string; loser: string },
+    via?: OwnerAs,
+  ): { winner: string; replaced: string };
   /** What the owner is shown about a review item at the terminal: labelled data. */
   describeItem(id: number): string;
   /**
@@ -365,7 +382,10 @@ export interface LearningOps {
    * Take an active entry out of use. Its open review items close as `retired`; with `block`
    * its text is also remembered so it is not proposed again in the same scope.
    */
-  archiveEntry(request: { id: string; block?: boolean | undefined }): {
+  archiveEntry(
+    request: { id: string; block?: boolean | undefined },
+    via?: OwnerAs,
+  ): {
     entryId: string;
     closedItems: number;
     blocked: boolean;
@@ -574,6 +594,30 @@ class Refusal extends Error {
 /** How many findings `brain board` lists. */
 const BOARD_PAGE = 50;
 
+function promptView(db: BrainDb, view: ProposalView): DecisionPromptView {
+  const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
+  const owner = projectOfScope(view.scope, view.scopeKey);
+  return {
+    proposal: view,
+    target: view.targetEntryId === null ? null : getEntry(db, view.targetEntryId),
+    conflictsWith: conflict?.entryId == null ? null : getEntry(db, conflict.entryId),
+    projectName: owner === null ? null : (getProject(db, owner)?.name ?? null),
+  };
+}
+
+/** What the owner is shown before confirming a decision, read on the given handle. */
+export function describeProposalOn(
+  db: BrainDb,
+  id: number,
+  action: "approve" | "reject",
+  /** Rewrites the proposal before it is rendered; the command line passes none. */
+  mask?: (view: ProposalView) => ProposalView,
+): string {
+  const view = getProposal(db, id);
+  if (view === null) throw new NotFoundError(`Proposal ${String(id)}`);
+  return renderDecisionPrompt(promptView(db, mask === undefined ? view : mask(view)), action);
+}
+
 export function createLearningOps(ctx: LearningOpsContext): LearningOps {
   /** The session the transport says is acting. An id the agent typed is not looked at. */
   function hostActingSession(db: BrainDb, where: SessionWhere): SessionInfo | null {
@@ -662,17 +706,6 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       if (getProject(db, view.projectId)?.visibility === "private") return false;
     }
     return view.scope === "instance" || (here?.domains.includes(view.scopeKey) ?? false);
-  }
-
-  function promptView(db: BrainDb, view: ProposalView): DecisionPromptView {
-    const conflict = openItemsOfProposal(db, view.id).find((item) => item.reason === "conflict");
-    const owner = projectOfScope(view.scope, view.scopeKey);
-    return {
-      proposal: view,
-      target: view.targetEntryId === null ? null : getEntry(db, view.targetEntryId),
-      conflictsWith: conflict?.entryId == null ? null : getEntry(db, conflict.entryId),
-      projectName: owner === null ? null : (getProject(db, owner)?.name ?? null),
-    };
   }
 
   function auditRefusal(
@@ -1659,15 +1692,17 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       });
     },
 
-    ownerVerifyFinding(request) {
+    ownerVerifyFinding(request, via) {
       ctx.requireEnabled();
       return ctx.write((db) =>
-        fileVerification(db, {
-          proposalId: request.proposalId,
-          evidence: request.evidence,
-          source: "owner",
-          sessionId: null,
-        }),
+        viaOwner(db, via, () =>
+          fileVerification(db, {
+            proposalId: request.proposalId,
+            evidence: request.evidence,
+            source: "owner",
+            sessionId: null,
+          }),
+        ),
       );
     },
 
@@ -1821,37 +1856,39 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       });
     },
 
-    ownerSignal(request) {
+    ownerSignal(request, via) {
       const entryId = request.entryId.trim();
       return ctx.write((db) =>
-        withTransaction(db, () => {
-          const entry = getEntry(db, entryId);
-          if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
-          const now = confidenceNow(db, entry);
-          if (entry.state !== "active") {
-            const note = `Not saved: ${entry.id} is ${entry.state}.`;
-            return refusedSignal(db, "owner", entry.id, "invalid", note, now);
-          }
-          if (entry.stability === "bedrock") {
-            return refusedSignal(db, "owner", entry.id, "bedrock", BEDROCK_NOTE, now);
-          }
-          recordSignal(db, {
-            entryId: entry.id,
-            signal: request.signal,
-            sessionId: null,
-            projectId: null,
-          });
-          // The owner restating an entry the learning pass wrote, at a terminal, is what makes it
-          // confirmed. Nothing an agent sends does.
-          if (request.signal === "approved-at-review" && confirmLearnWrites(db, entry.id) > 0) {
-            audit(db, "owner", "learn.confirmed", entry.id);
-          }
-          return {
-            outcome: "recorded" as const,
-            confidence: confidenceNow(db, entry),
-            note: `Recorded for ${entry.id}. Its text is unchanged.`,
-          };
-        }),
+        viaOwner(db, via, () =>
+          withTransaction(db, () => {
+            const entry = getEntry(db, entryId);
+            if (entry === null) throw new NotFoundError(`Entry ${entryId}`);
+            const now = confidenceNow(db, entry);
+            if (entry.state !== "active") {
+              const note = `Not saved: ${entry.id} is ${entry.state}.`;
+              return refusedSignal(db, "owner", entry.id, "invalid", note, now);
+            }
+            if (entry.stability === "bedrock") {
+              return refusedSignal(db, "owner", entry.id, "bedrock", BEDROCK_NOTE, now);
+            }
+            recordSignal(db, {
+              entryId: entry.id,
+              signal: request.signal,
+              sessionId: null,
+              projectId: null,
+            });
+            // The owner restating an entry the learning pass wrote, at a terminal, is what makes it
+            // confirmed. Nothing an agent sends does.
+            if (request.signal === "approved-at-review" && confirmLearnWrites(db, entry.id) > 0) {
+              audit(db, "owner", "learn.confirmed", entry.id);
+            }
+            return {
+              outcome: "recorded" as const,
+              confidence: confidenceNow(db, entry),
+              note: `Recorded for ${entry.id}. Its text is unchanged.`,
+            };
+          }),
+        ),
       );
     },
 
@@ -2046,7 +2083,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       }
     },
 
-    ownerDecide(request) {
+    ownerDecide(request, via) {
       const reason =
         request.reason === undefined ? undefined : persistable(request.reason, "refuse").value;
       if (reason !== undefined) Reason.parse(reason);
@@ -2054,20 +2091,22 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
         z.number().int().min(1).max(5).parse(request.confidence);
       if (request.entryId !== undefined) Id.parse(request.entryId);
       return ctx.write((db) =>
-        decide(db, request.id, request.action, {
-          decidedBy: "owner-cli",
-          sessionId: null,
-          reason,
-          confidence: request.confidence,
-          entryId: request.entryId,
-          onConflict: request.onConflict,
-          block: request.block,
-        }),
+        viaOwner(db, via, () =>
+          decide(db, request.id, request.action, {
+            decidedBy: "owner-cli",
+            sessionId: null,
+            reason,
+            confidence: request.confidence,
+            entryId: request.entryId,
+            onConflict: request.onConflict,
+            block: request.block,
+          }),
+        ),
       );
     },
 
-    ownerUndo(id) {
-      return ctx.write((db) => undoApproval(db, id, "owner-cli"));
+    ownerUndo(id, via) {
+      return ctx.write((db) => viaOwner(db, via, () => undoApproval(db, id, "owner-cli")));
     },
 
     ownerReveal(request) {
@@ -2087,59 +2126,65 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       );
     },
 
-    ownerMark(request) {
+    ownerMark(request, via) {
       // Like every owner operation, this works with the kill switch on: the switch stops what
       // agents and hooks do, not the owner's own housekeeping.
-      return ctx.write((db) => {
-        const check = acceptedMark(db, request, "owner-cli");
-        if (!check.ok) return check.result;
-        return withTransaction(db, () => {
-          const entry = getEntry(db, check.mark.entryId);
-          if (entry === null) throw new NotFoundError(`Entry ${check.mark.entryId}`);
-          if (entry.state !== "active") {
-            return refusedMark("invalid", `Not saved: ${entry.id} is ${entry.state}.`);
-          }
-          return applyMark(db, check.mark, entry, { actor: null, projectId: null });
-        });
-      });
+      return ctx.write((db) =>
+        viaOwner(db, via, () => {
+          const check = acceptedMark(db, request, "owner-cli");
+          if (!check.ok) return check.result;
+          return withTransaction(db, () => {
+            const entry = getEntry(db, check.mark.entryId);
+            if (entry === null) throw new NotFoundError(`Entry ${check.mark.entryId}`);
+            if (entry.state !== "active") {
+              return refusedMark("invalid", `Not saved: ${entry.id} is ${entry.state}.`);
+            }
+            return applyMark(db, check.mark, entry, { actor: null, projectId: null });
+          });
+        }),
+      );
     },
 
-    ownerCloseItem(request) {
+    ownerCloseItem(request, via) {
       let reason: string | undefined;
       if (request.reason !== undefined) {
         reason = Reasoning.parse(persistable(request.reason, "refuse").value);
       }
       ctx.write((db) => {
-        withTransaction(db, () => {
-          const item = getItemRow(db, request.id);
-          if (item === null) throw new NotFoundError(`Review item ${String(request.id)}`);
-          const checkFlag = isCheckFlag(item);
-          if (item.feedbackId === null && !checkFlag) {
-            throw new Error(
-              `Review item ${String(request.id)} waits on a proposal. Decide it with "brain approve" or "brain reject".`,
-            );
-          }
-          const outcome = MARK_OUTCOMES.find((o) => o === request.outcome);
-          if (outcome === undefined) {
-            throw new Error(`An item a mark raised closes as one of: ${MARK_OUTCOMES.join(", ")}.`);
-          }
-          if (item.state === "closed") return;
-          if (reason !== undefined) {
-            recordOwnerAssessment(
-              db,
-              item.id,
-              outcome === "rejected" ? "reject" : "confirm",
-              reason,
-            );
-          }
-          // A failed check raised no mark: closing the item is all there is to do.
-          if (checkFlag) {
-            closeItem(db, item.id, outcome, "owner-cli");
-            return;
-          }
-          // `rejected` strikes the mark out; the others let praise that was held back count,
-          // unless the entry was retired. A probable restatement takes its proposal with it.
-          settleMarkItem(db, item.id, outcome, "owner-cli");
+        viaOwner(db, via, () => {
+          withTransaction(db, () => {
+            const item = getItemRow(db, request.id);
+            if (item === null) throw new NotFoundError(`Review item ${String(request.id)}`);
+            const checkFlag = isCheckFlag(item);
+            if (item.feedbackId === null && !checkFlag) {
+              throw new Error(
+                `Review item ${String(request.id)} waits on a proposal. Decide it with "brain approve" or "brain reject".`,
+              );
+            }
+            const outcome = MARK_OUTCOMES.find((o) => o === request.outcome);
+            if (outcome === undefined) {
+              throw new Error(
+                `An item a mark raised closes as one of: ${MARK_OUTCOMES.join(", ")}.`,
+              );
+            }
+            if (item.state === "closed") return;
+            if (reason !== undefined) {
+              recordOwnerAssessment(
+                db,
+                item.id,
+                outcome === "rejected" ? "reject" : "confirm",
+                reason,
+              );
+            }
+            // A failed check raised no mark: closing the item is all there is to do.
+            if (checkFlag) {
+              closeItem(db, item.id, outcome, "owner-cli");
+              return;
+            }
+            // `rejected` strikes the mark out; the others let praise that was held back count,
+            // unless the entry was retired. A probable restatement takes its proposal with it.
+            settleMarkItem(db, item.id, outcome, "owner-cli");
+          });
         });
       });
     },
@@ -2323,52 +2368,56 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       return { entryId, on: onId };
     },
 
-    openDispute(request) {
+    openDispute(request, via) {
       const first = request.first.trim();
       const second = request.second.trim();
       ctx.write((db) => {
-        openDispute(db, first, second);
+        viaOwner(db, via, () => openDispute(db, first, second));
       });
       return { disputed: [first, second] };
     },
 
-    settleDispute(request) {
+    settleDispute(request, via) {
       const winner = request.winner.trim();
       const loser = request.loser.trim();
       ctx.write((db) => {
-        settle(db, winner, loser, "owner-cli");
+        viaOwner(db, via, () => {
+          settle(db, winner, loser, "owner-cli");
+        });
       });
       return { winner, replaced: loser };
     },
 
-    archiveEntry(request) {
+    archiveEntry(request, via) {
       return ctx.write((db) =>
-        withTransaction(db, () => {
-          const entry = getEntry(db, request.id.trim());
-          if (entry === null) throw new NotFoundError(`Entry ${request.id}`);
-          if (entry.state !== "active") {
-            throw new Error(
-              `Entry ${entry.id} is ${entry.state}. Only an active entry can be archived.`,
-            );
-          }
-          archiveStored(db, entry.id, "owner-cli");
-          const closedItems = retireItemsOfEntry(db, entry.id, "owner-cli");
-          const blocked = request.block === true;
-          if (blocked) {
-            addBlock(
-              db,
-              {
-                text: entry.text,
-                scope: entry.scope,
-                scopeKey: entry.scopeKey,
-                reason: "archived-entry",
-                entryId: entry.id,
-              },
-              "owner-cli",
-            );
-          }
-          return { entryId: entry.id, closedItems, blocked };
-        }),
+        viaOwner(db, via, () =>
+          withTransaction(db, () => {
+            const entry = getEntry(db, request.id.trim());
+            if (entry === null) throw new NotFoundError(`Entry ${request.id}`);
+            if (entry.state !== "active") {
+              throw new Error(
+                `Entry ${entry.id} is ${entry.state}. Only an active entry can be archived.`,
+              );
+            }
+            archiveStored(db, entry.id, "owner-cli");
+            const closedItems = retireItemsOfEntry(db, entry.id, "owner-cli");
+            const blocked = request.block === true;
+            if (blocked) {
+              addBlock(
+                db,
+                {
+                  text: entry.text,
+                  scope: entry.scope,
+                  scopeKey: entry.scopeKey,
+                  reason: "archived-entry",
+                  entryId: entry.id,
+                },
+                "owner-cli",
+              );
+            }
+            return { entryId: entry.id, closedItems, blocked };
+          }),
+        ),
       );
     },
 
