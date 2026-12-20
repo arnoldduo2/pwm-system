@@ -147,7 +147,9 @@ describe("SearchBox", () => {
     function view(project: string | null, refreshKey: number) {
       return (
         <MemoryRouter>
-          <ShellContext value={{ project, refreshKey, report: vi.fn() }}>
+          <ShellContext
+            value={{ project, refreshKey, report: vi.fn(), refresh: vi.fn(), announce: vi.fn() }}
+          >
             <SearchBox project={project} />
           </ShellContext>
         </MemoryRouter>

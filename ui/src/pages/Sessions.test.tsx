@@ -91,7 +91,9 @@ afterEach(cleanup);
 function show(path: string, project: string | null = null) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <ShellContext value={{ project, refreshKey: 0, report: vi.fn() }}>
+      <ShellContext
+        value={{ project, refreshKey: 0, report: vi.fn(), refresh: vi.fn(), announce: vi.fn() }}
+      >
         <Routes>
           <Route path="/sessions/:id?" element={<Sessions />} />
           <Route path="/records/:id" element={<p>record page</p>} />

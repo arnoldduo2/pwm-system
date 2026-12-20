@@ -47,7 +47,15 @@ afterEach(cleanup);
 function show(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <ShellContext value={{ project: null, refreshKey: 0, report: vi.fn() }}>
+      <ShellContext
+        value={{
+          project: null,
+          refreshKey: 0,
+          report: vi.fn(),
+          refresh: vi.fn(),
+          announce: vi.fn(),
+        }}
+      >
         <Routes>
           <Route path="/records/:id" element={<Records />} />
         </Routes>

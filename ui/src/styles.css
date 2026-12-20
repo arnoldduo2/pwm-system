@@ -1648,6 +1648,144 @@ a.btn:hover {
   text-align: left;
 }
 
+/* ---------- owner changes: buttons, the confirm dialog, the announcement ---------- */
+
+.btn-bad,
+.btn-confirm.tone-bad {
+  border-color: color-mix(in srgb, var(--s-bad) 60%, var(--border-strong));
+  color: var(--s-bad-text);
+}
+
+.btn-confirm {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.actions-note {
+  align-self: center;
+  font-size: 0.86rem;
+}
+
+.notes {
+  margin: 0.25rem 0 1rem;
+  padding-left: 1.1rem;
+}
+
+.notes li {
+  margin: 0.25rem 0;
+}
+
+dialog.confirm {
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) * 2);
+  background: var(--panel);
+  color: var(--text);
+  overflow: auto;
+}
+
+dialog.confirm::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.confirm h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.confirm h3 {
+  margin: 1rem 0 0.4rem;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.confirm-fields {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+.confirm-field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confirm-shown {
+  max-height: 18rem;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.confirm-wait {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.confirm-note {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--tone, var(--border-strong)) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--tone, var(--raised)) 12%, var(--panel));
+  color: var(--tone-text, var(--text));
+}
+
+.confirm-note p {
+  margin: 0 0 0.5rem;
+}
+
+.confirm-note svg {
+  vertical-align: -0.15em;
+}
+
+.confirm-audit {
+  margin: 1rem 0 0;
+  font-size: 0.86rem;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+.toast {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+}
+
 /* ---------- small screens: one column, the page scrolls ---------- */
 
 @media (max-width: 56rem) {

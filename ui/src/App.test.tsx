@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -67,19 +67,25 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Review queue" })).toBeTruthy();
   });
 
-  it("marks the page that is not built, and says so when it is opened", async () => {
+  it("has every page of the rail built: none is marked, and the review queue opens", async () => {
     connect.mockResolvedValue();
-    get.mockResolvedValue([]);
-    show();
-    const review = await screen.findByRole("link", { name: "Review queue" });
-    const note = document.getElementById(review.getAttribute("aria-describedby") ?? "");
-    expect(note?.textContent).toBe("not built yet");
-    expect(screen.getByRole("link", { name: "Vault" }).hasAttribute("aria-describedby")).toBe(
-      false,
+    get.mockImplementation((path) =>
+      Promise.resolve(
+        (/^\/api\/(review|disputes|findings)/.test(path)
+          ? { rows: [], page: 1, pages: 1, total: 0 }
+          : []) as never,
+      ),
     );
-    fireEvent.click(review);
+    show();
+    const nav = await screen.findByRole("navigation", { name: "Pages" });
+    const links = within(nav).getAllByRole("link");
+    expect(links).toHaveLength(8);
+    expect(links.some((link) => link.hasAttribute("aria-describedby"))).toBe(false);
+    expect(screen.queryByText(/not built/)).toBeNull();
+    fireEvent.click(within(nav).getByRole("link", { name: "Review queue" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Review queue" })).toBeTruthy();
-    expect(screen.getByText("This page is not built yet.")).toBeTruthy();
+    expect(await screen.findByText("Nothing waits for review.")).toBeTruthy();
+    expect(get).toHaveBeenCalledWith("/api/review?page=1");
   });
 
   it("focuses the search field on Ctrl K and opens the vault with the words searched", async () => {

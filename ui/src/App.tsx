@@ -29,6 +29,7 @@ import { Decisions } from "./pages/Decisions";
 import { Documents } from "./pages/Documents";
 import { Proposals } from "./pages/Proposals";
 import { Records } from "./pages/Records";
+import { Review } from "./pages/Review";
 import { Sessions } from "./pages/Sessions";
 import { System } from "./pages/System";
 import { Vault } from "./pages/Vault";
@@ -50,26 +51,23 @@ interface PageLink {
   readonly path: string;
   readonly label: string;
   readonly icon: ReactNode;
-  /** The page exists; the others keep their place in the rail and say they are not built. */
-  readonly built: boolean;
   readonly badge?: Badge;
 }
 
 const PAGES: readonly PageLink[] = [
-  { path: "/graph", label: "Graph", icon: <GraphIcon />, built: true },
-  { path: "/vault", label: "Vault", icon: <VaultIcon />, built: true },
-  { path: "/decisions", label: "Decisions", icon: <DecisionIcon />, built: true },
+  { path: "/graph", label: "Graph", icon: <GraphIcon /> },
+  { path: "/vault", label: "Vault", icon: <VaultIcon /> },
+  { path: "/decisions", label: "Decisions", icon: <DecisionIcon /> },
   {
     path: "/proposals",
     label: "Proposals",
     icon: <ProposalIcon />,
-    built: true,
     badge: "proposals",
   },
-  { path: "/sessions", label: "Sessions", icon: <SessionIcon />, built: true },
-  { path: "/documents", label: "Documents", icon: <DocumentIcon />, built: true },
-  { path: "/review", label: "Review queue", icon: <ReviewIcon />, built: false, badge: "review" },
-  { path: "/system", label: "System", icon: <SystemIcon />, built: true },
+  { path: "/sessions", label: "Sessions", icon: <SessionIcon /> },
+  { path: "/documents", label: "Documents", icon: <DocumentIcon /> },
+  { path: "/review", label: "Review queue", icon: <ReviewIcon />, badge: "review" },
+  { path: "/system", label: "System", icon: <SystemIcon /> },
 ];
 
 /** The open counts `/api/status` reports; a badge is shown only for a real number above zero. */
@@ -166,6 +164,7 @@ export function App() {
   const [project, setProject] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [status, setStatus] = useState<unknown>(null);
+  const [said, setSaid] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -221,9 +220,13 @@ export function App() {
     refresh();
   }, [refresh]);
 
+  const announce = useCallback((message: string) => {
+    setSaid(message);
+  }, []);
+
   const shell = useMemo<Shell>(
-    () => ({ project, refreshKey, report }),
-    [project, refreshKey, report],
+    () => ({ project, refreshKey, report, refresh, announce }),
+    [project, refreshKey, report, refresh, announce],
   );
 
   const badges = badgesOf(status);
@@ -287,18 +290,12 @@ export function App() {
                 <li key={page.path}>
                   <NavLink
                     to={page.path}
-                    aria-describedby={page.built ? undefined : `soon-${page.path.slice(1)}`}
                     aria-label={count === null ? undefined : `${page.label}, ${String(count)} open`}
                   >
                     {page.icon}
                     <span className="nav-label">{page.label}</span>
                     {count !== null && <span className="nav-badge">{count}</span>}
                   </NavLink>
-                  {!page.built && (
-                    <span id={`soon-${page.path.slice(1)}`} className="visually-hidden">
-                      not built yet
-                    </span>
-                  )}
                 </li>
               );
             })}
@@ -328,19 +325,30 @@ export function App() {
               }
             />
             <Route path="/system" element={<System />} />
-            {PAGES.filter((page) => !page.built).map((page) => (
-              <Route
-                key={page.path}
-                path={`${page.path}/*`}
-                element={<Placeholder title={page.label} note="This page is not built yet." />}
-              />
-            ))}
+            <Route path="/review" element={<Review />} />
             <Route
               path="*"
               element={<Placeholder title="Not found" note="There is no page at this address." />}
             />
           </Routes>
         </main>
+      </div>
+      {/* What a change did, said once: it stays on screen until the next one or until dismissed. */}
+      <div role="status" aria-live="polite" className={said === "" ? "visually-hidden" : "toast"}>
+        {said !== "" && (
+          <>
+            <span>{said}</span>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setSaid("");
+              }}
+            >
+              Dismiss
+            </button>
+          </>
+        )}
       </div>
     </ShellContext>
   );

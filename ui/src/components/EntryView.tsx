@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { EntryActions } from "./EntryActions";
 import { EntryPage } from "./EntryPage";
 
 /**
@@ -19,6 +20,7 @@ export function EntryView({ id }: { readonly id: string }) {
       onRevealed={(text, shownHash, triggers) => {
         setRevealed({ text, shownHash, triggers });
       }}
+      actions={(page) => <EntryActions page={page} revealHash={revealed?.shownHash ?? null} />}
     />
   );
 }

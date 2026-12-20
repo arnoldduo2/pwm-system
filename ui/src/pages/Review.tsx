@@ -1,0 +1,675 @@
+import { useId, useState } from "react";
+import {
+  closeChange,
+  proposalChange,
+  settleChange,
+  verifyChange,
+  type ChangeSpec,
+} from "../changes";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CloseIcon, LockIcon } from "../components/icons";
+import { KindDot, Tag } from "../components/Pill";
+import { RefLink } from "../components/RefLink";
+import { Tabs, tabId } from "../components/Tabs";
+import type { DisputeRow, FindingRow, ReviewDetail, ReviewItem, Rows } from "../review-types";
+import { useShell } from "../shell";
+import { useLoad, type Loaded } from "../useLoad";
+
+type Tab = "items" | "disputes" | "findings";
+
+/** The label the server gives an entry whose words it will not send. */
+const SENSITIVE_LABEL = "sensitive entry";
+
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  discovery: "proposal",
+  mark: "mark",
+  flag: "failed check",
+};
+
+const day = (at: string | undefined): string => (at === undefined ? "" : at.slice(0, 10));
+
+type Ask = (spec: ChangeSpec) => void;
+
+/** The owner's choices for one review item: decide its proposal, or close what a mark raised. */
+function ItemActions({ item, ask }: { readonly item: ReviewItem; readonly ask: Ask }) {
+  if (item.proposalId !== null) {
+    const id = item.proposalId;
+    const name = `proposal p${String(id)}`;
+    return (
+      <div className="drawer-actions">
+        <button
+          type="button"
+          aria-label={`Approve ${name}`}
+          onClick={() => {
+            ask(proposalChange("approve", id));
+          }}
+        >
+          Approve
+        </button>
+        <button
+          type="button"
+          className="btn-bad"
+          aria-label={`Reject ${name}`}
+          onClick={() => {
+            ask(proposalChange("reject", id));
+          }}
+        >
+          Reject
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="drawer-actions">
+      <button
+        type="button"
+        aria-label={`Close review item ${String(item.id)}`}
+        onClick={() => {
+          ask(closeChange(item.id, item.sensitive ? item.entryId : null));
+        }}
+      >
+        Close this item
+      </button>
+    </div>
+  );
+}
+
+function ItemDrawer({
+  row,
+  ask,
+  onClose,
+}: {
+  readonly row: ReviewItem;
+  readonly ask: Ask;
+  readonly onClose: () => void;
+}) {
+  const headingId = useId();
+  const detail = useLoad<ReviewDetail>(`/api/review/${String(row.id)}`);
+  const data = detail !== undefined && "data" in detail ? detail.data : null;
+  const item = data?.item ?? row;
+  const proposal = data?.proposal ?? null;
+  const words = proposal?.payload?.entry?.text ?? proposal?.payload?.patch?.text ?? "";
+  const assessments = data?.item.assessments ?? [];
+  return (
+    <section className="drawer" aria-labelledby={headingId}>
+      <button
+        type="button"
+        className="drawer-close btn-quiet"
+        aria-label="Close the review item"
+        onClick={onClose}
+      >
+        <CloseIcon />
+      </button>
+      <div className="detail">
+        <div className="badges">
+          <h2 id={headingId} className="id-chip">
+            Review item {item.id}
+          </h2>
+          <Tag>{KIND_WORDS[item.kind] ?? item.kind}</Tag>
+          {item.state === "escalated" && <Tag tone="wait">escalated to you</Tag>}
+          {item.sensitive && <Tag>sensitive</Tag>}
+        </div>
+        <p className="entry-text">{item.headline}</p>
+        <ItemActions item={item} ask={ask} />
+        {item.sensitive && (
+          <p className="muted sensitive-note">
+            <LockIcon />{" "}
+            {item.proposalId !== null
+              ? "The proposal’s words are not shown: you decide without seeing them."
+              : "The entry’s words are not shown here. Closing asks you to show them first."}
+          </p>
+        )}
+        <dl className="details">
+          <dt>Why it waits</dt>
+          <dd>{item.reason}</dd>
+          {item.entryId !== null && (
+            <>
+              <dt>Entry</dt>
+              <dd>
+                <RefLink ref={{ id: item.entryId, kind: "entry", label: item.entryId }} />
+              </dd>
+            </>
+          )}
+          {item.proposalId !== null && (
+            <>
+              <dt>Proposal</dt>
+              <dd className="mono">p{item.proposalId}</dd>
+            </>
+          )}
+          {proposal !== null && (
+            <>
+              <dt>Type</dt>
+              <dd>{proposal.kind}</dd>
+            </>
+          )}
+          {proposal !== null && proposal.targetEntryId !== null && (
+            <>
+              <dt>Target</dt>
+              <dd>
+                <RefLink
+                  ref={{
+                    id: proposal.targetEntryId,
+                    kind: "entry",
+                    label: proposal.targetEntryId,
+                  }}
+                />
+              </dd>
+            </>
+          )}
+          <dt>Project</dt>
+          <dd className="mono">{item.projectId ?? "none"}</dd>
+          {item.createdAt !== undefined && (
+            <>
+              <dt>Raised</dt>
+              <dd className="mono">{item.createdAt}</dd>
+            </>
+          )}
+        </dl>
+        {detail === undefined && (
+          <p role="status" className="pane-note">
+            Loading the details…
+          </p>
+        )}
+        {detail !== undefined && "error" in detail && (
+          <p role="alert" className="pane-note pane-error">
+            {detail.error}
+          </p>
+        )}
+        {!item.sensitive && words !== "" && (
+          <>
+            <h3>Proposed text</h3>
+            <p className="entry-text">{words}</p>
+          </>
+        )}
+        {!item.sensitive && proposal?.payload?.reason !== undefined && (
+          <>
+            <h3>Reason given</h3>
+            <p>{proposal.payload.reason}</p>
+          </>
+        )}
+        {data?.why?.origin !== undefined && (
+          <>
+            <h3>Where it came from</h3>
+            <p>{data.why.origin}</p>
+          </>
+        )}
+        {assessments.length > 0 && (
+          <>
+            <h3>Reviewer notes</h3>
+            <ul className="notes">
+              {assessments.map((a) => (
+                <li key={a.id}>
+                  <span className="mono">{a.verdict}</span> by {a.assessor},{" "}
+                  <span className="mono">{day(a.createdAt)}</span>
+                  {a.reasoning !== "" && <>: {a.reasoning}</>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DisputeDrawer({
+  row,
+  ask,
+  onClose,
+}: {
+  readonly row: DisputeRow;
+  readonly ask: Ask;
+  readonly onClose: () => void;
+}) {
+  const headingId = useId();
+  const hidden = row.a.label === SENSITIVE_LABEL || row.b.label === SENSITIVE_LABEL;
+  const sides = [
+    [row.a, row.b],
+    [row.b, row.a],
+  ] as const;
+  return (
+    <section className="drawer" aria-labelledby={headingId}>
+      <button
+        type="button"
+        className="drawer-close btn-quiet"
+        aria-label="Close the dispute"
+        onClick={onClose}
+      >
+        <CloseIcon />
+      </button>
+      <div className="detail">
+        <div className="badges">
+          <h2 id={headingId} className="id-chip">
+            Dispute {row.id}
+          </h2>
+          <Tag tone="wait">open</Tag>
+        </div>
+        <p>Two entries disagree. Settling keeps one in use; the other is kept as history.</p>
+        <ul className="notes">
+          {sides.map(([side]) => (
+            <li key={side.id}>
+              <RefLink ref={side} /> <span className="mono muted">{side.id}</span>
+            </li>
+          ))}
+        </ul>
+        {hidden ? (
+          <p className="muted sensitive-note">
+            <LockIcon /> A sensitive entry is involved, so its text cannot be shown for this change.
+            Do this in the terminal.
+          </p>
+        ) : (
+          <div className="drawer-actions">
+            {sides.map(([winner, loser]) => (
+              <button
+                key={winner.id}
+                type="button"
+                onClick={() => {
+                  ask(settleChange(winner.id, loser.id));
+                }}
+              >
+                Keep {winner.id}
+              </button>
+            ))}
+          </div>
+        )}
+        <dl className="details">
+          <dt>Opened</dt>
+          <dd className="mono">{row.openedAt}</dd>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function FindingDrawer({
+  row,
+  ask,
+  onClose,
+}: {
+  readonly row: FindingRow;
+  readonly ask: Ask;
+  readonly onClose: () => void;
+}) {
+  const headingId = useId();
+  const name = `proposal p${String(row.proposalId)}`;
+  return (
+    <section className="drawer" aria-labelledby={headingId}>
+      <button
+        type="button"
+        className="drawer-close btn-quiet"
+        aria-label="Close the finding"
+        onClick={onClose}
+      >
+        <CloseIcon />
+      </button>
+      <div className="detail">
+        <div className="badges">
+          <h2 id={headingId} className="id-chip">
+            Finding p{row.proposalId}
+          </h2>
+          <Tag tone={row.verified ? "plain" : "wait"}>
+            {row.verified ? "checked" : "not checked"}
+          </Tag>
+        </div>
+        <p className="entry-text">{row.text}</p>
+        <div className="drawer-actions">
+          {!row.verified && (
+            <button
+              type="button"
+              aria-label={`Record a check of ${name}`}
+              onClick={() => {
+                ask(verifyChange(row.proposalId));
+              }}
+            >
+              Record a check
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`Approve ${name}`}
+            onClick={() => {
+              ask(proposalChange("approve", row.proposalId));
+            }}
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            className="btn-bad"
+            aria-label={`Reject ${name}`}
+            onClick={() => {
+              ask(proposalChange("reject", row.proposalId));
+            }}
+          >
+            Reject
+          </button>
+        </div>
+        <dl className="details">
+          <dt>Kind</dt>
+          <dd>
+            <KindDot kind={row.type} /> {row.type}
+          </dd>
+          <dt>Host</dt>
+          <dd>{row.host ?? "unknown"}</dd>
+          {row.contradicts !== null && (
+            <>
+              <dt>Disagrees with</dt>
+              <dd>
+                <RefLink ref={{ id: row.contradicts, kind: "entry", label: row.contradicts }} />
+              </dd>
+            </>
+          )}
+          <dt>Project</dt>
+          <dd className="mono">{row.projectId}</dd>
+          <dt>Reported</dt>
+          <dd className="mono">{row.when}</dd>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function Pager({
+  page,
+  pages,
+  onPage,
+}: {
+  readonly page: number;
+  readonly pages: number;
+  readonly onPage: (page: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={() => {
+          onPage(page - 1);
+        }}
+      >
+        Previous page
+      </button>
+      <span className="mono">
+        Page {page} of {pages}
+      </span>
+      <button
+        type="button"
+        disabled={page >= pages}
+        onClick={() => {
+          onPage(page + 1);
+        }}
+      >
+        Next page
+      </button>
+    </div>
+  );
+}
+
+const totalOf = (load: Loaded<Rows<unknown>> | undefined): number | null =>
+  load !== undefined && "data" in load ? load.data.total : null;
+
+/** What waits on the owner: review items, open disputes, and findings on the notice board. */
+export function Review() {
+  const { project } = useShell();
+  const baseId = useId();
+  const panelId = `${baseId}-panel`;
+  const [tab, setTab] = useState<Tab>("items");
+  const [pages, setPages] = useState<Readonly<Record<"items" | "disputes", number>>>({
+    items: 1,
+    disputes: 1,
+  });
+  const [open, setOpen] = useState<{ readonly tab: Tab; readonly id: number } | null>(null);
+  const [spec, setSpec] = useState<ChangeSpec | null>(null);
+
+  const scope = project === null ? "" : `project=${encodeURIComponent(project)}&`;
+  const items = useLoad<Rows<ReviewItem>>(`/api/review?${scope}page=${String(pages.items)}`);
+  const disputes = useLoad<Rows<DisputeRow>>(
+    `/api/disputes?${scope}page=${String(pages.disputes)}`,
+  );
+  const findings = useLoad<Rows<FindingRow>>(
+    project === null ? "/api/findings" : `/api/findings?project=${encodeURIComponent(project)}`,
+  );
+
+  const current = tab === "items" ? items : tab === "disputes" ? disputes : findings;
+  const at = open !== null && open.tab === tab ? open.id : null;
+  const openItem =
+    tab === "items" && items !== undefined && "data" in items
+      ? (items.data.rows.find((r) => r.id === at) ?? null)
+      : null;
+  const openDispute =
+    tab === "disputes" && disputes !== undefined && "data" in disputes
+      ? (disputes.data.rows.find((r) => r.id === at) ?? null)
+      : null;
+  const openFinding =
+    tab === "findings" && findings !== undefined && "data" in findings
+      ? (findings.data.rows.find((r) => r.proposalId === at) ?? null)
+      : null;
+  const anyOpen = openItem !== null || openDispute !== null || openFinding !== null;
+  const close = (): void => {
+    setOpen(null);
+  };
+  const turn = (which: "items" | "disputes", page: number): void => {
+    setPages((now) => ({ ...now, [which]: page }));
+    setOpen(null);
+  };
+
+  return (
+    <section className={anyOpen ? "page split split-open" : "page split"}>
+      <div className="split-main">
+        <header className="page-head">
+          <h1>Review queue</h1>
+          <p className="page-sub">
+            What waits on you. Every change is shown in the store’s own words before it is made.
+          </p>
+        </header>
+        <Tabs
+          label="What waits"
+          baseId={baseId}
+          panelId={panelId}
+          current={tab}
+          items={[
+            { tab: "items", label: "Review items", count: totalOf(items) },
+            { tab: "disputes", label: "Disputes", count: totalOf(disputes) },
+            { tab: "findings", label: "Findings", count: totalOf(findings) },
+          ]}
+          onChoose={(next) => {
+            setTab(next);
+            setOpen(null);
+          }}
+        />
+        <div role="tabpanel" id={panelId} aria-labelledby={tabId(baseId, tab)} tabIndex={0}>
+          {current === undefined && (
+            <p role="status" className="pane-note">
+              Loading…
+            </p>
+          )}
+          {current !== undefined && "error" in current && (
+            <p role="alert" className="pane-note pane-error">
+              {current.error}
+            </p>
+          )}
+          {tab === "items" &&
+            items !== undefined &&
+            "data" in items &&
+            (items.data.rows.length === 0 ? (
+              <p className="pane-note">Nothing waits for review.</p>
+            ) : (
+              <>
+                <div className="table-wrap">
+                  <table aria-label="Review items" className="grid">
+                    <thead>
+                      <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">Kind</th>
+                        <th scope="col">About</th>
+                        <th scope="col">Why it waits</th>
+                        <th scope="col">Project</th>
+                        <th scope="col">State</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.data.rows.map((row) => (
+                        <tr key={row.id} aria-current={row.id === at ? "true" : undefined}>
+                          <th scope="row">
+                            <button
+                              type="button"
+                              className="link-button mono"
+                              aria-label={`Open review item ${String(row.id)}`}
+                              aria-expanded={row.id === at}
+                              onClick={() => {
+                                setOpen({ tab: "items", id: row.id });
+                              }}
+                            >
+                              {row.id}
+                            </button>
+                          </th>
+                          <td>{KIND_WORDS[row.kind] ?? row.kind}</td>
+                          <td className="cell-text">
+                            {row.headline} {row.sensitive && <Tag>sensitive</Tag>}
+                          </td>
+                          <td>{row.reason}</td>
+                          <td className="mono">{row.projectId ?? "none"}</td>
+                          <td>
+                            {row.state === "escalated" ? (
+                              <Tag tone="wait">escalated to you</Tag>
+                            ) : (
+                              row.state
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager
+                  page={pages.items}
+                  pages={items.data.pages}
+                  onPage={(page) => {
+                    turn("items", page);
+                  }}
+                />
+              </>
+            ))}
+          {tab === "disputes" &&
+            disputes !== undefined &&
+            "data" in disputes &&
+            (disputes.data.rows.length === 0 ? (
+              <p className="pane-note">No open disputes.</p>
+            ) : (
+              <>
+                <div className="table-wrap">
+                  <table aria-label="Disputes" className="grid">
+                    <thead>
+                      <tr>
+                        <th scope="col">Dispute</th>
+                        <th scope="col">One entry</th>
+                        <th scope="col">The other</th>
+                        <th scope="col">Opened</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {disputes.data.rows.map((row) => (
+                        <tr key={row.id} aria-current={row.id === at ? "true" : undefined}>
+                          <th scope="row">
+                            <button
+                              type="button"
+                              className="link-button mono"
+                              aria-label={`Open dispute ${String(row.id)}`}
+                              aria-expanded={row.id === at}
+                              onClick={() => {
+                                setOpen({ tab: "disputes", id: row.id });
+                              }}
+                            >
+                              {row.id}
+                            </button>
+                          </th>
+                          <td className="cell-text">
+                            <RefLink ref={row.a} />
+                          </td>
+                          <td className="cell-text">
+                            <RefLink ref={row.b} />
+                          </td>
+                          <td className="mono">{day(row.openedAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager
+                  page={pages.disputes}
+                  pages={disputes.data.pages}
+                  onPage={(page) => {
+                    turn("disputes", page);
+                  }}
+                />
+              </>
+            ))}
+          {tab === "findings" &&
+            findings !== undefined &&
+            "data" in findings &&
+            (findings.data.rows.length === 0 ? (
+              <p className="pane-note">No findings on the notice board.</p>
+            ) : (
+              <div className="table-wrap">
+                <table aria-label="Findings" className="grid">
+                  <thead>
+                    <tr>
+                      <th scope="col">Finding</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col">Text</th>
+                      <th scope="col">Host</th>
+                      <th scope="col">Date</th>
+                      <th scope="col">Checked</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {findings.data.rows.map((row) => (
+                      <tr
+                        key={row.proposalId}
+                        aria-current={row.proposalId === at ? "true" : undefined}
+                      >
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="link-button mono"
+                            aria-label={`Open finding p${String(row.proposalId)}`}
+                            aria-expanded={row.proposalId === at}
+                            onClick={() => {
+                              setOpen({ tab: "findings", id: row.proposalId });
+                            }}
+                          >
+                            p{row.proposalId}
+                          </button>
+                        </th>
+                        <td>
+                          <span className="kind-cell">
+                            <KindDot kind={row.type} /> {row.type}
+                          </span>
+                        </td>
+                        <td className="cell-text">{row.text}</td>
+                        <td>{row.host ?? <span className="muted">unknown</span>}</td>
+                        <td className="mono">{day(row.when)}</td>
+                        <td>{row.verified ? "checked" : "not checked"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+        </div>
+      </div>
+      {openItem !== null && <ItemDrawer row={openItem} ask={setSpec} onClose={close} />}
+      {openDispute !== null && <DisputeDrawer row={openDispute} ask={setSpec} onClose={close} />}
+      {openFinding !== null && <FindingDrawer row={openFinding} ask={setSpec} onClose={close} />}
+      {spec !== null && (
+        <ConfirmDialog
+          spec={spec}
+          onClose={() => {
+            setSpec(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}

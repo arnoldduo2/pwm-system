@@ -7,10 +7,13 @@
 /** A failed call. `code` is the server's error name (`no-secret`, `store-changed`, ...). */
 export class ApiError extends Error {
   readonly code: string;
-  constructor(code: string) {
+  /** What the server said with a `refused` answer: why the change was declined. */
+  readonly note: string | null;
+  constructor(code: string, note: string | null = null) {
     super(code);
     this.name = "ApiError";
     this.code = code;
+    this.note = note;
   }
 }
 
@@ -32,14 +35,16 @@ function takeCode(): string | null {
   return code === null || code === "" ? null : code;
 }
 
-async function errorCode(res: Response): Promise<string> {
+async function failure(res: Response): Promise<ApiError> {
   try {
-    const body = (await res.json()) as { error?: unknown };
-    if (typeof body.error === "string") return body.error;
+    const body = (await res.json()) as { error?: unknown; note?: unknown };
+    if (typeof body.error === "string") {
+      return new ApiError(body.error, typeof body.note === "string" ? body.note : null);
+    }
   } catch {
     // not JSON
   }
-  return "internal";
+  return new ApiError("internal");
 }
 
 async function send(path: string, init: RequestInit): Promise<Response> {
@@ -58,7 +63,7 @@ async function exchange(): Promise<void> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ code }),
   });
-  if (!res.ok) throw new ApiError(await errorCode(res));
+  if (!res.ok) throw await failure(res);
   const body = (await res.json()) as { secret?: unknown };
   if (typeof body.secret !== "string") throw new ApiError("internal");
   secret = body.secret;
@@ -80,7 +85,7 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-brain-ui", secret);
   const res = await send(path, { ...init, headers });
-  if (!res.ok) throw new ApiError(await errorCode(res));
+  if (!res.ok) throw await failure(res);
   return (await res.json()) as T;
 }
 

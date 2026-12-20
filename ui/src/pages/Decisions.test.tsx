@@ -71,7 +71,9 @@ afterEach(cleanup);
 function show(path = "/decisions", project: string | null = "p1") {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <ShellContext value={{ project, refreshKey: 0, report: vi.fn() }}>
+      <ShellContext
+        value={{ project, refreshKey: 0, report: vi.fn(), refresh: vi.fn(), announce: vi.fn() }}
+      >
         <Routes>
           <Route path="/decisions/:id?" element={<Decisions />} />
         </Routes>
@@ -160,7 +162,7 @@ describe("Decisions page", () => {
     expect(screen.queryByRole("button", { name: "Show more decisions" })).toBeNull();
   });
 
-  it("opens the chosen decision beside the list with the entry page, and no change buttons", async () => {
+  it("opens the chosen decision beside the list with the entry page and its change buttons", async () => {
     show("/decisions/d1");
     await screen.findByRole("list", { name: "Decisions of December 2026" });
     const entry = await screen.findByRole("article");
@@ -169,11 +171,16 @@ describe("Decisions page", () => {
     expect(
       screen.getByRole("link", { name: "Use tables for lists" }).getAttribute("aria-current"),
     ).toBe("true");
+    // The owner's changes to an active entry, each behind the confirm dialog; nothing is posted.
+    for (const name of ["Confirm", "Contradict", "Mark", "Dispute", "Archive"]) {
+      expect(within(entry).getByRole("button", { name: `${name} entry d1` })).toBeTruthy();
+    }
     expect(
-      screen.queryByRole("button", {
-        name: /^(approve|reject|confirm|contradict|archive|mark|dispute)\b/i,
-      }),
+      screen.queryByRole("button", { name: /^(approve|reject|reinstate|forget|delete)\b/i }),
     ).toBeNull();
+    expect(within(entry).getByRole("link", { name: "Show in graph" }).getAttribute("href")).toBe(
+      "/graph/entry%3Ad1",
+    );
     expect(post).not.toHaveBeenCalled();
   });
 

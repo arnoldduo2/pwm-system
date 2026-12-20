@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ApiError, get } from "../api";
+import { proposalChange, type ChangeSpec } from "../changes";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CloseIcon, LockIcon } from "../components/icons";
 import { KindDot, StatusPill, Tag } from "../components/Pill";
 import { RefLink } from "../components/RefLink";
@@ -47,9 +49,15 @@ function Session({ row }: { readonly row: ProposalRow }) {
   );
 }
 
-/** What is known of one proposal, from its list row. Read-only: decisions stay in the CLI. */
+/**
+ * What is known of one proposal, from its list row, and the owner's decisions on it. Each
+ * decision opens the confirm dialog; the server may still decline (its note is shown there).
+ */
 function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose: () => void }) {
   const headingId = useId();
+  const [spec, setSpec] = useState<ChangeSpec | null>(null);
+  const name = `proposal p${String(row.id)}`;
+  const decided = (row.status === "approved" || row.status === "rejected") && !row.undone;
   return (
     <section className="drawer" aria-labelledby={headingId}>
       <button
@@ -73,6 +81,44 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
         <p className="entry-text">
           <Words row={row} full />
         </p>
+        {(row.status === "open" || decided) && (
+          <div className="drawer-actions">
+            {row.status === "open" && (
+              <>
+                <button
+                  type="button"
+                  aria-label={`Approve ${name}`}
+                  onClick={() => {
+                    setSpec(proposalChange("approve", row.id));
+                  }}
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  className="btn-bad"
+                  aria-label={`Reject ${name}`}
+                  onClick={() => {
+                    setSpec(proposalChange("reject", row.id));
+                  }}
+                >
+                  Reject
+                </button>
+              </>
+            )}
+            {decided && (
+              <button
+                type="button"
+                aria-label={`Undo the decision on ${name}`}
+                onClick={() => {
+                  setSpec(proposalChange("undo", row.id));
+                }}
+              >
+                Undo the decision
+              </button>
+            )}
+          </div>
+        )}
         <dl className="details">
           <dt>Kind</dt>
           <dd>
@@ -108,11 +154,19 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
           )}
         </dl>
       </div>
+      {spec !== null && (
+        <ConfirmDialog
+          spec={spec}
+          onClose={() => {
+            setSpec(null);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-/** What agents suggested and what the owner decided. Shown only; nothing is changed from here. */
+/** What agents suggested and what the owner decided, with the owner's decisions on each. */
 export function Proposals() {
   const { project, refreshKey, report } = useShell();
   const baseId = useId();

@@ -85,7 +85,9 @@ afterEach(cleanup);
 function show(project: string | null = "p1") {
   return render(
     <MemoryRouter initialEntries={["/proposals"]}>
-      <ShellContext value={{ project, refreshKey: 0, report: vi.fn() }}>
+      <ShellContext
+        value={{ project, refreshKey: 0, report: vi.fn(), refresh: vi.fn(), announce: vi.fn() }}
+      >
         <Proposals />
       </ShellContext>
     </MemoryRouter>,
@@ -224,17 +226,61 @@ describe("Proposals page", () => {
     expect(within(panel).queryByRole("button", { name: /show text/i })).toBeNull();
   });
 
-  it("is read-only: no approve, reject or other change buttons, and nothing is posted", async () => {
+  it("offers approve and reject on an open proposal, and posts nothing before a confirmation", async () => {
     show();
     await screen.findByRole("table", { name: "Proposals" });
     fireEvent.click(screen.getByRole("button", { name: "Open proposal p1" }));
+    const panel = within(screen.getByRole("region", { name: "Proposal p1" }));
+    expect(panel.getByRole("button", { name: "Approve proposal p1" })).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Reject proposal p1" }).className).toContain(
+      "btn-bad",
+    );
+    expect(panel.queryByRole("button", { name: /undo/i })).toBeNull();
+    // Only what the change route takes for a proposal; never a withdraw, forget or delete.
     expect(
       screen.queryByRole("button", {
-        name: /^(approve|reject|confirm|contradict|archive|mark|dispute|withdraw)\b/i,
+        name: /^(confirm|contradict|archive|mark|dispute|withdraw|forget|delete)\b/i,
       }),
     ).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("opens the confirm dialog for a decision, with the server's text, and still posts nothing", async () => {
+    get.mockImplementation((path) => {
+      const url = new URL(path, "http://x");
+      return Promise.resolve(
+        (url.pathname === "/api/changes/preview"
+          ? {
+              shown: "Reject proposal 1\n<b>as sent</b>",
+              shownHash: "h1",
+              warning: null,
+              sensitive: false,
+            }
+          : reply(url)) as never,
+      );
+    });
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("button", { name: "Open proposal p1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject proposal p1" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Reject proposal p1?" }));
+    expect(await dialog.findByText(/<b>as sent<\/b>/)).toBeTruthy();
+    expect(get).toHaveBeenCalledWith("/api/changes/preview?action=reject&target=1");
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("offers only undo on a decided proposal, and nothing on one already undone", async () => {
+    show();
+    await screen.findByRole("table", { name: "Proposals" });
+    fireEvent.click(screen.getByRole("tab", { name: /Approved/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open proposal p9" }));
+    const panel = within(screen.getByRole("region", { name: "Proposal p9" }));
+    expect(panel.getByRole("button", { name: "Undo the decision on proposal p9" })).toBeTruthy();
+    expect(panel.queryByRole("button", { name: /^(approve|reject)/i })).toBeNull();
   });
 
   it("asks for every project when none is chosen", async () => {

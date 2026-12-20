@@ -45,7 +45,9 @@ afterEach(cleanup);
 function show(path: string, project: string | null = "p1") {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <ShellContext value={{ project, refreshKey: 0, report: vi.fn() }}>
+      <ShellContext
+        value={{ project, refreshKey: 0, report: vi.fn(), refresh: vi.fn(), announce: vi.fn() }}
+      >
         <nav>
           <Link to="/vault/entry/e1">to e1</Link>
           <Link to="/vault/entry/e2">to e2</Link>
