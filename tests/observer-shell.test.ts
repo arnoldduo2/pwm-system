@@ -117,6 +117,9 @@ function runPowerShell(l: Lab, profile: string, commands: string[]) {
       HOME: l.home,
       APPDATA: path.join(l.home, "AppData"),
       XDG_CONFIG_HOME: path.join(l.home, ".config"),
+      // With USERPROFILE moved, PowerShell wrote its module cache to a relative folder in the
+      // checkout (Microsoft/Windows/PowerShell). Keep it in the temp home.
+      PSModuleAnalysisCachePath: path.join(l.home, "ModuleAnalysisCache"),
     },
   });
   return { out: `${result.stdout}${result.stderr}`, status: result.status };

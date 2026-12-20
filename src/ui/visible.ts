@@ -20,22 +20,33 @@ export function viewOf(read: ReadDb, now: () => Date = () => new Date()): BrainD
   return { sqlite: read.sqlite, file: "", now, close: () => undefined };
 }
 
-/** A command rule with its commands and its other way replaced by `word`, or dropped. */
-export function maskRule(rule: CommandRule, word: string | null): CommandRule {
-  return word === null
-    ? { action: rule.action, commands: [] }
-    : {
-        action: rule.action,
-        commands: [word],
-        ...(rule.instead === undefined ? {} : { instead: word }),
-      };
+/**
+ * A command rule with its commands and its other way replaced by `word`, or dropped. A rule that
+ * is absent (null or undefined) is returned as it is.
+ */
+export function maskRule<R extends CommandRule | null | undefined>(
+  rule: R,
+  word: string | null,
+): R {
+  const found: CommandRule | null | undefined = rule;
+  if (found === null || found === undefined) return rule;
+  const masked: CommandRule =
+    word === null
+      ? { action: found.action, commands: [] }
+      : {
+          action: found.action,
+          commands: [word],
+          ...(found.instead === undefined ? {} : { instead: word }),
+        };
+  return masked as R;
 }
 
 /** An entry's command rule, its commands and other way replaced by the label when it is sensitive. */
 export function maskedEntryRule<E extends { sensitive: boolean; action: CommandRule | null }>(
   entry: E,
 ): E {
-  if (!entry.sensitive || entry.action === null) return entry;
+  // An absent rule has nothing to mask; a record from an older store may leave it undefined.
+  if (!entry.sensitive || (entry.action as CommandRule | null | undefined) == null) return entry;
   return { ...entry, action: maskRule(entry.action, SENSITIVE_LABEL) };
 }
 
@@ -98,7 +109,12 @@ export function placeholder<T extends { sensitive: boolean }>(row: T): T {
     } else if (key === "evidence" && Array.isArray(value)) {
       bare[key] = (value as { kind: unknown }[]).map((e) => ({ kind: e.kind, pointer: null }));
     } else if (key === "revisions" && Array.isArray(value)) {
-      bare[key] = (value as object[]).map((r) => ({ ...r, reason: null }));
+      // Named keys only, as evidence is: a member added to a revision item stays hidden.
+      bare[key] = (value as { revision: unknown; at: unknown }[]).map((r) => ({
+        revision: r.revision,
+        at: r.at,
+        reason: null,
+      }));
     } else bare[key] = Array.isArray(value) ? [] : null;
   }
   return bare as T;

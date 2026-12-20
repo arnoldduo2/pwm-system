@@ -184,3 +184,76 @@ export interface ProposalRow {
   readonly decidedAt: string | null;
   readonly undone: boolean;
 }
+
+/** The kinds of thing the memory graph draws. A node's `id` is `<kind>:<id of the row>`. */
+export type GraphNodeKind = "project" | "entry" | "session" | "record" | "document" | "proposal";
+
+export interface GraphNode {
+  readonly id: string;
+  readonly kind: GraphNodeKind;
+  /** What to call it. `"sensitive entry"` for a sensitive entry: its words never travel here. */
+  readonly label: string;
+  /** A short second line for a tooltip: kinds and states, never an entry's words. */
+  readonly sub?: string;
+  /** Something links to it, but the row is gone or was forgotten. Drawn dashed, not clickable. */
+  readonly missing?: true;
+  /** It is, or belongs to, a private project. */
+  readonly private?: true;
+}
+
+export type GraphEdgeKind =
+  | "replaced-by"
+  | "variant-of"
+  | "depends-on"
+  | "disputes"
+  | "evidence"
+  | "belongs-to"
+  | "record-of"
+  | "mentions"
+  | "proposes"
+  | "produced-in";
+
+export interface GraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: GraphEdgeKind;
+}
+
+/** `GET /api/graph`: one project, or the neighbourhood of one node. */
+export interface GraphReply {
+  readonly nodes: GraphNode[];
+  readonly edges: GraphEdge[];
+  /** Nodes or edges were cut: `total` says how many there really were. */
+  readonly truncated: boolean;
+  /** What matched the filters before the cut. */
+  readonly total: { readonly nodes: number; readonly edges: number };
+  /** The caps this server applies. */
+  readonly limit: { readonly nodes: number; readonly edges: number };
+}
+
+export type SystemHostId = "claude-code" | "codex" | "opencode" | "antigravity" | "mcp";
+
+/** `GET /api/system`: the numbers the flow picture shows. */
+export interface SystemReply {
+  readonly hosts: {
+    readonly id: SystemHostId;
+    readonly label: string;
+    /**
+     * True when this store has recorded a session from the host. Null when it has recorded none:
+     * the store cannot say whether the host is set up, only that it has never been seen.
+     */
+    readonly installed: boolean | null;
+    readonly sessions7d: number;
+  }[];
+  readonly store: {
+    readonly entriesByState: Record<EntryRowState, number>;
+    readonly documents: number;
+    readonly sessionRecords: number;
+    readonly openReviewItems: number;
+    readonly openProposals: number;
+    readonly traces7d: number;
+  };
+  readonly out: { readonly openHandoffs: number; readonly findings: number };
+  /** The window `sessions7d` and `traces7d` count over. */
+  readonly windowDays: 7;
+}
