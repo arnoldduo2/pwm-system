@@ -1253,6 +1253,151 @@ h2.id-chip {
   text-decoration: line-through;
 }
 
+/* ---------- system flow ---------- */
+
+.flow-wrap {
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+  overflow-x: auto;
+}
+
+.flow {
+  display: block;
+  width: 100%;
+  min-width: 52rem;
+  height: auto;
+}
+
+.flow text {
+  fill: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+
+.flow .flow-col {
+  fill: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.flow .flow-title {
+  font-family: var(--font-head);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.flow .flow-sub,
+.flow .flow-num {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.flow .flow-sub,
+.flow .flow-label {
+  fill: var(--text-2);
+}
+
+.flow .flow-open {
+  fill: var(--s-wait-text);
+}
+
+.flow .flow-end {
+  text-anchor: end;
+}
+
+.flow-box {
+  fill: var(--panel);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.flow-store {
+  fill: var(--raised);
+}
+
+.flow-line {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.2;
+}
+
+.flow-arrowhead {
+  fill: var(--text-3);
+}
+
+.flow-rule {
+  stroke: var(--border);
+}
+
+.flow-dot {
+  fill: var(--s-ok);
+}
+
+/* A host never seen: muted and dashed, and it says so in words. */
+.is-unseen .flow-box {
+  fill: var(--canvas);
+  stroke: var(--border);
+  stroke-dasharray: 4 3;
+}
+
+.is-unseen .flow-line {
+  stroke-dasharray: 4 3;
+}
+
+.is-unseen .flow-dot {
+  fill: var(--s-idle);
+}
+
+.flow .is-unseen .flow-title {
+  fill: var(--text-2);
+}
+
+.flow-bar {
+  fill: var(--border);
+}
+
+.flow-seg-active {
+  fill: var(--s-ok);
+}
+.flow-seg-disputed {
+  fill: var(--s-wait);
+}
+.flow-seg-superseded {
+  fill: var(--k-procedure);
+}
+.flow-seg-archived {
+  fill: var(--s-idle);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.facts > section {
+  min-width: 0;
+}
+
+.facts .table-wrap {
+  overflow-x: auto;
+}
+
+.facts h2 {
+  margin-bottom: 0.5rem;
+}
+
+.facts-note {
+  margin-top: 0.5rem;
+  font-size: 0.86rem;
+}
+
 /* ---------- small screens: one column, the page scrolls ---------- */
 
 @media (max-width: 56rem) {

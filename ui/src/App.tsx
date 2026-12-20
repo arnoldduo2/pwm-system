@@ -28,6 +28,7 @@ import { Documents } from "./pages/Documents";
 import { Proposals } from "./pages/Proposals";
 import { Records } from "./pages/Records";
 import { Sessions } from "./pages/Sessions";
+import { System } from "./pages/System";
 import { Vault } from "./pages/Vault";
 import { ShellContext, type Shell } from "./shell";
 
@@ -63,7 +64,7 @@ const PAGES: readonly PageLink[] = [
   { path: "/sessions", label: "Sessions", icon: <SessionIcon />, built: true },
   { path: "/documents", label: "Documents", icon: <DocumentIcon />, built: true },
   { path: "/review", label: "Review queue", icon: <ReviewIcon />, built: false, badge: "review" },
-  { path: "/system", label: "System", icon: <SystemIcon />, built: false },
+  { path: "/system", label: "System", icon: <SystemIcon />, built: true },
 ];
 
 /** The open counts `/api/status` reports; a badge is shown only for a real number above zero. */
@@ -307,6 +308,7 @@ export function App() {
             <Route path="/documents/:id?" element={<Documents />} />
             <Route path="/decisions/:id?" element={<Decisions />} />
             <Route path="/proposals" element={<Proposals />} />
+            <Route path="/system" element={<System />} />
             {PAGES.filter((page) => !page.built).map((page) => (
               <Route
                 key={page.path}
