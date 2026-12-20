@@ -136,6 +136,42 @@ export function watermark(db: BrainDb): number {
   return int(row(db, "SELECT COALESCE(MAX(id), 0) AS n FROM audit_event") ?? {}, "n");
 }
 
+/** Where an owner action came from. Only the audit log tells the two apart. */
+export type OwnerVia = "owner-cli" | "owner-ui";
+
+/**
+ * An owner action from the web UI that must still be what the owner confirmed once the write
+ * lock is held: `guard` runs first inside the write transaction and throws to stop the change.
+ */
+export interface OwnerCall {
+  readonly via: "owner-ui";
+  readonly guard: (db: BrainDb) => void;
+}
+
+export type OwnerAs = OwnerVia | OwnerCall;
+
+/**
+ * Runs an owner action. From the UI, the audit rows the action wrote under an owner actor are
+ * relabelled `owner-ui`; no other column (decided_by, settled_by) changes, and no branch that
+ * tests for `owner-cli` sees a different value. A UI guard runs inside the same transaction,
+ * before anything is written.
+ */
+export function viaOwner<T>(db: BrainDb, via: OwnerAs | undefined, work: () => T): T {
+  if (via === undefined || via === "owner-cli") return work();
+  const guard = typeof via === "object" ? via.guard : undefined;
+  return withTransaction(db, () => {
+    guard?.(db);
+    const before = watermark(db);
+    const result = work();
+    db.sqlite
+      .prepare(
+        "UPDATE audit_event SET actor = 'owner-ui' WHERE id > ? AND actor IN ('owner-cli', 'owner')",
+      )
+      .run(before);
+    return result;
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Projects and the directory
 // ---------------------------------------------------------------------------------------------

@@ -95,7 +95,13 @@ import { mayNameFolder, missingBases } from "../memory/verify.js";
 import { buildIndex } from "../memory/index-build.js";
 import { openDisputesOf } from "../memory/records.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
-import { entriesOfScope, reinstateEntry, winnerBeside } from "../storage/store.js";
+import {
+  entriesOfScope,
+  reinstateEntry,
+  viaOwner,
+  winnerBeside,
+  type OwnerAs,
+} from "../storage/store.js";
 import { isUnconfirmed, unconfirmedIds } from "../storage/learn-write.js";
 import { TUNING } from "../config/tuning.js";
 import {
@@ -380,7 +386,10 @@ export interface BrainService
   /** What to tell the owner before a step that would leave a critical rule harder to reach. */
   linkWarning(change: LinkChange): string | null;
   /** The owner brings back an archived or replaced entry. */
-  reinstate(request: { id: string }): { entryId: string; state: string; note?: string };
+  reinstate(
+    request: { id: string },
+    via?: OwnerAs,
+  ): { entryId: string; state: string; note?: string };
   getEntry(request: Where & { id: string }): EntryView;
   getRevisionHistory(request: Where & { id: string }): RevisionRecord[];
   /** The class card of the folder's project, or of one named. Null outside any project. */
@@ -796,9 +805,7 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     if (captureOff || trace === null || entryIds.length === 0) return null;
     return briefly(db, () => {
       const seen = selectedOnTrace(db, trace);
-      return entryIds.every((id) => seen.has(id))
-        ? null
-        : raiseRoute(db, trace, "rule-unexpected");
+      return entryIds.every((id) => seen.has(id)) ? null : raiseRoute(db, trace, "rule-unexpected");
     });
   }
 
@@ -1496,13 +1503,15 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
       return write((db) => linkWarning(db, change));
     },
 
-    reinstate(request) {
+    reinstate(request, via) {
       const { entry, beside } = write((db) =>
-        withTransaction(db, () => {
-          // Asked first: afterwards the entry no longer says what it lost to.
-          const beside = winnerBeside(db, request.id.trim());
-          return { entry: reinstateEntry(db, request.id.trim(), "owner-cli"), beside };
-        }),
+        viaOwner(db, via, () =>
+          withTransaction(db, () => {
+            // Asked first: afterwards the entry no longer says what it lost to.
+            const beside = winnerBeside(db, request.id.trim());
+            return { entry: reinstateEntry(db, request.id.trim(), "owner-cli"), beside };
+          }),
+        ),
       );
       const done = { entryId: entry.id, state: entry.state };
       if (beside === null) return done;

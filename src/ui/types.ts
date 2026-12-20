@@ -154,3 +154,9 @@ export interface EntryPage extends EntryRow {
   readonly decision: unknown;
   readonly skill: unknown;
 }
+
+/** An owner method declined the change (not open, not active, ...): answered 422 `refused`. */
+export class Refused extends Error {}
+
+/** The text the owner confirmed is not what the store holds now: answered 409 `shown-mismatch`. */
+export class ShownMismatch extends Error {}
