@@ -16,7 +16,13 @@ import {
   applyServerLimits,
 } from "../src/ui/server.js";
 import { PageFilesMissingError, assertPageFiles } from "../src/ui/static.js";
-import { MARK_OUTCOMES } from "../src/ui/types.js";
+import {
+  DOCUMENT_CONTENT_LIMIT,
+  FINDINGS_LIMIT,
+  MARK_OUTCOMES,
+  REVIEW_QUEUE_LIMIT,
+  SESSION_CHECKPOINT_LIMIT,
+} from "../src/ui/types.js";
 import { UI_LOCK_FILENAME, UiRunningError, acquireUiLock } from "../src/ui/lock.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
 import { learningWorld, queuedId } from "./learning-world.js";
@@ -134,6 +140,10 @@ describe("lists that were cut say so", () => {
 
   it("the review queue is cut at the service's limit, which the reply is told about", () => {
     expect(OWNER_QUEUE_LIMIT).toBe(200);
+    expect(REVIEW_QUEUE_LIMIT).toBe(OWNER_QUEUE_LIMIT);
+    expect([DOCUMENT_CONTENT_LIMIT, SESSION_CHECKPOINT_LIMIT, FINDINGS_LIMIT]).toEqual([
+      60000, 1000, 50,
+    ]);
   });
 
   it("findings are cut at 50 and say so", async () => {

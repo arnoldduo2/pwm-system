@@ -7,10 +7,10 @@ import type {
 import type { EntryPatchInput, ProposedEntry } from "../../domain/learning.js";
 import { noticesFor } from "../../learning/board.js";
 import { NotFoundError, getEntry, getProject } from "../../storage/store.js";
-import { OWNER_QUEUE_LIMIT, type OwnerQueueItem } from "../../service/learning-ops.js";
+import type { OwnerQueueItem } from "../../service/learning-ops.js";
 import type { CommandRule } from "../../domain/action.js";
 import type { BrainDb } from "../../storage/db.js";
-import { BadRequest } from "../types.js";
+import { BadRequest, FINDINGS_LIMIT, REVIEW_QUEUE_LIMIT } from "../types.js";
 import type {
   DisputeRow,
   FindingRow,
@@ -24,6 +24,7 @@ import type {
 import { allowedActions } from "../allowed.js";
 import { PAGE_SIZE, pageOf } from "./entries.js";
 import {
+  PLACEHOLDER_KEPT,
   SENSITIVE_LABEL,
   bareFields,
   everSensitiveIds,
@@ -77,8 +78,22 @@ function bareEntry(entry: ProposedEntry): ProposedEntry {
   return { ...bareFields(entry, null), text: "", triggers: [], examples: [] } as unknown as ProposedEntry;
 }
 
+/**
+ * A patch says only what it changes, so the blind form names only the keys the patch really has.
+ * A hidden value is the label itself (a list holds the label once), never an empty text, an empty
+ * list or null: those read as "cleared". A command rule keeps its action; its null (the rule is
+ * taken away) is a fact about the patch, not words, and stays.
+ */
 function barePatch(patch: EntryPatchInput): EntryPatchInput {
-  return { ...bareFields(patch, null), text: "", triggers: [] };
+  const bare = bareFields(patch, null);
+  const out: Record<string, unknown> = {};
+  const given: [string, unknown][] = Object.entries(patch);
+  for (const [key, value] of given) {
+    if (value === undefined) continue;
+    if (PLACEHOLDER_KEPT.has(key) || key === "action") out[key] = bare[key];
+    else out[key] = Array.isArray(value) ? [SENSITIVE_LABEL] : SENSITIVE_LABEL;
+  }
+  return out;
 }
 
 /**
@@ -336,9 +351,12 @@ export function registerReviewRoutes(add: Register): void {
     const queue = service.ownerQueue({
       ...(project === undefined || project === "" ? {} : { project }),
       ...(kind === undefined ? {} : { kind: kind as ReviewKind }),
+      // One more than is listed, to know whether there is more.
+      limit: REVIEW_QUEUE_LIMIT + 1,
     });
-    // The service lists at most this many: a queue that long may hold more.
-    return { ...paged(queue, url, (item) => itemOf(view, item)), truncated: queue.length >= OWNER_QUEUE_LIMIT };
+    const truncated = queue.length > REVIEW_QUEUE_LIMIT;
+    if (truncated) queue.length = REVIEW_QUEUE_LIMIT;
+    return { ...paged(queue, url, (item) => itemOf(view, item)), truncated };
   });
 
   add("GET", "/api/review/:id", ({ service, db, params }): ReviewDetailReply => {
@@ -424,7 +442,7 @@ export function registerReviewRoutes(add: Register): void {
     for (const id of ids) {
       const project = getProject(view, id);
       if (project === null) throw new NotFoundError(`Project ${id}`);
-      const room = Math.max(0, PAGE_SIZE - found.length);
+      const room = Math.max(0, FINDINGS_LIMIT - found.length);
       // One more than there is room for, to know whether anything was left out.
       const notices = noticesFor(view, project, null, [], room + 1);
       if (notices.length > room) truncated = true;

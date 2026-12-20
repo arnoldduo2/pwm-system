@@ -8,10 +8,11 @@ import {
 import type { SessionRecordInfo } from "../../sessions/ledger.js";
 import type { BrainDb } from "../../storage/db.js";
 import { NotFoundError, ftsMatch } from "../../storage/store.js";
-import type { RecordPage, RecordRow, Route, SessionRow } from "../types.js";
+import { SESSION_CHECKPOINT_LIMIT } from "../types.js";
+import type { RecordPage, RecordRow, Route, SessionPageReply, SessionRow } from "../types.js";
 import { newestRecordTitles, sessionTitle } from "../session-title.js";
 import { documentRefFor, refFor, viewOf } from "../visible.js";
-import { PAGE_SIZE, pageOf } from "./entries.js";
+import { PAGE_SIZE, pageOf, sorterOf } from "./entries.js";
 
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
@@ -80,7 +81,7 @@ export function listSessionRows(
   const status = url.searchParams.get("status") ?? "";
   const from = url.searchParams.get("from") ?? "";
   const to = url.searchParams.get("to") ?? "";
-  const sort = SORTS[url.searchParams.get("sort") ?? ""] ?? SORTS["date"];
+  const sort = sorterOf(url, SORTS);
   const all: SessionRow[] = [];
   const titles = newestRecordTitles(db);
   for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
@@ -96,7 +97,7 @@ export function listSessionRows(
         (from === "" || s.startedAt >= from) &&
         (to === "" || notAfter(s.startedAt, to)),
     )
-    .sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+    .sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url);
   return {
     rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
@@ -106,27 +107,15 @@ export function listSessionRows(
   };
 }
 
-/** The most checkpoints one session page lists. */
-const CHECKPOINT_CAP = 1000;
-
-export function sessionPage(
-  db: BrainDb,
-  id: string,
-): {
-  session: SessionRow;
-  checkpoints: { id: number; kind: string; area: string; summary: string; createdAt: string }[];
-  records: RecordRow[];
-  /** The session has more checkpoints than are listed (the newest are kept). */
-  truncated: boolean;
-} {
+export function sessionPage(db: BrainDb, id: string): SessionPageReply {
   const session = sessionRow(db, id);
   if (session === null) throw new NotFoundError(`Session ${id}`);
   // One more than is listed, to know whether there are more.
-  const found = checkpointsOf(db, id, CHECKPOINT_CAP + 1);
+  const found = checkpointsOf(db, id, SESSION_CHECKPOINT_LIMIT + 1);
   return {
     session,
-    truncated: found.length > CHECKPOINT_CAP,
-    checkpoints: found.slice(0, CHECKPOINT_CAP).map((c) => ({
+    truncated: found.length > SESSION_CHECKPOINT_LIMIT,
+    checkpoints: found.slice(0, SESSION_CHECKPOINT_LIMIT).map((c) => ({
       id: c.id,
       kind: c.kind,
       area: c.area,

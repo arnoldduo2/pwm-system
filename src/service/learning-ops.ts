@@ -399,6 +399,8 @@ export interface LearningOps {
   ownerQueue(filter?: {
     project?: string | undefined;
     kind?: ReviewKind | undefined;
+    /** At most this many items; the default is `OWNER_QUEUE_LIMIT`. */
+    limit?: number | undefined;
   }): OwnerQueueItem[];
   /** What the owner is shown before confirming a decision at the terminal. */
   describeProposal(id: number, action: "approve" | "reject"): string;
@@ -2558,7 +2560,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
             for: "owner",
             ...(named === "" ? {} : { projectId: named }),
             ...(filter.kind === undefined ? {} : { kind: filter.kind }),
-            limit: OWNER_QUEUE_LIMIT,
+            limit: filter.limit ?? OWNER_QUEUE_LIMIT,
           }).map((item) => {
             const batch = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
             return {

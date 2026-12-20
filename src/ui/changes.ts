@@ -117,8 +117,10 @@ export function boundHash(shown: string, revealed: string | null): string {
  * The confirm text with the link warning in it, so the hash covers the warning too: one that
  * appears between the preview and the change is a mismatch, never a surprise.
  */
-function withWarning(shown: string, warning: string | null): string {
-  return warning === null ? shown : `${shown}\n\nWarning: ${warning}`;
+export function withWarning(shown: string, warning: string | null): string {
+  if (warning === null) return shown;
+  // The link-warning texts already begin with the word: one prefix, not two.
+  return `${shown}\n\n${warning.startsWith("Warning:") ? warning : `Warning: ${warning}`}`;
 }
 
 /** The proposal's state, said in the confirm text so a decision made meanwhile changes the hash. */
@@ -166,6 +168,15 @@ function proposalPrompt(
 
 /** The args that will be stored, said in the confirm text so they enter the hash. */
 function said(args: Record<string, unknown>, ...keys: string[]): string {
+  return saidWith(args, false, keys);
+}
+
+/** As `said`, for the actions whose service trims the reason as well as folding it. */
+function saidTrimmed(args: Record<string, unknown>, ...keys: string[]): string {
+  return saidWith(args, true, keys);
+}
+
+function saidWith(args: Record<string, unknown>, trim: boolean, keys: readonly string[]): string {
   const labels: Record<string, string> = {
     reason: "Reason",
     confidence: "Confidence",
@@ -177,7 +188,8 @@ function said(args: Record<string, unknown>, ...keys: string[]): string {
       const value = args[key];
       // The service stores a reason in its plain form: show that form, so what the owner
       // confirmed is what is stored.
-      const shown = key === "reason" && typeof value === "string" ? plain(value) : value;
+      const folded = key === "reason" && typeof value === "string" ? plain(value) : value;
+      const shown = trim && typeof folded === "string" ? folded.trim() : folded;
       return `\n${labels[key] ?? key}: ${JSON.stringify(shown)}`;
     })
     .join("");
@@ -271,7 +283,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       const severity = args.severity === undefined ? "" : `, severity ${String(args.severity)}`;
       return single(
         db,
-        `Mark ${target} as ${args.kind}${severity}.${said(args, "reason")}`,
+        `Mark ${target} as ${args.kind}${severity}.${saidTrimmed(args, "reason")}`,
         target,
         null,
       );
@@ -334,7 +346,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       const item = getItemRow(db, id);
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
       // The item's state is said, as a proposal's is: an item closed since the preview is a mismatch.
-      const sentence = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}\nStatus: ${item.state}.`;
+      const sentence = `Close review item ${String(id)} as ${args.outcome}.${saidTrimmed(args, "reason")}\nStatus: ${item.state}.`;
       if (item.entryId === null) return ordinary({ shown: sentence, sensitive: false, warning: null });
       return single(db, sentence, item.entryId, null);
     }

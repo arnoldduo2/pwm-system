@@ -406,15 +406,50 @@ export type FindingRow = Notice & { readonly projectId: string };
 
 /**
  * `GET /api/review`: the queue the service lists holds at most 200 items; `truncated` is true when
- * it holds that many, so there may be more than the pages show.
+ * it holds `REVIEW_QUEUE_LIMIT` items and there is at least one more.
  */
 export type ReviewListReply = PageReply<ReviewListRow> & { readonly truncated: boolean };
 
 /** `GET /api/findings`: at most 50 in all; `truncated` is true when more were left out. */
 export type FindingsReply = PageReply<FindingRow> & { readonly truncated: boolean };
 
-/** `GET /api/documents/:id` carries `truncated`: the content was cut at 60,000 characters. */
-/** `GET /api/sessions/:id` carries `truncated`: only the newest 1000 checkpoints are listed. */
+/** The most characters of a document's content `GET /api/documents/:id` returns. */
+export const DOCUMENT_CONTENT_LIMIT = 60_000;
+/** The most checkpoints `GET /api/sessions/:id` lists (the newest are kept). */
+export const SESSION_CHECKPOINT_LIMIT = 1000;
+/** The most findings `GET /api/findings` returns, in all. */
+export const FINDINGS_LIMIT = 50;
+/** The most items `GET /api/review` lists (the service's own limit; a test keeps them equal). */
+export const REVIEW_QUEUE_LIMIT = 200;
+
+/** `GET /api/documents/:id`. `truncated`: the content was cut at `DOCUMENT_CONTENT_LIMIT` characters. */
+export interface DocumentPageReply {
+  readonly document: DocumentRow;
+  readonly versions: readonly {
+    readonly version: number;
+    readonly contentHash: string;
+    readonly size: number;
+    readonly capturedAt: string;
+  }[];
+  readonly sessions: readonly Ref[];
+  readonly entries: readonly Ref[];
+  readonly content: string | null;
+  readonly truncated: boolean;
+}
+
+/** `GET /api/sessions/:id`. `truncated`: there are more than `SESSION_CHECKPOINT_LIMIT` checkpoints. */
+export interface SessionPageReply {
+  readonly session: SessionRow;
+  readonly checkpoints: readonly {
+    readonly id: number;
+    readonly kind: string;
+    readonly area: string;
+    readonly summary: string;
+    readonly createdAt: string;
+  }[];
+  readonly records: readonly RecordRow[];
+  readonly truncated: boolean;
+}
 
 // --- Changes -------------------------------------------------------------------------------------
 

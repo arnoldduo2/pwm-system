@@ -2,7 +2,8 @@ import { readArtifact } from "../../artifacts/artifacts.js";
 import type { ArtifactRecord } from "../../domain/entry.js";
 import type { BrainDb } from "../../storage/db.js";
 import { NotFoundError, artifactVersions, getArtifact } from "../../storage/store.js";
-import type { DocumentRow, Ref, Route } from "../types.js";
+import { DOCUMENT_CONTENT_LIMIT } from "../types.js";
+import type { DocumentPageReply, DocumentRow, Ref, Route } from "../types.js";
 import { newestRecordTitles, sessionTitle } from "../session-title.js";
 import { refFor, viewOf } from "../visible.js";
 import { PAGE_SIZE, pageOf, sorterOf } from "./entries.js";
@@ -12,7 +13,6 @@ type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 const asText = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** Shown in full on the document page, still bounded. */
-const CONTENT_CHARS = 60_000;
 
 const rowOf = (a: ArtifactRecord): DocumentRow => ({
   id: a.id,
@@ -65,23 +65,12 @@ function sessionRef(db: BrainDb, id: string): Ref {
   return { id, kind: "session", label: title };
 }
 
-export function documentPage(
-  db: BrainDb,
-  id: string,
-): {
-  document: DocumentRow;
-  versions: { version: number; contentHash: string; size: number; capturedAt: string }[];
-  sessions: Ref[];
-  entries: Ref[];
-  content: string | null;
-  /** The content was cut at the page's limit: the document is longer than what is shown. */
-  truncated: boolean;
-} {
+export function documentPage(db: BrainDb, id: string): DocumentPageReply {
   const artifact = getArtifact(db, id);
   if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
   // The underlying read, on the read-only handle: the same live-file, archived-copy and secret
   // rules as `getArtifact`, without the service's writable open.
-  const read = readArtifact(db, id, { maxChars: CONTENT_CHARS });
+  const read = readArtifact(db, id, { maxChars: DOCUMENT_CONTENT_LIMIT });
   const sessionIds = new Set<string>();
   const own = db.sqlite.prepare("SELECT session_id FROM artifact WHERE id = ?").get(id);
   if (typeof own?.["session_id"] === "string" && own["session_id"] !== "") {

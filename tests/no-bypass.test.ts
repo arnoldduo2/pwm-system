@@ -93,8 +93,10 @@ const ALLOWED: readonly { readonly prefix: string; readonly why: string }[] = [
   { prefix: "src/observer/shell-snippets.ts", why: "the text of the shell block; no store access" },
   { prefix: "src/observer/spool-files.ts", why: "the spool and roots files; no store access" },
   { prefix: "src/retrieval/tokens.ts", why: "characters / 4; no store access" },
+  { prefix: "src/ui/lock.ts", why: "the one-server lock file and its errors; no store access" },
+  { prefix: "src/ui/static.ts", why: "the page's files and headers; its missing-files error" },
   {
-    prefix: "src/ui/",
+    prefix: "src/ui/server.ts",
     why: "the local web page's server: it reads the store on its own read-only handle, through the read functions named in UI_READS, and every change it makes goes through the service's owner methods in changes.ts",
   },
 ];
@@ -308,6 +310,9 @@ function uiViolation(imp: ValueImport): string | null | undefined {
   if (imp.target === "node:sqlite") {
     return imp.file === UI_OPENS_STORE ? null : "forbidden: opening the store directly";
   }
+  // Inside src/ui any file may use another; what other transport code may take is ALLOWED's list
+  // (not read-db.ts, which opens the store).
+  if (imp.target.startsWith("src/ui/")) return null;
   const reads = UI_READS[imp.target];
   if (reads !== undefined) {
     const extra = imp.names.filter((n) => !reads.includes(n));
@@ -444,6 +449,8 @@ describe("no bypass: the static import rule", () => {
       ["src/ui/changes.ts", 'import { DatabaseSync } from "node:sqlite";'],
       ["src/ui/changes.ts", 'import { addCheckpoint } from "../sessions/ledger.js";'],
       ["src/ui/queries/tree.ts", 'const m = await import("../../storage/store.js");'],
+      ["src/index.ts", 'import { openReadOnly } from "./ui/read-db.js";'],
+      ["src/cli/main.ts", 'import { openReadOnly } from "../ui/read-db.js";'],
     ];
     for (const [file, line] of bad) {
       expect(
@@ -461,6 +468,7 @@ describe("no bypass: the static import rule", () => {
       ["src/ui/queries/entries.ts", 'import { getEntry } from "../../storage/store.js";'],
       ["src/ui/read-db.ts", 'import { DatabaseSync } from "node:sqlite";'],
       ["src/ui/changes.ts", 'import { sha256 } from "../safety/hash.js";'],
+      ["src/index.ts", 'import { startUiServer } from "./ui/server.js";'],
       ["src/ui/changes.ts", 'import { labelledProposal } from "./queries/review.js";'],
     ];
     for (const [file, line] of fine) {

@@ -133,8 +133,12 @@ function send(res: http.ServerResponse, status: number, body: unknown): void {
  */
 function logInternal(err: unknown): void {
   const name = err instanceof Error ? err.constructor.name : typeof err;
-  const stack = err instanceof Error ? (err.stack ?? err.message) : "(not an Error)";
-  process.stderr.write(`brain ui: internal error (${name})\n${stack}\n`);
+  // The frames only: an error's message can quote what it choked on (a stored payload, a query).
+  const frames =
+    err instanceof Error
+      ? (err.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line))
+      : [];
+  process.stderr.write(`brain ui: internal error (${name})\n${frames.join("\n")}\n`);
 }
 
 const fail = (res: http.ServerResponse, status: number, error: string, note?: string): void => {

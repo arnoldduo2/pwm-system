@@ -53988,7 +53988,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
             for: "owner",
             ...named2 === "" ? {} : { projectId: named2 },
             ...filter.kind === void 0 ? {} : { kind: filter.kind },
-            limit: OWNER_QUEUE_LIMIT
+            limit: filter.limit ?? OWNER_QUEUE_LIMIT
           }).map((item) => {
             const batch2 = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
             return {
@@ -61087,6 +61087,10 @@ var Refused = class extends Error {
 };
 var ShownMismatch = class extends Error {
 };
+var DOCUMENT_CONTENT_LIMIT = 6e4;
+var SESSION_CHECKPOINT_LIMIT = 1e3;
+var FINDINGS_LIMIT = 50;
+var REVIEW_QUEUE_LIMIT = 200;
 
 // src/ui/visible.ts
 var LABEL_CHARS = 80;
@@ -61500,7 +61504,15 @@ function bareEntry(entry) {
   return { ...bareFields(entry, null), text: "", triggers: [], examples: [] };
 }
 function barePatch(patch) {
-  return { ...bareFields(patch, null), text: "", triggers: [] };
+  const bare = bareFields(patch, null);
+  const out = {};
+  const given = Object.entries(patch);
+  for (const [key, value] of given) {
+    if (value === void 0) continue;
+    if (PLACEHOLDER_KEPT.has(key) || key === "action") out[key] = bare[key];
+    else out[key] = Array.isArray(value) ? [SENSITIVE_LABEL] : SENSITIVE_LABEL;
+  }
+  return out;
 }
 function bareProposal(view) {
   const { entry, patch } = view.payload;
@@ -61715,9 +61727,13 @@ function registerReviewRoutes(add) {
     const view = viewOf(db);
     const queue = service.ownerQueue({
       ...project === void 0 || project === "" ? {} : { project },
-      ...kind === void 0 ? {} : { kind }
+      ...kind === void 0 ? {} : { kind },
+      // One more than is listed, to know whether there is more.
+      limit: REVIEW_QUEUE_LIMIT + 1
     });
-    return { ...paged(queue, url2, (item) => itemOf2(view, item)), truncated: queue.length >= OWNER_QUEUE_LIMIT };
+    const truncated = queue.length > REVIEW_QUEUE_LIMIT;
+    if (truncated) queue.length = REVIEW_QUEUE_LIMIT;
+    return { ...paged(queue, url2, (item) => itemOf2(view, item)), truncated };
   });
   add("GET", "/api/review/:id", ({ service, db, params }) => {
     const id = Number(params["id"]);
@@ -61786,7 +61802,7 @@ function registerReviewRoutes(add) {
     for (const id of ids3) {
       const project = getProject(view, id);
       if (project === null) throw new NotFoundError(`Project ${id}`);
-      const room = Math.max(0, PAGE_SIZE - found.length);
+      const room = Math.max(0, FINDINGS_LIMIT - found.length);
       const notices = noticesFor(view, project, null, [], room + 1);
       if (notices.length > room) truncated = true;
       for (const n of notices.slice(0, room)) found.push({ ...n, projectId: project.id });
@@ -61855,9 +61871,10 @@ function boundHash(shown4, revealed) {
 ${shownHash(revealed)}`);
 }
 function withWarning(shown4, warning) {
-  return warning === null ? shown4 : `${shown4}
+  if (warning === null) return shown4;
+  return `${shown4}
 
-Warning: ${warning}`;
+${warning.startsWith("Warning:") ? warning : `Warning: ${warning}`}`;
 }
 function statusLine(db, id) {
   const found = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(id);
@@ -61888,6 +61905,12 @@ function proposalPrompt(db, id, action) {
   };
 }
 function said(args, ...keys) {
+  return saidWith(args, false, keys);
+}
+function saidTrimmed(args, ...keys) {
+  return saidWith(args, true, keys);
+}
+function saidWith(args, trim, keys) {
   const labels = {
     reason: "Reason",
     confidence: "Confidence",
@@ -61895,7 +61918,8 @@ function said(args, ...keys) {
   };
   return keys.filter((key) => args[key] !== void 0).map((key) => {
     const value = args[key];
-    const shown4 = key === "reason" && typeof value === "string" ? plain(value) : value;
+    const folded = key === "reason" && typeof value === "string" ? plain(value) : value;
+    const shown4 = trim && typeof folded === "string" ? folded.trim() : folded;
     return `
 ${labels[key] ?? key}: ${JSON.stringify(shown4)}`;
   }).join("");
@@ -61982,7 +62006,7 @@ ${prompt.text}${statusLine(db, id)}`;
       const severity = args.severity === void 0 ? "" : `, severity ${String(args.severity)}`;
       return single(
         db,
-        `Mark ${target} as ${args.kind}${severity}.${said(args, "reason")}`,
+        `Mark ${target} as ${args.kind}${severity}.${saidTrimmed(args, "reason")}`,
         target,
         null
       );
@@ -62040,7 +62064,7 @@ ${other}: ${second.text}`,
       const id = proposalNumber(target);
       const item = getItemRow(db, id);
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
-      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}
+      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${saidTrimmed(args, "reason")}
 Status: ${item.state}.`;
       if (item.entryId === null) return ordinary2({ shown: sentence3, sensitive: false, warning: null });
       return single(db, sentence3, item.entryId, null);
@@ -62286,7 +62310,6 @@ function sessionTitle(session, newest) {
 
 // src/ui/queries/documents.ts
 var asText3 = (value) => typeof value === "string" ? value : "";
-var CONTENT_CHARS = 6e4;
 var rowOf3 = (a) => ({
   id: a.id,
   projectId: a.projectId,
@@ -62332,7 +62355,7 @@ function sessionRef(db, id) {
 function documentPage(db, id) {
   const artifact = getArtifact(db, id);
   if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
-  const read4 = readArtifact(db, id, { maxChars: CONTENT_CHARS });
+  const read4 = readArtifact(db, id, { maxChars: DOCUMENT_CONTENT_LIMIT });
   const sessionIds = /* @__PURE__ */ new Set();
   const own2 = db.sqlite.prepare("SELECT session_id FROM artifact WHERE id = ?").get(id);
   if (typeof own2?.["session_id"] === "string" && own2["session_id"] !== "") {
@@ -62955,7 +62978,7 @@ function listSessionRows(db, url2) {
   const status = url2.searchParams.get("status") ?? "";
   const from = url2.searchParams.get("from") ?? "";
   const to = url2.searchParams.get("to") ?? "";
-  const sort = SORTS3[url2.searchParams.get("sort") ?? ""] ?? SORTS3["date"];
+  const sort = sorterOf(url2, SORTS3);
   const all = [];
   const titles = newestRecordTitles(db);
   for (const r of db.sqlite.prepare("SELECT id FROM session").all()) {
@@ -62964,7 +62987,7 @@ function listSessionRows(db, url2) {
   }
   const hits = all.filter(
     (s) => (project === "" || s.projectId === project) && (host === "" || s.host === host) && (status === "" || s.state === status) && (from === "" || s.startedAt >= from) && (to === "" || notAfter(s.startedAt, to))
-  ).sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  ).sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url2);
   return {
     rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
@@ -62973,15 +62996,14 @@ function listSessionRows(db, url2) {
     total: hits.length
   };
 }
-var CHECKPOINT_CAP = 1e3;
 function sessionPage(db, id) {
   const session = sessionRow(db, id);
   if (session === null) throw new NotFoundError(`Session ${id}`);
-  const found = checkpointsOf(db, id, CHECKPOINT_CAP + 1);
+  const found = checkpointsOf(db, id, SESSION_CHECKPOINT_LIMIT + 1);
   return {
     session,
-    truncated: found.length > CHECKPOINT_CAP,
-    checkpoints: found.slice(0, CHECKPOINT_CAP).map((c) => ({
+    truncated: found.length > SESSION_CHECKPOINT_LIMIT,
+    checkpoints: found.slice(0, SESSION_CHECKPOINT_LIMIT).map((c) => ({
       id: c.id,
       kind: c.kind,
       area: c.area,
@@ -63554,9 +63576,9 @@ function send(res, status, body) {
 }
 function logInternal(err) {
   const name = err instanceof Error ? err.constructor.name : typeof err;
-  const stack = err instanceof Error ? err.stack ?? err.message : "(not an Error)";
+  const frames = err instanceof Error ? (err.stack ?? "").split("\n").filter((line2) => /^\s+at /.test(line2)) : [];
   process.stderr.write(`brain ui: internal error (${name})
-${stack}
+${frames.join("\n")}
 `);
 }
 var fail = (res, status, error62, note2) => {
