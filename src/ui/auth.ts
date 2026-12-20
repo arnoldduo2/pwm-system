@@ -7,10 +7,16 @@ const CODE_LIFETIME_MS = 120_000;
 export type CheckResult = "ok" | "bad-host" | "bad-origin" | "no-secret";
 
 export interface Auth {
-  /** A one-time code, valid for 120 seconds. */
+  /** A one-time code, valid for 120 seconds. Asked for by the owner, at the terminal. */
   newCode(): string;
-  /** The session secret for a valid, unused code; null otherwise. */
+  /**
+   * A session secret of its own for a valid, unused code; null otherwise. A successful exchange
+   * cancels every other code that is still out: a second connection needs a code the owner asked
+   * for after this one.
+   */
   exchange(code: string): string | null;
+  /** Every secret and every code stops working; the owner's way to cut a connection off. */
+  revokeAll(): void;
   check(req: IncomingMessage, port: number): CheckResult;
 }
 
@@ -26,7 +32,8 @@ function same(a: string, b: string): boolean {
 
 /** The secret and the codes live in memory only: nothing is written anywhere. */
 export function createAuth(now: () => Date = () => new Date()): Auth {
-  const secret = token();
+  // One secret for each exchange; all stay valid until `revokeAll` or the end of the run.
+  const secrets = new Set<string>();
   const codes = new Map<string, number>();
   return {
     newCode() {
@@ -42,7 +49,15 @@ export function createAuth(now: () => Date = () => new Date()): Auth {
       if (match === null) return null;
       const issued = codes.get(match) ?? 0;
       codes.delete(match);
-      return now().getTime() - issued > CODE_LIFETIME_MS ? null : secret;
+      if (now().getTime() - issued > CODE_LIFETIME_MS) return null;
+      codes.clear();
+      const secret = token();
+      secrets.add(secret);
+      return secret;
+    },
+    revokeAll() {
+      secrets.clear();
+      codes.clear();
     },
     check(req, port) {
       const hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
@@ -52,8 +67,10 @@ export function createAuth(now: () => Date = () => new Date()): Auth {
         return "bad-origin";
       }
       const given = req.headers[SECRET_HEADER];
-      if (typeof given !== "string" || given === "" || !same(given, secret)) return "no-secret";
-      return "ok";
+      if (typeof given !== "string" || given === "") return "no-secret";
+      let known = false;
+      for (const secret of secrets) if (same(given, secret)) known = true;
+      return known ? "ok" : "no-secret";
     },
   };
 }

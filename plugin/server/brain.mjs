@@ -40677,9 +40677,9 @@ function runCheck(entry, projectRoot, exists = present2, onMissing, registered =
   if (there === "failed") onMissing?.(base);
   return null;
 }
-function budget(clock = Date.now) {
-  const started = clock();
-  return () => clock() - started > TUNING.checkBudgetMs;
+function budget(clock2 = Date.now) {
+  const started = clock2();
+  return () => clock2() - started > TUNING.checkBudgetMs;
 }
 function checkInProject(db, entry, exists = present2, spent = () => false) {
   const roots = entry.projectId === null ? [] : getProject(db, entry.projectId)?.roots ?? [];
@@ -40814,9 +40814,9 @@ function previewSweep(db) {
   return { archive, saved, unchecked, belowFloor: leftOut(db, listed), heldBack };
 }
 function sweepDecayed(db, probe = {}) {
-  const clock = probe.clock ?? Date.now;
-  const started = clock();
-  const late = () => clock() - started > TUNING.sweepBudgetMs;
+  const clock2 = probe.clock ?? Date.now;
+  const started = clock2();
+  const late = () => clock2() - started > TUNING.sweepBudgetMs;
   const due = decayedEntries(db);
   if (due.length === 0) return [];
   const spent = budget(probe.clock);
@@ -42401,8 +42401,8 @@ function memoryRolesByArtifact(db, projectId) {
   return out;
 }
 function refreshMemoryFiles(db, storeDir, project, options = {}) {
-  const clock = options.now ?? (() => Date.now());
-  const started = clock();
+  const clock2 = options.now ?? (() => Date.now());
+  const started = clock2();
   const root = project.roots[0];
   const empty = {
     project: project.id,
@@ -42423,7 +42423,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     hardStop === void 0 ? 5e3 : Math.max(500, hardStop)
   ).filter((rel) => !secretLikeName(rel));
   const remove = db.sqlite.prepare("DELETE FROM memory_file WHERE project_id = ? AND path = ?");
-  const readingStarted = clock();
+  const readingStarted = clock2();
   const known = new Map(
     db.sqlite.prepare("SELECT * FROM memory_file WHERE project_id = ?").all(project.id).map((r) => [text(r, "path"), r])
   );
@@ -42442,7 +42442,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
   let complete = true;
   const present3 = /* @__PURE__ */ new Set();
   for (const rel of candidates) {
-    if (hardStop !== void 0 && read4 >= MIN_READS && clock() - started > hardStop) {
+    if (hardStop !== void 0 && read4 >= MIN_READS && clock2() - started > hardStop) {
       complete = false;
       break;
     }
@@ -42460,7 +42460,7 @@ function refreshMemoryFiles(db, storeDir, project, options = {}) {
     if (prior !== void 0 && int2(prior, "size") === stat.size && int2(prior, "mtime_ms") === mtime && int2(prior, "missing") === 0) {
       continue;
     }
-    if (options.budgetMs !== void 0 && read4 >= MIN_READS && clock() - readingStarted > options.budgetMs) {
+    if (options.budgetMs !== void 0 && read4 >= MIN_READS && clock2() - readingStarted > options.budgetMs) {
       complete = false;
       break;
     }
@@ -61044,7 +61044,7 @@ function same2(a, b) {
   return crypto7.timingSafeEqual(left, right);
 }
 function createAuth(now = () => /* @__PURE__ */ new Date()) {
-  const secret = token();
+  const secrets = /* @__PURE__ */ new Set();
   const codes = /* @__PURE__ */ new Map();
   return {
     newCode() {
@@ -61060,7 +61060,15 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
       if (match2 === null) return null;
       const issued = codes.get(match2) ?? 0;
       codes.delete(match2);
-      return now().getTime() - issued > CODE_LIFETIME_MS ? null : secret;
+      if (now().getTime() - issued > CODE_LIFETIME_MS) return null;
+      codes.clear();
+      const secret = token();
+      secrets.add(secret);
+      return secret;
+    },
+    revokeAll() {
+      secrets.clear();
+      codes.clear();
     },
     check(req, port) {
       const hosts = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
@@ -61070,8 +61078,10 @@ function createAuth(now = () => /* @__PURE__ */ new Date()) {
         return "bad-origin";
       }
       const given = req.headers[SECRET_HEADER];
-      if (typeof given !== "string" || given === "" || !same2(given, secret)) return "no-secret";
-      return "ok";
+      if (typeof given !== "string" || given === "") return "no-secret";
+      let known = false;
+      for (const secret of secrets) if (same2(given, secret)) known = true;
+      return known ? "ok" : "no-secret";
     }
   };
 }
@@ -63589,6 +63599,7 @@ async function startUiServer(options) {
   const store = service.uiStore();
   const auth = createAuth(options.now);
   let port = 0;
+  let connections = 0;
   async function handle(req, res) {
     const url2 = new URL(req.url ?? "/", "http://127.0.0.1");
     const verdict3 = auth.check(req, port);
@@ -63610,8 +63621,14 @@ async function startUiServer(options) {
       const code = body?.code;
       const secret = typeof code === "string" ? auth.exchange(code) : null;
       if (typeof code !== "string") fail(res, 400, "bad-request");
-      else if (secret === null) fail(res, 401, "no-secret");
-      else send(res, 200, { secret });
+      else if (secret === null) {
+        options.onEvent?.({ kind: "refused" });
+        fail(res, 401, "no-secret");
+      } else {
+        connections += 1;
+        options.onEvent?.({ kind: "connected", number: connections });
+        send(res, 200, { secret });
+      }
       return;
     }
     const found = match(req.method ?? "", url2.pathname);
@@ -63681,6 +63698,9 @@ async function startUiServer(options) {
   return {
     port,
     link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
+    revoke: () => {
+      auth.revokeAll();
+    },
     close: () => new Promise((resolve) => {
       lock.release();
       server.close(() => {
@@ -63689,6 +63709,52 @@ async function startUiServer(options) {
       server.closeAllConnections();
     })
   };
+}
+
+// src/ui/announce.ts
+var REFUSED_LINE_GAP_MS = 1e4;
+var REVOKE_KEY = "r";
+var clock = (at) => `${at.toISOString().slice(11, 19)} UTC`;
+var LINK_HELP = "A browser is connected. Enter prints a new link, which lets another browser in; r then Enter cuts every connection off and prints a new link; Ctrl+C stops.";
+function createTerminal(ui, write2, now = () => /* @__PURE__ */ new Date()) {
+  let lastRefused = Number.NEGATIVE_INFINITY;
+  let held = 0;
+  let connected = 0;
+  const onEvent = (event) => {
+    const at = now();
+    if (event.kind === "connected") {
+      connected += 1;
+      write2(
+        `${clock(at)} Browser connection ${String(event.number)} opened. Not you? Type ${REVOKE_KEY} and press Enter to cut every connection off and print a new link.`
+      );
+      if (connected === 1) write2(LINK_HELP);
+      return;
+    }
+    if (at.getTime() - lastRefused < REFUSED_LINE_GAP_MS) {
+      held += 1;
+      return;
+    }
+    lastRefused = at.getTime();
+    const more = held === 0 ? "" : ` ${String(held)} more were not shown.`;
+    held = 0;
+    write2(
+      `${clock(at)} A connection attempt was refused (a code that is unknown, used or out of time).${more}`
+    );
+  };
+  const onLine = (line2) => {
+    if (line2.trim().toLowerCase() === REVOKE_KEY) {
+      ui.revoke();
+      connected = 0;
+      write2("Every connection was cut off. A browser that was open must be given this new link:");
+      write2(ui.link());
+      return;
+    }
+    if (connected > 0) {
+      write2("A browser is already connected. This link lets another browser in:");
+    }
+    write2(ui.link());
+  };
+  return { onEvent, onLine };
 }
 
 // src/index.ts
@@ -63783,22 +63849,27 @@ var io = {
   startUi: async (service, options) => {
     const staticDir = path37.join(path37.dirname(self), "..", "ui");
     assertPageFiles(staticDir);
+    let announce = null;
     const ui = await startUiServer({
       service,
       port: options.port,
       staticDir,
-      now: () => /* @__PURE__ */ new Date()
+      now: () => /* @__PURE__ */ new Date(),
+      onEvent: (event) => announce?.(event)
     });
+    const say = (line2) => {
+      process.stdout.write(`${line2}
+`);
+    };
+    const terminal = createTerminal(ui, say);
+    announce = terminal.onEvent;
     const first = ui.link();
     process.stdout.write(`Project Brain is at ${first}
 `);
     if (options.open) openInBrowser(first);
     process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
     const lines = readline.createInterface({ input: process.stdin });
-    lines.on("line", () => {
-      process.stdout.write(`${ui.link()}
-`);
-    });
+    lines.on("line", terminal.onLine);
     const stop = () => {
       lines.close();
       void ui.close().then(() => process.exit(0));

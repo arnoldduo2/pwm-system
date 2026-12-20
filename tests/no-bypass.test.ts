@@ -94,6 +94,7 @@ const ALLOWED: readonly { readonly prefix: string; readonly why: string }[] = [
   { prefix: "src/observer/spool-files.ts", why: "the spool and roots files; no store access" },
   { prefix: "src/retrieval/tokens.ts", why: "characters / 4; no store access" },
   { prefix: "src/ui/lock.ts", why: "the one-server lock file and its errors; no store access" },
+  { prefix: "src/ui/announce.ts", why: "the terminal lines about browser connections; no store access" },
   { prefix: "src/ui/static.ts", why: "the page's files and headers; its missing-files error" },
   {
     prefix: "src/ui/server.ts",

@@ -9,7 +9,9 @@ import { killTreeArgs, makeRunner, type RunCommand } from "./install/claude-code
 import { createMcpServer, endOnSignals } from "./mcp/server.js";
 import { programPath, refuseCurrentFolderSearch, spawnProgram } from "./config/executables.js";
 import { startUiServer } from "./ui/server.js";
+import { createTerminal } from "./ui/announce.js";
 import { assertPageFiles } from "./ui/static.js";
+import type { UiEvent } from "./ui/types.js";
 
 // Before anything is started: hooks, the MCP server and the CLI all run through this file.
 refuseCurrentFolderSearch();
@@ -126,20 +128,27 @@ const io: CliIo = {
     const staticDir = path.join(path.dirname(self), "..", "ui");
     // Before the server, the lock and any link: a missing page is said at the terminal.
     assertPageFiles(staticDir);
+    // Each browser that connects is said at this terminal; the server cannot hear the owner,
+    // so the terminal is created once the server exists.
+    let announce: ((event: UiEvent) => void) | null = null;
     const ui = await startUiServer({
       service,
       port: options.port,
       staticDir,
       now: () => new Date(),
+      onEvent: (event) => announce?.(event),
     });
+    const say = (line: string): void => {
+      process.stdout.write(`${line}\n`);
+    };
+    const terminal = createTerminal(ui, say);
+    announce = terminal.onEvent;
     const first = ui.link();
     process.stdout.write(`Project Brain is at ${first}\n`);
     if (options.open) openInBrowser(first);
     process.stdout.write("Press Enter for a new link, Ctrl+C to stop.\n");
     const lines = readline.createInterface({ input: process.stdin });
-    lines.on("line", () => {
-      process.stdout.write(`${ui.link()}\n`);
-    });
+    lines.on("line", terminal.onLine);
     const stop = () => {
       lines.close();
       void ui.close().then(() => process.exit(0));

@@ -43,6 +43,11 @@ export interface RouteContext {
 /** A route returns what is sent back as JSON, or throws. */
 export type Route = (ctx: RouteContext) => unknown;
 
+/** What the server tells the terminal about connections. Never carries a code or a secret. */
+export type UiEvent =
+  | { readonly kind: "connected"; readonly number: number }
+  | { readonly kind: "refused" };
+
 export interface UiServerOptions {
   readonly service: BrainService;
   /** 0 or absent: any free port. */
@@ -50,12 +55,16 @@ export interface UiServerOptions {
   /** Where the built front end lives (plugin/ui, beside plugin/server). */
   readonly staticDir: string;
   readonly now: () => Date;
+  /** Told of each browser that connects and each refused attempt, for the terminal. */
+  readonly onEvent?: ((event: UiEvent) => void) | undefined;
 }
 
 export interface UiServer {
   readonly port: number;
-  /** A link carrying a fresh one-time code. */
+  /** A link carrying a fresh one-time code: the owner asking, at the terminal. */
   link(): string;
+  /** Cuts every connection off: all secrets and all codes stop working. */
+  revoke(): void;
   close(): Promise<void>;
 }
 

@@ -154,6 +154,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
   const store = service.uiStore();
   const auth = createAuth(options.now);
   let port = 0;
+  let connections = 0;
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -177,8 +178,14 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
       const code = (body as { code?: unknown } | null | undefined)?.code;
       const secret = typeof code === "string" ? auth.exchange(code) : null;
       if (typeof code !== "string") fail(res, 400, "bad-request");
-      else if (secret === null) fail(res, 401, "no-secret");
-      else send(res, 200, { secret });
+      else if (secret === null) {
+        options.onEvent?.({ kind: "refused" });
+        fail(res, 401, "no-secret");
+      } else {
+        connections += 1;
+        options.onEvent?.({ kind: "connected", number: connections });
+        send(res, 200, { secret });
+      }
       return;
     }
     const found = match(req.method ?? "", url.pathname);
@@ -253,6 +260,9 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
   return {
     port,
     link: () => `http://127.0.0.1:${String(port)}/#code=${auth.newCode()}`,
+    revoke: () => {
+      auth.revokeAll();
+    },
     close: () =>
       new Promise<void>((resolve) => {
         lock.release();
