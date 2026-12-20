@@ -23,6 +23,7 @@ const PAGE = {
   sessions: [{ id: "s1", kind: "session", label: "codex session s1" }],
   entries: [{ id: "e1", kind: "entry", label: "sensitive entry" }],
   content: "# Plan\n<b>not html</b>\n",
+  truncated: false,
 };
 
 beforeEach(() => {
@@ -42,6 +43,8 @@ beforeEach(() => {
       };
     } else if (url.pathname === "/api/documents/d1") {
       out = PAGE;
+    } else if (url.pathname === "/api/documents/d4") {
+      out = { ...PAGE, document: makeDocument({ id: "d4", title: "Long one" }), truncated: true };
     } else if (url.pathname === "/api/documents/d3") {
       out = { ...PAGE, document: makeDocument({ id: "d3", title: "Secretive" }), content: null };
     } else {
@@ -116,6 +119,18 @@ describe("Documents page", () => {
     expect(pre?.textContent).toBe("# Plan\n<b>not html</b>\n");
     expect(pre?.querySelector("b")).toBeNull();
     expect(get).toHaveBeenCalledWith("/api/documents/d1");
+  });
+
+  it("says the content was cut only when the server says so", async () => {
+    const note = /Only the start of the content is shown/;
+    const first = show("/documents/d1");
+    await screen.findByRole("heading", { level: 2, name: "Build plan" });
+    expect(screen.queryByText(note)).toBeNull();
+    first.unmount();
+    show("/documents/d4");
+    await screen.findByRole("heading", { level: 2, name: "Long one" });
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(document.querySelector("pre")?.textContent).toBe("# Plan\n<b>not html</b>\n");
   });
 
   it("says the content is not held when it is null", async () => {

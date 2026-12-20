@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -280,6 +280,81 @@ describe("confirm dialog", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("shows a close preview whole, with the status line it ends with", async () => {
+    const shown = 'Close review item 4 as retired.\nReason: "old"\nStatus: open.';
+    get.mockResolvedValue(preview({ shown, shownHash: "close-1" }));
+    show(closeChange(4, null));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Close it as"), { target: { value: "retired" } });
+    await screen.findByText(/Status: open\./);
+    expect(document.querySelector("pre.confirm-shown")?.textContent).toBe(shown);
+    fireEvent.click(confirmButton("Close review item 4"));
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith("/api/changes", {
+        action: "close",
+        target: "4",
+        args: { outcome: "retired" },
+        shownHash: "close-1",
+      });
+    });
+  });
+
+  it("on a stale close preview (409) shows the item's new status and needs a fresh click", async () => {
+    get
+      .mockResolvedValueOnce(
+        preview({ shown: "Close review item 4 as retired.\nStatus: open.", shownHash: "close-1" }),
+      )
+      .mockResolvedValueOnce(
+        preview({
+          shown: "Close review item 4 as retired.\nStatus: escalated.",
+          shownHash: "close-2",
+        }),
+      );
+    post.mockRejectedValueOnce(new ApiError("shown-mismatch"));
+    show(closeChange(4, null));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Close it as"), { target: { value: "retired" } });
+    await screen.findByText(/Status: open\./);
+    fireEvent.click(confirmButton("Close review item 4"));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "This changed since you opened it",
+    );
+    await screen.findByText(/Status: escalated\./);
+    expect(screen.queryByText(/Status: open\./)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+    fireEvent.click(confirmButton("Close review item 4"));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(post).toHaveBeenLastCalledWith("/api/changes", {
+      action: "close",
+      target: "4",
+      args: { outcome: "retired" },
+      shownHash: "close-2",
+    });
+  });
+
+  it("shows the server's note as a refusal when the item to close is already closed (422)", async () => {
+    get.mockResolvedValue(
+      preview({ shown: "Close review item 4 as retired.\nStatus: closed.", shownHash: "close-3" }),
+    );
+    post.mockRejectedValueOnce(new ApiError("refused", "Review item 4 is already closed."));
+    show(closeChange(4, null));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Close it as"), { target: { value: "retired" } });
+    await screen.findByText(/Status: closed\./);
+    fireEvent.click(confirmButton("Close review item 4"));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Refused: Review item 4 is already closed.",
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText(/Status: closed\./)).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("shows a failed preview as an alert and never enables the confirm button", async () => {
     get.mockRejectedValue(new ApiError("not-found"));
     show(proposalChange("undo", 12));
@@ -287,11 +362,14 @@ describe("confirm dialog", () => {
     expect(confirmButton("Undo the decision on proposal p12").disabled).toBe(true);
   });
 
-  it("shows the server's warning, and says in words when the action takes something out of use", async () => {
-    get.mockResolvedValue(preview({ warning: "3 entries link to this one." }));
+  it("shows the server's warning once, inside its text, and says in words when the action takes something out of use", async () => {
+    const shown = "Archive e1. It leaves use.\n\nNew text\n\nWarning: 3 entries link to this one.";
+    get.mockResolvedValue(preview({ shown, warning: "3 entries link to this one." }));
     show(entryChange("archive", "e1", null));
     await screen.findByText(/New text/);
-    expect(screen.getByText("3 entries link to this one.")).toBeTruthy();
+    // The warning is part of `shown`: it is read there, and not drawn a second time.
+    expect(document.querySelector("pre.confirm-shown")?.textContent).toBe(shown);
+    expect(screen.getAllByText(/3 entries link to this one\./)).toHaveLength(1);
     expect(screen.getByText(/This takes something out of use/)).toBeTruthy();
     expect(confirmButton("Archive entry e1").className).toContain("tone-bad");
   });

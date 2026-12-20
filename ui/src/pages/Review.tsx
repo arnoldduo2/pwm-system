@@ -4,9 +4,12 @@ import type {
   DisputeRow,
   EntryChangeAction,
   FindingRow,
+  FindingsReply,
   PageReply,
   ReviewDetailItem,
   ReviewDetailReply,
+  ReviewKind,
+  ReviewListReply,
   ReviewListRow,
 } from "../../../src/ui/types";
 import {
@@ -41,7 +44,7 @@ interface Paging {
   readonly disputes: number;
 }
 
-const KIND_WORDS: Readonly<Record<string, string>> = {
+const KIND_WORDS: Readonly<Record<ReviewKind, string>> = {
   discovery: "proposal",
   mark: "mark",
   flag: "failed check",
@@ -140,7 +143,7 @@ function ItemDrawer({
           <h2 id={headingId} className="id-chip">
             Review item {item.id}
           </h2>
-          <Tag>{KIND_WORDS[item.kind] ?? item.kind}</Tag>
+          <Tag>{KIND_WORDS[item.kind]}</Tag>
           {item.state === "escalated" && <Tag tone="wait">escalated to you</Tag>}
           {closed && <Tag>closed</Tag>}
           {item.sensitive && <Tag>sensitive</Tag>}
@@ -477,13 +480,11 @@ export function Review() {
   const [spec, setSpec] = useState<ChangeSpec | null>(null);
 
   const scope = project === null ? "" : `project=${encodeURIComponent(project)}&`;
-  const items = useLoad<PageReply<ReviewListRow>>(
-    `/api/review?${scope}page=${String(pages.items)}`,
-  );
+  const items = useLoad<ReviewListReply>(`/api/review?${scope}page=${String(pages.items)}`);
   const disputes = useLoad<PageReply<DisputeRow>>(
     `/api/disputes?${scope}page=${String(pages.disputes)}`,
   );
-  const findings = useLoad<PageReply<FindingRow>>(
+  const findings = useLoad<FindingsReply>(
     project === null ? "/api/findings" : `/api/findings?project=${encodeURIComponent(project)}`,
   );
 
@@ -573,6 +574,11 @@ export function Review() {
               <p className="pane-note">Nothing waits for review.</p>
             ) : (
               <>
+                {items.data.truncated && (
+                  <p role="status" className="pane-note">
+                    The queue is longer than this list holds: more items may wait than are shown.
+                  </p>
+                )}
                 <div className="table-wrap">
                   <table aria-label="Review items" className="grid">
                     <thead>
@@ -601,7 +607,7 @@ export function Review() {
                               {row.id}
                             </button>
                           </th>
-                          <td>{KIND_WORDS[row.kind] ?? row.kind}</td>
+                          <td>{KIND_WORDS[row.kind]}</td>
                           <td className="cell-text">
                             {row.headline} {row.sensitive && <Tag>sensitive</Tag>}
                           </td>
@@ -688,51 +694,58 @@ export function Review() {
             (findings.data.rows.length === 0 ? (
               <p className="pane-note">No findings on the notice board.</p>
             ) : (
-              <div className="table-wrap">
-                <table aria-label="Findings" className="grid">
-                  <thead>
-                    <tr>
-                      <th scope="col">Finding</th>
-                      <th scope="col">Kind</th>
-                      <th scope="col">Text</th>
-                      <th scope="col">Host</th>
-                      <th scope="col">Date</th>
-                      <th scope="col">Checked</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {findings.data.rows.map((row) => (
-                      <tr
-                        key={row.proposalId}
-                        aria-current={row.proposalId === at ? "true" : undefined}
-                      >
-                        <th scope="row">
-                          <button
-                            type="button"
-                            className="link-button mono"
-                            aria-label={`Open finding p${String(row.proposalId)}`}
-                            aria-expanded={row.proposalId === at}
-                            onClick={() => {
-                              setOpen({ tab: "findings", id: row.proposalId });
-                            }}
-                          >
-                            p{row.proposalId}
-                          </button>
-                        </th>
-                        <td>
-                          <span className="kind-cell">
-                            <KindDot kind={row.type} /> {row.type}
-                          </span>
-                        </td>
-                        <td className="cell-text">{row.text}</td>
-                        <td>{row.host}</td>
-                        <td className="mono">{day(row.when)}</td>
-                        <td>{row.verified ? "checked" : "not checked"}</td>
+              <>
+                {findings.data.truncated && (
+                  <p role="status" className="pane-note">
+                    Only the first findings are shown: more were left out.
+                  </p>
+                )}
+                <div className="table-wrap">
+                  <table aria-label="Findings" className="grid">
+                    <thead>
+                      <tr>
+                        <th scope="col">Finding</th>
+                        <th scope="col">Kind</th>
+                        <th scope="col">Text</th>
+                        <th scope="col">Host</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Checked</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {findings.data.rows.map((row) => (
+                        <tr
+                          key={row.proposalId}
+                          aria-current={row.proposalId === at ? "true" : undefined}
+                        >
+                          <th scope="row">
+                            <button
+                              type="button"
+                              className="link-button mono"
+                              aria-label={`Open finding p${String(row.proposalId)}`}
+                              aria-expanded={row.proposalId === at}
+                              onClick={() => {
+                                setOpen({ tab: "findings", id: row.proposalId });
+                              }}
+                            >
+                              p{row.proposalId}
+                            </button>
+                          </th>
+                          <td>
+                            <span className="kind-cell">
+                              <KindDot kind={row.type} /> {row.type}
+                            </span>
+                          </td>
+                          <td className="cell-text">{row.text}</td>
+                          <td>{row.host}</td>
+                          <td className="mono">{day(row.when)}</td>
+                          <td>{row.verified ? "checked" : "not checked"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ))}
         </div>
       </div>

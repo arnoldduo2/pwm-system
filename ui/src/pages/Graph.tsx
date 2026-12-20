@@ -27,8 +27,6 @@ import {
 import { useShell } from "../shell";
 import { useLoad } from "../useLoad";
 
-const SENSITIVE_LABEL = "sensitive entry";
-
 type View = "graph" | "list";
 
 const VIEWS: readonly { readonly tab: View; readonly label: string }[] = [
@@ -104,8 +102,7 @@ function toggled<T>(all: ReadonlySet<T>, value: T): ReadonlySet<T> {
 }
 
 function NodeFlags({ node }: { readonly node: GraphNode }) {
-  const sensitive =
-    node.sensitive === true || (node.kind === "entry" && node.label === SENSITIVE_LABEL);
+  const sensitive = node.sensitive === true;
   return (
     <>
       {node.missing === true && <span className="ref-missing">no longer in the store</span>}

@@ -13,6 +13,8 @@ interface DocumentData {
   readonly sessions: readonly Ref[];
   readonly entries: readonly Ref[];
   readonly content: string | null;
+  /** The content was cut at the server's limit. */
+  readonly truncated: boolean;
 }
 
 function Refs({
@@ -59,7 +61,7 @@ export function DocumentPage({ id }: { readonly id: string }) {
       </p>
     );
   }
-  const { document: d, versions, sessions, entries, content } = loaded.data;
+  const { document: d, versions, sessions, entries, content, truncated } = loaded.data;
   return (
     <article className="detail" aria-labelledby="document-heading">
       <h2 id="document-heading">{d.title}</h2>
@@ -105,10 +107,17 @@ export function DocumentPage({ id }: { readonly id: string }) {
         {content === null ? (
           <p className="muted">The content is not held or cannot be shown.</p>
         ) : (
-          // It scrolls, so the keyboard must be able to reach it.
-          <pre className="doc-content" tabIndex={0} aria-labelledby="document-content">
-            {content}
-          </pre>
+          <>
+            {truncated && (
+              <p className="muted">
+                Only the start of the content is shown: the document is longer.
+              </p>
+            )}
+            {/* It scrolls, so the keyboard must be able to reach it. */}
+            <pre className="doc-content" tabIndex={0} aria-labelledby="document-content">
+              {content}
+            </pre>
+          </>
         )}
       </section>
     </article>

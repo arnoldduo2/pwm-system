@@ -13,6 +13,8 @@ interface SessionData {
     createdAt: string;
   }[];
   readonly records: readonly RecordRow[];
+  /** The session has more checkpoints than are listed: the newest are kept. */
+  readonly truncated: boolean;
 }
 
 /** One session: its details, its checkpoints in time order, and its records. */
@@ -63,6 +65,9 @@ export function SessionPage({ id }: { readonly id: string }) {
       </dl>
       <section>
         <h3 id="session-checkpoints">Checkpoints</h3>
+        {loaded.data.truncated && (
+          <p className="muted">Only the newest checkpoints are shown: the session has more.</p>
+        )}
         {checkpoints.length === 0 ? (
           <p className="muted">None.</p>
         ) : (

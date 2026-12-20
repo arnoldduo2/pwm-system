@@ -70,11 +70,10 @@ const ENTRY_TONES: Readonly<Record<string, Tone>> = {
   constraint: "constraint",
 };
 
-/** An entry's type, read from the server's `sub` line ("<type>, <state>"); null when it says none. */
+/** An entry's type, as the server's `entryType` says it; null for a sensitive or missing entry. */
 export function entryType(node: GraphNode): string | null {
-  if (node.kind !== "entry" || node.sub === undefined) return null;
-  const type = node.sub.split(",", 1)[0]?.trim() ?? "";
-  return type in ENTRY_TONES ? type : null;
+  if (node.kind !== "entry" || node.entryType === undefined) return null;
+  return Object.hasOwn(ENTRY_TONES, node.entryType) ? node.entryType : null;
 }
 
 export function nodeTone(node: GraphNode): Tone {

@@ -34,6 +34,8 @@ const REPLY: GraphReply = {
       kind: "entry",
       label: "Use <b>cents</b> for totals",
       sub: "decision, active",
+      entryType: "decision",
+      state: "active",
     },
     {
       id: "entry:e2",
@@ -41,6 +43,7 @@ const REPLY: GraphReply = {
       label: "sensitive entry",
       sub: "sensitive entry",
       private: true,
+      sensitive: true,
     },
     { id: "session:s1", kind: "session", label: "Wave 3 wrap-up", sub: "Claude Code" },
     { id: "proposal:7", kind: "proposal", label: "proposal p7", sub: "revision", sensitive: true },

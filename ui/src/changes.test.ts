@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MARK_OUTCOMES } from "../../src/ui/types";
 import * as api from "./api";
 import { ApiError } from "./api";
 import {
@@ -60,6 +62,32 @@ describe("changes client", () => {
       args: { kind: "harmful", severity: 3 },
       shownHash: "h",
     });
+  });
+
+  it("makes the bound hash the server makes: sha256(shown + newline + sha256(revealed text))", async () => {
+    const sha = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+    // The contract vector, shared with the server's own test.
+    const shown =
+      "Archive shop-secret. It leaves use; reinstating brings it back.\n\nsensitive entry\n\nWarning: it holds up shop-rule.";
+    const revealHash = sha("The vault door code is marmalade.");
+    expect(revealHash).toBe("d756836e27ae57788a1a207d7a20557560d110132d4a1c469e890a64aa3ba052");
+    expect(await boundHash(shown, revealHash)).toBe(
+      "91b94204f2e3105eb38b7483bf7e7aa076ff81ac4b6a7ad526b48b9f208f350b",
+    );
+    // Text outside ASCII is hashed as UTF-8, as node hashes it: two- to four-byte characters,
+    // a combining mark and a line break inside the text.
+    const wide =
+      "Archive café-naïve. It leaves use.\n\nPreis: 12 € für „Größe“ – 東京 🗝️ e\u0301\nStatus: open.";
+    const wideReveal = sha("Der Türcode ist „Ölmühle“ 🔑 – 四桁");
+    expect(await boundHash(wide, wideReveal)).toBe(sha(`${wide}\n${wideReveal}`));
+  });
+
+  it("offers for close exactly the outcomes the server takes", () => {
+    const field = closeChange(4, null).fields.find((f) => f.name === "outcome");
+    expect(field?.type === "select" && field.options.map(([value]) => value)).toEqual([
+      "",
+      ...MARK_OUTCOMES,
+    ]);
   });
 
   it("binds a sensitive entry's confirm text to the hash of its revealed text", async () => {

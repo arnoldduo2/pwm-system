@@ -1,28 +1,20 @@
-import type {
-  ChangeOutcome,
-  ChangeReply,
-  EntryChangeAction,
-  PreviewReply,
+import {
+  MARK_OUTCOMES,
+  type ChangeAction,
+  type ChangeOutcome,
+  type ChangeReply,
+  type EntryChangeAction,
+  type MarkOutcome,
+  type PreviewReply,
 } from "../../src/ui/types";
 import { ApiError, get, post } from "./api";
 
 /**
  * The owner changes the server takes, and nothing else: forgetting an entry and deleting a
  * session are not here and are never offered. Every one of them goes through the confirm dialog.
+ * The list is the server's own.
  */
-export type ChangeAction =
-  | "approve"
-  | "reject"
-  | "undo"
-  | "mark"
-  | "confirm"
-  | "contradict"
-  | "archive"
-  | "dispute"
-  | "settle"
-  | "reinstate"
-  | "close"
-  | "verify";
+export type { ChangeAction };
 
 export type ChangeArgs = Readonly<
   Record<string, string | number | boolean | { readonly kind: string; readonly pointer: string }>
@@ -315,6 +307,14 @@ export function settleChange(winner: string, loser: string): ChangeSpec {
   };
 }
 
+/** The words for each outcome the server's `close` takes. */
+const OUTCOME_WORDS: Readonly<Record<MarkOutcome, string>> = {
+  confirmed: "Confirmed",
+  rejected: "Rejected",
+  restored: "Restored",
+  retired: "Retired",
+};
+
 /** Closing a review item a mark or a failed check raised. `entryId` is the entry it is about. */
 export function closeChange(itemId: number, entryId: string | null): ChangeSpec {
   const name = `review item ${String(itemId)}`;
@@ -330,10 +330,7 @@ export function closeChange(itemId: number, entryId: string | null): ChangeSpec 
         required: true,
         options: [
           ["", "Choose…"],
-          ["confirmed", "Confirmed"],
-          ["rejected", "Rejected"],
-          ["restored", "Restored"],
-          ["retired", "Retired"],
+          ...MARK_OUTCOMES.map((outcome) => [outcome, OUTCOME_WORDS[outcome]] as const),
         ],
       },
       REASON,
