@@ -404,6 +404,18 @@ export interface DisputeRow {
 /** A row of `GET /api/findings`: a notice on the board, and the project it is for. */
 export type FindingRow = Notice & { readonly projectId: string };
 
+/**
+ * `GET /api/review`: the queue the service lists holds at most 200 items; `truncated` is true when
+ * it holds that many, so there may be more than the pages show.
+ */
+export type ReviewListReply = PageReply<ReviewListRow> & { readonly truncated: boolean };
+
+/** `GET /api/findings`: at most 50 in all; `truncated` is true when more were left out. */
+export type FindingsReply = PageReply<FindingRow> & { readonly truncated: boolean };
+
+/** `GET /api/documents/:id` carries `truncated`: the content was cut at 60,000 characters. */
+/** `GET /api/sessions/:id` carries `truncated`: only the newest 1000 checkpoints are listed. */
+
 // --- Changes -------------------------------------------------------------------------------------
 
 /** `GET /api/changes/preview`: what the change will do, in words, and the hash a confirm carries. */

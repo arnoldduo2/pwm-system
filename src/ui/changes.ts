@@ -4,11 +4,17 @@ import { AlreadyMarkedError } from "../learning/feedback.js";
 import { getItemRow } from "../learning/review.js";
 import { getProposal } from "../learning/proposals.js";
 import { linkWarning, type LinkChange } from "../memory/link-warnings.js";
-import { PayloadRefusedError } from "../safety/text.js";
+import { PayloadRefusedError, plain } from "../safety/text.js";
 import type { BrainService } from "../service/brain-service.js";
 import { MARK_OUTCOMES, describeProposalOn } from "../service/learning-ops.js";
 import type { BrainDb } from "../storage/db.js";
-import { NotFoundError, StaleWriteError, getEntry, type OwnerCall } from "../storage/store.js";
+import {
+  NotFoundError,
+  StaleWriteError,
+  getEntry,
+  isForgotten,
+  type OwnerCall,
+} from "../storage/store.js";
 import { labelledProposal, proposalSensitive } from "./queries/review.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { ChangeReply, PreviewReply, Route } from "./types.js";
@@ -95,6 +101,25 @@ interface Preview {
   readonly blind?: boolean;
 }
 
+/**
+ * The hash a confirmation must carry. An ordinary change: the hash of the shown text. A change
+ * to a sensitive entry: the hash of the shown text, a line break and the hash of the entry's
+ * words as the reveal route returned it, so a reveal alone authorises nothing and a hash made
+ * for one confirm text fits no other. The page makes the second kind itself, with this formula:
+ * `sha256(shown + "\n" + revealShownHash)`.
+ */
+export function boundHash(shown: string, revealed: string | null): string {
+  return shownHash(revealed === null ? shown : `${shown}\n${shownHash(revealed)}`);
+}
+
+/**
+ * The confirm text with the link warning in it, so the hash covers the warning too: one that
+ * appears between the preview and the change is a mismatch, never a surprise.
+ */
+function withWarning(shown: string, warning: string | null): string {
+  return warning === null ? shown : `${shown}\n\nWarning: ${warning}`;
+}
+
 /** The proposal's state, said in the confirm text so a decision made meanwhile changes the hash. */
 function statusLine(db: BrainDb, id: number): string {
   const found = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(id);
@@ -147,7 +172,13 @@ function said(args: Record<string, unknown>, ...keys: string[]): string {
   };
   return keys
     .filter((key) => args[key] !== undefined)
-    .map((key) => `\n${labels[key] ?? key}: ${JSON.stringify(args[key])}`)
+    .map((key) => {
+      const value = args[key];
+      // The service stores a reason in its plain form: show that form, so what the owner
+      // confirmed is what is stored.
+      const shown = key === "reason" && typeof value === "string" ? plain(value) : value;
+      return `\n${labels[key] ?? key}: ${JSON.stringify(shown)}`;
+    })
     .join("");
 }
 
@@ -158,11 +189,7 @@ function entryText(
 ): { text: string; sensitive: boolean; revealed: string } {
   entryTarget(id);
   const entry = getEntry(db, id);
-  const forgotten =
-    entry === null ||
-    entry.state === "deleted" ||
-    db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== undefined;
-  if (forgotten) throw new NotFoundError(`Entry ${id}`);
+  if (entry === null || isForgotten(db, id, entry)) throw new NotFoundError(`Entry ${id}`);
   return entry.sensitive
     ? { text: SENSITIVE_LABEL, sensitive: true, revealed: entry.text }
     : { text: entry.text, sensitive: false, revealed: entry.text };
@@ -170,19 +197,20 @@ function entryText(
 
 function single(db: BrainDb, sentence: string, entryId: string, warning: string | null): Preview {
   const entry = entryText(db, entryId);
-  const shown = `${sentence}\n\n${entry.text}`;
+  const shown = withWarning(`${sentence}\n\n${entry.text}`, warning);
   return {
     shown,
     // A sensitive entry: the hash binds what the reveal returned to this very confirm text, so a
     // reveal alone authorises nothing and a hash for one action fits no other.
-    expected: shownHash(entry.sensitive ? `${shown}\n${shownHash(entry.revealed)}` : shown),
+    expected: boundHash(shown, entry.sensitive ? entry.revealed : null),
     sensitive: entry.sensitive,
     warning,
   };
 }
 
-function plain(preview: Omit<Preview, "expected">): Preview {
-  return { ...preview, expected: shownHash(preview.shown) };
+function ordinary(preview: Omit<Preview, "expected">): Preview {
+  const shown = withWarning(preview.shown, preview.warning);
+  return { ...preview, shown, expected: shownHash(shown) };
 }
 
 /** Everything is read on `db`: the read-only handle for a preview, the write handle for a change. */
@@ -206,7 +234,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
               ...(onConflict === undefined ? {} : { onConflict }),
             }
           : null;
-      return plain({
+      return ordinary({
         shown,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -218,7 +246,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       const id = proposalNumber(target);
       const prompt = proposalPrompt(db, id, "approve");
       const shown = `Undo the decision on proposal ${String(id)}.\n\n${prompt.text}${statusLine(db, id)}`;
-      return plain({
+      return ordinary({
         shown,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -230,7 +258,7 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       const id = proposalNumber(target);
       const prompt = proposalPrompt(db, id, "approve");
       const shown = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}\n\n${prompt.text}${statusLine(db, id)}`;
-      return plain({
+      return ordinary({
         shown,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -283,16 +311,20 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
           ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.`
           : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
       const either = pairIsTerminalOnly(first.sensitive, second.sensitive);
-      const shown = `${sentence}\n\n${target}: ${first.text}\n${other}: ${second.text}`;
+      const warning =
+        action === "settle"
+          ? linkWarning(db, { action: "settle", winner: target, loser: other })
+          : null;
+      const shown = withWarning(
+        `${sentence}\n\n${target}: ${first.text}\n${other}: ${second.text}`,
+        warning,
+      );
       return {
         shown,
         // No reveal covers two entries, so a pair holding a sensitive one cannot be confirmed here.
         expected: either ? null : shownHash(shown),
         sensitive: either,
-        warning:
-          action === "settle"
-            ? linkWarning(db, { action: "settle", winner: target, loser: other })
-            : null,
+        warning,
       };
     }
     case "close": {
@@ -300,8 +332,9 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
       const id = proposalNumber(target);
       const item = getItemRow(db, id);
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
-      const sentence = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}`;
-      if (item.entryId === null) return plain({ shown: sentence, sensitive: false, warning: null });
+      // The item's state is said, as a proposal's is: an item closed since the preview is a mismatch.
+      const sentence = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}\nStatus: ${item.state}.`;
+      if (item.entryId === null) return ordinary({ shown: sentence, sensitive: false, warning: null });
       return single(db, sentence, item.entryId, null);
     }
   }
@@ -310,12 +343,17 @@ function preview(db: BrainDb, action: ChangeAction, target: string, rawArgs: unk
 const asText = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** The args a GET preview carries in its query string, in the shapes POST takes them. */
+const BOOLEAN_ARGS: readonly string[] = ["block"];
+const NUMBER_ARGS: readonly string[] = ["severity", "confidence"];
+
 function queryArgs(url: URL): Record<string, unknown> {
   const args: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
     if (["action", "target", "evidenceKind", "evidencePointer"].includes(key)) continue;
-    if (value === "true" || value === "false") args[key] = value === "true";
-    else if (/^[0-9]+$/.test(value) && (key === "severity" || key === "confidence")) {
+    // Only the keys that are not text are coerced: a reason typed as "true" stays a reason.
+    if (BOOLEAN_ARGS.includes(key) && (value === "true" || value === "false")) {
+      args[key] = value === "true";
+    } else if (NUMBER_ARGS.includes(key) && /^[0-9]+$/.test(value)) {
       args[key] = Number(value);
     } else args[key] = value;
   }
@@ -419,6 +457,14 @@ export function registerChangeRoutes(add: Register): void {
         const current = preview(wdb, action, target, rawArgs);
         if (current.expected === null || given === "" || !same(given, current.expected)) {
           throw new ShownMismatch("shown text changed");
+        }
+        // The text matched, so the item was already closed when it was shown: closing it again
+        // would change nothing, and the route does not call that success.
+        if (action === "close") {
+          const item = getItemRow(wdb, proposalNumber(target));
+          if (item?.state === "closed") {
+            throw new Refused(`Review item ${target} is already closed.`);
+          }
         }
       },
     };

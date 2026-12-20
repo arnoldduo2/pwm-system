@@ -7,15 +7,17 @@ import type {
 import type { EntryPatchInput, ProposedEntry } from "../../domain/learning.js";
 import { noticesFor } from "../../learning/board.js";
 import { NotFoundError, getEntry, getProject } from "../../storage/store.js";
-import type { OwnerQueueItem } from "../../service/learning-ops.js";
+import { OWNER_QUEUE_LIMIT, type OwnerQueueItem } from "../../service/learning-ops.js";
 import type { CommandRule } from "../../domain/action.js";
 import type { BrainDb } from "../../storage/db.js";
 import { BadRequest } from "../types.js";
 import type {
   DisputeRow,
   FindingRow,
+  FindingsReply,
   PageReply,
   ReviewDetailReply,
+  ReviewListReply,
   ReviewListRow,
   Route,
 } from "../types.js";
@@ -324,7 +326,7 @@ function paged<T, R>(all: readonly T[], url: URL, shape: (row: T) => R): PageRep
 }
 
 export function registerReviewRoutes(add: Register): void {
-  add("GET", "/api/review", ({ service, db, url }): PageReply<ReviewListRow> => {
+  add("GET", "/api/review", ({ service, db, url }): ReviewListReply => {
     const project = url.searchParams.get("project") ?? undefined;
     const kind = url.searchParams.get("kind") ?? undefined;
     if (kind !== undefined && !KINDS.some((k) => k === kind)) throw new BadRequest("bad kind");
@@ -333,7 +335,8 @@ export function registerReviewRoutes(add: Register): void {
       ...(project === undefined || project === "" ? {} : { project }),
       ...(kind === undefined ? {} : { kind: kind as ReviewKind }),
     });
-    return paged(queue, url, (item) => itemOf(view, item));
+    // The service lists at most this many: a queue that long may hold more.
+    return { ...paged(queue, url, (item) => itemOf(view, item)), truncated: queue.length >= OWNER_QUEUE_LIMIT };
   });
 
   add("GET", "/api/review/:id", ({ service, db, params }): ReviewDetailReply => {
@@ -403,7 +406,7 @@ export function registerReviewRoutes(add: Register): void {
     });
   });
 
-  add("GET", "/api/findings", ({ db, url }): PageReply<FindingRow> => {
+  add("GET", "/api/findings", ({ db, url }): FindingsReply => {
     const view = viewOf(db);
     const named = url.searchParams.get("project") ?? "";
     const ids =
@@ -415,15 +418,16 @@ export function registerReviewRoutes(add: Register): void {
         : [named];
     // 50 findings in all, not per project.
     const found: FindingRow[] = [];
+    let truncated = false;
     for (const id of ids) {
       const project = getProject(view, id);
       if (project === null) throw new NotFoundError(`Project ${id}`);
-      const room = PAGE_SIZE - found.length;
-      if (room <= 0) continue;
-      for (const n of noticesFor(view, project, null, [], room)) {
-        found.push({ ...n, projectId: project.id });
-      }
+      const room = Math.max(0, PAGE_SIZE - found.length);
+      // One more than there is room for, to know whether anything was left out.
+      const notices = noticesFor(view, project, null, [], room + 1);
+      if (notices.length > room) truncated = true;
+      for (const n of notices.slice(0, room)) found.push({ ...n, projectId: project.id });
     }
-    return { rows: found, page: 1, pages: 1, total: found.length };
+    return { rows: found, page: 1, pages: 1, total: found.length, truncated };
   });
 }

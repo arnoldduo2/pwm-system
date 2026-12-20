@@ -12,11 +12,29 @@ import { registerSessionRoutes } from "./queries/sessions.js";
 import { registerSystemRoutes } from "./queries/system.js";
 import { registerTreeRoutes } from "./queries/tree.js";
 import { StoreChangedError, isBusy, openReadOnly } from "./read-db.js";
-import { serveStatic } from "./static.js";
+import { COMMON_HEADERS, serveStatic } from "./static.js";
 import { BadRequest, Refused, ShownMismatch } from "./types.js";
 import type { Route, UiServer, UiServerOptions } from "./types.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
+
+// Limits for a server that has one local client: a browser tab and its few requests.
+/** The time a client has to send a request's headers. */
+export const HEADERS_TIMEOUT_MS = 10_000;
+/** The time a client has to send the whole request (it holds at most a 64 KiB body). */
+export const REQUEST_TIMEOUT_MS = 30_000;
+/** How long an idle keep-alive connection is kept. */
+export const KEEP_ALIVE_TIMEOUT_MS = 5_000;
+/** Connections open at once; a browser holds a handful. */
+export const MAX_CONNECTIONS = 128;
+
+/** Puts the limits on a server before it listens. */
+export function applyServerLimits(server: http.Server): void {
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.maxConnections = MAX_CONNECTIONS;
+}
 
 interface Registered {
   readonly method: string;
@@ -42,7 +60,12 @@ function match(
     const fits = known.parts.every((want, i) => {
       const have = parts[i] ?? "";
       if (want.startsWith(":")) {
-        params[want.slice(1)] = decodeURIComponent(have);
+        try {
+          params[want.slice(1)] = decodeURIComponent(have);
+        } catch {
+          // A malformed % escape: the request is bad, not the server.
+          throw new BadRequest("bad path");
+        }
         return have !== "";
       }
       return want === have;
@@ -96,12 +119,22 @@ function send(res: http.ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   // No CORS header on any reply: only the page this server hands out may call it.
   res.writeHead(status, {
+    ...COMMON_HEADERS,
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(text),
     "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
   });
   res.end(text);
+}
+
+/**
+ * An error no reply names: its class and stack go to stderr so it can be found, and nothing of
+ * the request (its body, its query) is written.
+ */
+function logInternal(err: unknown): void {
+  const name = err instanceof Error ? err.constructor.name : typeof err;
+  const stack = err instanceof Error ? (err.stack ?? err.message) : "(not an Error)";
+  process.stderr.write(`brain ui: internal error (${name})\n${stack}\n`);
 }
 
 const fail = (res: http.ServerResponse, status: number, error: string, note?: string): void => {
@@ -182,11 +215,13 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServer>
       } else if (isBusy(err)) {
         fail(res, 503, "store-busy");
       } else {
+        logInternal(err);
         fail(res, 500, "internal");
       }
     });
   });
 
+  applyServerLimits(server);
   // Before listening: a second start on the same store must say "already running".
   await checkUiLock(store.dir);
   await new Promise<void>((resolve, reject) => {

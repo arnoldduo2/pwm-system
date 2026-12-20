@@ -106,6 +106,9 @@ export function listSessionRows(
   };
 }
 
+/** The most checkpoints one session page lists. */
+const CHECKPOINT_CAP = 1000;
+
 export function sessionPage(
   db: BrainDb,
   id: string,
@@ -113,12 +116,17 @@ export function sessionPage(
   session: SessionRow;
   checkpoints: { id: number; kind: string; area: string; summary: string; createdAt: string }[];
   records: RecordRow[];
+  /** The session has more checkpoints than are listed (the newest are kept). */
+  truncated: boolean;
 } {
   const session = sessionRow(db, id);
   if (session === null) throw new NotFoundError(`Session ${id}`);
+  // One more than is listed, to know whether there are more.
+  const found = checkpointsOf(db, id, CHECKPOINT_CAP + 1);
   return {
     session,
-    checkpoints: checkpointsOf(db, id, 1000).map((c) => ({
+    truncated: found.length > CHECKPOINT_CAP,
+    checkpoints: found.slice(0, CHECKPOINT_CAP).map((c) => ({
       id: c.id,
       kind: c.kind,
       area: c.area,

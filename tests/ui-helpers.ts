@@ -16,12 +16,13 @@ export async function closeServers(): Promise<void> {
 /** A store that exists and is current, served on a free port. */
 export async function serve(
   brain: TestBrain = testBrain(),
+  staticDir: string = tmpDir("pb-static-"),
 ): Promise<{ brain: TestBrain; ui: UiServer }> {
   openDb(path.join(brain.storeDir, DB_FILENAME)).close();
   const ui = await startUiServer({
     service: brain.service,
     port: 0,
-    staticDir: tmpDir("pb-static-"),
+    staticDir,
     now: () => new Date(),
   });
   servers.push(ui);

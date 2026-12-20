@@ -358,6 +358,27 @@ export function getEntry(db: BrainDb, id: string): EntryRecord | null {
 }
 
 /**
+ * The rule for an entry that is gone as far as the owner is concerned: the row is missing,
+ * deleted, or only the shell a privacy deletion left (a tombstone). One place for the rule, in
+ * its two forms: this function, and the SQL fragment below for a query.
+ */
+export function isForgotten(
+  db: BrainDb,
+  id: string,
+  entry: EntryRecord | null = getEntry(db, id),
+): boolean {
+  return (
+    entry === null ||
+    entry.state === "deleted" ||
+    row(db, "SELECT 1 AS x FROM tombstone WHERE entry_id = ?", id) !== undefined
+  );
+}
+
+/** The same rule as `isForgotten`, as a condition on `entry` aliased `e`: true for a live entry. */
+export const NOT_FORGOTTEN_SQL = `e.state <> 'deleted'
+  AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`;
+
+/**
  * Active approved entries linked to this one as parent or variant, links taken over from what
  * was replaced included. Callers enforce scope and sensitivity.
  */

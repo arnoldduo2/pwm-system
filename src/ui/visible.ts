@@ -1,7 +1,7 @@
 import type { CommandRule } from "../domain/action.js";
 import { sha256 } from "../safety/hash.js";
 import type { BrainDb } from "../storage/db.js";
-import { getArtifact, getEntry } from "../storage/store.js";
+import { getArtifact, getEntry, isForgotten } from "../storage/store.js";
 import type { ReadDb } from "./read-db.js";
 import { SENSITIVE_LABEL, type Ref } from "./types.js";
 
@@ -182,11 +182,9 @@ export function documentRefFor(db: BrainDb, id: string): Ref {
  */
 export function refFor(db: BrainDb, id: string): Ref {
   const entry = getEntry(db, id);
-  const forgotten =
-    entry === null ||
-    entry.state === "deleted" ||
-    db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== undefined;
-  if (forgotten) return { id, kind: "entry", label: id, missing: true };
+  if (entry === null || isForgotten(db, id, entry)) {
+    return { id, kind: "entry", label: id, missing: true };
+  }
   return {
     id,
     kind: "entry",

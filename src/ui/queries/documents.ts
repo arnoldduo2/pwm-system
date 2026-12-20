@@ -5,7 +5,7 @@ import { NotFoundError, artifactVersions, getArtifact } from "../../storage/stor
 import type { DocumentRow, Ref, Route } from "../types.js";
 import { newestRecordTitles, sessionTitle } from "../session-title.js";
 import { refFor, viewOf } from "../visible.js";
-import { PAGE_SIZE, pageOf } from "./entries.js";
+import { PAGE_SIZE, pageOf, sorterOf } from "./entries.js";
 
 type Register = (method: "GET" | "POST", pattern: string, route: Route) => void;
 
@@ -36,7 +36,7 @@ export function listDocumentRows(
   url: URL,
 ): { rows: DocumentRow[]; page: number; pages: number; total: number } {
   const project = url.searchParams.get("project") ?? "";
-  const sort = SORTS[url.searchParams.get("sort") ?? ""] ?? SORTS["date"];
+  const sort = sorterOf(url, SORTS);
   const found = db.sqlite
     .prepare(`SELECT id FROM artifact ${project === "" ? "" : "WHERE project_id = ?"}`)
     .all(...(project === "" ? [] : [project]));
@@ -45,7 +45,7 @@ export function listDocumentRows(
     const a = getArtifact(db, asText(r["id"]));
     if (a !== null) hits.push(rowOf(a));
   }
-  hits.sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  hits.sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url);
   return {
     rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
@@ -74,6 +74,8 @@ export function documentPage(
   sessions: Ref[];
   entries: Ref[];
   content: string | null;
+  /** The content was cut at the page's limit: the document is longer than what is shown. */
+  truncated: boolean;
 } {
   const artifact = getArtifact(db, id);
   if (artifact === null) throw new NotFoundError(`Artifact ${id}`);
@@ -111,6 +113,7 @@ export function documentPage(
     sessions: [...sessionIds].map((s) => sessionRef(db, s)),
     entries: entryIds.map((e) => refFor(db, e)),
     content: read.from === "none" ? null : read.text,
+    truncated: read.from !== "none" && read.truncated,
   };
 }
 

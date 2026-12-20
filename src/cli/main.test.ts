@@ -10,6 +10,7 @@ import { STORE_SCHEMA } from "../service/brain-service.js";
 import { DB_FILENAME, openDb } from "../storage/db.js";
 import { MIGRATIONS } from "../storage/migrations.js";
 import { PortInUseError, UiRunningError } from "../ui/lock.js";
+import { PageFilesMissingError } from "../ui/static.js";
 import { CLI_COMMANDS, runCli, type CliIo } from "./main.js";
 
 const dirs: string[] = [];
@@ -240,6 +241,26 @@ describe("brain CLI", () => {
       openDb(path.join(io.home, "store", DB_FILENAME)).close();
       expect(await runCli(["ui", "--port", "4711"], io)).toBe(2);
       expect(seen.err.join("\n")).toBe("Port 4711 is in use. Nothing was changed.");
+    });
+
+    it("refuses a port above 65535", async () => {
+      const { io, seen } = harness({ interactive: true, startUi: () => Promise.resolve() });
+      for (const port of ["65536", "99999"]) {
+        expect(await runCli(["ui", "--port", port], io)).toBe(2);
+      }
+      expect(seen.err.join("\n")).toContain("Usage: brain ui");
+      openDb(path.join(io.home, "store", DB_FILENAME)).close();
+      expect(await runCli(["ui", "--port", "65535", "--no-open"], io)).toBeNull();
+    });
+
+    it("says when the page files are missing, and starts nothing", async () => {
+      const { io, seen } = harness({
+        interactive: true,
+        startUi: () => Promise.reject(new PageFilesMissingError("/x/ui")),
+      });
+      openDb(path.join(io.home, "store", DB_FILENAME)).close();
+      expect(await runCli(["ui"], io)).toBe(2);
+      expect(seen.err.join("\n")).toContain("pnpm build:ui");
     });
 
     it("refuses a port that is not a number", async () => {

@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 async function serveStatic(files: Record<string, string>): Promise<{ port: number; dir: string }> {
   const brain = testBrain();

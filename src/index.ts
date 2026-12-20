@@ -9,6 +9,7 @@ import { killTreeArgs, makeRunner, type RunCommand } from "./install/claude-code
 import { createMcpServer, endOnSignals } from "./mcp/server.js";
 import { programPath, refuseCurrentFolderSearch, spawnProgram } from "./config/executables.js";
 import { startUiServer } from "./ui/server.js";
+import { assertPageFiles } from "./ui/static.js";
 
 // Before anything is started: hooks, the MCP server and the CLI all run through this file.
 refuseCurrentFolderSearch();
@@ -122,10 +123,13 @@ const io: CliIo = {
     await server.connect(new StdioServerTransport());
   },
   startUi: async (service, options) => {
+    const staticDir = path.join(path.dirname(self), "..", "ui");
+    // Before the server, the lock and any link: a missing page is said at the terminal.
+    assertPageFiles(staticDir);
     const ui = await startUiServer({
       service,
       port: options.port,
-      staticDir: path.join(path.dirname(self), "..", "ui"),
+      staticDir,
       now: () => new Date(),
     });
     const first = ui.link();

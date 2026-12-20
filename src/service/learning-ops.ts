@@ -155,6 +155,7 @@ import {
   audit,
   getEntry,
   getProject,
+  isForgotten,
   privacyDelete,
   projectForPath,
   revisionHistory,
@@ -553,6 +554,9 @@ const FORGET_CATEGORIES = ["privacy", "mistake", "other"] as const;
 
 /** The outcomes an item raised by a mark can be closed with. */
 export const MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"] as const;
+
+/** The most items `ownerQueue` returns; a queue this long may hold more. */
+export const OWNER_QUEUE_LIMIT = 200;
 
 function refusedAssessment(why: AssessRefusal, note: string): AssessResult {
   return { outcome: "refused", state: "open", note, why };
@@ -2125,12 +2129,9 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
       return ctx.write((db) =>
         withTransaction(db, () => {
           const entry = getEntry(db, request.id);
-          const forgotten =
-            entry === null ||
-            entry.state === "deleted" ||
-            db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(request.id) !==
-              undefined;
-          if (forgotten) throw new NotFoundError(`Entry ${request.id}`);
+          if (entry === null || isForgotten(db, request.id, entry)) {
+            throw new NotFoundError(`Entry ${request.id}`);
+          }
           audit(db, "owner-ui", "entry.revealed", entry.id, { id: entry.id });
           return { text: entry.text, triggers: entry.triggers };
         }),
@@ -2557,7 +2558,7 @@ export function createLearningOps(ctx: LearningOpsContext): LearningOps {
             for: "owner",
             ...(named === "" ? {} : { projectId: named }),
             ...(filter.kind === undefined ? {} : { kind: filter.kind }),
-            limit: 200,
+            limit: OWNER_QUEUE_LIMIT,
           }).map((item) => {
             const batch = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
             return {

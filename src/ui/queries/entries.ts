@@ -4,7 +4,13 @@ import { openDisputesOf } from "../../memory/records.js";
 import { skillRecordOf } from "../../memory/skills.js";
 import type { BrainDb } from "../../storage/db.js";
 import { unconfirmedIds } from "../../storage/learn-write.js";
-import { NotFoundError, ftsMatch, getEntry, revisionHistory } from "../../storage/store.js";
+import {
+  NOT_FORGOTTEN_SQL,
+  NotFoundError,
+  ftsMatch,
+  getEntry,
+  revisionHistory,
+} from "../../storage/store.js";
 import { allowedActions } from "../allowed.js";
 import { BadRequest } from "../types.js";
 import type { EntryPage, EntryRow, EntryRowState, Ref, Route } from "../types.js";
@@ -70,7 +76,7 @@ export function allMeta(db: BrainDb): Meta[] {
        FROM entry e
        JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
        LEFT JOIN project p ON p.id = e.project_id
-       WHERE e.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`,
+       WHERE ${NOT_FORGOTTEN_SQL}`,
     )
     .all();
   const ids = found.map((r) => asText(r["id"]));
@@ -137,6 +143,18 @@ const SORTS: Record<string, (a: Meta, b: Meta) => number> = {
   project: (a, b) => (a.projectId ?? "\uffff").localeCompare(b.projectId ?? "\uffff"),
 };
 
+/**
+ * The sorter a `sort` query names; the default, date, when none is named. A name that is not one
+ * of the table's own keys (`__proto__`, `constructor`) is a bad request, never a lookup.
+ */
+export function sorterOf<T>(url: URL, sorts: Readonly<Record<string, T>>): T {
+  const name = url.searchParams.get("sort") ?? "";
+  const key = name === "" ? "date" : name;
+  const found = Object.hasOwn(sorts, key) ? sorts[key] : undefined;
+  if (found === undefined) throw new BadRequest("bad sort");
+  return found;
+}
+
 export function listEntries(
   db: BrainDb,
   url: URL,
@@ -149,7 +167,7 @@ export function listEntries(
   const project = url.searchParams.get("project") ?? "";
   const type = url.searchParams.get("type") ?? "";
   const state = url.searchParams.get("state") ?? "";
-  const sort = SORTS[url.searchParams.get("sort") ?? ""] ?? SORTS["date"];
+  const sort = sorterOf(url, SORTS);
   const critical = flag(url, "critical");
   const unconfirmed = flag(url, "unconfirmed");
   const hits = allMeta(db)
@@ -161,7 +179,7 @@ export function listEntries(
         (!critical || m.critical) &&
         (!unconfirmed || m.unconfirmed),
     )
-    .sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+    .sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url);
   const slice = hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return {
@@ -180,8 +198,7 @@ export function searchEntryRows(
   const match = ftsMatch(url.searchParams.get("q") ?? "");
   if (match === null) return { rows: [], page, pages: 1 };
   const project = url.searchParams.get("project") ?? "";
-  const where = `entry_fts MATCH ? AND e.state <> 'deleted'
-    AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)
+  const where = `entry_fts MATCH ? AND ${NOT_FORGOTTEN_SQL}
     ${project === "" ? "" : "AND e.project_id = ?"}`;
   const params = project === "" ? [match] : [match, project];
   const from = `FROM entry_fts f JOIN entry e ON e.id = f.entry_id`;
@@ -252,7 +269,7 @@ function linkedFrom(db: BrainDb, id: string): Ref[] {
     .prepare(
       `SELECT id, title FROM session_record
        WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.entries') WHERE value = ?)
-       ORDER BY created_at`,
+       ORDER BY created_at, id`,
     )
     .all(id)) {
     add({ id: asText(r["id"]), kind: "record", label: asText(r["title"]) });

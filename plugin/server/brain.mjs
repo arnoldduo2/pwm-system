@@ -34468,8 +34468,8 @@ var StdioServerTransport = class {
 };
 
 // src/cli/main.ts
-import fs34 from "node:fs";
-import path35 from "node:path";
+import fs35 from "node:fs";
+import path36 from "node:path";
 
 // src/config/limits.ts
 var DEFAULT_LIMITS = {
@@ -38328,6 +38328,11 @@ function getEntry(db, id) {
   const r = row(db, `${ENTRY_SELECT} WHERE e.id = ?`, id);
   return r === void 0 ? null : entryFromRow(db, r);
 }
+function isForgotten(db, id, entry = getEntry(db, id)) {
+  return entry === null || entry.state === "deleted" || row(db, "SELECT 1 AS x FROM tombstone WHERE entry_id = ?", id) !== void 0;
+}
+var NOT_FORGOTTEN_SQL = `e.state <> 'deleted'
+  AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`;
 function* relatedEntries(db, id, links, eligible) {
   const near = [...links.neighbours(id)];
   if (near.length === 0) return;
@@ -45810,8 +45815,8 @@ function resolveContext(db, request) {
     } else if (sessionRecords.pop() !== void 0) {
     } else if (artifacts.pop() !== void 0) {
     } else {
-      const ordinary2 = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
-      if (ordinary2 !== void 0) rejected.push(...ordinary2);
+      const ordinary3 = dropLast(subjectKit, false) ?? dropLast(instanceCard, false);
+      if (ordinary3 !== void 0) rejected.push(...ordinary3);
       else if (handoffs.pop() !== void 0) {
       } else if (position !== null) {
         position = null;
@@ -49907,8 +49912,8 @@ function plainText(text4) {
   return text4.normalize("NFKC").replace(INVISIBLE, "").replace(APOSTROPHES, "'").replace(/\s+/g, " ").trim();
 }
 function isDecisionLike(text4) {
-  const plain3 = plainText(text4);
-  return DECISION_LIKE.some((pattern) => pattern.test(plain3));
+  const plain2 = plainText(text4);
+  return DECISION_LIKE.some((pattern) => pattern.test(plain2));
 }
 var FETCH_SHAPED = [
   /https?:\/\/|\bwww\./i,
@@ -49945,8 +49950,8 @@ function checkItem(db, ctx, item) {
   if (text4 === "" || text4.length > 600) {
     return refuse(db, "text", "The text is empty or longer than 600 characters.");
   }
-  const plain3 = plainText(text4);
-  if ([text4, plain3, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
+  const plain2 = plainText(text4);
+  if ([text4, plain2, ...item.triggers, ...item.examples, ...item.evidence.map((e) => e.pointer)].some(
     hasSecret
   )) {
     return refuse(db, "secret", "The text looks like it holds a credential, so nothing was kept.");
@@ -52353,6 +52358,7 @@ var GrantRequiredError = class extends Error {
 };
 var FORGET_CATEGORIES = ["privacy", "mistake", "other"];
 var MARK_OUTCOMES = ["confirmed", "rejected", "restored", "retired"];
+var OWNER_QUEUE_LIMIT = 200;
 function refusedAssessment(why3, note2) {
   return { outcome: "refused", state: "open", note: note2, why: why3 };
 }
@@ -53623,8 +53629,9 @@ function createLearningOps(ctx) {
       return ctx.write(
         (db) => withTransaction(db, () => {
           const entry = getEntry(db, request.id);
-          const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(request.id) !== void 0;
-          if (forgotten) throw new NotFoundError(`Entry ${request.id}`);
+          if (entry === null || isForgotten(db, request.id, entry)) {
+            throw new NotFoundError(`Entry ${request.id}`);
+          }
           audit(db, "owner-ui", "entry.revealed", entry.id, { id: entry.id });
           return { text: entry.text, triggers: entry.triggers };
         })
@@ -53981,7 +53988,7 @@ ${renderDecisionPrompt(promptView(db, detail2.proposal), action)}`;
             for: "owner",
             ...named2 === "" ? {} : { projectId: named2 },
             ...filter.kind === void 0 ? {} : { kind: filter.kind },
-            limit: 200
+            limit: OWNER_QUEUE_LIMIT
           }).map((item) => {
             const batch2 = item.proposalId === null ? null : batchOfProposal(db, item.proposalId);
             return {
@@ -59031,6 +59038,103 @@ async function acquireUiLock(dir, port) {
   };
 }
 
+// src/ui/static.ts
+import fs34 from "node:fs";
+import path35 from "node:path";
+var CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+var TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8"
+};
+var COMMON_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin"
+};
+var HEADERS = {
+  ...COMMON_HEADERS,
+  "content-security-policy": CSP,
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store"
+};
+function reply2(res, status, type, body) {
+  const data = typeof body === "string" ? Buffer.from(body, "utf8") : body;
+  res.writeHead(status, { ...HEADERS, "content-type": type, "content-length": data.length });
+  res.end(data);
+}
+function inside2(root, relative) {
+  const wanted = path35.resolve(root, relative);
+  if (wanted !== root && !wanted.startsWith(root + path35.sep)) return null;
+  try {
+    const real3 = fs34.realpathSync(wanted);
+    if (real3 !== root && !real3.startsWith(root + path35.sep)) return null;
+    return fs34.statSync(real3).isFile() ? real3 : null;
+  } catch {
+    return null;
+  }
+}
+var PageFilesMissingError = class extends Error {
+  constructor(dir) {
+    super(
+      `The page files are missing (no index.html in ${dir}). Run "pnpm build:ui", then start brain ui again.`
+    );
+    this.dir = dir;
+  }
+  dir;
+};
+function assertPageFiles(staticDir) {
+  let root;
+  try {
+    root = fs34.realpathSync(path35.resolve(staticDir));
+  } catch {
+    throw new PageFilesMissingError(staticDir);
+  }
+  if (inside2(root, "index.html") === null) throw new PageFilesMissingError(staticDir);
+}
+function serveStatic(req, res, staticDir) {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  let root;
+  try {
+    root = fs34.realpathSync(path35.resolve(staticDir));
+  } catch {
+    root = "";
+  }
+  const send2 = (status, type2, body) => {
+    if (req.method === "HEAD") {
+      res.writeHead(status, { ...HEADERS, "content-type": type2 });
+      res.end();
+    } else {
+      reply2(res, status, type2, body);
+    }
+    return true;
+  };
+  const index = root === "" ? null : inside2(root, "index.html");
+  if (index === null) {
+    return send2(503, TYPES[".txt"] ?? "", 'The page files are missing. Run "pnpm build:ui".');
+  }
+  let relative;
+  try {
+    relative = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
+  } catch {
+    return send2(404, TYPES[".txt"] ?? "", "Not found");
+  }
+  if (relative.includes("\0")) return send2(404, TYPES[".txt"] ?? "", "Not found");
+  relative = relative.replace(/^[/\\]+/, "");
+  const found = relative === "" ? null : inside2(root, relative);
+  const file2 = found ?? (path35.extname(relative) === "" ? index : null);
+  if (file2 === null) return send2(404, TYPES[".txt"] ?? "", "Not found");
+  const type = TYPES[path35.extname(file2).toLowerCase()] ?? "application/octet-stream";
+  return send2(200, type, fs34.readFileSync(file2));
+}
+
 // src/cli/main.ts
 var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "store",
@@ -59191,8 +59295,9 @@ var HELP = [
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
-  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (read-only;",
-  "                                  needs a terminal; Enter prints a fresh link, Ctrl+C stops)",
+  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (it reads the store",
+  "                                  and makes the owner changes you confirm there; needs a terminal;",
+  "                                  Enter prints a fresh link, Ctrl+C stops)",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
   "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
   "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
@@ -59304,7 +59409,7 @@ function mcpEntry(io2, store, host) {
   const base = { command: "node", args: [forward3(io2.bundlePath), "mcp"] };
   const env = {
     ...host === void 0 || host.method === "plugin" ? {} : hostEnv(host.id),
-    ...store === void 0 ? {} : { [STORE_ENV]: forward3(path35.resolve(store)) }
+    ...store === void 0 ? {} : { [STORE_ENV]: forward3(path36.resolve(store)) }
   };
   return Object.keys(env).length === 0 ? base : { ...base, env };
 }
@@ -59340,7 +59445,7 @@ ${hostList()}`);
       setupPaths({
         home: io2.home,
         appData: io2.appData,
-        localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
+        localAppData: io2.localAppData ?? path36.join(io2.home, "AppData", "Local"),
         env: io2.env,
         moduleDir: io2.moduleDir
       })
@@ -59427,7 +59532,7 @@ Nothing was written.`);
         home: io2.home,
         env: io2.env,
         nodePath: io2.nodePath ?? process.execPath,
-        bundlePath: path35.resolve(io2.bundlePath)
+        bundlePath: path36.resolve(io2.bundlePath)
       })
     );
   }
@@ -59513,7 +59618,7 @@ async function antigravity(args, io2, removing2) {
   const repoRoot = findDevRepoRoot(io2.moduleDir);
   const ctx = {
     home: io2.home,
-    localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
+    localAppData: io2.localAppData ?? path36.join(io2.home, "AppData", "Local"),
     // A program is never taken from the folder brain was started in, or from the repo.
     untrusted: [io2.cwd, ...repoRoot === void 0 ? [] : [repoRoot]],
     bundlePath: io2.bundlePath,
@@ -59847,7 +59952,7 @@ ${HELP}`);
             removeShim: args.switches.has("remove-shim"),
             home: io2.home,
             appData: io2.appData,
-            localAppData: io2.localAppData ?? path35.join(io2.home, "AppData", "Local"),
+            localAppData: io2.localAppData ?? path36.join(io2.home, "AppData", "Local"),
             env: io2.env,
             moduleDir: io2.moduleDir,
             bundlePath: io2.bundlePath,
@@ -59886,8 +59991,8 @@ ${HELP}`);
       case "benchmark": {
         const repo = findDevRepoRoot(io2.moduleDir);
         const given = flag2("fixtures");
-        const fixtures = given !== void 0 ? path35.resolve(cwd, given) : repo === void 0 ? void 0 : path35.join(repo, "tests", "fixtures", "benchmark");
-        if (fixtures === void 0 || !fs34.existsSync(path35.join(fixtures, "cases.json"))) {
+        const fixtures = given !== void 0 ? path36.resolve(cwd, given) : repo === void 0 ? void 0 : path36.join(repo, "tests", "fixtures", "benchmark");
+        if (fixtures === void 0 || !fs35.existsSync(path36.join(fixtures, "cases.json"))) {
           io2.err(
             `No benchmark fixtures found${fixtures === void 0 ? "" : ` in ${fixtures}`}. Run it from the source checkout, or name the folder: brain benchmark --fixtures <dir>`
           );
@@ -60073,7 +60178,7 @@ ${HELP}`);
             return 2;
           }
           const done = service.setMemoryOverride({
-            file: path35.resolve(cwd, target),
+            file: path36.resolve(cwd, target),
             choice: rest[0],
             role
           });
@@ -60197,7 +60302,7 @@ ${HELP}`);
             io2.err(`${found.problem}. Nothing is observed until it is fixed.`);
             return 1;
           }
-          const where = path35.resolve(io2.cwd, rest[1]);
+          const where = path36.resolve(io2.cwd, rest[1]);
           const root = insideAllowlist(found.roots, where);
           io2.out(
             root === null ? `${where} is not inside the allowlist.` : `${where} is inside ${root}.`
@@ -60268,8 +60373,8 @@ ${HELP}`);
           );
           return 2;
         }
-        const root = path35.resolve(cwd, folder2);
-        if (!fs34.existsSync(root) || !fs34.statSync(root).isDirectory()) {
+        const root = path36.resolve(cwd, folder2);
+        if (!fs35.existsSync(root) || !fs35.statSync(root).isDirectory()) {
           io2.err(`${root} is not a folder.`);
           return 1;
         }
@@ -60290,7 +60395,7 @@ ${HELP}`);
       case "seed": {
         const file2 = need(rest[0] ?? "", "brain seed <file.json>");
         if (file2 === null) return 2;
-        const data = JSON.parse(fs34.readFileSync(path35.resolve(cwd, file2), "utf8"));
+        const data = JSON.parse(fs35.readFileSync(path36.resolve(cwd, file2), "utf8"));
         io2.out(json2(service.seed(data)));
         return 0;
       }
@@ -60499,14 +60604,14 @@ ${HELP}`);
           return 1;
         }
         const ask2 = io2.ask.bind(io2);
-        const file2 = path35.resolve(cwd, rest[1]);
+        const file2 = path36.resolve(cwd, rest[1]);
         let answers2;
         try {
-          if (fs34.statSync(file2).size > ANSWERS_MAX_BYTES) {
+          if (fs35.statSync(file2).size > ANSWERS_MAX_BYTES) {
             io2.err(`${file2} is larger than 256 KB. Nothing was changed.`);
             return 2;
           }
-          const raw = fs34.readFileSync(file2, "utf8");
+          const raw = fs35.readFileSync(file2, "utf8");
           const parsed = BootstrapAnswers.safeParse(
             JSON.parse(raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw)
           );
@@ -60528,7 +60633,7 @@ ${HELP}`);
         const yes = async (question) => /^y(es)?$/i.test((await ask2(`${question} [y/n] `)).trim());
         const known = service.listProjects();
         const taken = new Set(known.map((p) => p.id));
-        const sameRoot = (a, b) => process.platform === "win32" ? path35.resolve(a).toLowerCase() === path35.resolve(b).toLowerCase() : path35.resolve(a) === path35.resolve(b);
+        const sameRoot = (a, b) => process.platform === "win32" ? path36.resolve(a).toLowerCase() === path36.resolve(b).toLowerCase() : path36.resolve(a) === path36.resolve(b);
         const projectPlan = [];
         for (const root of answers2.projectRoots) {
           const why3 = folderRefusal(root, io2.home);
@@ -60544,7 +60649,7 @@ ${HELP}`);
           }
           const id = projectIdFor(root, taken);
           taken.add(id);
-          const accepted = await yes(`Register ${path35.resolve(root)} as project ${id}?`);
+          const accepted = await yes(`Register ${path36.resolve(root)} as project ${id}?`);
           projectPlan.push({ root, id, add: true, accepted });
         }
         const allowRoots = [];
@@ -60559,7 +60664,7 @@ ${HELP}`);
             io2.out(`Already in the allowlist: ${root}`);
             continue;
           }
-          if (await yes(`Let the observer watch ${path35.resolve(root)}?`)) allowRoots.push(root);
+          if (await yes(`Let the observer watch ${path36.resolve(root)}?`)) allowRoots.push(root);
         }
         const shellOn = answers2.allowlist.shell && !(current.state === "ok" && current.shell) ? await yes("Turn shell capture on (program names only, never arguments)?") : false;
         const transcriptsOff = !answers2.allowlist.transcripts && !(current.state === "ok" && !current.transcripts) ? await yes("Turn transcript watching off?") : false;
@@ -60591,8 +60696,8 @@ ${HELP}`);
         for (const p of added) {
           service.saveProject({
             id: p.id,
-            name: path35.basename(path35.resolve(p.root)),
-            root: path35.resolve(p.root),
+            name: path36.basename(path36.resolve(p.root)),
+            root: path36.resolve(p.root),
             aliases: [],
             domains: [],
             purpose: "",
@@ -60698,7 +60803,7 @@ ${HELP}`);
       case "ui": {
         if (!ownerAtTerminal("brain ui")) return 2;
         const portText = flag2("port");
-        if (portText !== void 0 && !/^[0-9]{1,5}$/.test(portText)) {
+        if (portText !== void 0 && (!/^[0-9]{1,5}$/.test(portText) || Number(portText) > 65535)) {
           io2.err("Usage: brain ui [--port <n>] [--no-open]");
           return 2;
         }
@@ -60719,7 +60824,9 @@ ${HELP}`);
             open: !args.switches.has("no-open")
           });
         } catch (err) {
-          if (!(err instanceof UiRunningError) && !(err instanceof PortInUseError)) throw err;
+          if (!(err instanceof UiRunningError) && !(err instanceof PortInUseError) && !(err instanceof PageFilesMissingError)) {
+            throw err;
+          }
           io2.err(err.message);
           return 2;
         }
@@ -60838,7 +60945,7 @@ ${HELP}`);
       case "import": {
         const file2 = need(rest[0] ?? "", "brain import <file.md>");
         if (file2 === null) return 2;
-        io2.out(json2(service.importMarkdown(path35.resolve(cwd, file2))));
+        io2.out(json2(service.importMarkdown(path36.resolve(cwd, file2))));
         return 0;
       }
       case "promote": {
@@ -61082,8 +61189,9 @@ function documentRefFor(db, id) {
 }
 function refFor(db, id) {
   const entry = getEntry(db, id);
-  const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
-  if (forgotten) return { id, kind: "entry", label: id, missing: true };
+  if (entry === null || isForgotten(db, id, entry)) {
+    return { id, kind: "entry", label: id, missing: true };
+  }
   return {
     id,
     kind: "entry",
@@ -61146,7 +61254,7 @@ function allMeta(db) {
        FROM entry e
        JOIN entry_revision r ON r.entry_id = e.id AND r.revision = e.current_revision
        LEFT JOIN project p ON p.id = e.project_id
-       WHERE e.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)`
+       WHERE ${NOT_FORGOTTEN_SQL}`
   ).all();
   const ids3 = found.map((r) => asText(r["id"]));
   const waiting = unconfirmedIds(db, ids3);
@@ -61199,16 +61307,23 @@ var SORTS = {
   host: (a, b) => (a.source.host ?? "\uFFFF").localeCompare(b.source.host ?? "\uFFFF"),
   project: (a, b) => (a.projectId ?? "\uFFFF").localeCompare(b.projectId ?? "\uFFFF")
 };
+function sorterOf(url2, sorts) {
+  const name = url2.searchParams.get("sort") ?? "";
+  const key = name === "" ? "date" : name;
+  const found = Object.hasOwn(sorts, key) ? sorts[key] : void 0;
+  if (found === void 0) throw new BadRequest("bad sort");
+  return found;
+}
 function listEntries(db, url2) {
   const project = url2.searchParams.get("project") ?? "";
   const type = url2.searchParams.get("type") ?? "";
   const state = url2.searchParams.get("state") ?? "";
-  const sort = SORTS[url2.searchParams.get("sort") ?? ""] ?? SORTS["date"];
+  const sort = sorterOf(url2, SORTS);
   const critical = flag(url2, "critical");
   const unconfirmed = flag(url2, "unconfirmed");
   const hits = allMeta(db).filter(
     (m) => (project === "" || m.projectId === project) && (type === "" || m.type === type) && (state === "" || m.state === state) && (!critical || m.critical) && (!unconfirmed || m.unconfirmed)
-  ).sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  ).sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url2);
   const slice2 = hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return {
@@ -61223,8 +61338,7 @@ function searchEntryRows(db, url2) {
   const match2 = ftsMatch(url2.searchParams.get("q") ?? "");
   if (match2 === null) return { rows: [], page, pages: 1 };
   const project = url2.searchParams.get("project") ?? "";
-  const where = `entry_fts MATCH ? AND e.state <> 'deleted'
-    AND NOT EXISTS (SELECT 1 FROM tombstone t WHERE t.entry_id = e.id)
+  const where = `entry_fts MATCH ? AND ${NOT_FORGOTTEN_SQL}
     ${project === "" ? "" : "AND e.project_id = ?"}`;
   const params = project === "" ? [match2] : [match2, project];
   const from = `FROM entry_fts f JOIN entry e ON e.id = f.entry_id`;
@@ -61285,7 +61399,7 @@ function linkedFrom(db, id) {
   for (const r of db.sqlite.prepare(
     `SELECT id, title FROM session_record
        WHERE json_valid(body) AND EXISTS (SELECT 1 FROM json_each(body, '$.entries') WHERE value = ?)
-       ORDER BY created_at`
+       ORDER BY created_at, id`
   ).all(id)) {
     add({ id: asText(r["id"]), kind: "record", label: asText(r["title"]) });
   }
@@ -61581,7 +61695,7 @@ function registerReviewRoutes(add) {
       ...project === void 0 || project === "" ? {} : { project },
       ...kind === void 0 ? {} : { kind }
     });
-    return paged(queue, url2, (item) => itemOf2(view, item));
+    return { ...paged(queue, url2, (item) => itemOf2(view, item)), truncated: queue.length >= OWNER_QUEUE_LIMIT };
   });
   add("GET", "/api/review/:id", ({ service, db, params }) => {
     const id = Number(params["id"]);
@@ -61646,16 +61760,16 @@ function registerReviewRoutes(add) {
     const named2 = url2.searchParams.get("project") ?? "";
     const ids3 = named2 === "" ? db.sqlite.prepare("SELECT id FROM project ORDER BY id").all().map((r) => String(r["id"])) : [named2];
     const found = [];
+    let truncated = false;
     for (const id of ids3) {
       const project = getProject(view, id);
       if (project === null) throw new NotFoundError(`Project ${id}`);
-      const room = PAGE_SIZE - found.length;
-      if (room <= 0) continue;
-      for (const n of noticesFor(view, project, null, [], room)) {
-        found.push({ ...n, projectId: project.id });
-      }
+      const room = Math.max(0, PAGE_SIZE - found.length);
+      const notices = noticesFor(view, project, null, [], room + 1);
+      if (notices.length > room) truncated = true;
+      for (const n of notices.slice(0, room)) found.push({ ...n, projectId: project.id });
     }
-    return { rows: found, page: 1, pages: 1, total: found.length };
+    return { rows: found, page: 1, pages: 1, total: found.length, truncated };
   });
 }
 
@@ -61714,6 +61828,15 @@ function parseArgs2(action, raw) {
   if (!parsed.success) throw new BadRequest("bad args");
   return parsed.data;
 }
+function boundHash(shown4, revealed) {
+  return shownHash(revealed === null ? shown4 : `${shown4}
+${shownHash(revealed)}`);
+}
+function withWarning(shown4, warning) {
+  return warning === null ? shown4 : `${shown4}
+
+Warning: ${warning}`;
+}
 function statusLine(db, id) {
   const found = db.sqlite.prepare("SELECT status FROM proposal WHERE id = ?").get(id);
   if (found === void 0) throw new NotFoundError(`Proposal ${String(id)}`);
@@ -61748,33 +61871,36 @@ function said(args, ...keys) {
     confidence: "Confidence",
     entryId: "Entry id"
   };
-  return keys.filter((key) => args[key] !== void 0).map((key) => `
-${labels[key] ?? key}: ${JSON.stringify(args[key])}`).join("");
+  return keys.filter((key) => args[key] !== void 0).map((key) => {
+    const value = args[key];
+    const shown4 = key === "reason" && typeof value === "string" ? plain(value) : value;
+    return `
+${labels[key] ?? key}: ${JSON.stringify(shown4)}`;
+  }).join("");
 }
 function entryText(db, id) {
   entryTarget(id);
   const entry = getEntry(db, id);
-  const forgotten = entry === null || entry.state === "deleted" || db.sqlite.prepare("SELECT 1 FROM tombstone WHERE entry_id = ?").get(id) !== void 0;
-  if (forgotten) throw new NotFoundError(`Entry ${id}`);
+  if (entry === null || isForgotten(db, id, entry)) throw new NotFoundError(`Entry ${id}`);
   return entry.sensitive ? { text: SENSITIVE_LABEL, sensitive: true, revealed: entry.text } : { text: entry.text, sensitive: false, revealed: entry.text };
 }
 function single(db, sentence3, entryId, warning) {
   const entry = entryText(db, entryId);
-  const shown4 = `${sentence3}
+  const shown4 = withWarning(`${sentence3}
 
-${entry.text}`;
+${entry.text}`, warning);
   return {
     shown: shown4,
     // A sensitive entry: the hash binds what the reveal returned to this very confirm text, so a
     // reveal alone authorises nothing and a hash for one action fits no other.
-    expected: shownHash(entry.sensitive ? `${shown4}
-${shownHash(entry.revealed)}` : shown4),
+    expected: boundHash(shown4, entry.sensitive ? entry.revealed : null),
     sensitive: entry.sensitive,
     warning
   };
 }
-function plain2(preview2) {
-  return { ...preview2, expected: shownHash(preview2.shown) };
+function ordinary2(preview2) {
+  const shown4 = withWarning(preview2.shown, preview2.warning);
+  return { ...preview2, shown: shown4, expected: shownHash(shown4) };
 }
 function preview(db, action, target, rawArgs) {
   switch (action) {
@@ -61794,7 +61920,7 @@ If it conflicts: ${onConflict}.`;
         proposalId: id,
         ...onConflict === void 0 ? {} : { onConflict }
       } : null;
-      return plain2({
+      return ordinary2({
         shown: shown4,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -61808,7 +61934,7 @@ If it conflicts: ${onConflict}.`;
       const shown4 = `Undo the decision on proposal ${String(id)}.
 
 ${prompt.text}${statusLine(db, id)}`;
-      return plain2({
+      return ordinary2({
         shown: shown4,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -61822,7 +61948,7 @@ ${prompt.text}${statusLine(db, id)}`;
       const shown4 = `Record that you checked proposal ${String(id)} against ${args.evidence.kind}: ${args.evidence.pointer}
 
 ${prompt.text}${statusLine(db, id)}`;
-      return plain2({
+      return ordinary2({
         shown: shown4,
         sensitive: prompt.sensitive,
         blind: prompt.sensitive,
@@ -61871,16 +61997,20 @@ ${prompt.text}${statusLine(db, id)}`;
       const second = entryText(db, other);
       const sentence3 = action === "dispute" ? `Record that ${target} and ${other} disagree. Both stay in use, marked as disputed.` : `Settle for ${target}: it replaces ${other}, which is kept as history.`;
       const either = pairIsTerminalOnly(first.sensitive, second.sensitive);
-      const shown4 = `${sentence3}
+      const warning = action === "settle" ? linkWarning(db, { action: "settle", winner: target, loser: other }) : null;
+      const shown4 = withWarning(
+        `${sentence3}
 
 ${target}: ${first.text}
-${other}: ${second.text}`;
+${other}: ${second.text}`,
+        warning
+      );
       return {
         shown: shown4,
         // No reveal covers two entries, so a pair holding a sensitive one cannot be confirmed here.
         expected: either ? null : shownHash(shown4),
         sensitive: either,
-        warning: action === "settle" ? linkWarning(db, { action: "settle", winner: target, loser: other }) : null
+        warning
       };
     }
     case "close": {
@@ -61888,19 +62018,23 @@ ${other}: ${second.text}`;
       const id = proposalNumber(target);
       const item = getItemRow(db, id);
       if (item === null) throw new NotFoundError(`Review item ${String(id)}`);
-      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}`;
-      if (item.entryId === null) return plain2({ shown: sentence3, sensitive: false, warning: null });
+      const sentence3 = `Close review item ${String(id)} as ${args.outcome}.${said(args, "reason")}
+Status: ${item.state}.`;
+      if (item.entryId === null) return ordinary2({ shown: sentence3, sensitive: false, warning: null });
       return single(db, sentence3, item.entryId, null);
     }
   }
 }
 var asText2 = (value) => typeof value === "string" ? value : "";
+var BOOLEAN_ARGS = ["block"];
+var NUMBER_ARGS = ["severity", "confidence"];
 function queryArgs(url2) {
   const args = {};
   for (const [key, value] of url2.searchParams) {
     if (["action", "target", "evidenceKind", "evidencePointer"].includes(key)) continue;
-    if (value === "true" || value === "false") args[key] = value === "true";
-    else if (/^[0-9]+$/.test(value) && (key === "severity" || key === "confidence")) {
+    if (BOOLEAN_ARGS.includes(key) && (value === "true" || value === "false")) {
+      args[key] = value === "true";
+    } else if (NUMBER_ARGS.includes(key) && /^[0-9]+$/.test(value)) {
       args[key] = Number(value);
     } else args[key] = value;
   }
@@ -61984,6 +62118,12 @@ function registerChangeRoutes(add) {
         const current = preview(wdb, action, target, rawArgs);
         if (current.expected === null || given === "" || !same3(given, current.expected)) {
           throw new ShownMismatch("shown text changed");
+        }
+        if (action === "close") {
+          const item = getItemRow(wdb, proposalNumber(target));
+          if (item?.state === "closed") {
+            throw new Refused(`Review item ${target} is already closed.`);
+          }
         }
       }
     };
@@ -62088,14 +62228,14 @@ var SORTS2 = {
 };
 function listDocumentRows(db, url2) {
   const project = url2.searchParams.get("project") ?? "";
-  const sort = SORTS2[url2.searchParams.get("sort") ?? ""] ?? SORTS2["date"];
+  const sort = sorterOf(url2, SORTS2);
   const found = db.sqlite.prepare(`SELECT id FROM artifact ${project === "" ? "" : "WHERE project_id = ?"}`).all(...project === "" ? [] : [project]);
   const hits = [];
   for (const r of found) {
     const a = getArtifact(db, asText3(r["id"]));
     if (a !== null) hits.push(rowOf3(a));
   }
-  hits.sort((a, b) => (sort?.(a, b) ?? 0) || a.id.localeCompare(b.id));
+  hits.sort((a, b) => sort(a, b) || a.id.localeCompare(b.id));
   const page = pageOf(url2);
   return {
     rows: hits.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
@@ -62142,7 +62282,8 @@ function documentPage(db, id) {
     })),
     sessions: [...sessionIds].map((s) => sessionRef(db, s)),
     entries: entryIds.map((e) => refFor(db, e)),
-    content: read4.from === "none" ? null : read4.text
+    content: read4.from === "none" ? null : read4.text,
+    truncated: read4.from !== "none" && read4.truncated
   };
 }
 function registerDocumentRoutes(add) {
@@ -62755,12 +62896,15 @@ function listSessionRows(db, url2) {
     total: hits.length
   };
 }
+var CHECKPOINT_CAP = 1e3;
 function sessionPage(db, id) {
   const session = sessionRow(db, id);
   if (session === null) throw new NotFoundError(`Session ${id}`);
+  const found = checkpointsOf(db, id, CHECKPOINT_CAP + 1);
   return {
     session,
-    checkpoints: checkpointsOf(db, id, 1e3).map((c) => ({
+    truncated: found.length > CHECKPOINT_CAP,
+    checkpoints: found.slice(0, CHECKPOINT_CAP).map((c) => ({
       id: c.id,
       kind: c.kind,
       area: c.area,
@@ -63246,82 +63390,18 @@ function isBusy(err) {
   return /database is locked|database table is locked/i.test(err.message);
 }
 
-// src/ui/static.ts
-import fs35 from "node:fs";
-import path36 from "node:path";
-var CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
-var TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-  ".woff2": "font/woff2",
-  ".txt": "text/plain; charset=utf-8"
-};
-var HEADERS = {
-  "content-security-policy": CSP,
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-  "cache-control": "no-store"
-};
-function reply2(res, status, type, body) {
-  const data = typeof body === "string" ? Buffer.from(body, "utf8") : body;
-  res.writeHead(status, { ...HEADERS, "content-type": type, "content-length": data.length });
-  res.end(data);
-}
-function inside2(root, relative) {
-  const wanted = path36.resolve(root, relative);
-  if (wanted !== root && !wanted.startsWith(root + path36.sep)) return null;
-  try {
-    const real3 = fs35.realpathSync(wanted);
-    if (real3 !== root && !real3.startsWith(root + path36.sep)) return null;
-    return fs35.statSync(real3).isFile() ? real3 : null;
-  } catch {
-    return null;
-  }
-}
-function serveStatic(req, res, staticDir) {
-  if (req.method !== "GET" && req.method !== "HEAD") return false;
-  let root;
-  try {
-    root = fs35.realpathSync(path36.resolve(staticDir));
-  } catch {
-    root = "";
-  }
-  const send2 = (status, type2, body) => {
-    if (req.method === "HEAD") {
-      res.writeHead(status, { ...HEADERS, "content-type": type2 });
-      res.end();
-    } else {
-      reply2(res, status, type2, body);
-    }
-    return true;
-  };
-  const index = root === "" ? null : inside2(root, "index.html");
-  if (index === null) {
-    return send2(503, TYPES[".txt"] ?? "", 'The page files are missing. Run "pnpm build:ui".');
-  }
-  let relative;
-  try {
-    relative = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
-  } catch {
-    return send2(404, TYPES[".txt"] ?? "", "Not found");
-  }
-  if (relative.includes("\0")) return send2(404, TYPES[".txt"] ?? "", "Not found");
-  relative = relative.replace(/^[/\\]+/, "");
-  const found = relative === "" ? null : inside2(root, relative);
-  const file2 = found ?? (path36.extname(relative) === "" ? index : null);
-  if (file2 === null) return send2(404, TYPES[".txt"] ?? "", "Not found");
-  const type = TYPES[path36.extname(file2).toLowerCase()] ?? "application/octet-stream";
-  return send2(200, type, fs35.readFileSync(file2));
-}
-
 // src/ui/server.ts
 var MAX_BODY_BYTES = 64 * 1024;
+var HEADERS_TIMEOUT_MS = 1e4;
+var REQUEST_TIMEOUT_MS = 3e4;
+var KEEP_ALIVE_TIMEOUT_MS = 5e3;
+var MAX_CONNECTIONS = 128;
+function applyServerLimits(server) {
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.maxConnections = MAX_CONNECTIONS;
+}
 var routes = [];
 function registerRoute(method, pattern, route2) {
   routes.push({ method, parts: pattern.split("/"), route: route2 });
@@ -63334,7 +63414,11 @@ function match(method, pathname) {
     const fits = known.parts.every((want, i) => {
       const have = parts[i] ?? "";
       if (want.startsWith(":")) {
-        params[want.slice(1)] = decodeURIComponent(have);
+        try {
+          params[want.slice(1)] = decodeURIComponent(have);
+        } catch {
+          throw new BadRequest("bad path");
+        }
         return have !== "";
       }
       return want === have;
@@ -63384,12 +63468,19 @@ function readBody(req) {
 function send(res, status, body) {
   const text4 = JSON.stringify(body);
   res.writeHead(status, {
+    ...COMMON_HEADERS,
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(text4),
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff"
+    "cache-control": "no-store"
   });
   res.end(text4);
+}
+function logInternal(err) {
+  const name = err instanceof Error ? err.constructor.name : typeof err;
+  const stack = err instanceof Error ? err.stack ?? err.message : "(not an Error)";
+  process.stderr.write(`brain ui: internal error (${name})
+${stack}
+`);
 }
 var fail = (res, status, error62, note2) => {
   send(res, status, note2 === void 0 ? { error: error62 } : { error: error62, note: note2 });
@@ -63461,10 +63552,12 @@ async function startUiServer(options) {
       } else if (isBusy(err)) {
         fail(res, 503, "store-busy");
       } else {
+        logInternal(err);
         fail(res, 500, "internal");
       }
     });
   });
+  applyServerLimits(server);
   await checkUiLock(store.dir);
   await new Promise((resolve, reject) => {
     const refused3 = (err) => {
@@ -63589,10 +63682,12 @@ var io = {
     await server.connect(new StdioServerTransport());
   },
   startUi: async (service, options) => {
+    const staticDir = path37.join(path37.dirname(self), "..", "ui");
+    assertPageFiles(staticDir);
     const ui = await startUiServer({
       service,
       port: options.port,
-      staticDir: path37.join(path37.dirname(self), "..", "ui"),
+      staticDir,
       now: () => /* @__PURE__ */ new Date()
     });
     const first = ui.link();

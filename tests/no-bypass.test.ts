@@ -66,6 +66,7 @@ const COVERED = [
   "src/plugins",
   "src/install",
   "src/index.ts",
+  "src/ui",
   "src/render",
   "src/domain",
   "src/config",
@@ -92,12 +93,55 @@ const ALLOWED: readonly { readonly prefix: string; readonly why: string }[] = [
   { prefix: "src/observer/shell-snippets.ts", why: "the text of the shell block; no store access" },
   { prefix: "src/observer/spool-files.ts", why: "the spool and roots files; no store access" },
   { prefix: "src/retrieval/tokens.ts", why: "characters / 4; no store access" },
-  { prefix: "src/ui/lock.ts", why: "the one-server lock file and its error; no store access" },
   {
-    prefix: "src/ui/server.ts",
-    why: "the local web page's server: opens the store read-only itself and writes nothing; owner actions will go through the service",
+    prefix: "src/ui/",
+    why: "the local web page's server: it reads the store on its own read-only handle, through the read functions named in UI_READS, and every change it makes goes through the service's owner methods in changes.ts",
   },
 ];
+
+/**
+ * What `src/ui` may take, by name, from modules transport code may not import: the functions it
+ * reads the store with. A write function (createEntry, reviseEntry, decide, ...) is not here, so
+ * a direct write added to `src/ui` fails the rule below; changes go through the service.
+ */
+const UI_READS: Readonly<Record<string, readonly string[]>> = {
+  "src/storage/store.ts": [
+    "NOT_FORGOTTEN_SQL",
+    "NotFoundError",
+    "StaleWriteError",
+    "artifactVersions",
+    "countArtifacts",
+    "ftsMatch",
+    "getArtifact",
+    "getEntry",
+    "getProject",
+    "isForgotten",
+    "revisionHistory",
+  ],
+  "src/storage/learn-write.ts": ["unconfirmedIds"],
+  "src/storage/links.ts": ["variantLinks"],
+  "src/learning/review.ts": ["countOpenItems", "getItemRow"],
+  "src/learning/proposals.ts": ["countOpenProposals", "getProposal", "undoRefusal"],
+  "src/learning/board.ts": ["noticesFor"],
+  "src/learning/feedback.ts": ["AlreadyMarkedError"],
+  "src/sessions/ledger.ts": [
+    "checkpointsOf",
+    "countSessionRecords",
+    "getSessionRecord",
+    "recordsOfSession",
+    "getSession",
+  ],
+  "src/artifacts/artifacts.ts": ["readArtifact"],
+  "src/memory/decisions.ts": ["decisionOf"],
+  "src/memory/skills.ts": ["skillRecordOf"],
+  "src/memory/records.ts": ["openDisputesOf"],
+  "src/memory/aging.ts": ["predecessorsOf"],
+  "src/memory/link-warnings.ts": ["linkWarning"],
+  "src/safety/text.ts": ["PayloadRefusedError", "plain"],
+};
+
+/** The one file in `src/ui` that opens the store directly, and only to read it. */
+const UI_OPENS_STORE = "src/ui/read-db.ts";
 
 /** Never, from transport code. Checked before the allowed list. */
 const FORBIDDEN: readonly { readonly prefix: string; readonly why: string }[] = [
@@ -161,12 +205,15 @@ interface ValueImport {
   readonly specifier: string;
   /** Repo-relative target for a relative import, or the bare specifier. */
   readonly target: string;
+  /** The value names taken from it; `*` for a namespace, a default or a loader. */
+  readonly names: readonly string[];
 }
 
 /** Static imports and re-exports that carry values, dynamic import() and require(). */
 function valueImports(file: string, source: string): ValueImport[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const found: string[] = [];
+  const found: { specifier: string; names: string[] }[] = [];
+  const add = (specifier: string, names: string[] = ["*"]) => found.push({ specifier, names });
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
@@ -178,14 +225,34 @@ function valueImports(file: string, source: string): ValueImport[] {
             ts.isNamedImports(clause.namedBindings) &&
             clause.namedBindings.elements.length > 0 &&
             clause.namedBindings.elements.every((e) => e.isTypeOnly)));
-      if (!typeOnly) found.push(node.moduleSpecifier.text);
+      if (!typeOnly) {
+        const names: string[] = [];
+        if (clause?.name !== undefined) names.push("*");
+        const bound = clause?.namedBindings;
+        if (bound !== undefined && ts.isNamespaceImport(bound)) names.push("*");
+        if (bound !== undefined && ts.isNamedImports(bound)) {
+          for (const e of bound.elements) {
+            if (!e.isTypeOnly) names.push((e.propertyName ?? e.name).text);
+          }
+        }
+        // A side-effect import takes no name but still runs the module.
+        add(node.moduleSpecifier.text, names.length === 0 ? ["*"] : names);
+      }
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier !== undefined &&
       ts.isStringLiteral(node.moduleSpecifier) &&
       !node.isTypeOnly
     ) {
-      found.push(node.moduleSpecifier.text);
+      const exported = node.exportClause;
+      add(
+        node.moduleSpecifier.text,
+        exported !== undefined && ts.isNamedExports(exported)
+          ? exported.elements
+              .filter((e) => !e.isTypeOnly)
+              .map((e) => (e.propertyName ?? e.name).text)
+          : ["*"],
+      );
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       !node.isTypeOnly &&
@@ -193,7 +260,7 @@ function valueImports(file: string, source: string): ValueImport[] {
     ) {
       // import x = require("...")
       const ref = node.moduleReference.expression;
-      found.push(ts.isStringLiteralLike(ref) ? ref.text : COMPUTED);
+      add(ts.isStringLiteralLike(ref) ? ref.text : COMPUTED);
     } else if (ts.isCallExpression(node)) {
       const isDynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
@@ -205,18 +272,18 @@ function valueImports(file: string, source: string): ValueImport[] {
         // createRequire(import.meta.url)("...")
         isCreateRequire(node.expression);
       const spec = firstArg(node);
-      if (loader && spec !== null) found.push(spec);
+      if (loader && spec !== null) add(spec);
       // A require made by createRequire can be called anywhere later, so making one is
       // itself refused: nothing it loads could be checked.
-      if (isCreateRequire(node)) found.push(CREATE_REQUIRE);
+      if (isCreateRequire(node)) add(CREATE_REQUIRE);
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return found.map((specifier) => {
-    if (!specifier.startsWith(".")) return { file, specifier, target: specifier };
+  return found.map(({ specifier, names }) => {
+    if (!specifier.startsWith(".")) return { file, specifier, target: specifier, names };
     const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
-    return { file, specifier, target: sourceOf(resolved) };
+    return { file, specifier, target: sourceOf(resolved), names };
   });
 }
 
@@ -232,8 +299,32 @@ function sourceOf(file: string): string {
   return file;
 }
 
+/**
+ * What the rule says of an import made by `src/ui`: null when it is one of the named reads (or the
+ * read-only store handle), a reason when it takes a name that is not a named read (or is a
+ * forbidden module that has no named reads), undefined when the general rule decides.
+ */
+function uiViolation(imp: ValueImport): string | null | undefined {
+  if (imp.target === "node:sqlite") {
+    return imp.file === UI_OPENS_STORE ? null : "forbidden: opening the store directly";
+  }
+  const reads = UI_READS[imp.target];
+  if (reads !== undefined) {
+    const extra = imp.names.filter((n) => !reads.includes(n));
+    return extra.length === 0
+      ? null
+      : `forbidden: src/ui may only read from ${imp.target}; "${extra.join(", ")}" is not a named read`;
+  }
+  const forbidden = FORBIDDEN.find((rule) => imp.target.startsWith(rule.prefix));
+  return forbidden === undefined ? undefined : `forbidden: ${forbidden.why}`;
+}
+
 /** Why an import breaks the rule, or null when it is fine. */
 function violation(imp: ValueImport): string | null {
+  if (imp.file.startsWith("src/ui/")) {
+    const ui = uiViolation(imp);
+    if (ui !== undefined) return ui;
+  }
   const forbidden = FORBIDDEN.find((rule) => imp.target.startsWith(rule.prefix));
   if (forbidden !== undefined) return `forbidden: ${forbidden.why}`;
   if (imp.target === COMPUTED) return "a computed import cannot be checked";
@@ -336,6 +427,47 @@ describe("no bypass: the static import rule", () => {
     }
   });
 
+  it("the web page's server may read the store by name, and a direct write fails the rule", () => {
+    const files = coveredFiles();
+    expect(files).toContain("src/ui/changes.ts");
+    expect(files).toContain("src/ui/queries/review.ts");
+    const bad: [string, string][] = [
+      ["src/ui/changes.ts", 'import { reviseEntry } from "../storage/store.js";'],
+      [
+        "src/ui/queries/entries.ts",
+        'import { createEntry, getEntry } from "../../storage/store.js";',
+      ],
+      ["src/ui/queries/graph.ts", 'import * as store from "../../storage/store.js";'],
+      ["src/ui/changes.ts", 'import { decide } from "../learning/proposals.js";'],
+      ["src/ui/changes.ts", 'export { archiveEntry } from "../storage/store.js";'],
+      ["src/ui/changes.ts", 'import { openDb } from "../storage/db.js";'],
+      ["src/ui/changes.ts", 'import { DatabaseSync } from "node:sqlite";'],
+      ["src/ui/changes.ts", 'import { addCheckpoint } from "../sessions/ledger.js";'],
+      ["src/ui/queries/tree.ts", 'const m = await import("../../storage/store.js");'],
+    ];
+    for (const [file, line] of bad) {
+      expect(
+        valueImports(file, line)
+          .map(violation)
+          .some((p) => p !== null),
+        `${file}: ${line}`,
+      ).toBe(true);
+    }
+    const fine: [string, string][] = [
+      [
+        "src/ui/changes.ts",
+        'import { NotFoundError, getEntry, type OwnerCall } from "../storage/store.js";',
+      ],
+      ["src/ui/queries/entries.ts", 'import { getEntry } from "../../storage/store.js";'],
+      ["src/ui/read-db.ts", 'import { DatabaseSync } from "node:sqlite";'],
+      ["src/ui/changes.ts", 'import { sha256 } from "../safety/hash.js";'],
+      ["src/ui/changes.ts", 'import { labelledProposal } from "./queries/review.js";'],
+    ];
+    for (const [file, line] of fine) {
+      expect(valueImports(file, line).map(violation), `${file}: ${line}`).toEqual([null]);
+    }
+  });
+
   it("S8: .mts, .cts and .js files are scanned; tests are not", () => {
     for (const name of ["a.ts", "a.mts", "a.cts", "a.js", "a.mjs", "a.cjs"]) {
       expect(isCoveredSource(`src/mcp/${name}`), name).toBe(true);
@@ -433,7 +565,7 @@ const CLI_EXEMPT: Readonly<Record<string, string>> = {
     "json-merge and printed forms: edit a host's config file only (shown, then --yes); the claude-code form has rows",
   uninstall:
     "json-merge and printed forms: restore a host's config file only; the claude-code form has rows",
-  ui: "owner at a terminal only; starts a local server that opens the store read-only and writes nothing; owner actions arrive in later tasks and get rows then",
+  ui: "owner at a terminal only; starts a local server that reads the store on a read-only handle; every change it makes goes through the service's owner methods (src/ui/changes.ts), each confirmed by the owner, and is checked by the static rule above",
 };
 
 function cliRows(dir: string): Readonly<Record<string, readonly CliRow[]>> {

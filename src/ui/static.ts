@@ -2,9 +2,9 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 
-/** The only page rules: scripts and styles from this server alone, no framing, no base tag. */
+/** The only page rules: scripts and styles from this server alone, no framing, no base tag, no form posts. */
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -19,9 +19,16 @@ const TYPES: Readonly<Record<string, string>> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-const HEADERS = {
-  "content-security-policy": CSP,
+/** On every reply this server sends, the page, its files, the API and every error. */
+export const COMMON_HEADERS = {
   "x-content-type-options": "nosniff",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+} as const;
+
+const HEADERS = {
+  ...COMMON_HEADERS,
+  "content-security-policy": CSP,
   "referrer-policy": "no-referrer",
   "cache-control": "no-store",
 } as const;
@@ -43,6 +50,26 @@ function inside(root: string, relative: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Thrown when the built page is missing: `brain ui` says so at the terminal instead of serving a 503. */
+export class PageFilesMissingError extends Error {
+  constructor(readonly dir: string) {
+    super(
+      `The page files are missing (no index.html in ${dir}). Run "pnpm build:ui", then start brain ui again.`,
+    );
+  }
+}
+
+/** Checks that `staticDir` holds the built page's `index.html`. */
+export function assertPageFiles(staticDir: string): void {
+  let root: string;
+  try {
+    root = fs.realpathSync(path.resolve(staticDir));
+  } catch {
+    throw new PageFilesMissingError(staticDir);
+  }
+  if (inside(root, "index.html") === null) throw new PageFilesMissingError(staticDir);
 }
 
 /**

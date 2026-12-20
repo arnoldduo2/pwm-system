@@ -71,6 +71,7 @@ import { renderCaptureReport } from "../service/capture-report.js";
 import { renderPilotReport } from "../service/pilot-report.js";
 import { STORE_SCHEMA, createBrainService, type BrainService } from "../service/brain-service.js";
 import { PortInUseError, UiRunningError } from "../ui/lock.js";
+import { PageFilesMissingError } from "../ui/static.js";
 import type { StartUiOptions } from "../ui/types.js";
 import type { LinkChange } from "../memory/link-warnings.js";
 import type { OwnerQueueItem } from "../service/learning-ops.js";
@@ -355,8 +356,9 @@ const HELP = [
   "                                  [--supersede | --keep-both | --dispute]",
   '  brain reject <n> [--reason "..."] [--no-block]',
   "  brain undo <n>                  reverse an approval, or lift the block a rejection left",
-  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (read-only;",
-  "                                  needs a terminal; Enter prints a fresh link, Ctrl+C stops)",
+  "  brain ui [--port <n>] [--no-open]  open the local web page over your store (it reads the store",
+  "                                  and makes the owner changes you confirm there; needs a terminal;",
+  "                                  Enter prints a fresh link, Ctrl+C stops)",
   '  brain mark <entry-id> helpful|harmful [--severity 1-5] [--reason "..."]   your own feedback',
   "  brain confirm <entry-id>        you confirm an entry still holds: it is trusted more",
   "  brain contradict <entry-id>     you say an entry is wrong now: it is trusted less",
@@ -2077,7 +2079,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case "ui": {
         if (!ownerAtTerminal("brain ui")) return 2;
         const portText = flag("port");
-        if (portText !== undefined && !/^[0-9]{1,5}$/.test(portText)) {
+        if (
+          portText !== undefined &&
+          (!/^[0-9]{1,5}$/.test(portText) || Number(portText) > 65535)
+        ) {
           io.err("Usage: brain ui [--port <n>] [--no-open]");
           return 2;
         }
@@ -2099,7 +2104,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
             open: !args.switches.has("no-open"),
           });
         } catch (err) {
-          if (!(err instanceof UiRunningError) && !(err instanceof PortInUseError)) throw err;
+          if (
+            !(err instanceof UiRunningError) &&
+            !(err instanceof PortInUseError) &&
+            !(err instanceof PageFilesMissingError)
+          ) {
+            throw err;
+          }
           io.err(err.message);
           return 2;
         }
