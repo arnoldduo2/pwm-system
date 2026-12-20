@@ -36,16 +36,26 @@ export default tseslint.config(
         { property: "innerHTML", message: "Store text is shown as text, never as HTML." },
         { property: "outerHTML", message: "Store text is shown as text, never as HTML." },
         { property: "insertAdjacentHTML", message: "Store text is shown as text, never as HTML." },
+        ...["window", "globalThis", "self"].flatMap((object) =>
+          ["localStorage", "sessionStorage", "indexedDB"].map((property) => ({
+            object,
+            property,
+            message: "The secret lives in memory only: no browser storage.",
+          })),
+        ),
+        { object: "document", property: "cookie", message: "The page sets and reads no cookie." },
       ],
       "no-restricted-globals": [
         "error",
         { name: "localStorage", message: "The secret lives in memory only." },
         { name: "sessionStorage", message: "The secret lives in memory only." },
+        { name: "indexedDB", message: "The secret lives in memory only." },
       ],
     },
   },
   {
     files: ["**/*.test.ts", "**/*.test.tsx"],
-    rules: { "no-restricted-globals": "off" },
+    // Tests read storage and cookies to prove nothing was written there.
+    rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },
 );

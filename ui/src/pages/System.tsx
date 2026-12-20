@@ -338,13 +338,17 @@ function Facts({ data }: { readonly data: SystemReply }) {
               </tr>
               <tr>
                 <th scope="row">
-                  <Link to="/review">Review items, open</Link>
+                  <Link to="/review" state={{ tab: "items" }}>
+                    Review items, open
+                  </Link>
                 </th>
                 <td className="mono num">{store.openReviewItems}</td>
               </tr>
               <tr>
                 <th scope="row">
-                  <Link to="/proposals">Proposals, open</Link>
+                  <Link to="/proposals" state={{ tab: "pending" }}>
+                    Proposals, open
+                  </Link>
                 </th>
                 <td className="mono num">{store.openProposals}</td>
               </tr>
@@ -371,7 +375,9 @@ function Facts({ data }: { readonly data: SystemReply }) {
             <tbody>
               <tr>
                 <th scope="row">
-                  <Link to="/review">Notice board findings</Link>
+                  <Link to="/review" state={{ tab: "findings" }}>
+                    Notice board findings
+                  </Link>
                 </th>
                 <td className="mono num">up to {out.findingsMax}</td>
               </tr>

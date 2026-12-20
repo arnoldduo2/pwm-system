@@ -101,11 +101,14 @@ export function DocumentPage({ id }: { readonly id: string }) {
       <Refs id="document-sessions" title="Sessions" refs={sessions} />
       <Refs id="document-entries" title="Entries" refs={entries} />
       <section>
-        <h3>Content</h3>
+        <h3 id="document-content">Content</h3>
         {content === null ? (
           <p className="muted">The content is not held or cannot be shown.</p>
         ) : (
-          <pre className="doc-content">{content}</pre>
+          // It scrolls, so the keyboard must be able to reach it.
+          <pre className="doc-content" tabIndex={0} aria-labelledby="document-content">
+            {content}
+          </pre>
         )}
       </section>
     </article>

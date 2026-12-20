@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { ApiError, get } from "../api";
+import { useLocation } from "react-router";
+import { get } from "../api";
 import { proposalChange, type ChangeSpec } from "../changes";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CloseIcon, LockIcon } from "../components/icons";
@@ -18,8 +19,13 @@ const PLACEHOLDER = "sensitive proposal";
 
 type Load =
   | { readonly key: string; readonly status: "ready"; readonly reply: ProposalReply }
-  | { readonly key: string; readonly status: "unavailable" }
   | { readonly key: string; readonly status: "error"; readonly message: string };
+
+/** The tab a link asked for in the router's state (the system page's count does), or the first. */
+function askedTab(state: unknown): ProposalTab {
+  const tab = typeof state === "object" && state !== null && "tab" in state ? state.tab : null;
+  return PROPOSAL_TABS.find((t) => t.tab === tab)?.tab ?? "pending";
+}
 
 const firstLine = (text: string): string => {
   const line = text.split("\n", 1)[0] ?? "";
@@ -169,8 +175,17 @@ function Detail({ row, onClose }: { readonly row: ProposalRow; readonly onClose:
 export function Proposals() {
   const { project, refreshKey, report } = useShell();
   const baseId = useId();
-  const [tab, setTab] = useState<ProposalTab>("pending");
-  const [page, setPage] = useState(1);
+  const asked: unknown = useLocation().state;
+  const [tab, setTab] = useState<ProposalTab>(() => askedTab(asked));
+  // A page number belongs to the project it was turned in: another project starts at page 1.
+  const [paging, setPaging] = useState<{ project: string | null; page: number }>({
+    project,
+    page: 1,
+  });
+  const page = paging.project === project ? paging.page : 1;
+  const setPage = (next: number): void => {
+    setPaging({ project, page: next });
+  };
   const [openId, setOpenId] = useState<number | null>(null);
   const [load, setLoad] = useState<Load | null>(null);
   const [counts, setCounts] = useState<Readonly<Record<string, number>> | null>(null);
@@ -194,11 +209,6 @@ export function Proposals() {
       },
       (error: unknown) => {
         if (!live) return;
-        // An older build has no such route: an unknown address is "not available", not a failure.
-        if (error instanceof ApiError && error.code === "not-found") {
-          setLoad({ key, status: "unavailable" });
-          return;
-        }
         report(error);
         setLoad({ key, status: "error", message: describeError(error) });
       },
@@ -243,6 +253,9 @@ export function Proposals() {
   const rows = current?.status === "ready" ? current.reply.rows : [];
   const total = current?.status === "ready" ? current.reply.total : 0;
   const pages = current?.status === "ready" ? Math.max(1, current.reply.pages) : 1;
+  // A page past the end comes back with no rows (the last row of the last page was decided, or
+  // the list shrank): show the last page there is, never "no proposals" while some wait.
+  if (current?.status === "ready" && rows.length === 0 && page > pages) setPage(pages);
   const open = rows.find((r) => r.id === openId) ?? null;
   const tabId = (t: ProposalTab): string => `${baseId}-tab-${t}`;
 
@@ -284,11 +297,6 @@ export function Proposals() {
           {current === null && (
             <p role="status" className="pane-note">
               Loading proposals…
-            </p>
-          )}
-          {current?.status === "unavailable" && (
-            <p role="status" className="pane-note">
-              The proposals list is not available yet: this build of brain ui does not serve it.
             </p>
           )}
           {current?.status === "error" && (

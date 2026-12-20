@@ -42,7 +42,6 @@ const Graph = lazy(() => import("./pages/Graph").then((m) => ({ default: m.Graph
 const FULL_PAGE: Readonly<Record<string, string>> = {
   "no-secret": "Open a fresh link: press Enter in the terminal running brain ui.",
   "store-changed": "The store changed. Restart brain ui.",
-  "store-busy": "The store is busy. Retry.",
 };
 
 type Badge = "proposals" | "review";
@@ -141,7 +140,7 @@ function TopSearch() {
   );
 }
 
-function FullPage({ code, onRetry }: { readonly code: string; readonly onRetry: () => void }) {
+function FullPage({ code }: { readonly code: string }) {
   const message = FULL_PAGE[code] ?? "Something went wrong. Restart brain ui.";
   return (
     <main className="full-page">
@@ -149,11 +148,6 @@ function FullPage({ code, onRetry }: { readonly code: string; readonly onRetry: 
       <p role="alert" className="notice">
         {message}
       </p>
-      {code === "store-busy" && (
-        <button type="button" onClick={onRetry}>
-          Retry
-        </button>
-      )}
     </main>
   );
 }
@@ -165,6 +159,8 @@ export function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [status, setStatus] = useState<unknown>(null);
   const [said, setSaid] = useState("");
+  // A busy store passes: it is said in the pane, and whatever is open or typed stays.
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -183,9 +179,9 @@ export function App() {
   }, []);
 
   const report = useCallback((error: unknown) => {
-    if (error instanceof ApiError && error.code in FULL_PAGE) {
-      setGate({ phase: "blocked", code: error.code });
-    }
+    if (!(error instanceof ApiError)) return;
+    if (error.code in FULL_PAGE) setGate({ phase: "blocked", code: error.code });
+    else if (error.code === "store-busy") setBusy(true);
   }, []);
 
   useEffect(() => {
@@ -213,12 +209,10 @@ export function App() {
   }, [gate.phase, refreshKey, report]);
 
   const refresh = useCallback(() => {
+    // Every view loads again, and one that still finds the store busy says so again.
+    setBusy(false);
     setRefreshKey((n) => n + 1);
   }, []);
-  const retry = useCallback(() => {
-    setGate({ phase: "ready" });
-    refresh();
-  }, [refresh]);
 
   const announce = useCallback((message: string) => {
     setSaid(message);
@@ -238,7 +232,7 @@ export function App() {
       </main>
     );
   }
-  if (gate.phase === "blocked") return <FullPage code={gate.code} onRetry={retry} />;
+  if (gate.phase === "blocked") return <FullPage code={gate.code} />;
 
   return (
     <ShellContext value={shell}>
@@ -302,6 +296,16 @@ export function App() {
           </ul>
         </nav>
         <main id="main" tabIndex={-1}>
+          {busy && (
+            <div className="busy-note">
+              <p role="alert" className="notice">
+                The store is busy.
+              </p>
+              <button type="button" onClick={refresh}>
+                Retry
+              </button>
+            </div>
+          )}
           <Routes>
             <Route path="/" element={<Navigate to="/vault" replace />} />
             <Route path="/vault/*" element={<Vault />} />

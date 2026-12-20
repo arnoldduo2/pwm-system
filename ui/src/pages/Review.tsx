@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useLocation } from "react-router";
 import type {
   DisputeRow,
   EntryChangeAction,
@@ -26,6 +27,19 @@ import { useShell } from "../shell";
 import { useLoad, type Loaded } from "../useLoad";
 
 type Tab = "items" | "disputes" | "findings";
+
+/** The tab a link asked for in the router's state (the system page's counts do), or the first. */
+function askedTab(state: unknown): Tab {
+  const tab = typeof state === "object" && state !== null && "tab" in state ? state.tab : null;
+  return tab === "disputes" || tab === "findings" ? tab : "items";
+}
+
+/** Where the two paged lists stand, and the project those page numbers were turned in. */
+interface Paging {
+  readonly project: string | null;
+  readonly items: number;
+  readonly disputes: number;
+}
 
 const KIND_WORDS: Readonly<Record<string, string>> = {
   discovery: "proposal",
@@ -454,11 +468,11 @@ export function Review() {
   const { project } = useShell();
   const baseId = useId();
   const panelId = `${baseId}-panel`;
-  const [tab, setTab] = useState<Tab>("items");
-  const [pages, setPages] = useState<Readonly<Record<"items" | "disputes", number>>>({
-    items: 1,
-    disputes: 1,
-  });
+  const asked: unknown = useLocation().state;
+  const [tab, setTab] = useState<Tab>(() => askedTab(asked));
+  const [paging, setPaging] = useState<Paging>({ project, items: 1, disputes: 1 });
+  // A page number belongs to the project it was turned in: another project starts at page 1.
+  const pages: Paging = paging.project === project ? paging : { project, items: 1, disputes: 1 };
   const [open, setOpen] = useState<{ readonly tab: Tab; readonly id: number } | null>(null);
   const [spec, setSpec] = useState<ChangeSpec | null>(null);
 
@@ -472,6 +486,26 @@ export function Review() {
   const findings = useLoad<PageReply<FindingRow>>(
     project === null ? "/api/findings" : `/api/findings?project=${encodeURIComponent(project)}`,
   );
+
+  // A page past the end comes back with no rows (the last row of the last page was decided, or
+  // the list shrank): show the last page there is, never "nothing waits" while items wait.
+  const last = (load: Loaded<PageReply<unknown>> | undefined, page: number): number | null =>
+    load !== undefined &&
+    "data" in load &&
+    load.data.rows.length === 0 &&
+    load.data.pages >= 1 &&
+    page > load.data.pages
+      ? load.data.pages
+      : null;
+  const lastItems = last(items, pages.items);
+  const lastDisputes = last(disputes, pages.disputes);
+  if (lastItems !== null || lastDisputes !== null) {
+    setPaging({
+      project,
+      items: lastItems ?? pages.items,
+      disputes: lastDisputes ?? pages.disputes,
+    });
+  }
 
   const current = tab === "items" ? items : tab === "disputes" ? disputes : findings;
   const at = open !== null && open.tab === tab ? open.id : null;
@@ -492,7 +526,7 @@ export function Review() {
     setOpen(null);
   };
   const turn = (which: "items" | "disputes", page: number): void => {
-    setPages((now) => ({ ...now, [which]: page }));
+    setPaging({ ...pages, [which]: page });
     setOpen(null);
   };
 
@@ -517,6 +551,7 @@ export function Review() {
           ]}
           onChoose={(next) => {
             setTab(next);
+            setPaging({ project, items: 1, disputes: 1 });
             setOpen(null);
           }}
         />

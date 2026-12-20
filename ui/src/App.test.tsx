@@ -125,15 +125,88 @@ describe("app shell", () => {
     expect(alert.textContent).toBe("The store changed. Restart brain ui.");
   });
 
-  it("offers Retry on store-busy and loads again when pressed", async () => {
+  it("says store-busy in the pane, keeps the page, and loads again on Retry", async () => {
     connect.mockResolvedValue();
     get.mockRejectedValueOnce(new api.ApiError("store-busy")).mockResolvedValue([]);
     show();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("The store is busy. Retry.");
+    expect(alert.textContent).toBe("The store is busy.");
+    // The page is still there: the notice sits inside it.
+    expect(screen.getByRole("navigation", { name: "Pages" })).toBeTruthy();
+    expect(alert.closest("main")?.id).toBe("main");
+    const calls = get.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      expect(screen.getByRole("navigation", { name: "Pages" })).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
+    expect(get.mock.calls.length).toBeGreaterThan(calls);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("keeps an open dialog and what was typed in it when a call finds the store busy", async () => {
+    connect.mockResolvedValue();
+    let busy = false;
+    get.mockImplementation((path) => {
+      if (path.startsWith("/api/proposals")) {
+        return Promise.resolve({
+          rows: [
+            {
+              id: 7,
+              kind: "new-entry",
+              entryKind: "fact",
+              status: "open",
+              sensitive: false,
+              private: false,
+              text: "Keep the audit log",
+              target: null,
+              session: null,
+              host: null,
+              projectId: "p1",
+              createdAt: "2026-12-10T08:00:00Z",
+              decidedAt: null,
+              undone: false,
+              canUndo: false,
+            },
+          ],
+          page: 1,
+          pages: 1,
+          total: 1,
+          counts: { open: 1, approved: 0, rejected: 0, withdrawn: 0 },
+        } as never);
+      }
+      if (path.startsWith("/api/changes/preview")) {
+        if (busy) return Promise.reject(new api.ApiError("store-busy"));
+        return Promise.resolve({
+          shown: "Reject proposal 7",
+          shownHash: "h7",
+          warning: null,
+          sensitive: false,
+        } as never);
+      }
+      return Promise.resolve([] as never);
+    });
+    render(
+      <MemoryRouter initialEntries={["/proposals"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open proposal p7" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject proposal p7" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Reject proposal p7?" }));
+    await dialog.findByText("Reject proposal 7");
+    // The next call the dialog makes (the text for what was typed) finds the store busy.
+    busy = true;
+    const reason = dialog.getByLabelText<HTMLInputElement>("Reason (optional)");
+    fireEvent.change(reason, { target: { value: "seen before" } });
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([
+        "The store is busy.",
+        "The request failed (store-busy).",
+      ]);
+    });
+    // Nothing was replaced: the page, the dialog and the typed reason are all still there.
+    expect(screen.getByRole("navigation", { name: "Pages" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Reject proposal p7?" })).toBeTruthy();
+    expect(dialog.getByLabelText<HTMLInputElement>("Reason (optional)").value).toBe("seen before");
   });
 });

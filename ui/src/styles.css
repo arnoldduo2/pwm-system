@@ -589,6 +589,21 @@ main:focus {
   border-radius: var(--radius);
 }
 
+/* a passing state, said above the page: the page under it stays as it is */
+.busy-note {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 1.5rem 0;
+}
+
+.busy-note > .notice {
+  flex: 1;
+  margin: 0;
+}
+
 .pane-note {
   margin: 1rem 0;
   color: var(--text-2);
