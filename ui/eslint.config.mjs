@@ -2,7 +2,16 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "dist/**", "coverage/**"] },
+  {
+    ignores: [
+      "**/node_modules/**",
+      "dist/**",
+      "coverage/**",
+      "test-results/**",
+      "playwright-report/**",
+      "blob-report/**",
+    ],
+  },
   js.configs.recommended,
   {
     files: ["**/*.ts", "**/*.tsx"],
@@ -54,8 +63,9 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/*.test.ts", "**/*.test.tsx"],
-    // Tests read storage and cookies to prove nothing was written there.
+    files: ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.ts"],
+    // Tests read storage and cookies to prove nothing was written there, and the end-to-end
+    // run reads a control's markup to name it in a failure.
     rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },
 );

@@ -1,0 +1,4 @@
+# What a Playwright run leaves behind (pnpm e2e).
+test-results/
+playwright-report/
+blob-report/
