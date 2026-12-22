@@ -1,5 +1,8 @@
 import fs from "node:fs";
-import type { EvalCase, EvalSeed } from "../src/service/eval.js";
+import type { ContextPack } from "../src/domain/pack.js";
+import { renderPack } from "../src/render/pack-text.js";
+import { estimateTokens } from "../src/retrieval/tokens.js";
+import type { EvalCase, EvalResult, EvalSeed } from "../src/service/eval.js";
 import type { TestBrain } from "./helpers.js";
 
 // The blind set of wave 5a, loaded for a test. Read only: nothing under tests/fixtures/eval that
@@ -10,6 +13,17 @@ const json = (name: string): unknown =>
 
 export const blindSeed = (): EvalSeed => json("facts.json") as EvalSeed;
 export const blindCases = (): EvalCase[] => (json("cases.json") as { cases: EvalCase[] }).cases;
+
+/** The reminder lines of a pack, and what they added to the text a host injects. */
+export function remindersOf(pack: ContextPack): Pick<EvalResult, "reminded" | "reminderTokens"> {
+  const resolution = { ...pack.resolution };
+  delete (resolution as { omittedReminders?: unknown }).omittedReminders;
+  const without = renderPack({ ...pack, criticalReminders: [], resolution });
+  return {
+    reminded: (pack.criticalReminders ?? []).map((r) => r.id),
+    reminderTokens: estimateTokens(renderPack(pack)) - estimateTokens(without),
+  };
+}
 
 /**
  * Seed a test store with the facts and their triggers, then take back the reversed decisions,

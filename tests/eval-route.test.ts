@@ -2,9 +2,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { TUNING } from "../src/config/tuning.js";
-import { scoreRoutes, type RouteResult, type RouteScores } from "../src/service/eval.js";
+import {
+  scoreReminders,
+  scoreRoutes,
+  type RouteResult,
+  type RouteScores,
+} from "../src/service/eval.js";
 import { idsOf } from "../src/service/heldout.js";
 import { route } from "../src/service/router.js";
+import { remindersOf } from "./eval-world.js";
 import { cleanup, testBrain, tmpDir } from "./helpers.js";
 import {
   routeCases,
@@ -120,8 +126,10 @@ const packOf = (task: string, project: string | null) =>
   });
 const critical = new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
 
+const reminders: Parameters<typeof scoreReminders>[1][number][] = [];
 const results: RouteResult[] = routeCases().map((c) => {
   const pack = packOf(c.task, c.project);
+  reminders.push({ c, ids: idsOf(pack), ...remindersOf(pack) });
   const got = new Set(idsOf(pack));
   const missed = c.mustRetrieve.filter((id) => !got.has(id));
   return {
@@ -138,6 +146,18 @@ if (process.env["EVAL_WRITE_BASELINE"] === "1") {
   fs.writeFileSync(BASELINE, `${JSON.stringify(figures, null, 2)}\n`);
 }
 
+/** Reported only: a lane never counts a reminder as an entry returned. */
+function reminderLine(): string {
+  const s = scoreReminders(critical, reminders);
+  return (
+    `EVAL route reminders: critical_required ${String(s.criticalRequired)} ` +
+    `critical_missed ${String(s.criticalMissed)} ` +
+    `critical_missed_after_reminders ${String(s.criticalMissedAfterReminders)} ` +
+    `lines ${String(s.lines)} tokens ${String(s.tokens)} ` +
+    `(per pack: mean ${(s.tokens / reminders.length).toFixed(0)})`
+  );
+}
+
 /** The figures beside the owner's bars, and each wrong lane with whose fault it looks to be. */
 function scorecard(): string[] {
   const full = results.filter((r) => r.label === "full").length;
@@ -152,6 +172,7 @@ function scorecard(): string[] {
       `(${bar(figures.cheapWithCriticalMiss.length === 0)}) ` +
       `routine_where_full ${String(figures.routineWhereFull.length)} of ${String(full)} ` +
       `(${bar(share <= 0.1)}) reflex_given ${String(figures.reflexGiven.length)} of ${String(reflex)}`,
+    reminderLine(),
     ...results
       .filter((r) => r.lane !== r.label)
       .map(

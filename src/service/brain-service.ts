@@ -683,13 +683,19 @@ export function createBrainService(options: BrainServiceOptions): BrainService {
     };
   }
 
-  /** Give a pack whose critical constraints did not all fit a handle to every one left out. */
+  /**
+   * Give a pack whose critical constraints did not all fit a handle to every one left out: the
+   * ones the task matched first, then the ones it only had no reminder line for.
+   */
   function withContinuation(
     request: Where & { task: string; area?: string | undefined },
     pack: ContextPack,
     only?: readonly EntryType[],
   ): ContextPack {
-    const omitted = pack.resolution.overflowCritical ?? [];
+    const omitted = [
+      ...(pack.resolution.overflowCritical ?? []),
+      ...(pack.resolution.omittedReminders ?? []),
+    ];
     if (omitted.length === 0) return pack;
     const binding = continuationBinding(
       request,

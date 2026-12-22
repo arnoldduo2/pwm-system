@@ -96,6 +96,8 @@ interface Retrieval {
   readonly matchClass: string;
   readonly selected: readonly string[];
   readonly rejected: readonly string[];
+  /** Critical rules it only named in a reminder line: neither selected nor matched. */
+  readonly reminded: readonly string[];
 }
 
 export function createTraceOps(ctx: TraceContext): TraceOps {
@@ -138,7 +140,12 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
   };
 
   /** The retrieval behind an event: null when gone, "hidden" when this folder may not see it. */
-  const retrievalOf = (db: BrainDb, cwd: string, ref: string): Retrieval | "hidden" | null => {
+  const retrievalOf = (
+    db: BrainDb,
+    cwd: string,
+    ref: string,
+    detail: string,
+  ): Retrieval | "hidden" | null => {
     const r = db.sqlite.prepare("SELECT * FROM retrieval_trace WHERE id = ?").get(Number(ref));
     if (r === undefined) return null;
     if (
@@ -152,6 +159,9 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
       matchClass: text(r, "match_class"),
       selected: strings(text(r, "selected")),
       rejected: strings(text(r, "rejected")),
+      reminded: strings(
+        JSON.stringify((JSON.parse(detail) as { reminded?: unknown }).reminded ?? []),
+      ),
     };
   };
 
@@ -255,7 +265,10 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
         reason: `${id} was considered and left out by retrieval ${String(left.id)} (${left.matchClass})${state}`,
       };
     }
-    return { reason: `${id} was never matched by this task${state}` };
+    const named = retrievals.find((r) => r.reminded.includes(id));
+    const how =
+      named === undefined ? "" : `, only named in a reminder line by retrieval ${String(named.id)}`;
+    return { reason: `${id} was never matched by this task${how}${state}` };
   };
 
   return {
@@ -306,17 +319,20 @@ export function createTraceOps(ctx: TraceContext): TraceOps {
             const ref = textOrNull(e, "ref") ?? "";
             let line: string | null;
             if (kind === "retrieval") {
-              const found = retrievalOf(db, cwd, ref);
+              const found = retrievalOf(db, cwd, ref, text(e, "detail"));
               if (found === "hidden") line = null;
               else if (found === null) line = `retrieval ${ref}: the record is gone`;
               else {
                 retrievals.push(found);
                 const ids = found.selected.filter((id) => shown(db, cwd, id) !== null);
+                const reminded = found.reminded.filter((id) => shown(db, cwd, id) !== null);
                 hidden += found.selected.length - ids.length;
+                hidden += found.reminded.length - reminded.length;
                 line =
                   `retrieval ${String(found.id)} (${found.matchClass}): served ` +
                   `${ids.length === 0 ? "nothing" : ids.join(", ")}; ` +
-                  `left out ${String(found.rejected.length)}`;
+                  `left out ${String(found.rejected.length)}` +
+                  (reminded.length === 0 ? "" : `; reminded of ${reminded.join(", ")}`);
               }
             } else if (kind === "tool") {
               const tool = toolText(text(e, "detail"));

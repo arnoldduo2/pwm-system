@@ -45,19 +45,33 @@ const GET_CONTEXT_DESCRIPTION = [
   "and resolution.overflowCriticalCount gives the number: call continue_context with",
   "resolution.continuationHandle until it is complete, then read each id with get_entry before",
   "acting.",
+  "criticalReminders are critical rules in scope that did not match the task, one short line each:",
+  "read one with get_entry if it could apply. resolution.omittedRemindersCount says how many more",
+  "there are; the same continuation lists them after the ones that matched.",
 ].join(" ");
 
 /** What a model reads: the first omitted ids and the full count. The continuation has the rest. */
 function bounded(full: ContextPack): ContextPack {
   const pack = publicPack(full);
   const omitted = pack.resolution.overflowCritical ?? [];
-  if (omitted.length === 0) return pack;
+  const reminders = pack.resolution.omittedReminders ?? [];
+  if (omitted.length + reminders.length === 0) return pack;
   return {
     ...pack,
     resolution: {
       ...pack.resolution,
-      overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
-      overflowCriticalCount: omitted.length,
+      ...(omitted.length === 0
+        ? {}
+        : {
+            overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
+            overflowCriticalCount: omitted.length,
+          }),
+      ...(reminders.length === 0
+        ? {}
+        : {
+            omittedReminders: reminders.slice(0, TUNING.maxOverflowIds),
+            omittedRemindersCount: reminders.length,
+          }),
     },
   };
 }
@@ -394,7 +408,7 @@ export function createMcpServer(
     "continue_context",
     {
       description:
-        "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
+        "Get the ids of critical constraints that get_context or get_constraints matched but could not fit, then of those in scope that it had no reminder line for. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
       inputSchema: z.object({
         handle: z.string().trim().min(20),
         task: z.string().trim().min(1),

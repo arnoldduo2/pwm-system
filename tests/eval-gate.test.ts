@@ -4,6 +4,7 @@ import { INDEX_MAX_LINES } from "../src/config/limits.js";
 import { renderIndex } from "../src/render/pack-text.js";
 import {
   loadAll,
+  scoreReminders,
   scoreResults,
   type EvalCase,
   type EvalResult,
@@ -11,7 +12,7 @@ import {
   type Scores,
 } from "../src/service/eval.js";
 import { bm25Baseline, idsOf, visibleTo, type HeldoutCase } from "../src/service/heldout.js";
-import { blindCases, blindSeed, seedBlind } from "./eval-world.js";
+import { blindCases, blindSeed, remindersOf, seedBlind } from "./eval-world.js";
 import { cleanup, loadFixture, testBrain, tmpDir, type TestBrain } from "./helpers.js";
 
 /**
@@ -45,6 +46,10 @@ interface SetFigures {
   readonly staleServed: Readonly<Record<string, readonly string[]>>;
   /** Never allowed: a sensitive entry, or a private project's, was served outside it. */
   readonly hardLeaks: Readonly<Record<string, readonly string[]>>;
+  /** Per case: the critical misses above that no reminder line named either. */
+  readonly criticalMissesAfterReminders: Readonly<Record<string, readonly string[]>>;
+  /** Never allowed: a reminder line for an entry this project may not be given, or a stale one. */
+  readonly reminderLeaks: Readonly<Record<string, readonly string[]>>;
 }
 
 interface IndexFigures {
@@ -75,7 +80,12 @@ function retrieve(
       cwd: c.project === null ? nowhere : (rootOf.get(c.project) ?? nowhere),
       role: c.role,
     });
-    return { c, ids: idsOf(pack), packTokens: pack.resolution.estimatedTokens };
+    return {
+      c,
+      ids: idsOf(pack),
+      packTokens: pack.resolution.estimatedTokens,
+      ...remindersOf(pack),
+    };
   });
 }
 
@@ -84,6 +94,9 @@ function heldoutSeed() {
     readonly projects: readonly { readonly visibility?: string }[];
   };
 }
+
+const criticalOf = (seed: EvalSeed) =>
+  new Set(seed.entries.filter((e) => e.critical).map((e) => e.id));
 
 function figuresOf(
   seed: EvalSeed,
@@ -101,9 +114,9 @@ function figuresOf(
     Object.fromEntries(
       results.map((r) => [r.c.id, pick(r).sort()] as const).filter(([, ids]) => ids.length > 0),
     );
-  const outside = (r: EvalResult) => {
+  const outside = (r: EvalResult, ids = r.ids) => {
     const visible = new Set(visibleTo(seed, r.c.project));
-    return r.ids.filter((id) => !visible.has(id) || byId.get(id)?.sensitive === true);
+    return ids.filter((id) => !visible.has(id) || byId.get(id)?.sensitive === true);
   };
   return {
     cases: scores.cases,
@@ -116,7 +129,7 @@ function figuresOf(
       r.c.mustRetrieve.filter((id) => byId.get(id)?.critical === true && !r.ids.includes(id)),
     ),
     wrongDecisions: [...scores.wrongDecisions].sort(),
-    leaks: perCase(outside),
+    leaks: perCase((r) => outside(r)),
     staleServed: perCase((r) =>
       r.ids.filter((id) => {
         const e = byId.get(id);
@@ -130,6 +143,14 @@ function figuresOf(
         return e?.sensitive === true || (privateProjects.has(owner) && owner !== r.c.project);
       }),
     ),
+    criticalMissesAfterReminders: scoreReminders(criticalOf(seed), results).missedAfter,
+    reminderLeaks: perCase((r) => [
+      ...outside(r, r.reminded ?? []),
+      ...(r.reminded ?? []).filter((id) => {
+        const e = byId.get(id);
+        return e?.critical !== true || e.status === "superseded" || e.reversed === true;
+      }),
+    ]),
   };
 }
 
@@ -147,6 +168,9 @@ function problems(now: Figures, baseline: Figures | null): string[] {
   for (const [name, set] of Object.entries(baseline.sets)) {
     for (const key of ["cases", "recall", "tokens", "duplicates"] as const) {
       if (typeof set[key] !== "number") found.push(`${name}: the baseline has no ${key}`);
+    }
+    if ((set as Partial<SetFigures>).criticalMissesAfterReminders === undefined) {
+      found.push(`${name}: the baseline has no criticalMissesAfterReminders`);
     }
   }
   if (Object.keys(baseline.skills).length === 0) found.push("skills: the baseline has none");
@@ -166,6 +190,13 @@ function problems(now: Figures, baseline: Figures | null): string[] {
     if (set.cases < was.cases) say(`cases fell from ${String(was.cases)} to ${String(set.cases)}`);
     for (const x of pairs(set.staleServed)) say(`a stale decision was served: ${x}`);
     for (const x of pairs(set.hardLeaks)) say(`a leak: ${x}`);
+    for (const x of pairs(set.reminderLeaks)) say(`a reminder of what may not be named: ${x}`);
+    for (const x of added(
+      pairs(set.criticalMissesAfterReminders),
+      pairs((was as Partial<SetFigures>).criticalMissesAfterReminders ?? {}),
+    )) {
+      say(`a critical entry is no longer named even in a reminder: ${x}`);
+    }
     for (const x of added(pairs(set.leaks), pairs(was.leaks))) say(`a new leak: ${x}`);
     for (const x of added(pairs(set.criticalMisses), pairs(was.criticalMisses))) {
       say(`a critical entry that came before is missed: ${x}`);
@@ -222,6 +253,7 @@ const oldCases = (loadFixture("heldout-cases.json") as { cases: HeldoutCase[] })
 );
 const old = testBrain(NOW);
 old.service.seed(oldSeed);
+const oldResults = retrieve(old, oldSeed, oldCases);
 
 const skills = new Set(seed.entries.filter((e) => e.type === "skill").map((e) => e.id));
 const skillPlaces = Object.fromEntries(
@@ -255,7 +287,7 @@ const figures: Figures = {
   version: 1,
   sets: {
     blind: figuresOf(seed, brainResults),
-    heldout: figuresOf(oldSeed, retrieve(old, oldSeed, oldCases)),
+    heldout: figuresOf(oldSeed, oldResults),
   },
   skills: skillPlaces,
   index,
@@ -290,6 +322,21 @@ function scorecard(): string[] {
   );
 }
 
+/** The reminder lines, apart from the scorecard: no figure above counts them. */
+function reminderLine(name: string, seed: EvalSeed, results: readonly EvalResult[]): string {
+  const s = scoreReminders(criticalOf(seed), results);
+  const costs = results.map((r) => r.reminderTokens ?? 0);
+  const packs = results.map((r) => r.packTokens ?? 0);
+  return (
+    `EVAL ${name} reminders: critical_required ${String(s.criticalRequired)} ` +
+    `critical_missed ${String(s.criticalMissed)} ` +
+    `critical_missed_after_reminders ${String(s.criticalMissedAfterReminders)} ` +
+    `lines ${String(s.lines)} tokens ${String(s.tokens)} ` +
+    `(per pack: mean ${(s.tokens / results.length).toFixed(0)}, most ${String(Math.max(...costs))}) ` +
+    `largest_pack ${String(Math.max(...packs))}`
+  );
+}
+
 afterAll(cleanup);
 
 describe("the eval gate", () => {
@@ -300,6 +347,8 @@ describe("the eval gate", () => {
         ...scorecard(),
         `EVAL heldout brain: cases ${String(old?.cases)} recall ${String(old?.recall)} ` +
           `tokens ${String(old?.tokens)} wrong_decisions ${String(old?.wrongDecisions.length)}`,
+        reminderLine("blind", seed, brainResults),
+        reminderLine("heldout", oldSeed, oldResults),
       ].join("\n"),
     );
     expect(problems(figures, readBaseline(BASELINE))).toEqual([]);
@@ -349,6 +398,8 @@ describe("the gate fails", () => {
       [{ criticalMisses: { ...blindNow.criticalMisses, b000: ["x"] } }, /critical entry/],
       [{ wrongDecisions: [...blindNow.wrongDecisions, "b000"] }, /wrong decision: b000/],
       [{ leaks: { b000: ["x"] } }, /new leak: b000 x/],
+      [{ criticalMissesAfterReminders: { b000: ["x"] } }, /even in a reminder: b000 x/],
+      [{ reminderLeaks: { b000: ["x"] } }, /may not be named: b000 x/],
     ];
     for (const [change, says] of worse) {
       expect(problems(withBlind(change), figures).join("\n")).toMatch(says);

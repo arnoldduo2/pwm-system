@@ -35244,7 +35244,7 @@ function canonicalJson(value) {
 
 // src/domain/pack.ts
 function packHasContent(pack) {
-  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.notices?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
+  return pack.instanceCard.length > 0 || pack.subjectKit.length > 0 || (pack.criticalReminders?.length ?? 0) > 0 || (pack.resolution.omittedReminders?.length ?? 0) > 0 || pack.sessionDelta.length > 0 || pack.artifacts.length > 0 || (pack.position ?? null) !== null || (pack.sessionRecords?.length ?? 0) > 0 || (pack.recentActivity?.length ?? 0) > 0 || (pack.handoffs?.length ?? 0) > 0 || (pack.notices?.length ?? 0) > 0 || (pack.missing?.length ?? 0) > 0 || (pack.mentionedProjects?.length ?? 0) > 0 || (pack.resolution.overflowCritical?.length ?? 0) > 0 || pack.resolution.variantTraversalIncomplete === true;
 }
 function publicPack(pack) {
   const bare = (entry) => {
@@ -36287,6 +36287,12 @@ var TUNING = {
   maxPurposeChars: 160,
   /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
   maxOverflowIds: 20,
+  /**
+   * Reminder lines for critical rules in scope that the task did not match (owner, 2026-12-22):
+   * how much of a rule's text one shows, and what all of them may cost together, heading included.
+   */
+  reminderChars: 100,
+  reminderTokens: 300,
   // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
   /** The weight of a feedback event halves every this many days. */
   feedbackHalfLifeDays: 90,
@@ -38747,6 +38753,21 @@ function searchEntries(db, query, filter, limit = 60, criticalOnly = false, elig
     (r) => entryFromRow(db, r)
   );
 }
+function criticalEntries(db, eligible) {
+  return rows(
+    db,
+    `${ENTRY_SELECT}
+     WHERE e.state = 'active' AND r.status = 'approved' AND r.critical = 1 AND r.sensitive = 0
+     ORDER BY e.id`
+  ).filter(
+    (r) => eligible(
+      text(r, "scope"),
+      text(r, "scope_key"),
+      textOrNull(r, "project_id"),
+      text(r, "type")
+    )
+  ).map((r) => entryFromRow(db, r));
+}
 function countEntries(db) {
   return int2(row(db, "SELECT COUNT(*) AS n FROM entry WHERE state = 'active'") ?? {}, "n");
 }
@@ -40958,6 +40979,31 @@ function entryLine(entry) {
   const waiting = entry.unconfirmed === true ? " (unconfirmed)" : "";
   return `- ${entry.type}${flag2} [${entry.scope}${record4}] ${inline(entry.text)}${waiting}${rule}${runs}${dated(entry)}${check2}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
+var REMINDER_HEADING = "Critical rules in scope that did not match this task; if one could apply, read it with get_entry before acting:";
+function reminderLine(r) {
+  const from = r.takesEffect === void 0 ? "" : ` \u2014 takes effect ${inline(r.takesEffect)}`;
+  const doubt = r.disputed === true ? " \u2014 disputed" : "";
+  const harm = r.flagged === true ? " \u2014 reported harmful, under review" : "";
+  const cut2 = r.clipped === true ? "\u2026 [cut]" : "";
+  return `- ${inline(r.text)}${cut2}${from}${doubt}${harm} (${inline(r.id)})`;
+}
+function reminderLines(pack) {
+  const reminders = pack.criticalReminders ?? [];
+  if (reminders.length === 0) return [];
+  const { omittedReminders, omittedRemindersCount } = pack.resolution;
+  const left = omittedRemindersCount ?? omittedReminders?.length ?? 0;
+  return [
+    REMINDER_HEADING,
+    ...reminders.map(reminderLine),
+    ...left === 0 ? [] : [
+      `- ${String(left)} more not listed: call get_context with this task, then continue_context.`
+    ]
+  ];
+}
+function classNote(pack) {
+  const left = pack.resolution.omittedRemindersCount ?? pack.resolution.omittedReminders?.length ?? 0;
+  return left > 0 && (pack.criticalReminders?.length ?? 0) === 0 ? `+${String(left)} critical rules: get_context` : CLASS_NOTE[pack.resolution.matchClass] ?? "";
+}
 function positionLine(position) {
   const source = position.artifactId === null || position.changedAt === null ? "" : ` [${inline(position.artifactId)}, changed ${inline(position.changedAt.slice(0, 16).replace("T", " "))} UTC]`;
   return `- ${inline(position.text)}${source}`;
@@ -40997,7 +41043,7 @@ function renderPack(pack, extra = []) {
   const lines = [];
   const project = inline(pack.projectCard.name ?? "no registered project");
   const matchClass = pack.resolution.matchClass;
-  lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
+  lines.push(`Project: ${project}. Match: ${matchClass} (${classNote(pack)}).`);
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
   if ((pack.missing?.length ?? 0) > 0) lines.push(missingNote(pack.missing ?? []));
   if (pack.resolution.variantScanPerformed === true) {
@@ -41028,6 +41074,7 @@ function renderPack(pack, extra = []) {
   if (matchClass === "known-with-delta" && unresolved.length > 0) {
     lines.push(`Not covered by the above: ${unresolved.map(inline).join(", ")}.`);
   }
+  lines.push(...reminderLines(pack));
   if (pack.sessionDelta.length > 0) {
     lines.push(
       "Other sessions working on this now or recently (their own notes, not verified):",
@@ -45252,6 +45299,64 @@ function toPackEntry(s) {
     ...s.standing?.flagged === true ? { flagged: true } : {}
   };
 }
+function unnamedCritical(db, view, pack) {
+  const entries = [...pack.instanceCard, ...pack.subjectKit];
+  const named2 = /* @__PURE__ */ new Set([
+    ...entries.flatMap((e) => [e.id, ...e.otherVariants ?? []]),
+    ...pack.resolution.overflowCritical ?? []
+  ]);
+  const found = criticalEntries(db, eligibleFor(view)).filter((e) => !named2.has(e.id));
+  const standing = standingFor(db, found, db.now());
+  const unconfirmed = unconfirmedIds(
+    db,
+    found.map((e) => e.id)
+  );
+  return found.filter((e) => standing.get(e.id)?.suppressed !== true && !unconfirmed.has(e.id)).sort((a, b) => RUNG_ORDER[a.scope] - RUNG_ORDER[b.scope] || a.id.localeCompare(b.id));
+}
+function withReminders(db, view, pack) {
+  const rules = unnamedCritical(db, view, pack);
+  if (rules.length === 0) return pack;
+  const now = db.now();
+  const reminder = (e) => {
+    const whole = inline(e.text);
+    const text4 = whole.slice(0, TUNING.reminderChars).replace(/[\uD800-\uDBFF]$/, "");
+    const from = e.type === "decision" ? pendingFrom(db, e.id, now) : null;
+    return {
+      id: e.id,
+      trust: "approved-knowledge",
+      expansion: { tool: "get_entry", id: e.id },
+      text: text4,
+      ...text4 === whole ? {} : { clipped: true },
+      projectId: e.projectId,
+      ...from === null ? {} : { takesEffect: from.slice(0, 10) },
+      ...openDisputesOf(db, [e.id]).length === 0 ? {} : { disputed: true },
+      ...standingFor(db, [e], now).get(e.id)?.flagged === true ? { flagged: true } : {}
+    };
+  };
+  const build3 = (shown5) => {
+    const omitted = rules.slice(shown5.length).map((e) => e.id);
+    const next = {
+      ...pack,
+      ...shown5.length === 0 ? {} : { criticalReminders: [...shown5] },
+      resolution: {
+        ...pack.resolution,
+        ...omitted.length === 0 ? {} : { omittedReminders: omitted }
+      }
+    };
+    const estimatedTokens = estimateTokens(renderPack(next));
+    return { ...next, resolution: { ...next.resolution, estimatedTokens } };
+  };
+  let best = build3([]);
+  const shown4 = [];
+  for (const rule of rules) {
+    shown4.push(reminder(rule));
+    const next = build3(shown4);
+    if (estimateTokens(reminderLines(next).join("\n")) <= TUNING.reminderTokens && next.resolution.estimatedTokens <= pack.resolution.limits.maxTokens) {
+      best = next;
+    } else if (shown4.length < rules.length - 1) break;
+  }
+  return best;
+}
 function boundedFrame(request) {
   const frame = buildTaskFrame(request);
   return { ...frame, text: frame.text.slice(0, TUNING.maxEchoChars) };
@@ -45835,6 +45940,7 @@ function resolveContext(db, request) {
     }
     pack = build3(0);
   }
+  if (lookup === null) pack = withReminders(db, view, pack);
   if (request.passOnHandoffs === true) {
     try {
       markSeen(db, pack.handoffs ?? []);
@@ -45856,7 +45962,8 @@ function resolveContext(db, request) {
     const trace = boundTrace(db);
     if (row3 !== null && trace !== null) {
       briefly(db, () => {
-        traceEvent(db, trace, "retrieval", String(row3));
+        const reminded = (pack.criticalReminders ?? []).map((r) => r.id);
+        traceEvent(db, trace, "retrieval", String(row3), reminded.length === 0 ? {} : { reminded });
       });
     }
   }
@@ -51668,7 +51775,7 @@ function createTraceOps(ctx) {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
   };
-  const retrievalOf = (db, cwd, ref) => {
+  const retrievalOf = (db, cwd, ref, detail2) => {
     const r = db.sqlite.prepare("SELECT * FROM retrieval_trace WHERE id = ?").get(Number(ref));
     if (r === void 0) return null;
     if (!readable(db, cwd, textOrNull(r, "project_id")) || !readable(db, cwd, textOrNull(r, "lookup_project_id"))) {
@@ -51678,7 +51785,10 @@ function createTraceOps(ctx) {
       id: int2(r, "id"),
       matchClass: text(r, "match_class"),
       selected: strings3(text(r, "selected")),
-      rejected: strings3(text(r, "rejected"))
+      rejected: strings3(text(r, "rejected")),
+      reminded: strings3(
+        JSON.stringify(JSON.parse(detail2).reminded ?? [])
+      )
     };
   };
   const projectOf = (db, table, id) => {
@@ -51753,7 +51863,9 @@ function createTraceOps(ctx) {
         reason: `${id} was considered and left out by retrieval ${String(left.id)} (${left.matchClass})${state}`
       };
     }
-    return { reason: `${id} was never matched by this task${state}` };
+    const named2 = retrievals.find((r) => r.reminded.includes(id));
+    const how = named2 === void 0 ? "" : `, only named in a reminder line by retrieval ${String(named2.id)}`;
+    return { reason: `${id} was never matched by this task${how}${state}` };
   };
   return {
     listTraces(request) {
@@ -51797,14 +51909,16 @@ function createTraceOps(ctx) {
             const ref = textOrNull(e, "ref") ?? "";
             let line2;
             if (kind === "retrieval") {
-              const found = retrievalOf(db, cwd, ref);
+              const found = retrievalOf(db, cwd, ref, text(e, "detail"));
               if (found === "hidden") line2 = null;
               else if (found === null) line2 = `retrieval ${ref}: the record is gone`;
               else {
                 retrievals.push(found);
                 const ids3 = found.selected.filter((id) => shown4(db, cwd, id) !== null);
+                const reminded = found.reminded.filter((id) => shown4(db, cwd, id) !== null);
                 hidden += found.selected.length - ids3.length;
-                line2 = `retrieval ${String(found.id)} (${found.matchClass}): served ${ids3.length === 0 ? "nothing" : ids3.join(", ")}; left out ${String(found.rejected.length)}`;
+                hidden += found.reminded.length - reminded.length;
+                line2 = `retrieval ${String(found.id)} (${found.matchClass}): served ${ids3.length === 0 ? "nothing" : ids3.join(", ")}; left out ${String(found.rejected.length)}` + (reminded.length === 0 ? "" : `; reminded of ${reminded.join(", ")}`);
               }
             } else if (kind === "tool") {
               const tool = toolText(text(e, "detail"));
@@ -54380,7 +54494,10 @@ function createBrainService(options) {
     };
   }
   function withContinuation(request, pack, only) {
-    const omitted = pack.resolution.overflowCritical ?? [];
+    const omitted = [
+      ...pack.resolution.overflowCritical ?? [],
+      ...pack.resolution.omittedReminders ?? []
+    ];
     if (omitted.length === 0) return pack;
     const binding = continuationBinding(
       request,
@@ -57777,18 +57894,28 @@ var GET_CONTEXT_DESCRIPTION = [
   "When critical constraints do not fit, resolution.overflowCritical lists only some of their ids",
   "and resolution.overflowCriticalCount gives the number: call continue_context with",
   "resolution.continuationHandle until it is complete, then read each id with get_entry before",
-  "acting."
+  "acting.",
+  "criticalReminders are critical rules in scope that did not match the task, one short line each:",
+  "read one with get_entry if it could apply. resolution.omittedRemindersCount says how many more",
+  "there are; the same continuation lists them after the ones that matched."
 ].join(" ");
 function bounded(full) {
   const pack = publicPack(full);
   const omitted = pack.resolution.overflowCritical ?? [];
-  if (omitted.length === 0) return pack;
+  const reminders = pack.resolution.omittedReminders ?? [];
+  if (omitted.length + reminders.length === 0) return pack;
   return {
     ...pack,
     resolution: {
       ...pack.resolution,
-      overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
-      overflowCriticalCount: omitted.length
+      ...omitted.length === 0 ? {} : {
+        overflowCritical: omitted.slice(0, TUNING.maxOverflowIds),
+        overflowCriticalCount: omitted.length
+      },
+      ...reminders.length === 0 ? {} : {
+        omittedReminders: reminders.slice(0, TUNING.maxOverflowIds),
+        omittedRemindersCount: reminders.length
+      }
     }
   };
 }
@@ -57999,7 +58126,7 @@ function createMcpServer(service, launchCwd, processSessionId = crypto6.randomUU
   server.registerTool(
     "continue_context",
     {
-      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
+      description: "Get the ids of critical constraints that get_context or get_constraints matched but could not fit, then of those in scope that it had no reminder line for. Pass that result's continuationHandle as handle and its revisionWatermark as revision, with the same task, cwd, project, area and session. Returns { ids, next, complete, changed }: read each id with get_entry, and while complete is false call again with next as the handle. All pages of one result expire ten minutes after that result was made. When changed is true the stored knowledge has changed since that result: after draining, call get_context again.",
       inputSchema: object({
         handle: string2().trim().min(20),
         task: string2().trim().min(1),
@@ -58822,9 +58949,11 @@ function scoreCase(c, pack) {
   ];
   const actualClass = pack.denied ? "denied" : pack.resolution.matchClass;
   const allowed = /* @__PURE__ */ new Set([c.project, pack.lookup?.id ?? null]);
-  const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
-    (e) => e.projectId !== null && e.projectId !== void 0 && !allowed.has(e.projectId)
-  );
+  const leaked = [
+    ...pack.instanceCard,
+    ...pack.subjectKit,
+    ...pack.criticalReminders ?? []
+  ].filter((e) => e.projectId !== null && e.projectId !== void 0 && !allowed.has(e.projectId));
   const overflowed = pack.resolution.overflowCritical ?? [];
   const ordinaryOverCritical = overflowed.length === 0 ? [] : [...pack.instanceCard, ...pack.subjectKit].filter((e) => !e.critical).map((e) => e.id);
   return {

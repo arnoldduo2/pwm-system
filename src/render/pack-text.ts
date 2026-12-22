@@ -5,6 +5,7 @@ import type { Lane, Notice } from "../domain/pack.js";
 import {
   packHasContent,
   type ContextPack,
+  type CriticalReminder,
   type IndexLine,
   type MemoryIndex,
   type PackEntry,
@@ -153,6 +154,46 @@ function entryLine(entry: PackEntry): string {
   return `- ${entry.type}${flag} [${entry.scope}${record}] ${inline(entry.text)}${waiting}${rule}${runs}${dated(entry)}${check}${disputeNote(entry)}${harm}${previous}${variants} (${inline(entry.id)})`;
 }
 
+export const REMINDER_HEADING =
+  "Critical rules in scope that did not match this task; if one could apply, read it with get_entry before acting:";
+
+function reminderLine(r: CriticalReminder): string {
+  const from = r.takesEffect === undefined ? "" : ` — takes effect ${inline(r.takesEffect)}`;
+  const doubt = r.disputed === true ? " — disputed" : "";
+  const harm = r.flagged === true ? " — reported harmful, under review" : "";
+  const cut = r.clipped === true ? "… [cut]" : "";
+  return `- ${inline(r.text)}${cut}${from}${doubt}${harm} (${inline(r.id)})`;
+}
+
+/** The reminder block. With no line shown, the head line of the pack gives the count instead. */
+export function reminderLines(pack: ContextPack): string[] {
+  const reminders = pack.criticalReminders ?? [];
+  if (reminders.length === 0) return [];
+  const { omittedReminders, omittedRemindersCount } = pack.resolution;
+  const left = omittedRemindersCount ?? omittedReminders?.length ?? 0;
+  return [
+    REMINDER_HEADING,
+    ...reminders.map(reminderLine),
+    ...(left === 0
+      ? []
+      : [
+          `- ${String(left)} more not listed: call get_context with this task, then continue_context.`,
+        ]),
+  ];
+}
+
+/**
+ * What the head line says of the match. In a pack too full for any reminder line it says how many
+ * rules there are instead: that is no longer than any note it replaces, so it pushes nothing out.
+ */
+function classNote(pack: ContextPack): string {
+  const left =
+    pack.resolution.omittedRemindersCount ?? pack.resolution.omittedReminders?.length ?? 0;
+  return left > 0 && (pack.criticalReminders?.length ?? 0) === 0
+    ? `+${String(left)} critical rules: get_context`
+    : (CLASS_NOTE[pack.resolution.matchClass] ?? "");
+}
+
 function positionLine(position: ProjectPosition): string {
   const source =
     position.artifactId === null || position.changedAt === null
@@ -212,7 +253,7 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   const lines: string[] = [];
   const project = inline(pack.projectCard.name ?? "no registered project");
   const matchClass = pack.resolution.matchClass;
-  lines.push(`Project: ${project}. Match: ${matchClass} (${CLASS_NOTE[matchClass] ?? ""}).`);
+  lines.push(`Project: ${project}. Match: ${matchClass} (${classNote(pack)}).`);
   // What this host misses, inside the block and counted in the size limit.
   if (pack.capabilityNotice !== null) lines.push(inline(pack.capabilityNotice));
   if ((pack.missing?.length ?? 0) > 0) lines.push(missingNote(pack.missing ?? []));
@@ -244,6 +285,7 @@ export function renderPack(pack: ContextPack, extra: readonly string[] = []): st
   if (matchClass === "known-with-delta" && unresolved.length > 0) {
     lines.push(`Not covered by the above: ${unresolved.map(inline).join(", ")}.`);
   }
+  lines.push(...reminderLines(pack));
   if (pack.sessionDelta.length > 0) {
     lines.push(
       "Other sessions working on this now or recently (their own notes, not verified):",

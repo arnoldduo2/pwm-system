@@ -9,6 +9,7 @@ import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
 import { estimateTokens } from "../src/retrieval/tokens.js";
 import { route } from "../src/service/router.js";
 import { DB_FILENAME, openDb } from "../src/storage/db.js";
+import { remindersOf } from "./eval-world.js";
 import { cleanup } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
 
@@ -317,8 +318,9 @@ describe("a task that names another project", () => {
 
   it("stays so when the project's card is trimmed for size", () => {
     const w = named();
-    // A limit the pack without the card fills exactly.
-    const limit = task(w, "sweep quays").resolution.estimatedTokens;
+    // A limit the pack without the card, and without its reminder lines, fills exactly.
+    const plain = task(w, "sweep quays");
+    const limit = plain.resolution.estimatedTokens - (remindersOf(plain).reminderTokens ?? 0);
     const tight = w.with({ limits: { maxTokens: limit } });
     const pack = task(w, "sweep quays nightjar", tight);
     expect(pack.mentionedProjects).toEqual([]);

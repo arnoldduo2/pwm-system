@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   loadAll,
   missKind,
+  scoreReminders,
   scoreResults,
   type EvalCase,
   type EvalSeed,
@@ -151,6 +152,35 @@ describe("the measures", () => {
 
   it("refuses a result that names no entry", () => {
     expect(() => one(["nope"])).toThrow(/nope/);
+  });
+});
+
+describe("the reminder figures", () => {
+  const critical = new Set(["vat", "till", "pnpm"]);
+  const results = [
+    {
+      c: aCase({ mustRetrieve: ["vat", "ledger"] }),
+      ids: [],
+      reminded: ["vat"],
+      reminderTokens: 40,
+    },
+    { c: aCase({ id: "c2", mustRetrieve: ["till", "pnpm"] }), ids: ["pnpm"], reminded: ["vat"] },
+  ];
+
+  it("count a required critical rule as reached only by a line that names it", () => {
+    expect(scoreReminders(critical, results)).toEqual({
+      lines: 2,
+      tokens: 40,
+      criticalRequired: 3,
+      criticalMissed: 2,
+      criticalMissedAfterReminders: 1,
+      missedAfter: { c2: ["till"] },
+    });
+  });
+
+  it("change none of the figures for matched entries", () => {
+    const bare = results.map(({ c, ids }) => ({ c, ids }));
+    expect(scoreResults(seed, results)).toEqual(scoreResults(seed, bare));
   });
 });
 

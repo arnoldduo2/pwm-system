@@ -41,6 +41,52 @@ export interface EvalResult {
   readonly c: EvalCase;
   readonly ids: readonly string[];
   readonly packTokens?: number;
+  /** Critical rules named in a reminder line only. Never counted as retrieved. */
+  readonly reminded?: readonly string[];
+  /** What the reminder block added to the pack. */
+  readonly reminderTokens?: number;
+}
+
+/**
+ * Reminder lines (owner, 2026-12-22), on their own: no figure in `Scores` counts them. A rule
+ * that was only counted ("n more") is not delivered and stays missed here.
+ */
+export interface ReminderScores {
+  readonly lines: number;
+  /** Added to all packs together. */
+  readonly tokens: number;
+  readonly criticalRequired: number;
+  readonly criticalMissed: number;
+  readonly criticalMissedAfterReminders: number;
+  /** Per case: the required critical entries neither matched nor named in a line. */
+  readonly missedAfter: Readonly<Record<string, readonly string[]>>;
+}
+
+export function scoreReminders(
+  critical: ReadonlySet<string>,
+  results: readonly (Omit<EvalResult, "c"> & {
+    readonly c: Pick<HeldoutCase, "id" | "mustRetrieve">;
+  })[],
+): ReminderScores {
+  let criticalRequired = 0;
+  let criticalMissed = 0;
+  const missedAfter: Record<string, string[]> = {};
+  for (const { c, ids, reminded = [] } of results) {
+    const required = c.mustRetrieve.filter((id) => critical.has(id));
+    const missed = required.filter((id) => !ids.includes(id));
+    const after = missed.filter((id) => !reminded.includes(id));
+    criticalRequired += required.length;
+    criticalMissed += missed.length;
+    if (after.length > 0) missedAfter[c.id] = after.sort();
+  }
+  return {
+    lines: results.reduce((n, r) => n + (r.reminded?.length ?? 0), 0),
+    tokens: results.reduce((n, r) => n + (r.reminderTokens ?? 0), 0),
+    criticalRequired,
+    criticalMissed,
+    criticalMissedAfterReminders: Object.values(missedAfter).flat().length,
+    missedAfter,
+  };
 }
 
 export interface Scores {

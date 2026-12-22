@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/config/limits.js";
+import { TUNING } from "../src/config/tuning.js";
 import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
 
 // Every other test measures against these constants, so raising the cap or blanking the label
@@ -19,6 +20,10 @@ describe("pinned limits and labels", () => {
       maxHandoffs: 3,
       maxNotices: 3,
     });
+  });
+
+  it("keeps the reminder lines of critical rules short", () => {
+    expect([TUNING.reminderChars, TUNING.reminderTokens]).toEqual([100, 300]);
   });
 
   it("keeps the data label on injected context", () => {

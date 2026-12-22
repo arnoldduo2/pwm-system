@@ -102,6 +102,25 @@ export interface PackEntry {
   readonly unconfirmed?: true;
 }
 
+/**
+ * One short line for a critical rule that applies here by scope and that the task did not match.
+ * A pointer, not a match: it changes neither the match class nor what was selected.
+ */
+export interface CriticalReminder {
+  readonly trust?: "approved-knowledge";
+  readonly expansion?: { readonly tool: "get_entry"; readonly id: string };
+  readonly id: string;
+  /** The start of the rule, on one line. */
+  readonly text: string;
+  /** Set when `text` is not the whole rule. */
+  readonly clipped?: true;
+  readonly projectId: string | null;
+  /** A decision accepted for a later date: the date. */
+  readonly takesEffect?: string;
+  readonly disputed?: true;
+  readonly flagged?: true;
+}
+
 /** One line of the memory index: task phrases and the entries they point at. */
 export interface IndexLine {
   readonly triggers: readonly string[];
@@ -205,6 +224,10 @@ export interface Resolution {
   readonly overflowCritical?: readonly string[];
   /** How many did not fit. Set where a model reads the result and the list above is cut. */
   readonly overflowCriticalCount?: number;
+  /** Critical rules in scope that the task did not match and that got no reminder line. */
+  readonly omittedReminders?: readonly string[];
+  /** How many got none. Set where a model reads the result and the list above is cut. */
+  readonly omittedRemindersCount?: number;
   /** Parts of the task that nothing in the store covers. */
   readonly unresolved?: readonly string[];
 }
@@ -239,6 +262,8 @@ export interface ContextPack {
   readonly instanceCard: readonly PackEntry[];
   readonly projectCard: ProjectCard;
   readonly subjectKit: readonly PackEntry[];
+  /** Critical rules in scope that did not match the task, one short line each. */
+  readonly criticalReminders?: readonly CriticalReminder[];
   readonly sessionDelta: readonly SessionItem[];
   readonly artifacts: readonly ArtifactPointer[];
   /** Set for a status or progress question, when the project's memory files say anything. */
@@ -264,6 +289,8 @@ export function packHasContent(pack: ContextPack): boolean {
   return (
     pack.instanceCard.length > 0 ||
     pack.subjectKit.length > 0 ||
+    (pack.criticalReminders?.length ?? 0) > 0 ||
+    (pack.resolution.omittedReminders?.length ?? 0) > 0 ||
     pack.sessionDelta.length > 0 ||
     pack.artifacts.length > 0 ||
     (pack.position ?? null) !== null ||

@@ -560,6 +560,15 @@ Rules for what a session writes:
 - Limits: 1,500 tokens per pack, at most eight durable entries of which at most five are not critical, three
   session items, two artifact pointers.
 - Critical constraints are never silently truncated; if they cannot fit, the pack returns an explicit overflow.
+- Every pack also carries one short **reminder line**, with the entry id, for each critical rule that applies by
+  scope but that the task did not match (owner decision 2026-12-22, replacing that of 2026-12-16 not to put
+  critical rules in every pack). It is the first 100 characters, marked when cut, under a heading that says these
+  did not match; the full text is read with `get_entry`. The lines cost at most about 300 tokens, inside the
+  1,500, nearest scope first. They are added after everything else, so they never displace it; when some do not
+  fit the pack gives their number, and `continue_context` after `get_context` lists every one. The rules are those
+  for a matched critical entry: never sensitive, replaced, unconfirmed or of another project or area. A lookup of
+  another project carries none. They do not change the match class or the lane, and the trace lists them apart
+  from what was served.
 - A non-critical entry with an effective confidence below 2 is left out of packs and the index. It stays
   readable on request and in search.
 - Matches are ordered by match strength, scope and shared words, then where the knowledge came from (stated,

@@ -4,6 +4,7 @@ import type { EntryRecord, EntryType, ProjectRecord } from "../domain/entry.js";
 import type {
   ArtifactPointer,
   ContextPack,
+  CriticalReminder,
   MatchClass,
   PackEntry,
   ProjectCard,
@@ -29,6 +30,7 @@ import {
   addTraceBestEffort,
   areaKeys,
   artifactSearchText,
+  criticalEntries,
   findProjects,
   getEntry,
   getProject,
@@ -47,10 +49,10 @@ import { noticesFor } from "../learning/board.js";
 import { pendingFrom } from "../memory/decisions.js";
 import { knownRole, roleWords } from "./roles.js";
 import { handoffsToShow, markSeen } from "../sessions/handoff.js";
-import { isUnconfirmed } from "../storage/learn-write.js";
+import { isUnconfirmed, unconfirmedIds } from "../storage/learn-write.js";
 import { cachedLinks } from "../storage/links.js";
 import { isActionWord, tokenize, topicTokens, words } from "../text/tokens.js";
-import { renderPack } from "../render/pack-text.js";
+import { inline, reminderLines, renderPack } from "../render/pack-text.js";
 import {
   askedPhase,
   matchingActivity,
@@ -390,6 +392,82 @@ function toPackEntry(s: Scored): PackEntry {
       : { maturity: s.standing.maturity }),
     ...(s.standing?.flagged === true ? { flagged: true } : {}),
   };
+}
+
+/**
+ * Critical rules that apply here by scope and that the pack does not name, nearest scope first.
+ * They pass every check a matched critical entry passes. Unconfirmed ones are never critical.
+ */
+function unnamedCritical(db: BrainDb, view: EligibleView, pack: ContextPack): EntryRecord[] {
+  const entries = [...pack.instanceCard, ...pack.subjectKit];
+  const named = new Set([
+    ...entries.flatMap((e) => [e.id, ...(e.otherVariants ?? [])]),
+    ...(pack.resolution.overflowCritical ?? []),
+  ]);
+  const found = criticalEntries(db, eligibleFor(view)).filter((e) => !named.has(e.id));
+  const standing = standingFor(db, found, db.now());
+  const unconfirmed = unconfirmedIds(
+    db,
+    found.map((e) => e.id),
+  );
+  return found
+    .filter((e) => standing.get(e.id)?.suppressed !== true && !unconfirmed.has(e.id))
+    .sort((a, b) => RUNG_ORDER[a.scope] - RUNG_ORDER[b.scope] || a.id.localeCompare(b.id));
+}
+
+/**
+ * Add one short line for each critical rule the finished pack does not name (owner, 2026-12-22),
+ * as far as the room left allows; the rest are counted. The pack is complete before this runs and
+ * the count costs no room, so a reminder never displaces anything.
+ */
+function withReminders(db: BrainDb, view: EligibleView, pack: ContextPack): ContextPack {
+  const rules = unnamedCritical(db, view, pack);
+  if (rules.length === 0) return pack;
+  const now = db.now();
+  const reminder = (e: EntryRecord): CriticalReminder => {
+    const whole = inline(e.text);
+    // Never half a character at the cut.
+    const text = whole.slice(0, TUNING.reminderChars).replace(/[\uD800-\uDBFF]$/, "");
+    const from = e.type === "decision" ? pendingFrom(db, e.id, now) : null;
+    return {
+      id: e.id,
+      trust: "approved-knowledge",
+      expansion: { tool: "get_entry", id: e.id },
+      text,
+      ...(text === whole ? {} : { clipped: true as const }),
+      projectId: e.projectId,
+      ...(from === null ? {} : { takesEffect: from.slice(0, 10) }),
+      ...(openDisputesOf(db, [e.id]).length === 0 ? {} : { disputed: true as const }),
+      ...(standingFor(db, [e], now).get(e.id)?.flagged === true ? { flagged: true as const } : {}),
+    };
+  };
+  const build = (shown: readonly CriticalReminder[]): ContextPack => {
+    const omitted = rules.slice(shown.length).map((e) => e.id);
+    const next: ContextPack = {
+      ...pack,
+      ...(shown.length === 0 ? {} : { criticalReminders: [...shown] }),
+      resolution: {
+        ...pack.resolution,
+        ...(omitted.length === 0 ? {} : { omittedReminders: omitted }),
+      },
+    };
+    const estimatedTokens = estimateTokens(renderPack(next));
+    return { ...next, resolution: { ...next.resolution, estimatedTokens } };
+  };
+  let best = build([]);
+  const shown: CriticalReminder[] = [];
+  for (const rule of rules) {
+    shown.push(reminder(rule));
+    const next = build(shown);
+    if (
+      estimateTokens(reminderLines(next).join("\n")) <= TUNING.reminderTokens &&
+      next.resolution.estimatedTokens <= pack.resolution.limits.maxTokens
+    ) {
+      best = next;
+      // The last rule takes the place of the count line, so it is tried even one step over.
+    } else if (shown.length < rules.length - 1) break;
+  }
+  return best;
 }
 
 /** The task frame, with the echoed task text kept short however long the prompt was. */
@@ -1192,6 +1270,9 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     pack = build(0);
   }
 
+  // Another project's rules do not bind this session: a lookup of one carries no reminders.
+  if (lookup === null) pack = withReminders(db, view, pack);
+
   if (request.passOnHandoffs === true) {
     try {
       markSeen(db, pack.handoffs ?? []);
@@ -1215,7 +1296,8 @@ export function resolveContext(db: BrainDb, request: ResolveRequest): ContextPac
     const trace = boundTrace(db);
     if (row !== null && trace !== null) {
       briefly(db, () => {
-        traceEvent(db, trace, "retrieval", String(row));
+        const reminded = (pack.criticalReminders ?? []).map((r) => r.id);
+        traceEvent(db, trace, "retrieval", String(row), reminded.length === 0 ? {} : { reminded });
       });
     }
   }

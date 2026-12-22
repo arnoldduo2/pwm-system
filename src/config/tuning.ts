@@ -35,6 +35,12 @@ export const TUNING = {
   maxPurposeChars: 160,
   /** How many omitted critical ids a tool result lists; the continuation covers all of them. */
   maxOverflowIds: 20,
+  /**
+   * Reminder lines for critical rules in scope that the task did not match (owner, 2026-12-22):
+   * how much of a rule's text one shows, and what all of them may cost together, heading included.
+   */
+  reminderChars: 100,
+  reminderTokens: 300,
 
   // --- Learning (Phase 3). Provisional: see the design note of 2026-11-20, section C4. ---
   /** The weight of a feedback event halves every this many days. */

@@ -972,6 +972,28 @@ export function searchEntries(
   );
 }
 
+/** Every approved critical entry in use that `eligible` lets through. None is sensitive. */
+export function criticalEntries(
+  db: BrainDb,
+  eligible: (scope: string, scopeKey: string, projectId: string | null, type: string) => boolean,
+): EntryRecord[] {
+  return rows(
+    db,
+    `${ENTRY_SELECT}
+     WHERE e.state = 'active' AND r.status = 'approved' AND r.critical = 1 AND r.sensitive = 0
+     ORDER BY e.id`,
+  )
+    .filter((r) =>
+      eligible(
+        text(r, "scope"),
+        text(r, "scope_key"),
+        textOrNull(r, "project_id"),
+        text(r, "type"),
+      ),
+    )
+    .map((r) => entryFromRow(db, r));
+}
+
 export function countEntries(db: BrainDb): number {
   return int(row(db, "SELECT COUNT(*) AS n FROM entry WHERE state = 'active'") ?? {}, "n");
 }

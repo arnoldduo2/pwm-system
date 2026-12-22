@@ -104,9 +104,11 @@ export function scoreCase(c: BenchmarkCase, pack: ContextPack): CaseResult {
   ];
   const actualClass = pack.denied ? "denied" : pack.resolution.matchClass;
   const allowed = new Set([c.project, pack.lookup?.id ?? null]);
-  const leaked = [...pack.instanceCard, ...pack.subjectKit].filter(
-    (e) => e.projectId !== null && e.projectId !== undefined && !allowed.has(e.projectId),
-  );
+  const leaked = [
+    ...pack.instanceCard,
+    ...pack.subjectKit,
+    ...(pack.criticalReminders ?? []),
+  ].filter((e) => e.projectId !== null && e.projectId !== undefined && !allowed.has(e.projectId));
   // Critical constraints go first, so a tight budget squeezes them out last.
   const overflowed = pack.resolution.overflowCritical ?? [];
   const ordinaryOverCritical =

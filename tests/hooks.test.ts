@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS } from "../src/config/limits.js";
 import { capabilityLevel } from "../src/plugins/contract/host-adapter.js";
 import { createClaudeCodeAdapter } from "../src/plugins/claude-code/hooks.js";
-import { DATA_LABEL, END_LABEL } from "../src/render/pack-text.js";
+import { DATA_LABEL, END_LABEL, REMINDER_HEADING } from "../src/render/pack-text.js";
 import { createBrainService, type BrainService } from "../src/service/brain-service.js";
 import { cleanup, loadFixture, testBrain, tmpDir } from "./helpers.js";
 import { learningWorld, type LearningWorld } from "./learning-world.js";
@@ -43,10 +43,17 @@ describe("Claude Code hook adapter", () => {
     expect(out.length).toBeLessThanOrEqual(DEFAULT_LIMITS.maxTokens * 4);
   });
 
-  it("prints nothing when nothing is known for the prompt", () => {
+  it("prints only the reminder lines when nothing matches the prompt, and nothing without them", () => {
     const adapter = createClaudeCodeAdapter(seeded().service, ".");
     const input = JSON.stringify({ prompt: "what is the capital of Peru?", cwd: tmpDir() });
-    expect(adapter.handle("user-prompt-submit", input)).toBe("");
+    // The critical rules of the instance, and of no project: the folder is in none.
+    const [label, head, heading, ...rest] = adapter.handle("user-prompt-submit", input).split("\n");
+    expect(label).toBe(DATA_LABEL);
+    expect(head).toMatch(/^Project: no registered project\. Match: novel /);
+    expect(heading).toBe(REMINDER_HEADING);
+    expect(rest.pop()).toBe(END_LABEL);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const line of rest) expect(line).toMatch(/^- .+ \(inst-[a-z-]+\)$/);
     expect(
       createClaudeCodeAdapter(testBrain().service, ".").handle("user-prompt-submit", input),
     ).toBe("");
