@@ -5,6 +5,13 @@ Built 2026-12-20 on branches `wave6/brain-ui` (server: `src/ui/`, root `tests/ui
 Design: `docs/superpowers/specs/2026-12-20-brain-ui-design.md`. Not merged into `phase/P0-discovery`, not pushed,
 not live. No store migration. The root package gained no dependency.
 
+**Update, 2026-12-22.** Merged into `phase/P0-discovery` and live since 2026-12-20. For alpha.3 the design pictures
+were taken out of the unpublished history, which changed the id of `1672830` and of every commit built on it. The ids
+in this file are the old ones. Old to new: `1672830` `abbff54`, `0584d9c` `883e69e`, `4ce5499` `e649763`, `05d6f39` `5b85f51`,
+`956c01c` `3ea7d43`, `4f146df` `56a179f`, `58ea850` `cf23c0e`, `8b8227e` `b4a4941`, `d8d5db0` `dfa6634`, `67470d6`
+`3233221`, `c80212f` `103f186`, `2a91683` `8bcc84a`, `6bb525a` `4b53041`, `a6ed661` `0e49c00`; in the two retrieval
+notes, `cad9135` `fe1f6d9` and `bd02c36` `9ea209d`.
+
 This note covers the front-end side and plan Task 12, Steps 1 to 5. The server side has its own notes in the
 server session's report. **Step 6, the rehearsal on a copy of the real store, has not been run: it is the
 owner's step, and its result belongs at the end of this file.**
