@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Project Brain logo">
+  <defs>
+    <radialGradient id="bg-glow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#1b2540" />
+      <stop offset="55%" stop-color="#101420" />
+      <stop offset="100%" stop-color="#0b0d11" />
+    </radialGradient>
+
+    <linearGradient id="glass-shell" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#3c4c6e" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#1d2638" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#2c3a57" stop-opacity="0.65" />
+    </linearGradient>
+
+    <linearGradient id="rim-stroke" x1="10%" y1="10%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#5aa9ff" />
+      <stop offset="50%" stop-color="#b3a8ff" />
+      <stop offset="100%" stop-color="#3dd6c6" />
+    </linearGradient>
+
+    <linearGradient id="prefrontal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b3a8ff" />
+      <stop offset="55%" stop-color="#8b7cf6" />
+      <stop offset="100%" stop-color="#5aa9ff" />
+    </linearGradient>
+
+    <linearGradient id="temporal-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#00e5ff" />
+      <stop offset="100%" stop-color="#3dd6c6" />
+    </linearGradient>
+
+    <linearGradient id="visual-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2708a" />
+      <stop offset="50%" stop-color="#5aa9ff" />
+      <stop offset="100%" stop-color="#00e5ff" />
+    </linearGradient>
+
+    <radialGradient id="hippocampus-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fff4cc" />
+      <stop offset="40%" stop-color="#f5b454" />
+      <stop offset="100%" stop-color="#f5b454" stop-opacity="0" />
+    </radialGradient>
+
+    <filter id="neon" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="core-glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded obsidian badge -->
+  <rect width="512" height="512" rx="112" fill="url(#bg-glow)" />
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="#252a34" stroke-width="2" />
+
+  <!-- Cerebellum & brainstem (rear-lower) -->
+  <path
+    d="M138 318 C134 352 165 378 214 374 C236 372 252 358 260 342 L252 322 C222 332 174 330 138 318 Z"
+    fill="#182030"
+    stroke="#687898"
+    stroke-width="3.5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M150 340 Q196 348 242 336 M158 354 Q198 360 236 350"
+    fill="none"
+    stroke="#475878"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M214 373 C214 398 205 418 197 434 C205 438 217 438 224 431 C234 414 244 390 256 352"
+    fill="#151c2b"
+    stroke="#5aa9ff"
+    stroke-opacity="0.7"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Main cerebrum silhouette (facing right) -->
+  <path
+    d="M116 294
+       C92 268 88 226 106 188
+       C118 150 154 114 202 102
+       C246 90 302 92 346 114
+       C388 134 416 174 416 218
+       C416 254 394 282 358 292
+       C348 318 320 338 286 336
+       C262 334 246 322 222 322
+       C186 322 142 320 116 294 Z"
+    fill="url(#glass-shell)"
+    stroke="url(#rim-stroke)"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Subtle cortical folds (sulci) -->
+  <g fill="none" stroke="#7d90b8" stroke-opacity="0.32" stroke-width="3.5" stroke-linecap="round">
+    <path d="M254 102 C252 138 268 164 294 176" />
+    <path d="M180 124 C188 154 214 174 248 176" />
+    <path d="M326 122 C314 150 326 178 358 190" />
+    <path d="M150 226 C186 210 234 210 276 226 C310 238 334 238 360 228" />
+  </g>
+
+  <!-- Visual Cortex / Occipital Lobe circuits (rear-left: cobalt blue + rose) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#neon)">
+    <path d="M118 242 L144 216 L176 216 L216 258" stroke="url(#visual-grad)" stroke-width="5" />
+    <path d="M140 278 L168 250 L168 182 L198 152" stroke="#5aa9ff" stroke-width="4.5" />
+    <path d="M154 292 L182 292 L214 268" stroke="#f2708a" stroke-width="4.5" />
+    <circle cx="118" cy="242" r="6" fill="#5aa9ff" />
+    <circle cx="140" cy="278" r="6" fill="#f2708a" />
+    <circle cx="198" cy="152" r="6" fill="#5aa9ff" />
+    <circle cx="154" cy="292" r="5.5" fill="#f2708a" />
+  </g>
+
+  <!-- Prefrontal Cortex circuits (front-right: electric violet + neon blue) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#neon)">
+    <path d="M268 244 L310 202 L352 202 L386 176" stroke="url(#prefrontal-grad)" stroke-width="5" />
+    <path d="M294 140 L338 140 L368 170 L368 226 L338 256" stroke="#8b7cf6" stroke-width="4.5" />
+    <path d="M336 202 L392 222" stroke="#b3a8ff" stroke-width="4" />
+    <path d="M276 178 L302 152 L322 152" stroke="#5aa9ff" stroke-width="4" />
+    <circle cx="294" cy="140" r="6" fill="#b3a8ff" />
+    <circle cx="386" cy="176" r="6.5" fill="#8b7cf6" />
+    <circle cx="392" cy="222" r="6" fill="#b3a8ff" />
+    <circle cx="338" cy="256" r="5.5" fill="#5aa9ff" />
+  </g>
+
+  <!-- Temporal Lobe / Memory Layer pathways (electric cyan / teal) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#neon)">
+    <path d="M188 264 L228 264" stroke="url(#temporal-grad)" stroke-width="5" />
+    <path d="M268 264 L318 264 L334 280" stroke="url(#temporal-grad)" stroke-width="5" />
+    <path d="M248 240 L248 198 L224 174" stroke="#00e5ff" stroke-width="4.5" />
+    <path d="M248 288 L248 310 L282 310" stroke="#3dd6c6" stroke-width="4.5" />
+    <path d="M236 286 L236 344 L218 402" stroke="#5aa9ff" stroke-width="3.5" />
+    <circle cx="224" cy="174" r="6" fill="#00e5ff" />
+    <circle cx="334" cy="280" r="6" fill="#3dd6c6" />
+    <circle cx="282" cy="310" r="5.5" fill="#3dd6c6" />
+    <circle cx="218" cy="402" r="5" fill="#5aa9ff" />
+  </g>
+
+  <!-- Hippocampus Memory Core (glowing golden-amber AI chip) -->
+  <g filter="url(#core-glow)">
+    <circle cx="248" cy="264" r="34" fill="url(#hippocampus-glow)" />
+    <rect x="233" y="249" width="30" height="30" rx="7" fill="#f5b454" stroke="#fff4cc" stroke-width="3" />
+    <rect x="241" y="257" width="14" height="14" rx="3" fill="#fff8dc" />
+  </g>
+</svg>

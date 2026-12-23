@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141a2b" />
+      <stop offset="100%" stop-color="#0b0d11" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5aa9ff" />
+      <stop offset="50%" stop-color="#8b7cf6" />
+      <stop offset="100%" stop-color="#3dd6c6" />
+    </linearGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="14" fill="url(#bg)" />
+
+  <!-- Brain silhouette (facing right, bold & legible at 16px) -->
+  <path
+    d="M15 39
+       C10 34 10 24 16 18
+       C20 12 28 10 37 11
+       C46 12 53 18 54 27
+       C55 34 50 40 44 41
+       C42 46 37 48 32 47
+       C29 47 27 45 24 45
+       C20 45 17 42 15 39 Z"
+    fill="#192338"
+    stroke="url(#rim)"
+    stroke-width="3"
+    stroke-linejoin="round"
+  />
+  <!-- Cerebellum / stem hint -->
+  <path
+    d="M19 44 C20 49 25 51 30 50 L28 55"
+    fill="none"
+    stroke="#5aa9ff"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Neural memory pathways -->
+  <path d="M19 31 L25 27 L31 33" fill="none" stroke="#f2708a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M26 20 L32 26 L32 33" fill="none" stroke="#00e5ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M35 33 L42 26 L47 26" fill="none" stroke="#b3a8ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M36 36 L44 37" fill="none" stroke="#3dd6c6" stroke-width="2.6" stroke-linecap="round" />
+
+  <!-- Glowing synaptic nodes -->
+  <circle cx="19" cy="31" r="2.2" fill="#f2708a" />
+  <circle cx="26" cy="20" r="2.2" fill="#5aa9ff" />
+  <circle cx="47" cy="26" r="2.3" fill="#b3a8ff" />
+  <circle cx="44" cy="37" r="2.1" fill="#3dd6c6" />
+
+  <!-- Hippocampus golden-amber core -->
+  <rect x="28.5" y="29.5" width="8" height="8" rx="2" fill="#f5b454" stroke="#fff4cc" stroke-width="1.2" />
+</svg>

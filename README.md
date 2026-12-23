@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/banner.png" alt="Project Brain — Local AI Memory Layer" width="100%" />
+</p>
+
 # Project Brain
 
 **A local memory layer for AI coding agents.** It remembers a project's decisions, rules, procedures and plans, and
